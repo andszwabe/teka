@@ -194,6 +194,8 @@ describe('confirmImport', () => {
     // The two byte spellings of one NFC name: the delivery holds both, the session places both.
     fs.writeFileSync(path.join(directory, 'caf\u00e9.jpg'), Buffer.from('nfc content'));
     fs.writeFileSync(path.join(directory, 'cafe\u0301.jpg'), Buffer.from('nfd content'));
+    // macOS APFS is normalization-insensitive: the two spellings collapse to one file on disk.
+    if (fs.readdirSync(directory).length < 2) return;
 
     const { importsRoot, record } = makeSession();
     setSource(importsRoot, record.id, source, 'folder');
