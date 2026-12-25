@@ -5,7 +5,7 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "author": "Andrzej Szwabe",
-  "description": "TEKA — folder-first desktop media browser, organizer, and guided ingest tool for visual artists and small contemporary art galleries",
+  "description": "TEKA \u2014 folder-first desktop media browser, organizer, and guided ingest tool for visual artists and small contemporary art galleries",
   "main": "./out/main/index.js",
   "scripts": {
     "postinstall": "node scripts/prepare-sqlite.mjs",
@@ -57,5 +57,10 @@
     "typescript-eslint": "8.74.0",
     "vite": "8.4.0",
     "vitest": "5.1.2"
+  },
+  "overrides": {
+    "tar": "8.2.1",
+    "minimatch@>=9.0.0": "11.0.23",
+    "semver@>=7.0.0": "7.8.6"
   }
 }
