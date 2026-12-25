@@ -126,7 +126,7 @@ export class ProvenanceService {
     const isRaw = RAW_EXTENSIONS.has(ext);
     const identity = await pixelStableHash(filePath, this.exiftoolOptions);
 
-    let pdq = new Uint8Array(32);
+    let pdq: Uint8Array = new Uint8Array(32);
     let pdqQuality = 0;
     let anchorSource: string;
     let anchorWidth: number | null = null;
