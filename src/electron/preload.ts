@@ -13,6 +13,7 @@ import type {
 } from '../shared/ipc';
 import type { VaultLanguages } from '../shared/title-languages';
 import type { TaskProgress } from '../shared/progress';
+import type { UpdateState } from '../shared/updates';
 import type {
   ImportCopyProgress,
   ImportCreateInput,
@@ -325,6 +326,18 @@ const api: TekaApi = {
     ipcRenderer.on('teka:archiveExternalChange', wrapped);
     return () => {
       ipcRenderer.removeListener('teka:archiveExternalChange', wrapped);
+    };
+  },
+  getUpdateState: () => ipcRenderer.invoke('teka:getUpdateState'),
+  checkForUpdates: () => ipcRenderer.invoke('teka:checkForUpdates'),
+  downloadUpdate: () => ipcRenderer.invoke('teka:downloadUpdate'),
+  installUpdate: () => ipcRenderer.invoke('teka:installUpdate'),
+  openReleasesPage: () => ipcRenderer.invoke('teka:openReleasesPage'),
+  onUpdateState: (listener: (state: UpdateState) => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, state: UpdateState) => listener(state);
+    ipcRenderer.on('teka:updateState', wrapped);
+    return () => {
+      ipcRenderer.removeListener('teka:updateState', wrapped);
     };
   },
 };

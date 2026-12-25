@@ -32,6 +32,7 @@ import {
   parseMultiValueString,
 } from '../../shared/vocabularies';
 import { SettingsDiagnostics } from './SettingsDiagnostics';
+import { UpdateControls } from './UpdateControls';
 import { SaveButton } from './SaveButton';
 import { InterfaceScaleControl } from './InterfaceScaleControl';
 import { changeInterfaceScale } from '../../shared/interface-scale';
@@ -443,6 +444,8 @@ interface SettingsDrawerProps {
   identityLocked?: boolean;
   /** Rescan the active archive from Settings → Diagnostics. */
   onRescan?: () => void | Promise<void>;
+  /** An Import is open, so restarting to update is held back. */
+  importActive?: boolean;
 }
 
 export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
@@ -459,6 +462,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   returnFocusTo,
   identityLocked: identityLockedProp,
   onRescan,
+  importActive,
 }) => {
   const initialProfile = initialData ? normalizeArtistProfileForDrawer(initialData.profile) : null;
   const initialSingleTypes = initialProfile?.defaultTypes ?? null;
@@ -1726,6 +1730,14 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </>
             )}
           </section>
+
+          <UpdateControls
+            checkOnStartup={settings.checkForUpdatesOnStartup ?? true}
+            onCheckOnStartupChange={(enabled) =>
+              setSettings({ ...settings, checkForUpdatesOnStartup: enabled })
+            }
+            importActive={importActive}
+          />
 
           <section
             data-testid="settings-diagnostics-section"

@@ -1,3 +1,4 @@
+import type { UpdateInstallResult, UpdateState } from './updates';
 import type {
   AddVaultInput,
   AppSettings,
@@ -362,6 +363,13 @@ export interface TekaApi {
     expectedFiles?: readonly ExternalConflictFileBaseline[],
   ): Promise<{ hasConflict: boolean; files: string[] }>;
   onArchiveExternalChange(listener: () => void): () => void;
+  getUpdateState(): Promise<UpdateState>;
+  /** A check the user asked for: a failure shows in the returned state. */
+  checkForUpdates(): Promise<UpdateState>;
+  downloadUpdate(): Promise<UpdateState>;
+  installUpdate(): Promise<UpdateInstallResult>;
+  openReleasesPage(): Promise<void>;
+  onUpdateState(listener: (state: UpdateState) => void): () => void;
 }
 
 declare global {

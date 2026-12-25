@@ -1,9 +1,12 @@
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { app, BrowserWindow } from 'electron';
 import { ArchiveService } from '../core/archive-service';
 import { setAppVersion } from '../core/app-version';
 import { registerIpcHandlers } from './ipc-handlers';
 import { registerThumbProtocolHandler, registerThumbSchemePrivilege } from './protocol';
+import { createAppImageUpdater } from './appimage-updater';
+import { UpdateService } from './update-service';
 
 registerThumbSchemePrivilege();
 
@@ -50,6 +53,8 @@ if (process.platform === 'linux') {
 setAppVersion(app.getVersion());
 const archiveService = new ArchiveService();
 let mainWindow: BrowserWindow | null = null;
+let isQuitting = false;
+const STARTUP_UPDATE_CHECK_DELAY_MS = 10_000;
 
 // D-105: one process per archive, ever. Two TEKA instances would write the same archive — and race the same Google
 // Drive sync client over it — with no cross-process lock to protect either. A second launch hands its arguments to the
@@ -96,15 +101,57 @@ function createWindow(): BrowserWindow {
   return win;
 }
 
+function createUpdateService(): UpdateService {
+  return new UpdateService({
+    platform: process.platform,
+    arch: process.arch,
+    isPackaged: app.isPackaged,
+    appImage: process.env.APPIMAGE,
+    currentVersion: app.getVersion(),
+    updaterFactory: createAppImageUpdater,
+    fetch: (url, init) => fetch(url, init),
+    sendState: (state) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('teka:updateState', state);
+      }
+    },
+    closeArchive: () => archiveService.close(),
+    setQuitting: (quitting) => {
+      isQuitting = quitting;
+    },
+    releaseInstanceLock: () => app.releaseSingleInstanceLock(),
+    // app.relaunch() would point into the AppImage mount, which goes away with this process.
+    relaunch: (execPath) => {
+      const child = spawn(execPath, [], { detached: true, stdio: 'ignore' });
+      child.on('error', (err) => console.warn('[TEKA] Could not restart:', err));
+      child.unref();
+    },
+    exit: () => app.exit(0),
+  });
+}
+
+/** Once, for the first window: drop the previous version's backup, then look for a newer one. */
+function scheduleUpdateStartup(win: BrowserWindow, updateService: UpdateService): void {
+  win.webContents.once('did-finish-load', () => {
+    void updateService.cleanupBackup();
+    setTimeout(() => {
+      const { checkForUpdatesOnStartup } = archiveService.getAppSettings();
+      void updateService.runStartupCheck(checkForUpdatesOnStartup !== false);
+    }, STARTUP_UPDATE_CHECK_DELAY_MS);
+  });
+}
+
 app.whenReady().then(() => {
   registerThumbProtocolHandler(archiveService);
-  registerIpcHandlers(archiveService, () => mainWindow);
+  const updateService = createUpdateService();
+  registerIpcHandlers(archiveService, () => mainWindow, updateService);
   archiveService.setExternalChangeListener(() => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('teka:archiveExternalChange');
     }
   });
   mainWindow = createWindow();
+  scheduleUpdateStartup(mainWindow, updateService);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -119,7 +166,6 @@ app.on('window-all-closed', () => {
   }
 });
 
-let isQuitting = false;
 app.on('before-quit', (event) => {
   if (isQuitting) return;
   isQuitting = true;

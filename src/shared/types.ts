@@ -577,6 +577,8 @@ export interface AppSettings {
    * so it follows the person rather than the archive; grid density is a separate setting.
    */
   interfaceScale?: number;
+  /** Look for a newer TEKA once after launch (packaged builds only; default `true`). */
+  checkForUpdatesOnStartup?: boolean;
 }
 
 /**

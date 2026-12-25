@@ -431,6 +431,7 @@ const DEFAULT_APP_SETTINGS: AppSettings = {
   interfaceScale: INTERFACE_SCALE_DEFAULT,
   exportPacks: DEFAULT_EXPORT_PACKS,
   requiredFields: [...DEFAULT_REQUIRED_FIELDS],
+  checkForUpdatesOnStartup: true,
 };
 
 /**
@@ -1653,6 +1654,7 @@ export class ArchiveService {
       ...merged,
       gridColumns: clampGridColumns(merged.gridColumns),
       interfaceScale: normalizeInterfaceScale(merged.interfaceScale),
+      checkForUpdatesOnStartup: merged.checkForUpdatesOnStartup !== false,
     };
   }
 
@@ -1672,6 +1674,7 @@ export class ArchiveService {
       interfaceScale: normalizeInterfaceScale(settings.interfaceScale),
       exportPacks: packs,
       requiredFields: normalizeRequiredFields(settings.requiredFields),
+      checkForUpdatesOnStartup: settings.checkForUpdatesOnStartup !== false,
     };
     this.writePreferences({ appSettings: normalized });
     this.vocabulary.setDefaults({

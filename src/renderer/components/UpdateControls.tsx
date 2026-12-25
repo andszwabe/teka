@@ -1,0 +1,258 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import type { TekaApi } from '../../shared/ipc';
+import type { UpdateInstallResult, UpdateState } from '../../shared/updates';
+
+type RefusalReason = Extract<UpdateInstallResult, { ok: false }>['reason'];
+
+const REFUSAL_MESSAGES: Record<RefusalReason, string> = {
+  busy: 'TEKA is busy. Try again when the current task finishes.',
+  'not-ready': 'No update is ready to install.',
+  'not-writable': "TEKA can't write to the folder that holds the app.",
+  error: "Couldn't install the update.",
+};
+
+const STARTUP_TOOLTIP =
+  'Look for a newer version of TEKA when the app starts. Save the settings to apply.';
+
+export const IMPORT_RESTART_NOTE = 'Finish or close Import before restarting.';
+
+export function getUpdateBridge(): Partial<TekaApi> | undefined {
+  return typeof window === 'undefined' ? undefined : window.teka;
+}
+
+/** Current update state from the main process; null until known or when the API is absent. */
+export function useUpdateState(): [UpdateState | null, () => Promise<void>] {
+  const [state, setState] = useState<UpdateState | null>(null);
+
+  const refresh = useCallback(async () => {
+    const next = await getUpdateBridge()?.getUpdateState?.();
+    if (next) setState(next);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let pushed = false;
+    const bridge = getUpdateBridge();
+    const unsubscribe = bridge?.onUpdateState?.((next) => {
+      pushed = true;
+      setState(next);
+    });
+    void bridge
+      ?.getUpdateState?.()
+      .then((initial) => {
+        // A pushed state is newer than the reply to the first read.
+        if (active && !pushed && initial) setState(initial);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, []);
+
+  return [state, refresh];
+}
+
+function describeStatus(state: UpdateState): string {
+  if (state.mode === 'unsupported') return 'Updates are not available in this build.';
+  const version = state.version ? `Version ${state.version}` : 'A new version';
+  switch (state.phase) {
+    case 'idle':
+      return 'Not checked yet.';
+    case 'checking':
+      return 'Checking for updates…';
+    case 'up-to-date':
+      return 'TEKA is up to date.';
+    case 'available':
+      return `${version} is available.`;
+    case 'downloading':
+      return `Downloading update… ${Math.round(state.percent ?? 0)}%`;
+    case 'ready':
+      return `${version} is ready to install.`;
+    case 'installing':
+      return 'Installing update…';
+    case 'error':
+      return 'Update failed.';
+  }
+}
+
+const buttonClass = 'h-7 px-2.5 text-[11px] border cursor-pointer shrink-0 disabled:opacity-40';
+const buttonStyle = { borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' };
+
+interface UpdateControlsProps {
+  checkOnStartup: boolean;
+  onCheckOnStartupChange: (enabled: boolean) => void;
+  importActive?: boolean;
+}
+
+export const UpdateControls: React.FC<UpdateControlsProps> = ({
+  checkOnStartup,
+  onCheckOnStartupChange,
+  importActive = false,
+}) => {
+  const [state, refresh] = useUpdateState();
+  const [confirming, setConfirming] = useState(false);
+  const [requestError, setRequestError] = useState<string | null>(null);
+  const [installPending, setInstallPending] = useState(false);
+  const phase = state?.phase;
+
+  useEffect(() => {
+    if (phase !== 'ready') setConfirming(false);
+    setRequestError(null);
+  }, [phase]);
+
+  const run = (call: (() => Promise<unknown>) | undefined, failure: string) => {
+    setRequestError(null);
+    void call?.().catch(() => setRequestError(failure));
+  };
+
+  const install = async () => {
+    setRequestError(null);
+    setInstallPending(true);
+    try {
+      const result = await getUpdateBridge()?.installUpdate?.();
+      if (result && !result.ok) {
+        setConfirming(false);
+        await refresh();
+        setRequestError(REFUSAL_MESSAGES[result.reason]);
+      }
+    } catch {
+      setRequestError(REFUSAL_MESSAGES.error);
+    } finally {
+      setInstallPending(false);
+    }
+  };
+
+  const inPlace = state?.mode === 'in-place';
+  const checkBlocked =
+    phase === 'checking' || phase === 'downloading' || phase === 'installing' || phase === 'ready';
+  const errorText = state?.error ?? requestError;
+
+  return (
+    <section
+      data-testid="settings-updates-section"
+      className="flex flex-col gap-3 border-t pt-4"
+      style={{ borderColor: 'var(--border-hairline)' }}
+    >
+      <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
+        Updates
+      </div>
+
+      {state && (
+        <>
+          <div className="flex flex-col gap-1 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+            <span data-testid="update-version">Current version: {state.currentVersion}</span>
+            <span data-testid="update-status" data-phase={state.phase} role="status">
+              {describeStatus(state)}
+            </span>
+            {errorText && (
+              <span data-testid="update-error" role="alert">
+                {errorText}
+              </span>
+            )}
+          </div>
+
+          {state.mode !== 'unsupported' && (
+            <div className="flex items-center gap-2 flex-wrap">
+              {inPlace && (
+                <button
+                  type="button"
+                  data-testid="update-check"
+                  disabled={checkBlocked}
+                  onClick={() =>
+                    run(getUpdateBridge()?.checkForUpdates, "Couldn't check for updates.")
+                  }
+                  className={buttonClass}
+                  style={buttonStyle}
+                >
+                  Check for updates
+                </button>
+              )}
+              {inPlace && (phase === 'available' || phase === 'downloading') && (
+                <button
+                  type="button"
+                  data-testid="update-download"
+                  disabled={phase !== 'available'}
+                  onClick={() =>
+                    run(getUpdateBridge()?.downloadUpdate, "Couldn't download the update.")
+                  }
+                  className={buttonClass}
+                  style={buttonStyle}
+                >
+                  Download
+                </button>
+              )}
+              {inPlace && phase === 'ready' && (
+                <button
+                  type="button"
+                  data-testid="update-restart"
+                  disabled={importActive || installPending}
+                  onClick={() => setConfirming(true)}
+                  className={buttonClass}
+                  style={buttonStyle}
+                >
+                  Restart to update
+                </button>
+              )}
+              {state.mode === 'download-page' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    run(getUpdateBridge()?.openReleasesPage, "Couldn't open the Releases page.")
+                  }
+                  className={buttonClass}
+                  style={buttonStyle}
+                >
+                  Open Releases page
+                </button>
+              )}
+            </div>
+          )}
+
+          {inPlace && phase === 'ready' && importActive && (
+            <p className="text-[11px] m-0" style={{ color: 'var(--text-secondary)' }}>
+              {IMPORT_RESTART_NOTE}
+            </p>
+          )}
+
+          {inPlace && phase === 'ready' && confirming && (
+            <div className="flex items-center gap-2 flex-wrap text-[11px]">
+              <span style={{ color: 'var(--text-secondary)' }}>
+                TEKA will close and restart. Save any unsaved edits first.
+              </span>
+              <button
+                type="button"
+                data-testid="update-restart-confirm"
+                disabled={importActive || installPending}
+                onClick={() => void install()}
+                className={buttonClass}
+                style={buttonStyle}
+              >
+                Install and restart
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirming(false)}
+                className={buttonClass}
+                style={buttonStyle}
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      <label className="flex items-center gap-2 text-[12px] cursor-pointer" title={STARTUP_TOOLTIP}>
+        <input
+          type="checkbox"
+          title={STARTUP_TOOLTIP}
+          data-testid="update-check-on-startup"
+          checked={checkOnStartup}
+          onChange={(e) => onCheckOnStartupChange(e.target.checked)}
+        />
+        <span>Check for updates on startup</span>
+      </label>
+    </section>
+  );
+};

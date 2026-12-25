@@ -23,8 +23,8 @@
     "verify:m4": "npm run typecheck && npm run lint && SHARP_IGNORE_GLOBAL_LIBVIPS=1 vitest run tests/architecture tests/m4 && npm run build",
     "verify:m5": "npm run typecheck && npm run lint && SHARP_IGNORE_GLOBAL_LIBVIPS=1 vitest run tests/architecture tests/color && npm run build",
     "verify:m6": "npm run typecheck && npm run lint && SHARP_IGNORE_GLOBAL_LIBVIPS=1 vitest run tests/architecture tests/m6 && npm run build",
-    "pack:linux": "SHARP_IGNORE_GLOBAL_LIBVIPS=1 npm run build && SHARP_IGNORE_GLOBAL_LIBVIPS=1 electron-builder --linux AppImage --config electron-builder.yml",
-    "pack:mac": "SHARP_IGNORE_GLOBAL_LIBVIPS=1 npm run build && SHARP_IGNORE_GLOBAL_LIBVIPS=1 electron-builder --mac dmg --config electron-builder.yml"
+    "pack:linux": "SHARP_IGNORE_GLOBAL_LIBVIPS=1 npm run build && SHARP_IGNORE_GLOBAL_LIBVIPS=1 electron-builder --linux AppImage --config electron-builder.yml --publish never",
+    "pack:mac": "SHARP_IGNORE_GLOBAL_LIBVIPS=1 npm run build && SHARP_IGNORE_GLOBAL_LIBVIPS=1 electron-builder --mac dmg --config electron-builder.yml --publish never"
   },
   "dependencies": {
     "@tanstack/react-virtual": "3.15.4",

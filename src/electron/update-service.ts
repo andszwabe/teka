@@ -1,0 +1,324 @@
+/**
+ * Owner of the update state. Electron and the updater arrive as injected dependencies, so the
+ * check, download and install order can be driven without a window or an AppImage.
+ */
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { checkLatestRelease, type ReleaseFetch } from '../core/updates/release-check';
+import {
+  isUpdatePhaseBusy,
+  updateReducer,
+  type UpdateAction,
+  type UpdateInstallResult,
+  type UpdateMode,
+  type UpdateState,
+} from '../shared/updates';
+
+export interface AppImageAdapter {
+  /** The newer version, or null when this one is current. */
+  checkForUpdates(): Promise<{ version: string } | null>;
+  downloadUpdate(onProgress: (percent: number) => void): Promise<void>;
+  /** Replaces the AppImage, starts it and quits. Throws when the replacement fails. */
+  quitAndInstall(onFileRenamed: (newPath: string) => void): void;
+}
+
+export const BACKUP_SUFFIX = '.teka-backup';
+const IDLE_WAIT_MS = 2000;
+
+const CHECK_FAILED = "Couldn't check for updates.";
+const DOWNLOAD_FAILED = "Couldn't download the update.";
+const INSTALL_FAILED = "Couldn't install the update.";
+const NOT_WRITABLE = "TEKA can't write to the folder that holds the app.";
+const BUSY = 'TEKA is busy. Try again when the current task finishes.';
+
+/**
+ * Counts IPC calls in flight. Imports run inside their IPC call, so an idle tracker also means
+ * no import is writing to the archive.
+ */
+export class CallTracker {
+  private active = 0;
+  private blocked = false;
+  private readonly idleListeners = new Set<() => void>();
+
+  async run<T>(call: () => Promise<T> | T): Promise<T> {
+    if (this.blocked) throw new Error('TEKA is restarting to update.');
+    this.active += 1;
+    try {
+      return await call();
+    } finally {
+      this.active -= 1;
+      if (this.active === 0) {
+        for (const listener of [...this.idleListeners]) listener();
+      }
+    }
+  }
+
+  setBlocked(blocked: boolean): void {
+    this.blocked = blocked;
+  }
+
+  waitForIdle(timeoutMs: number): Promise<boolean> {
+    if (this.active === 0) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const finish = (idle: boolean): void => {
+        clearTimeout(timer);
+        this.idleListeners.delete(onIdle);
+        resolve(idle);
+      };
+      const onIdle = (): void => finish(true);
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      this.idleListeners.add(onIdle);
+    });
+  }
+}
+
+/** File operations around the replacement of the running AppImage. */
+export const updateFiles = {
+  async isWritableDir(dir: string): Promise<boolean> {
+    try {
+      await fs.access(dir, fs.constants.W_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  async backup(appImage: string): Promise<string> {
+    const backupPath = `${appImage}${BACKUP_SUFFIX}`;
+    await fs.rm(backupPath, { force: true });
+    try {
+      await fs.link(appImage, backupPath);
+    } catch {
+      await fs.copyFile(appImage, backupPath);
+      await fs.chmod(backupPath, 0o755);
+    }
+    return backupPath;
+  },
+  async move(from: string, to: string): Promise<void> {
+    await fs.rename(from, to);
+  },
+  async restore(backupPath: string, appImage: string): Promise<void> {
+    await fs.rename(backupPath, appImage);
+    // Renaming a hard link onto itself does nothing and leaves both names.
+    await fs.rm(backupPath, { force: true });
+  },
+  /** Removes a leftover backup, but never the only copy of the app. */
+  async removeBackup(appImage: string): Promise<void> {
+    const current = await fs.stat(appImage).catch(() => null);
+    if (!current?.isFile() || current.size === 0) return;
+    await fs.rm(`${appImage}${BACKUP_SUFFIX}`, { force: true });
+  },
+};
+
+export interface UpdateServiceDeps {
+  platform: NodeJS.Platform;
+  arch: string;
+  isPackaged: boolean;
+  appImage?: string;
+  currentVersion: string;
+  updaterFactory: () => Promise<AppImageAdapter>;
+  fetch: ReleaseFetch;
+  sendState: (state: UpdateState) => void;
+  closeArchive: () => Promise<void>;
+  setQuitting: (quitting: boolean) => void;
+  releaseInstanceLock: () => void;
+  relaunch: (execPath: string) => void;
+  exit: () => void;
+  files?: typeof updateFiles;
+  idleWaitMs?: number;
+  now?: () => Date;
+}
+
+export function resolveUpdateMode(options: {
+  platform: NodeJS.Platform;
+  isPackaged: boolean;
+  appImage?: string;
+}): UpdateMode {
+  if (!options.isPackaged) return 'unsupported';
+  if (options.platform === 'linux' && options.appImage) return 'in-place';
+  if (options.platform === 'darwin') return 'download-page';
+  return 'unsupported';
+}
+
+export class UpdateService {
+  readonly calls = new CallTracker();
+  private state: UpdateState;
+  private readonly files: typeof updateFiles;
+  private updater: Promise<AppImageAdapter> | null = null;
+  private pendingCheck: Promise<UpdateState> | null = null;
+  private manualCheck = false;
+  private installing = false;
+
+  constructor(private readonly deps: UpdateServiceDeps) {
+    this.files = deps.files ?? updateFiles;
+    this.state = {
+      currentVersion: deps.currentVersion,
+      mode: resolveUpdateMode(deps),
+      phase: 'idle',
+    };
+  }
+
+  getState(): UpdateState {
+    return { ...this.state };
+  }
+
+  /** A check nobody asked for (`manual: false`) fails silently. */
+  check(options: { manual: boolean } = { manual: true }): Promise<UpdateState> {
+    if (this.pendingCheck) {
+      this.manualCheck ||= options.manual;
+      return this.pendingCheck;
+    }
+    const { mode, phase } = this.state;
+    if (mode === 'unsupported' || isUpdatePhaseBusy(phase) || phase === 'ready' || this.installing) {
+      return Promise.resolve(this.getState());
+    }
+    this.manualCheck = options.manual;
+    this.pendingCheck = this.runCheck().finally(() => {
+      this.pendingCheck = null;
+    });
+    return this.pendingCheck;
+  }
+
+  async runStartupCheck(enabled: boolean): Promise<void> {
+    if (!enabled || !this.deps.isPackaged || this.state.phase !== 'idle') return;
+    await this.check({ manual: false });
+  }
+
+  async download(): Promise<UpdateState> {
+    if (this.state.mode !== 'in-place' || this.state.phase !== 'available') return this.getState();
+    this.dispatch({ type: 'download-start' });
+    try {
+      const updater = await this.loadUpdater();
+      await updater.downloadUpdate((percent) =>
+        this.dispatch({ type: 'download-progress', percent }),
+      );
+      this.dispatch({ type: 'download-done' });
+    } catch {
+      this.dispatch({ type: 'error', message: DOWNLOAD_FAILED });
+    }
+    return this.getState();
+  }
+
+  async install(): Promise<UpdateInstallResult> {
+    if (this.installing) return { ok: false, reason: 'busy' };
+    const { appImage } = this.deps;
+    if (this.state.mode !== 'in-place' || this.state.phase !== 'ready' || !appImage) {
+      return { ok: false, reason: 'not-ready' };
+    }
+    this.installing = true;
+    let result: UpdateInstallResult | undefined;
+    try {
+      result = await this.runInstall(appImage);
+      return result;
+    } finally {
+      // After a successful hand-over the process is on its way out: no second install.
+      if (!result?.ok) this.installing = false;
+    }
+  }
+
+  /** Call once the app has started properly: the previous version is no longer needed. */
+  async cleanupBackup(): Promise<void> {
+    if (this.state.mode !== 'in-place' || !this.deps.appImage) return;
+    try {
+      await this.files.removeBackup(this.deps.appImage);
+    } catch {
+      // A leftover backup is harmless; the next start tries again.
+    }
+  }
+
+  private dispatch(action: UpdateAction): void {
+    this.state = updateReducer(this.state, action);
+    this.deps.sendState(this.getState());
+  }
+
+  private loadUpdater(): Promise<AppImageAdapter> {
+    this.updater ??= this.deps.updaterFactory().catch((error: unknown) => {
+      this.updater = null;
+      throw error;
+    });
+    return this.updater;
+  }
+
+  private async runCheck(): Promise<UpdateState> {
+    this.dispatch({ type: 'start-check' });
+    try {
+      const release =
+        this.state.mode === 'in-place'
+          ? await (await this.loadUpdater()).checkForUpdates()
+          : await checkLatestRelease({
+              fetch: this.deps.fetch,
+              currentVersion: this.deps.currentVersion,
+              arch: this.deps.arch,
+              platform: this.deps.platform,
+            });
+      const checkedAt = (this.deps.now?.() ?? new Date()).toISOString();
+      this.dispatch(
+        release
+          ? { type: 'available', version: release.version, checkedAt }
+          : { type: 'up-to-date', checkedAt },
+      );
+    } catch {
+      this.dispatch(
+        this.manualCheck ? { type: 'error', message: CHECK_FAILED } : { type: 'check-abandoned' },
+      );
+    }
+    return this.getState();
+  }
+
+  private refuse(reason: 'busy' | 'not-writable' | 'error', message: string): UpdateInstallResult {
+    this.dispatch({ type: 'install-refused', message });
+    return { ok: false, reason };
+  }
+
+  private async runInstall(appImage: string): Promise<UpdateInstallResult> {
+    if (!(await this.files.isWritableDir(path.dirname(appImage)))) {
+      return this.refuse('not-writable', NOT_WRITABLE);
+    }
+    if (!(await this.calls.waitForIdle(this.deps.idleWaitMs ?? IDLE_WAIT_MS))) {
+      return this.refuse('busy', BUSY);
+    }
+    this.calls.setBlocked(true);
+    this.dispatch({ type: 'install-start' });
+
+    let updater: AppImageAdapter;
+    let backupPath: string;
+    try {
+      updater = await this.loadUpdater();
+      backupPath = await this.files.backup(appImage);
+    } catch {
+      this.calls.setBlocked(false);
+      return this.refuse('error', INSTALL_FAILED);
+    }
+
+    const renames: string[] = [];
+    try {
+      await this.deps.closeArchive();
+      this.deps.setQuitting(true);
+      this.deps.releaseInstanceLock();
+      updater.quitAndInstall((newPath) => renames.push(newPath));
+    } catch {
+      await this.recover(appImage, backupPath);
+      return { ok: false, reason: 'error' };
+    }
+    // A versioned file name changes with the update; the new app looks for the backup beside itself.
+    const renamed = renames.at(-1);
+    if (renamed) {
+      await this.files.move(backupPath, `${renamed}${BACKUP_SUFFIX}`).catch(() => undefined);
+    }
+    return { ok: true };
+  }
+
+  /** The archive is already closed here, so the only safe way on is a fresh process. */
+  private async recover(appImage: string, backupPath: string): Promise<void> {
+    let execPath = appImage;
+    try {
+      await this.files.restore(backupPath, appImage);
+    } catch {
+      execPath = backupPath;
+    }
+    this.dispatch({ type: 'error', message: INSTALL_FAILED });
+    this.deps.setQuitting(false);
+    this.deps.releaseInstanceLock();
+    this.deps.relaunch(execPath);
+    this.deps.exit();
+  }
+}

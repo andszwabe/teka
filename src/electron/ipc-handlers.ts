@@ -58,6 +58,8 @@ import {
 import { normalizePosixLocale } from '../shared/date-format';
 import { normalizeFirstRunArchiveDefaults } from '../shared/profile';
 import type { VaultLanguages } from '../shared/title-languages';
+import { RELEASES_URL } from '../shared/updates';
+import type { CallTracker, UpdateService } from './update-service';
 import type {
   AddVaultInput,
   AppSettings,
@@ -350,13 +352,15 @@ function validateMetadataSaveCommandInput(raw: unknown): MetadataSaveCommandInpu
   };
 }
 
-function handleSafe<TArgs extends unknown[], TResult>(
+function registerSafe<TArgs extends unknown[], TResult>(
+  tracker: CallTracker | undefined,
   channel: string,
   fn: (event: Electron.IpcMainInvokeEvent, ...args: TArgs) => Promise<TResult> | TResult,
 ): void {
   ipcMain.handle(channel, async (event, ...args) => {
     try {
-      return await fn(event, ...(args as TArgs));
+      const call = () => fn(event, ...(args as TArgs));
+      return await (tracker ? tracker.run(call) : call());
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       throw new Error(msg, { cause: err });
@@ -463,7 +467,23 @@ export function resolveOsDateLocale(
 export function registerIpcHandlers(
   archiveService: ArchiveService,
   getMainWindow: () => BrowserWindow | null,
+  updateService?: UpdateService,
 ): void {
+  const handleSafe = <TArgs extends unknown[], TResult>(
+    channel: string,
+    fn: (event: Electron.IpcMainInvokeEvent, ...args: TArgs) => Promise<TResult> | TResult,
+  ): void => registerSafe(updateService?.calls, channel, fn);
+
+  // Update channels take no arguments and stay outside the in-flight count: install waits for
+  // everything else to finish.
+  if (updateService) {
+    registerSafe(undefined, 'teka:getUpdateState', () => updateService.getState());
+    registerSafe(undefined, 'teka:checkForUpdates', () => updateService.check({ manual: true }));
+    registerSafe(undefined, 'teka:downloadUpdate', () => updateService.download());
+    registerSafe(undefined, 'teka:installUpdate', () => updateService.install());
+    registerSafe(undefined, 'teka:openReleasesPage', () => shell.openExternal(RELEASES_URL));
+  }
+
   const attachSystemLocale = (settings: AppSettings): AppSettings => {
     const systemLocale = resolveOsDateLocale();
     return systemLocale ? { ...settings, systemLocale } : settings;

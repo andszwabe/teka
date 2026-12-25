@@ -832,7 +832,8 @@ describe('SettingsDrawer surface & defaults', () => {
 
     const inputs = extractOpeningTags(html, 'input');
     const checkboxes = inputs.filter((tag) => getAttr(tag, 'type') === 'checkbox');
-    expect(checkboxes).toHaveLength(2 + CONFIGURABLE_REQUIRED_FIELDS.length + 1);
+    // Including "Check for updates on startup".
+    expect(checkboxes).toHaveLength(2 + CONFIGURABLE_REQUIRED_FIELDS.length + 2);
     for (const tag of checkboxes) {
       const title = getAttr(tag, 'title');
       expect(title, `Expected non-empty title on checkbox ${tag}`).toBeTruthy();
