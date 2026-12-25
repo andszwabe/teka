@@ -482,8 +482,17 @@ to the left makes it the cover. The line under a shot counts **images**, not sho
   entries are imported once; the legacy file is left untouched.
 - A damaged or unavailable journal must not stop transaction recovery.
 
----
+## D-149 · npm overrides keep vulnerable transitive build helpers on patched majors
 
+`electron-builder` 26 pulls vulnerable transitive `tar` 7, `minimatch` 9/10/11 and `semver` 7 through
+`app-builder-lib`, `@electron/universal` and `@electron/rebuild` → `node-gyp` 12; no safe in-range update exists
+(Dependabot update runs failed because the only paths downgraded or pinned older tooling). `package.json` overrides
+force `tar` 8.2.1, `minimatch` 11.0.23, `semver` 7.8.6 and `node-gyp` 13.2.0 (whose own dependency is `tar` 8). The keys
+are bounded (`tar@7`, `minimatch@>=9 <11`, `semver@7`, `node-gyp@12`) so they stop applying once upstream declares the
+newer majors. Remove an override only when a stable `electron-builder` / `@electron/rebuild` accepts that version, and
+only after a clean `npm ci`, the full gate and a package build pass — a warm cache can hide a `tar` extraction break.
+
+---
 ## Open questions
 
 - Where profile and app preference data live, and exactly what they include.

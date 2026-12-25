@@ -23,6 +23,12 @@ npm run build
 Check both the exit code and the test summary: a run that prints `Errors N` is not passing, even with exit code 0. For
 user interface changes also run `bash scripts/gate-ui.sh`.
 
+## Dependency overrides
+
+`package.json` carries bounded npm `overrides` for patched transitive build helpers (`tar`, `minimatch`, `semver`,
+`node-gyp`; see D-149). Do not remove or loosen them without a clean `npm ci`, the full gate and a package build — a warm
+cache can hide a `tar` extraction break.
+
 ## Branches
 
 Work happens on `dev` (feature branches fork from `dev` and merge back into it). Merging `dev` into `main` and cutting a
