@@ -3,6 +3,10 @@ productName: TEKA
 directories:
   output: release
   buildResources: packaging
+publish:
+  provider: github
+  owner: andszwabe
+  repo: teka
 files:
   - out/**/*
   - package.json
@@ -90,4 +94,6 @@ linux:
     - target: deb
       arch:
         - x64
+appImage:
+  artifactName: TEKA-x86_64.AppImage
 npmRebuild: false
