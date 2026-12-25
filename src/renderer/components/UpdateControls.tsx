@@ -124,6 +124,7 @@ export const UpdateControls: React.FC<UpdateControlsProps> = ({
   };
 
   const inPlace = state?.mode === 'in-place';
+  const canCheck = inPlace || state?.mode === 'download-page';
   const checkBlocked =
     phase === 'checking' || phase === 'downloading' || phase === 'installing' || phase === 'ready';
   const errorText = state?.error ?? requestError;
@@ -154,7 +155,7 @@ export const UpdateControls: React.FC<UpdateControlsProps> = ({
 
           {state.mode !== 'unsupported' && (
             <div className="flex items-center gap-2 flex-wrap">
-              {inPlace && (
+              {canCheck && (
                 <button
                   type="button"
                   data-testid="update-check"
@@ -197,6 +198,7 @@ export const UpdateControls: React.FC<UpdateControlsProps> = ({
               {state.mode === 'download-page' && (
                 <button
                   type="button"
+                  data-testid="update-open-releases"
                   onClick={() =>
                     run(getUpdateBridge()?.openReleasesPage, "Couldn't open the Releases page.")
                   }

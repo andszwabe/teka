@@ -97,15 +97,26 @@ describe('update reducer', () => {
 
 describe('update mode', () => {
   it.each([
-    ['linux', false, '/tmp/TEKA.AppImage', 'unsupported'],
-    ['linux', true, '/tmp/TEKA.AppImage', 'in-place'],
-    ['linux', true, undefined, 'unsupported'],
-    ['darwin', true, undefined, 'download-page'],
-    ['darwin', false, undefined, 'unsupported'],
-    ['win32', true, undefined, 'unsupported'],
-  ] as const)('%s packaged=%s appImage=%s is %s', (platform, isPackaged, appImage, mode) => {
-    expect(resolveUpdateMode({ platform, isPackaged, appImage })).toBe(mode);
-  });
+    ['linux', false, '/tmp/TEKA.AppImage', '/tmp/.mount_TEKA', '/tmp/.mount_TEKA/teka', 'unsupported'],
+    ['linux', true, '/tmp/TEKA.AppImage', '/tmp/.mount_TEKA', '/tmp/.mount_TEKA/teka', 'in-place'],
+    ['linux', true, undefined, undefined, undefined, 'unsupported'],
+    [
+      'linux',
+      true,
+      '/tmp/IDE.AppImage',
+      '/tmp/.mount_IDE',
+      '/usr/bin/teka',
+      'unsupported',
+    ],
+    ['darwin', true, undefined, undefined, undefined, 'download-page'],
+    ['darwin', false, undefined, undefined, undefined, 'unsupported'],
+    ['win32', true, undefined, undefined, undefined, 'unsupported'],
+  ] as const)(
+    '%s packaged=%s appImage=%s appDir=%s execPath=%s is %s',
+    (platform, isPackaged, appImage, appDir, execPath, mode) => {
+      expect(resolveUpdateMode({ platform, isPackaged, appImage, appDir, execPath })).toBe(mode);
+    },
+  );
 });
 
 describe('release check', () => {

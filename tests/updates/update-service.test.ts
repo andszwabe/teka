@@ -60,6 +60,8 @@ function makeService(
     arch: 'x64',
     isPackaged: true,
     appImage,
+    appDir: path.dirname(appImage),
+    execPath: appImage,
     currentVersion: '0.1.22',
     updaterFactory: async () => updater,
     fetch: async () => {

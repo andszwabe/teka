@@ -78,4 +78,16 @@ describe('UpdateBanner', () => {
     await act(async () => bridge.push(updateState({ phase: 'ready' })));
     expect(view.query('update-banner')).toBeNull();
   });
+
+  it('keeps a failed banner download visible with a Settings link', async () => {
+    const { bridge, onOpenSettings, view } = await render(updateState({ phase: 'available', version: '0.2.0' }));
+    await view.click('update-banner-action');
+    await act(async () => bridge.push(updateState({ phase: 'error', version: '0.2.0', error: 'Checksum mismatch' })));
+    expect(view.query('update-banner')).not.toBeNull();
+    expect(view.text('update-banner')).toContain('The update download failed.');
+    await view.click('update-banner-action');
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    await view.click('update-banner-later');
+    expect(view.query('update-banner')).toBeNull();
+  });
 });

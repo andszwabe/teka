@@ -492,6 +492,29 @@ are bounded (`tar@7`, `minimatch@>=9 <11`, `semver@7`, `node-gyp@12`) so they st
 newer majors. Remove an override only when a stable `electron-builder` / `@electron/rebuild` accepts that version, and
 only after a clean `npm ci`, the full gate and a package build pass — a warm cache can hide a `tar` extraction break.
 
+## D-150 · In-app updates: Linux AppImage updates in place, unsigned macOS opens Releases
+
+- `electron-updater` 6.8.11 is pinned and loaded only from `src/electron/appimage-updater.ts`. It uses the GitHub
+  release feed in `andszwabe/teka` (`electron-builder.yml` publish config), `allowPrerelease=false`,
+  `allowDowngrade=false`, `autoDownload=false`, `autoInstallOnAppQuit=false`, and differential download disabled.
+- A packaged Linux AppImage updates in place: check → download (progress) → explicit restart confirmation.
+  In-place mode requires the AppImage runtime's `APPIMAGE` path, `APPDIR`, and `process.execPath` inside `APPDIR`, so
+  an inherited `APPIMAGE` variable from another AppImage never becomes an install target. A folder TEKA cannot write
+  to is refused; the AppImage is hard-linked (or copied) to `.teka-backup` before quitting, archive handles close and
+  in-flight non-update IPC drains (2 s) before install; failures restore the backup. A healthy next start removes a
+  leftover backup.
+- Startup checks run once 10 s after the window loads, only in supported packaged builds and when the
+  `checkForUpdatesOnStartup` setting is on (default true); startup errors stay silent, manual checks show errors.
+  Dev builds, debs and unpacked builds report that updates are not available.
+- macOS is unsigned (no paid Developer ID): `mode=download-page` uses the GitHub latest-release API to compare
+  strict `x.y.z` versions and open the Releases page; it never downloads or installs a dmg. Architecture matching
+  selects an `arm64` dmg for Apple Silicon (arm64-only releases today).
+- Release pipeline: Linux asset name is fixed to `TEKA-x86_64.AppImage`; release workflows build and run
+  `scripts/verify-update.mjs` (real self-update from an older 0.1.99 build through a local feed, plus wrong-hash,
+  404 and server-down negatives). On version tags, the Linux workflow uploads the AppImage then `latest-linux.yml`
+  last to a **draft** GitHub Release and never publishes it automatically; the macOS workflow attaches its arm64 dmg
+  to the same draft. Published releases are refused by Linux packaging.
+
 ---
 ## Open questions
 

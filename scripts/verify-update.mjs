@@ -35,7 +35,7 @@ function printUsage() {
   console.error(
     [
       'Usage: node scripts/verify-update.mjs --new <newAppImage> --latest-yml <latest-linux.yml>',
-      '  [--old-version 0.1.99] [--port 43117] [--skip-old-build] [--old <oldAppImage>] [--keep]',
+      '  [--old-version <x.y.z>] [--port 43117] [--skip-old-build] [--old <oldAppImage>] [--keep]',
     ].join('\n'),
   );
 }
@@ -44,7 +44,7 @@ function parseArgs(argv) {
   const opts = {
     newAppImage: '',
     latestYml: '',
-    oldVersion: '0.1.99',
+    oldVersion: '',
     port: 43117,
     skipOldBuild: false,
     oldAppImage: '',
@@ -73,7 +73,7 @@ function parseArgs(argv) {
   if (!Number.isInteger(opts.port) || opts.port <= 0 || opts.port > 65535) {
     throw new Error(`Invalid --port: ${opts.port}`);
   }
-  if (!opts.oldVersion.trim()) {
+  if (opts.oldVersion && !/^\d+\.\d+\.\d+$/.test(opts.oldVersion)) {
     throw new Error('Invalid --old-version.');
   }
   opts.newAppImage = path.resolve(opts.newAppImage);
@@ -100,6 +100,22 @@ function unquoteYamlScalar(raw) {
     return trimmed.slice(1, -1);
   }
   return trimmed;
+}
+
+
+function parseSemver(version) {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  if (!match) throw new Error(`Invalid semver: ${version}`);
+  return match.slice(1).map(Number);
+}
+
+function compareSemver(a, b) {
+  const left = parseSemver(a);
+  const right = parseSemver(b);
+  for (let i = 0; i < 3; i += 1) {
+    if (left[i] !== right[i]) return left[i] - right[i];
+  }
+  return 0;
 }
 
 function parseLatestLinuxYml(content) {
@@ -165,6 +181,7 @@ function snapshotDirectory(dirPath) {
   const entries = new Map();
   const walk = (current) => {
     for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      if (entry.name === '.teka') continue;
       const fullPath = path.join(current, entry.name);
       const rel = path.relative(dirPath, fullPath);
       if (entry.isDirectory()) walk(fullPath);
@@ -262,19 +279,42 @@ function createCdpClient(wsUrl) {
     let nextId = 1;
     const pending = new Map();
 
+    const failPending = (error) => {
+      for (const { rej } of pending.values()) rej(error);
+      pending.clear();
+    };
+
+    let settled = false;
     ws.addEventListener('open', () => {
+      settled = true;
       resolve({
         send(method, params = {}) {
+          if (ws.readyState !== WebSocket.OPEN) {
+            return Promise.reject(new Error('CDP connection closed'));
+          }
           const id = nextId++;
           return new Promise((res, rej) => {
             pending.set(id, { res, rej });
-            ws.send(JSON.stringify({ id, method, params }));
+            try {
+              ws.send(JSON.stringify({ id, method, params }));
+            } catch (error) {
+              pending.delete(id);
+              rej(error);
+            }
           });
         },
         close() {
           ws.close();
         },
       });
+    });
+
+    ws.addEventListener('close', () => {
+      failPending(new Error('CDP connection closed'));
+      if (!settled) {
+        settled = true;
+        reject(new Error('CDP connection closed before open'));
+      }
     });
 
     ws.addEventListener('message', (event) => {
@@ -287,7 +327,13 @@ function createCdpClient(wsUrl) {
       }
     });
 
-    ws.addEventListener('error', (err) => reject(err));
+    ws.addEventListener('error', (err) => {
+      failPending(err instanceof Error ? err : new Error(String(err)));
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    });
   });
 }
 
@@ -323,7 +369,7 @@ async function stopPid(pid, timeoutMs = 5000) {
 function findProcessesWithAppImage(targetAppImage, excludePids = new Set()) {
   const needle = `APPIMAGE=${targetAppImage}`;
   const matches = [];
-  let entries = [];
+  let entries;
   try {
     entries = fs.readdirSync('/proc');
   } catch {
@@ -719,11 +765,10 @@ async function openSettingsAndLocateUpdater(cdp, timeoutMs = 25000) {
       `(() => {
         if (document.querySelector('[data-testid="update-version"]')) return 'found';
         const tabs = Array.from(document.querySelectorAll('[data-testid^="settings-tab-"]'));
-        for (const tab of tabs) {
-          if (tab.getAttribute('aria-selected') !== 'true') {
-            tab.click();
-            if (document.querySelector('[data-testid="update-version"]')) return 'found';
-          }
+        const unselected = tabs.find((tab) => tab.getAttribute('aria-selected') !== 'true');
+        if (unselected) {
+          unselected.click();
+          if (document.querySelector('[data-testid="update-version"]')) return 'found';
         }
         return 'waiting';
       })()`,
@@ -824,8 +869,12 @@ async function stopAppSession(session, appImagePath, activePids) {
 async function triggerManualCheck(cdp) {
   const initial = await readUpdateState(cdp);
   if (initial.hasCheck && !initial.checkDisabled) {
-    await clickTestId(cdp, 'update-check');
-    return;
+    try {
+      await clickTestId(cdp, 'update-check');
+      return;
+    } catch {
+      // The startup check may have started between reading the state and clicking.
+    }
   }
   const ready = await waitForCondition(
     cdp,
@@ -878,6 +927,15 @@ async function main() {
 
   try {
     const newMeta = parseLatestLinuxYml(fs.readFileSync(opts.latestYml, 'utf8'));
+    if (opts.oldVersion) {
+      if (compareSemver(opts.oldVersion, newMeta.version) >= 0) {
+        throw new Error(
+          `--old-version ${opts.oldVersion} must be older than new version ${newMeta.version}`,
+        );
+      }
+    } else {
+      opts.oldVersion = compareSemver(newMeta.version, '0.1.99') > 0 ? '0.1.99' : '0.0.1';
+    }
     const newDigest = await fileDigest(opts.newAppImage);
     if (newMeta.sha512 !== newDigest.sha512) {
       throw new Error(
@@ -943,15 +1001,28 @@ async function main() {
           (s) => s.hasRestart && !s.restartDisabled,
           { timeoutMs: 120000, label: 'update downloaded / ready to restart', logChanges: true },
         );
+        const oldPid = session.proc.pid;
+        const oldFamilyPids = new Set([
+          oldPid,
+          ...findProcessesWithAppImage(scenario.appImagePath).map((m) => m.pid),
+        ]);
         await clickTestId(session.cdp, 'update-restart');
 
         await sleep(300);
-        const afterRestartClick = await readUpdateState(session.cdp);
-        if (afterRestartClick.hasRestartConfirm && !afterRestartClick.restartConfirmDisabled) {
-          await clickTestId(session.cdp, 'update-restart-confirm');
+        let afterRestartClick = null;
+        try {
+          afterRestartClick = await readUpdateState(session.cdp);
+        } catch {
+          // The app may begin quitting as soon as the restart button is pressed.
+        }
+        if (afterRestartClick?.hasRestartConfirm && !afterRestartClick.restartConfirmDisabled) {
+          try {
+            await clickTestId(session.cdp, 'update-restart-confirm');
+          } catch {
+            // A CDP disconnect here means the app started restarting; exit is awaited below.
+          }
         }
 
-        const oldPid = session.proc.pid;
         let exitTimer;
         await Promise.race([
           session.exited,
@@ -970,9 +1041,13 @@ async function main() {
         let replacedDigest = null;
         const replaceDeadline = Date.now() + 10000;
         while (Date.now() < replaceDeadline) {
-          replacedDigest = await fileDigest(scenario.appImagePath);
-          if (replacedDigest.size === newDigest.size && replacedDigest.sha512 === newDigest.sha512) {
-            break;
+          try {
+            replacedDigest = await fileDigest(scenario.appImagePath);
+            if (replacedDigest.size === newDigest.size && replacedDigest.sha512 === newDigest.sha512) {
+              break;
+            }
+          } catch {
+            // Electron-updater may temporarily rename the AppImage while replacing it.
           }
           await sleep(250);
         }
@@ -990,7 +1065,7 @@ async function main() {
         const relaunchDeadline = Date.now() + 30000;
         let rootMatch = null;
         while (Date.now() < relaunchDeadline) {
-          const matches = findProcessesWithAppImage(scenario.appImagePath, new Set([oldPid]));
+          const matches = findProcessesWithAppImage(scenario.appImagePath, oldFamilyPids);
           if (matches.length > 0) {
             rootMatch = pickRootProcess(matches);
             relaunchedPids = matches.map((m) => m.pid);

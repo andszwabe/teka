@@ -16,8 +16,11 @@ Builds are produced by the release workflows — download the latest published *
 [Releases](https://github.com/andszwabe/teka/releases) page, or (if no release is published yet) the workflow artifacts on
 the [Actions](https://github.com/andszwabe/teka/actions) page:
 
-- **Linux:** AppImage (x64). Make it executable (`chmod +x TEKA-*.AppImage`) and run it.
-- **macOS:** `.dmg` for Apple Silicon (arm64).
+- **Linux:** `TEKA-x86_64.AppImage` (x64). Make it executable (`chmod +x TEKA-x86_64.AppImage`) and run it.
+  The AppImage can update itself in place from **Settings → Updates** (or from the update banner after the startup
+  check): check, download, then confirm the restart. TEKA never installs an update without confirmation.
+- **macOS:** `.dmg` for Apple Silicon (arm64). The macOS build is not notarised, so automatic installation is not
+  possible; **Settings → Updates** checks for a newer release and opens its Releases page so you can download it.
 
 The macOS build is not notarised; it is ad-hoc signed. On macOS Sequoia (15) and later:
 

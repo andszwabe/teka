@@ -35,9 +35,11 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
 }) => {
   const [state] = useUpdateState();
   const [dismissed, setDismissed] = useState(false);
+  const [startedDownload, setStartedDownload] = useState(false);
 
   if (!state || hidden || dismissed) return null;
-  const message = bannerMessage(state);
+  const failedDownload = startedDownload && state.phase === 'error';
+  const message = bannerMessage(state) ?? (failedDownload ? 'The update download failed.' : null);
   if (!message) return null;
 
   let action: { label: string; run: () => void; disabled?: boolean } | null = null;
@@ -46,10 +48,15 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
       label: 'Open Releases page',
       run: () => void getUpdateBridge()?.openReleasesPage?.().catch(() => undefined),
     };
+  } else if (failedDownload) {
+    action = { label: 'Open Settings', run: onOpenSettings };
   } else if (state.phase === 'available') {
     action = {
       label: 'Download',
-      run: () => void getUpdateBridge()?.downloadUpdate?.().catch(() => undefined),
+      run: () => {
+        setStartedDownload(true);
+        void getUpdateBridge()?.downloadUpdate?.().catch(() => undefined);
+      },
     };
   } else if (state.phase === 'ready') {
     action = { label: 'Restart to update', run: onOpenSettings, disabled: importActive };

@@ -105,6 +105,7 @@ jobs:
       - name: Create draft release if absent and upload Linux assets
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"

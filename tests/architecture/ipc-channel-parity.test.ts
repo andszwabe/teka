@@ -18,7 +18,10 @@ describe('IPC channel parity', () => {
       .join('\n');
 
     const invoked = channels(preload, /\.invoke\(\s*'([^']+)'/g);
-    const handled = new Set(channels(main, /(?:handleSafe|ipcMain\.handle)\(\s*'([^']+)'/g));
+    const handled = new Set([
+      ...channels(main, /(?:handleSafe|ipcMain\.handle)\(\s*'([^']+)'/g),
+      ...channels(main, /registerSafe\([^,]+,\s*'([^']+)'/g),
+    ]);
 
     expect(invoked.length).toBeGreaterThan(50);
     expect(invoked.filter((channel) => !handled.has(channel))).toEqual([]);

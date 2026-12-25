@@ -8,23 +8,25 @@ distributes the third-party components below, each under its own license. Versio
 
 | Component | Version | License | Source |
 | :--- | :--- | :--- | :--- |
-| Electron (includes Chromium, Node.js, FFmpeg) | 45.5.0 | MIT; bundled components under their own licenses (FFmpeg: LGPL-2.1-or-later) | https://github.com/electron/electron/tree/v45.5.0 |
+| Electron (includes Chromium, Node.js, FFmpeg) | 45.8.2 | MIT; bundled components under their own licenses (FFmpeg: LGPL-2.1-or-later) | https://github.com/electron/electron/tree/v45.8.2 |
 | ExifTool, by Phil Harvey (via `exiftool-vendored.pl`) | 13.64 | Artistic License or GPL (same terms as Perl) | https://github.com/exiftool/exiftool/tree/13.64 and https://exiftool.org/ |
-| `exiftool-vendored` | 39.4.0 | MIT | https://github.com/photostructure/exiftool-vendored.js/tree/39.4.0 |
+| `exiftool-vendored` | 39.6.0 | MIT | https://github.com/photostructure/exiftool-vendored.js/tree/39.6.0 |
 | `batch-cluster` | 19.6.0 | MIT | https://registry.npmjs.org/batch-cluster/-/batch-cluster-19.6.0.tgz |
 | `@photostructure/tz-lookup` | 11.8.0 | CC0-1.0 | https://registry.npmjs.org/@photostructure/tz-lookup/-/tz-lookup-11.8.0.tgz |
 | `luxon` | 3.7.2 | MIT | https://github.com/moment/luxon/tree/3.7.2 |
 | `he` | 1.2.0 | MIT | https://github.com/mathiasbynens/he/tree/v1.2.0 |
 | Relocatable Perl (macOS and Linux release builds) | Perl 5.44.0 (build 5.44.0.1) | Artistic License or GPL-1.0-or-later | https://github.com/skaji/relocatable-perl/releases/tag/5.44.0.1 and https://www.cpan.org/src/5.0/perl-5.44.0.tar.gz |
-| `sharp` and `@img/sharp-*` | 0.35.5 | Apache-2.0 | https://github.com/lovell/sharp/tree/v0.35.5 |
+| `sharp` and `@img/sharp-*` | 0.35.6 | Apache-2.0 | https://github.com/lovell/sharp/tree/v0.35.6 |
 | libvips and its dependencies (`@img/sharp-libvips-*`) | 1.3.4 | LGPL-3.0-or-later (package); libvips is LGPL-2.1-or-later | https://github.com/lovell/sharp-libvips/tree/v1.3.4 and https://github.com/libvips/libvips |
 | `@img/colour` | 1.1.0 | MIT | https://registry.npmjs.org/@img/colour/-/colour-1.1.0.tgz |
 | `detect-libc` | 2.1.2 | Apache-2.0 | https://github.com/lovell/detect-libc/tree/v2.1.2 |
 | `semver` | 7.8.6 | ISC | https://github.com/npm/node-semver/tree/v7.8.6 |
+| `electron-updater` | 6.8.11 | MIT | https://registry.npmjs.org/electron-updater/-/electron-updater-6.8.11.tgz |
+| `builder-util-runtime` | 9.7.0 | MIT | https://registry.npmjs.org/builder-util-runtime/-/builder-util-runtime-9.7.0.tgz |
 | OpenCV, WebAssembly build (`opencv-wasm`) | 4.3.0-10 | BSD-3-Clause | https://github.com/echamudi/opencv-wasm and https://github.com/opencv/opencv/tree/4.3.0 |
 | `better-sqlite3` (includes SQLite, public domain) | 13.2.0 | MIT | https://github.com/WiseLibs/better-sqlite3/tree/v13.2.0 |
 | React, React DOM, Scheduler | 19.3.1 / 0.28.0 | MIT | https://github.com/facebook/react/tree/v19.3.1 |
-| `@tanstack/react-virtual`, `@tanstack/virtual-core` | 3.14.28 / 3.19.13 | MIT | https://github.com/TanStack/virtual |
+| `@tanstack/react-virtual`, `@tanstack/virtual-core` | 3.15.4 / 3.22.2 | MIT | https://github.com/TanStack/virtual |
 | Tailwind CSS (generated styles) | 4.3.5 | MIT | https://github.com/tailwindlabs/tailwindcss/tree/v4.3.5 |
 | Inter font (via `@fontsource/inter`) | 5.3.0 | SIL OFL 1.1 | https://github.com/rsms/inter |
 | Newsreader font (via `@fontsource/newsreader`) | 5.3.0 | SIL OFL 1.1 | https://github.com/productiontype/Newsreader |

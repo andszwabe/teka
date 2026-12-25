@@ -114,6 +114,8 @@ export interface UpdateServiceDeps {
   arch: string;
   isPackaged: boolean;
   appImage?: string;
+  appDir?: string;
+  execPath?: string;
   currentVersion: string;
   updaterFactory: () => Promise<AppImageAdapter>;
   fetch: ReleaseFetch;
@@ -132,9 +134,19 @@ export function resolveUpdateMode(options: {
   platform: NodeJS.Platform;
   isPackaged: boolean;
   appImage?: string;
+  appDir?: string;
+  execPath?: string;
 }): UpdateMode {
   if (!options.isPackaged) return 'unsupported';
-  if (options.platform === 'linux' && options.appImage) return 'in-place';
+  if (
+    options.platform === 'linux' &&
+    options.appImage &&
+    options.appDir &&
+    options.execPath &&
+    options.execPath.startsWith(options.appDir + '/')
+  ) {
+    return 'in-place';
+  }
   if (options.platform === 'darwin') return 'download-page';
   return 'unsupported';
 }

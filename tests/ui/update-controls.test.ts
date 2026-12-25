@@ -86,9 +86,11 @@ describe('UpdateControls', () => {
     const { bridge, view } = await render(
       updateState({ mode: 'download-page', phase: 'available', version: '0.2.0' }),
     );
-    expect(view.query('update-check')).toBeNull();
     expect(view.query('update-download')).toBeNull();
-    await view.click(view.container.querySelector('button')!);
+    expect(view.query('update-check')).not.toBeNull();
+    await view.click('update-check');
+    expect(bridge.api.checkForUpdates).toHaveBeenCalledTimes(1);
+    await view.click('update-open-releases');
     expect(bridge.api.openReleasesPage).toHaveBeenCalledTimes(1);
   });
 

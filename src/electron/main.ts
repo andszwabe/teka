@@ -107,6 +107,8 @@ function createUpdateService(): UpdateService {
     arch: process.arch,
     isPackaged: app.isPackaged,
     appImage: process.env.APPIMAGE,
+    appDir: process.env.APPDIR,
+    execPath: process.execPath,
     currentVersion: app.getVersion(),
     updaterFactory: createAppImageUpdater,
     fetch: (url, init) => fetch(url, init),
