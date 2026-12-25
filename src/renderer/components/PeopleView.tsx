@@ -1,0 +1,332 @@
+import React, { useMemo, useState } from 'react';
+import type {
+  ArtworkSummary,
+  EventSummary,
+  PersonRole,
+  PersonSummary,
+} from '../../shared/types';
+
+interface PeopleViewProps {
+  people: PersonSummary[];
+  artworks: ArtworkSummary[];
+  events: EventSummary[];
+  selectedPersonKey: string | null;
+  selectedRole: PersonRole | null;
+  onSelectPerson: (personKey: string | null) => void;
+  onSelectRole: (role: PersonRole | null) => void;
+  onOpenArtwork: (invNo: string) => void;
+  onOpenEvent: (eventId: string) => void;
+  headingTitle: string;
+  headingSubtitle: string;
+}
+
+const ROLE_OPTIONS: Array<{ id: PersonRole | null; label: string }> = [
+  { id: null, label: 'All' },
+  { id: 'artist', label: 'Artists' },
+  { id: 'curator', label: 'Curators' },
+  { id: 'text_author', label: 'Text authors' },
+];
+
+export function formatPersonRoleLabel(role: PersonRole): string {
+  switch (role) {
+    case 'artist':
+      return 'Artist';
+    case 'curator':
+      return 'Curator';
+    case 'text_author':
+      return 'Text author';
+  }
+}
+
+export const PeopleView: React.FC<PeopleViewProps> = ({
+  people,
+  artworks,
+  events,
+  selectedPersonKey,
+  selectedRole,
+  onSelectPerson,
+  onSelectRole,
+  onOpenArtwork,
+  onOpenEvent,
+  headingTitle,
+  headingSubtitle,
+}) => {
+  const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
+
+  const artworkByInv = useMemo(
+    () => new Map(artworks.map((a) => [a.artworkInvNo, a])),
+    [artworks],
+  );
+  const eventById = useMemo(
+    () => new Map(events.map((e) => [e.eventId, e])),
+    [events],
+  );
+
+  const selectedPerson = useMemo(
+    () =>
+      selectedPersonKey
+        ? people.find((p) => p.personKey === selectedPersonKey) ?? null
+        : null,
+    [people, selectedPersonKey],
+  );
+
+  const displayedPeople = selectedPerson ? [selectedPerson] : people;
+
+  const toggleExpanded = (key: string) => {
+    setExpandedKeys((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  return (
+    <main data-testid="people-browse-view" className="flex-1 flex flex-col min-w-0 min-h-0">
+      <div
+        className="px-6 py-4 border-b flex flex-wrap items-center justify-between gap-4 shrink-0"
+        style={{
+          backgroundColor: 'var(--surface-app)',
+          borderColor: 'var(--border-hairline)',
+        }}
+      >
+        <div className="min-w-0 flex items-center gap-3">
+          {selectedPerson && (
+            <button
+              type="button"
+              data-testid="person-detail-back"
+              onClick={() => onSelectPerson(null)}
+              className="text-[11px] px-2 py-0.5 border cursor-pointer shrink-0"
+              style={{
+                borderColor: 'var(--border-hairline)',
+                color: 'var(--text-secondary)',
+                backgroundColor: 'var(--surface-panel)',
+              }}
+            >
+              ← All People
+            </button>
+          )}
+          <div className="min-w-0">
+            <h1 className="font-editorial text-[24px] font-normal leading-tight truncate m-0">
+              {selectedPerson ? selectedPerson.name : headingTitle}
+            </h1>
+            <p className="text-[12px] mt-0.5 mb-0 truncate" style={{ color: 'var(--text-secondary)' }}>
+              {selectedPerson
+                ? selectedPerson.roles.map(formatPersonRoleLabel).join(' · ')
+                : headingSubtitle}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {!selectedPerson && (
+            <div className="flex items-center gap-1" role="group" aria-label="Filter people by role">
+              {ROLE_OPTIONS.map((opt) => {
+                const active = selectedRole === opt.id;
+                return (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    data-testid={`people-role-${opt.id ?? 'all'}`}
+                    aria-pressed={active}
+                    onClick={() => onSelectRole(opt.id)}
+                    className="h-7 px-2.5 text-[11px] border cursor-pointer transition-colors"
+                    style={{
+                      backgroundColor: active ? 'var(--accent-bg)' : 'var(--surface-panel)',
+                      color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
+                      borderColor: active ? 'var(--accent-bg)' : 'var(--border-hairline)',
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <div className="text-[12px] tabular-nums ml-2" style={{ color: 'var(--text-muted)' }}>
+            {displayedPeople.length} {displayedPeople.length === 1 ? 'person' : 'people'}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-6 py-4">
+        {displayedPeople.length === 0 ? (
+          <div className="py-16 text-center text-[13px]" style={{ color: 'var(--text-muted)' }}>
+            No people match the current filters.
+          </div>
+        ) : (
+          <div
+            data-testid="people-list"
+            className="border"
+            style={{ borderColor: 'var(--border-hairline)', backgroundColor: 'var(--surface-panel)' }}
+          >
+            <div
+              className="grid grid-cols-[minmax(180px,2fr)_minmax(180px,1.6fr)_130px] gap-3 px-4 py-2 border-b text-[10px] uppercase tracking-[0.08em]"
+              style={{
+                backgroundColor: 'var(--surface-app)',
+                borderColor: 'var(--border-hairline)',
+                color: 'var(--text-muted)',
+              }}
+            >
+              <span>Name</span>
+              <span>Roles</span>
+              <span className="text-right">Archive</span>
+            </div>
+
+            {displayedPeople.map((person) => {
+              const isOpen = Boolean(selectedPerson) || Boolean(expandedKeys[person.personKey]);
+              const linkedWorks = person.artworkInvNos
+                .map((id) => artworkByInv.get(id))
+                .filter((w): w is ArtworkSummary => Boolean(w));
+              const linkedEvents = person.eventIds
+                .map((id) => eventById.get(id))
+                .filter((ev): ev is EventSummary => Boolean(ev));
+
+              return (
+                <div
+                  key={person.personKey}
+                  className="border-b last:border-b-0"
+                  style={{ borderColor: 'var(--border-hairline)' }}
+                >
+                  <button
+                    type="button"
+                    data-testid="person-row"
+                    data-person-key={person.personKey}
+                    aria-expanded={isOpen}
+                    onClick={() => {
+                      if (selectedPerson) {
+                        onSelectPerson(null);
+                      } else {
+                        toggleExpanded(person.personKey);
+                      }
+                    }}
+                    className="w-full text-left grid grid-cols-[minmax(180px,2fr)_minmax(180px,1.6fr)_130px] gap-3 px-4 py-3 items-center cursor-pointer transition-colors hover:bg-[var(--surface-subtle)]"
+                  >
+                    <div className="min-w-0 flex items-center gap-2">
+                      <span
+                        className="font-editorial text-[16px] truncate"
+                        style={{ color: 'var(--text-primary)' }}
+                      >
+                        {person.name}
+                      </span>
+                      {person.isSelf && (
+                        <span
+                          data-testid="person-self-label"
+                          className="text-[10px] shrink-0"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          Me
+                        </span>
+                      )}
+                    </div>
+
+                    <div data-testid="person-roles" className="flex items-center gap-1 flex-wrap">
+                      {/* N-17: these are passive labels inside a clickable row — they must not be
+                          styled like the filter buttons above (bordered, uppercase), or a new user
+                          tries to click them and nothing happens. */}
+                      {person.roles.map((role, i) => (
+                        <span
+                          key={role}
+                          data-testid="person-role-label"
+                          className="text-[11px]"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          {i > 0 ? ' · ' : ''}
+                          {formatPersonRoleLabel(role)}
+                        </span>
+                      ))}
+                    </div>
+
+                    <div className="text-[11px] tabular-nums text-right" style={{ color: 'var(--text-muted)' }}>
+                      {person.artworkCount}w · {person.eventCount}e
+                    </div>
+                  </button>
+
+                  {isOpen && (linkedEvents.length > 0 || linkedWorks.length > 0) && (
+                    <div
+                      data-testid="person-relations"
+                      className="px-4 py-3 border-t flex flex-col gap-3"
+                      style={{
+                        borderColor: 'var(--border-hairline)',
+                        backgroundColor: 'var(--surface-app)',
+                      }}
+                    >
+                      {linkedEvents.length > 0 && (
+                        <div className="flex flex-col gap-1.5">
+                          <div
+                            className="text-[10px] uppercase tracking-[0.08em]"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            Events ({linkedEvents.length})
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {linkedEvents.map((ev) => (
+                              <button
+                                key={ev.eventId}
+                                type="button"
+                                data-testid="person-event-link"
+                                onClick={() => onOpenEvent(ev.eventId)}
+                                className="px-2.5 py-1 border text-left text-[12px] cursor-pointer transition-colors hover:bg-[var(--surface-subtle)]"
+                                style={{
+                                  borderColor: 'var(--border-hairline)',
+                                  backgroundColor: 'var(--surface-panel)',
+                                  color: 'var(--text-primary)',
+                                }}
+                              >
+                                <span className="font-editorial">{ev.title}</span>
+                                {(ev.year || ev.venue) && (
+                                  <span
+                                    className="ml-1.5 text-[11px] tabular-nums"
+                                    style={{ color: 'var(--text-muted)' }}
+                                  >
+                                    {[ev.year, ev.venue].filter(Boolean).join(' · ')}
+                                  </span>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {linkedWorks.length > 0 && (
+                        <div className="flex flex-col gap-1.5">
+                          <div
+                            className="text-[10px] uppercase tracking-[0.08em]"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            Artworks ({linkedWorks.length})
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {linkedWorks.map((w) => (
+                              <button
+                                key={w.artworkInvNo}
+                                type="button"
+                                data-testid="person-artwork-link"
+                                onClick={() => onOpenArtwork(w.artworkInvNo)}
+                                className="px-2.5 py-1 border text-left text-[12px] cursor-pointer transition-colors hover:bg-[var(--surface-subtle)]"
+                                style={{
+                                  borderColor: 'var(--border-hairline)',
+                                  backgroundColor: 'var(--surface-panel)',
+                                  color: 'var(--text-primary)',
+                                }}
+                              >
+                                <span className="font-editorial">{w.title}</span>
+                                {w.year && (
+                                  <span
+                                    className="ml-1.5 text-[11px] tabular-nums"
+                                    style={{ color: 'var(--text-muted)' }}
+                                  >
+                                    {w.year}
+                                  </span>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </main>
+  );
+};

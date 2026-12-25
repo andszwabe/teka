@@ -1,0 +1,130 @@
+import path from 'node:path';
+import { app, BrowserWindow } from 'electron';
+import { ArchiveService } from '../core/archive-service';
+import { setAppVersion } from '../core/app-version';
+import { registerIpcHandlers } from './ipc-handlers';
+import { registerThumbProtocolHandler, registerThumbSchemePrivilege } from './protocol';
+
+registerThumbSchemePrivilege();
+
+// Chromium's GPU path is what fills the terminal with red on machines that cannot bring up acceleration — the Sandy
+// Bridge iGPU in some laptops and Wayland sessions where ozone/Wayland and Vulkan disagree. The UI is a 2D image browser and
+// renders correctly through the software fallback, so drop the two pieces that only produce noise:
+//   * Vulkan: GPU init fails on that hardware and Chromium retries it on every launch;
+//   * the shader disk cache: its "Persistent cache error: 1" line follows the same failure, and the cache buys nothing
+//     for a window that draws no shaders of its own.
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
+  const disabledFeatures = app.commandLine.getSwitchValue('disable-features');
+  const extraDisabled = ['Vulkan', 'VaapiVideoDecodeLinuxGL', 'AcceleratedVideoDecodeLinuxGL'];
+  app.commandLine.appendSwitch(
+    'disable-features',
+    disabledFeatures ? `${disabledFeatures},${extraDisabled.join(',')}` : extraDisabled.join(','),
+  );
+
+  // Wayland sessions should be driven natively rather than through Xwayland: Xwayland adds a translation layer that
+  // floods stderr with GTK criticals and costs a compositing step on every frame.
+  if (process.env.WAYLAND_DISPLAY && !app.commandLine.hasSwitch('ozone-platform')) {
+    app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+  }
+
+  // TEKA displays still images only; disabling Chromium's accelerated video decode/encode stops the GPU process from
+  // calling libva vaInitialize() and probing unsupported VA-API drivers (e.g. iHD_drv_video.so on Sandy Bridge).
+  app.commandLine.appendSwitch('disable-accelerated-video-decode');
+  app.commandLine.appendSwitch('disable-accelerated-video-encode');
+
+  // Best-effort libva quiet flag for any post-JS child process; note that Electron forks the Linux zygote before JS
+  // executes, so the GPU process does not inherit process.env mutations made here (the switches above handle it).
+  process.env.LIBVA_MESSAGING_LEVEL ??= '0';
+  // X11 asks the server for vsync parameters the compositor does not expose; each failed probe is an ERROR line.
+  app.commandLine.appendSwitch('disable-gpu-vsync');
+
+  // Packaged builds log only fatal messages. Chromium routes every GLib critical (g_object_ref/unref on a finalized
+  // GTK object, X11 vsync probing) through its own logger at ERROR level; none of those lines are actionable for a
+  // user launching the app, and they bury the ones that are. Development runs keep the full log.
+  if (app.isPackaged && !app.commandLine.hasSwitch('log-level')) {
+    app.commandLine.appendSwitch('log-level', '3');
+  }
+}
+
+setAppVersion(app.getVersion());
+const archiveService = new ArchiveService();
+let mainWindow: BrowserWindow | null = null;
+
+// D-105: one process per archive, ever. Two TEKA instances would write the same archive — and race the same Google
+// Drive sync client over it — with no cross-process lock to protect either. A second launch hands its arguments to the
+// running instance and quits.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+}
+
+function createWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 1440,
+    height: 920,
+    minWidth: 1024,
+    minHeight: 680,
+    title: 'TEKA',
+    backgroundColor: '#F7F7F7',
+    webPreferences: {
+      preload: path.join(app.getAppPath(), 'out/preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  if (process.env.ELECTRON_RENDERER_URL) {
+    void win.loadURL(process.env.ELECTRON_RENDERER_URL);
+  } else {
+    // Resolved from the app root, not from __dirname: the main bundle is code-split into out/main/chunks/, so
+    // __dirname no longer sits where it did when everything was one file.
+    void win.loadFile(path.join(app.getAppPath(), 'out/renderer/index.html'));
+  }
+
+  win.on('closed', () => {
+    mainWindow = null;
+  });
+
+  return win;
+}
+
+app.whenReady().then(() => {
+  registerThumbProtocolHandler(archiveService);
+  registerIpcHandlers(archiveService, () => mainWindow);
+  archiveService.setExternalChangeListener(() => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('teka:archiveExternalChange');
+    }
+  });
+  mainWindow = createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      mainWindow = createWindow();
+    }
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});
+
+let isQuitting = false;
+app.on('before-quit', (event) => {
+  if (isQuitting) return;
+  isQuitting = true;
+  event.preventDefault();
+  void archiveService.close().finally(() => {
+    app.quit();
+  });
+});

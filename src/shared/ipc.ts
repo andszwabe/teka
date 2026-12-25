@@ -1,0 +1,371 @@
+import type {
+  AddVaultInput,
+  AppSettings,
+  ArchiveFieldSuggestions,
+  ArchiveSummary,
+  ArtistProfile,
+  ArtworkDetail,
+  ArtworkFilter,
+  ArtworkObjectEntry,
+  ArtworkSummary,
+  BatchMetadataPatch,
+  CitySuggestion,
+  ColorInspectionResult,
+  CountryDerivationResult,
+  DatabaseDiagnostics,
+  DisagreementFilter,
+  DualLayerMetadata,
+  EventDetail,
+  EventFilter,
+  EventSummary,
+  ExportCsvResult,
+  ExportPackPreview,
+  ExportPackResult,
+  ExportShareFolderResult,
+  ExportShareZipResult,
+  ExternalConflictFileBaseline,
+  FieldSuggestion,
+  FilterQuery,
+  FolderNode,
+  GenerateJpegResult,
+  IngestCard,
+  IngestDefaults,
+  IngestExecutionResult,
+  IngestPlanHandle,
+  IngestRequest,
+  IngestSourceSummary,
+  PendingTransactionInfo,
+  PersonFilter,
+  PersonSummary,
+  PropagationPreview,
+  PropagationResult,
+  RecordDisagreement,
+  SourceProfileChoice,
+  ImageStack,
+  SuggestField,
+  TextSnippetResult,
+  UserProfile,
+  UserRole,
+  VaultMutationResult,
+  VaultRemoveResult,
+  VaultState,
+  VaultSwitchResult,
+  VenueFilter,
+  VenueSummary,
+} from './types';
+import type { TaskProgress } from './progress';
+import type {
+  MetadataHistoryResult,
+  MetadataHistoryStatus,
+  MetadataRetirementReason,
+  MetadataSaveCommandInput,
+  NavigationLocation,
+  NavigationStatus,
+} from './history';
+import type {
+  ImportCommitResult,
+  ImportCopyProgress,
+  ImportCopySummary,
+  ImportCreateInput,
+  ImportOpenFolderResult,
+  ImportPlanHandle,
+  ImportProbeSummary,
+  ImportReply,
+  ImportSessionSnapshot,
+  ImportSessionView,
+  ImportStageName,
+  PastImport,
+  RawsDecisionName,
+  ResumableStageFilter,
+  ResumableSummary,
+} from './import-session';
+import type { FirstRunArchiveDefaults, VaultIdentityStatus } from './profile';
+import type { VaultLanguages } from './title-languages';
+
+export interface CompleteFirstRunIdentityInput extends FirstRunArchiveDefaults {
+  displayName?: string;
+  role: UserRole;
+  /** D-143: chosen at first run; omitted keeps the vault's existing/default language. */
+  mainLanguage?: string;
+  secondLanguage?: string | null;
+}
+
+export type CompleteFirstRunIdentityResult =
+  | { readonly ok: true; readonly status: VaultIdentityStatus }
+  | { readonly ok: false; readonly error: string };
+
+export interface NavigationCommitOptions {
+  coalesceKey?: string;
+}
+
+export interface OpenArchiveIpcOptions {
+  historyMode?: 'resume' | 'reset';
+}
+
+export interface ProbeImportSourceOptions {
+  onProgress?: (progress: TaskProgress) => void;
+}
+
+export interface TekaApi {
+  pickArchiveFolder(): Promise<string | null>;
+  pickIncomingFolder(): Promise<string | null>;
+  pickIncomingZip(): Promise<string | null>;
+  /** One dialog for the import source: a folder or a `.zip`; the app detects which. */
+  pickImportSource(): Promise<string | null>;
+  /**
+   * Resolves a dropped `File` object to its filesystem path via Electron's `webUtils.getPathForFile`.
+   * Synchronous and renderer-local; returns `''` when Electron cannot resolve a path instead of throwing.
+   */
+  getPathForFile(file: File): string;
+  /** Screen 2's first durable act: create `imports/<name>/` with `import.json` + `session.json`. */
+  createImportSession(input: ImportCreateInput): Promise<ImportReply<ImportSessionSnapshot>>;
+  /** Re-read the record plus its typed context, so a resumed screen renders from disk, not state. */
+  getImportSessionView(
+    importsRoot: string,
+    id: string,
+  ): Promise<ImportReply<ImportSessionView>>;
+  /**
+   * The resume banner: unfinished sessions, newest first. Browse passes `'awaiting-edits'` so only
+   * the stop state reaches its top bar; Import omits it and receives every unfinished session.
+   */
+  listResumableImports(
+    importsRoot: string,
+    stageFilter?: ResumableStageFilter,
+  ): Promise<ImportReply<ResumableSummary[]>>;
+  /** Imports that wrote at least one report, latest first. Read-only (Settings → Diagnostics). */
+  listPastImports(importsRoot: string): Promise<ImportReply<PastImport[]>>;
+  /** The source screen's one read. Nothing is copied. */
+  probeImportSource(
+    path: string,
+    options?: ProbeImportSourceOptions,
+  ): Promise<ImportReply<ImportProbeSummary>>;
+  setImportSource(
+    importsRoot: string,
+    id: string,
+    sourcePath: string,
+    kind: 'folder' | 'zip',
+  ): Promise<ImportReply<ImportSessionSnapshot>>;
+  setImportStage(
+    importsRoot: string,
+    id: string,
+    to: ImportStageName,
+  ): Promise<ImportReply<ImportSessionSnapshot>>;
+  /** The raws screen's one decision; the stage machine decides which exits it opens (spec §4). */
+  setImportRawsDecision(
+    importsRoot: string,
+    id: string,
+    decision: RawsDecisionName,
+  ): Promise<ImportReply<ImportSessionSnapshot>>;
+  /** The only writer before the archive. `onProgress` streams copy/verify counts. */
+  confirmImportCopy(
+    importsRoot: string,
+    id: string,
+    onProgress?: (p: ImportCopyProgress) => void,
+    onTaskProgress?: (p: TaskProgress) => void,
+  ): Promise<ImportReply<ImportCopySummary>>;
+  /** Opens the session's `raw/` folder in the system file manager (spec §4 branch A). */
+  openImportRawFolder(importsRoot: string, id: string): Promise<ImportReply<ImportOpenFolderResult>>;
+  /** The session's derived cards, with its recorded overrides already applied (spec §10.1). */
+  getImportCards(importsRoot: string, id: string): Promise<ImportReply<IngestCard[]>>;
+  /** Persist one classify decision against the session record. */
+  decideImportShot(
+    importsRoot: string,
+    id: string,
+    cardId: string,
+    classification: 'artwork' | 'view' | 'reject',
+  ): Promise<ImportReply<ImportSessionSnapshot>>;
+  /** Merge one card's describe draft into the session record. */
+  describeImportShot(
+    importsRoot: string,
+    id: string,
+    cardId: string,
+    patch: Record<string, string | string[]>,
+  ): Promise<ImportReply<ImportSessionSnapshot>>;
+  /** Swap the archived master of one card, recorded on the session record. */
+  pickImportMaster(
+    importsRoot: string,
+    id: string,
+    cardId: string,
+    fsPath: string,
+  ): Promise<ImportReply<ImportSessionSnapshot>>;
+  /** Record one card split against the session record; the new card id is minted by the caller and stays stable across resumes. */
+  splitImportShot(
+    importsRoot: string,
+    id: string,
+    baseCardId: string,
+    cardId: string,
+    fsPaths: string[],
+  ): Promise<ImportReply<ImportSessionSnapshot>>;
+  /** Build the plan and its review summary; the plan itself stays in main. */
+  getImportPlan(
+    importsRoot: string,
+    id: string,
+    onTaskProgress?: (p: TaskProgress) => void,
+  ): Promise<ImportReply<ImportPlanHandle>>;
+  /** Commit the reviewed plan into the archive. An unknown planId re-plans; committed is a no-op. */
+  commitImportSession(
+    importsRoot: string,
+    id: string,
+    planId?: string,
+    onTaskProgress?: (p: TaskProgress) => void,
+  ): Promise<ImportReply<ImportCommitResult>>;
+  /** D-134: delete TEKA's own copies under `edited/`, only after a successful commit. */
+  cleanupImportEdited(
+    importsRoot: string,
+    id: string,
+  ): Promise<ImportReply<{ deletedCount: number }>>;
+  /** The studio screen's prefill, before a session exists. */
+  nextStudioImportName(vault: string): Promise<string>;
+  prepareIncomingSource(sourcePath: string, kind?: 'folder' | 'zip'): Promise<IngestSourceSummary>;
+  pickExportDestination(
+    mode: 'csv' | 'zip' | 'folder',
+    defaultFileName?: string,
+  ): Promise<string | null>;
+  openArchive(folderPath: string, options?: OpenArchiveIpcOptions): Promise<ArchiveSummary>;
+  rescanArchive(): Promise<ArchiveSummary | null>;
+  navigationCommit(
+    location: NavigationLocation,
+    options?: NavigationCommitOptions,
+  ): Promise<NavigationStatus>;
+  navigationBack(): Promise<NavigationStatus>;
+  navigationForward(): Promise<NavigationStatus>;
+  navigationStatus(): Promise<NavigationStatus>;
+  navigationFlush(): Promise<NavigationStatus>;
+  getSummary(): Promise<ArchiveSummary | null>;
+  getFolderTree(): Promise<FolderNode[]>;
+  listStacks(filter: FilterQuery): Promise<ImageStack[]>;
+  listArtworks(filter?: ArtworkFilter): Promise<ArtworkSummary[]>;
+  listEvents(filter?: EventFilter): Promise<EventSummary[]>;
+  listVenues(filter?: VenueFilter): Promise<VenueSummary[]>;
+  listPeople(filter?: PersonFilter): Promise<PersonSummary[]>;
+  listEventDetail(eventId: string): Promise<EventDetail | null>;
+  listArtworkDetail(artworkInvNo: string): Promise<ArtworkDetail | null>;
+  listDisagreements(filter?: DisagreementFilter): Promise<RecordDisagreement[]>;
+  unlinkArtworkFromEvent(artworkInvNo: string, eventId: string): Promise<boolean>;
+  readTextSnippet(fileId: string): Promise<TextSnippetResult | null>;
+  getDiagnostics(): Promise<DatabaseDiagnostics | null>;
+  getPreferencesPath(): Promise<string>;
+  getLastArchivePath(): Promise<string | null>;
+  saveStackMetadata(shotKey: string, metadata: DualLayerMetadata): Promise<ImageStack | null>;
+  batchSaveStackMetadata(
+    shotKeys: string[],
+    patch: BatchMetadataPatch,
+  ): Promise<MetadataHistoryResult<{ txId: string; updatedFiles: number; updatedStacks: number }>>;
+  reorderStacks(orderedShotKeys: string[]): Promise<void>;
+  /** D-147: which file presents this shot's card; `null` restores the automatic pick. */
+  setShotCover(shotKey: string, fileId: string | null): Promise<ImageStack | null>;
+  getMetadataHistoryStatus(): Promise<MetadataHistoryStatus>;
+  saveMetadataCommand(
+    input: MetadataSaveCommandInput,
+  ): Promise<MetadataHistoryResult<{ txId: string; updatedFiles: number }>>;
+  undoMetadataSave(options?: {
+    confirmLarge?: boolean;
+  }): Promise<MetadataHistoryResult<{ txId: string; fileOpsReversed: number }>>;
+  redoMetadataSave(): Promise<MetadataHistoryResult<{ txId: string; fileOpsReversed: number }>>;
+  retireMetadataHistoryCommand(
+    targetTxId: string,
+    reason: MetadataRetirementReason,
+  ): Promise<MetadataHistoryResult<{ retirementId: string; targetTxId: string }>>;
+  formatTombstoneCaption(metadata: DualLayerMetadata): Promise<string>;
+  getUserProfile(): Promise<UserProfile>;
+  saveUserProfile(profile: UserProfile): Promise<UserProfile>;
+  getVaultLanguages(): Promise<VaultLanguages>;
+  saveVaultLanguages(
+    languages: VaultLanguages,
+    expectedVaultId?: string | null,
+  ): Promise<VaultLanguages>;
+  completeFirstRunIdentity(
+    input: CompleteFirstRunIdentityInput,
+  ): Promise<CompleteFirstRunIdentityResult>;
+  getVaultState(): Promise<VaultState>;
+  addVault(input: AddVaultInput): Promise<VaultMutationResult>;
+  switchVault(vaultId: string): Promise<VaultSwitchResult>;
+  updateVault(
+    vaultId: string,
+    patch: { label?: string; artistName?: string | null },
+  ): Promise<VaultState>;
+  removeVault(vaultId: string): Promise<VaultRemoveResult>;
+  getArtistProfile(): Promise<ArtistProfile>;
+  saveArtistProfile(
+    profile: ArtistProfile,
+    expectedVaultId?: string | null,
+  ): Promise<ArtistProfile>;
+  getIngestDefaults(): Promise<IngestDefaults>;
+  saveIngestDefaults(patch: Partial<IngestDefaults>): Promise<IngestDefaults>;
+  searchCities(query: string, limit?: number): Promise<CitySuggestion[]>;
+  deriveCountryForCity(cityName: string): Promise<CountryDerivationResult>;
+  searchPeople(query: string, limit?: number): Promise<string[]>;
+  getArchiveFieldSuggestions(): Promise<ArchiveFieldSuggestions>;
+  suggestField(field: SuggestField, query: string, limit?: number): Promise<FieldSuggestion[]>;
+  recordSessionSuggestion(field: SuggestField, value: string): Promise<void>;
+  getAppSettings(): Promise<AppSettings>;
+  saveAppSettings(settings: AppSettings): Promise<AppSettings>;
+  /**
+   * D-145: apply the Interface scale to the app's own text and controls. Synchronous and
+   * renderer-local (the preload owns `webFrame`); it never touches the archive or grid density.
+   */
+  setInterfaceScale(factor: number): void;
+  scanIncomingFolder(inputFolder: string): Promise<IngestCard[]>;
+  planIngest(request: IngestRequest): Promise<IngestPlanHandle>;
+  executeIngest(planId: string): Promise<IngestExecutionResult>;
+  checkStackRenameWarnings(shotKey: string): Promise<string[]>;
+  renameShotImages(shotKey: string, newBaseName: string): Promise<void>;
+  /**
+   * Renames an artwork folder and everything named after it, and rewrites the titles that carry it
+   * (D-101, D-102). P-1 / R-01: the subject is typed — an inventory number plus the folder that owns it —
+   * so the action can never fire on a folder that is not the artwork's own.
+   */
+  renameArtwork(
+    subject: { artworkInvNo?: string; folderPath: string },
+    newTitle: string,
+  ): Promise<{ txId: string; metadataTxId: string; folderMoved: boolean }>;
+  previewArtworkPropagation(artworkInvNo: string): Promise<PropagationPreview>;
+  propagateArtworkEdit(
+    artworkInvNo: string,
+    updatedArtwork: ArtworkObjectEntry,
+  ): Promise<PropagationResult>;
+  listPendingRecoveryTransactions(): Promise<PendingTransactionInfo[]>;
+  recoverTransaction(txId: string, action: 'resume' | 'rollback'): Promise<void>;
+  getExportDestinations(): Promise<Record<string, string>>;
+  saveExportDestination(exportType: string, folderPath: string): Promise<Record<string, string>>;
+  exportCsv(
+    shotKeys: string[] | null,
+    outputPath: string,
+    rememberDestination?: boolean,
+  ): Promise<ExportCsvResult>;
+  exportShareFolder(
+    shotKeys: string[] | null,
+    outputDir: string,
+    includeTexts: boolean,
+    rememberDestination?: boolean,
+  ): Promise<ExportShareFolderResult>;
+  exportShareZip(
+    shotKeys: string[] | null,
+    outputPath: string,
+    includeTexts: boolean,
+    rememberDestination?: boolean,
+  ): Promise<ExportShareZipResult>;
+  previewExportPacks(shotKeys: string[] | null): Promise<ExportPackPreview[]>;
+  exportPack(
+    packSlug: string,
+    shotKeys: string[] | null,
+    destinationPath: string,
+    rememberDestination?: boolean,
+  ): Promise<ExportPackResult>;
+  inspectStackColorProfile(shotKey: string): Promise<ColorInspectionResult | null>;
+  generateMissingJpeg(
+    shotKey: string,
+    assignSourceProfile?: SourceProfileChoice,
+  ): Promise<GenerateJpegResult>;
+  checkStackExternalConflict(
+    shotKey: string,
+    expectedFiles?: readonly ExternalConflictFileBaseline[],
+  ): Promise<{ hasConflict: boolean; files: string[] }>;
+  onArchiveExternalChange(listener: () => void): () => void;
+}
+
+declare global {
+  interface Window {
+    teka: TekaApi;
+  }
+}

@@ -1,0 +1,928 @@
+import React, { useRef, useEffect } from 'react';
+import { ASSET_ROLE_ORDER, formatAssetRoleLabel } from '../../shared/asset-roles';
+import type {
+  AppStage,
+  ArchiveSummary,
+  ArtworkFilter,
+  AssetRole,
+  EventComposition,
+  EventFilter,
+  EventKind,
+  PersonFilter,
+  PersonRole,
+  VenueFilter,
+  ViewMode,
+} from '../../shared/types';
+import { formatArtworkTypeLabel } from '../../shared/vocabularies';
+
+const STAGES: Array<{ id: AppStage; label: string; shortcut: string }> = [
+  { id: 'browse', label: 'Browse', shortcut: '1' },
+  { id: 'describe', label: 'Describe', shortcut: '2' },
+];
+
+export interface TopBarProps {
+  stage: AppStage;
+  onStageChange: (stage: AppStage) => void;
+  viewMode: ViewMode;
+  displayName?: string;
+  summary: ArchiveSummary | null;
+  search: string;
+  onSearchChange: (val: string) => void;
+  canBack?: boolean;
+  canForward?: boolean;
+  onNavigateBack?: () => void;
+  onNavigateForward?: () => void;
+  onSearchBlur?: () => void;
+  onClearSearch?: () => void;
+  onArtworkFilterBlur?: () => void;
+  // Artworks filters
+  artworkFilter: ArtworkFilter;
+  onArtworkFilterChange: (patch: Partial<ArtworkFilter>, coalesceKey?: string) => void;
+  // Events filters
+  eventFilter: EventFilter;
+  onEventFilterChange: (patch: Partial<EventFilter>) => void;
+  // Venues filters
+  venueFilter?: VenueFilter;
+  onVenueFilterChange?: (patch: Partial<VenueFilter>) => void;
+  // People filters
+  personFilter?: PersonFilter;
+  onPersonFilterChange?: (patch: Partial<PersonFilter>) => void;
+  // Folders filters
+  year: string | null;
+  onYearChange: (val: string | null) => void;
+  assetRole: AssetRole | 'all';
+  onAssetRoleChange: (val: AssetRole | 'all') => void;
+  missingJpegOnly: boolean;
+  onToggleMissingJpeg: () => void;
+  cloudOnly: boolean;
+  onToggleCloudOnly: () => void;
+  onRescan: () => void;
+  onOpenExport?: () => void;
+  theme: 'light' | 'dark';
+  onToggleTheme: () => void;
+  loading: boolean;
+  onOpenSettings?: () => void;
+  shortcutsDisabled?: boolean;
+}
+
+function parseDimFilter(val: string): number | null {
+  const trimmed = val.trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
+export function hasActiveArtworkFilters(artworkFilter: ArtworkFilter): boolean {
+  return Boolean(
+    artworkFilter.medium ||
+      artworkFilter.year ||
+      artworkFilter.artworkType ||
+      artworkFilter.minHeightCm != null ||
+      artworkFilter.maxHeightCm != null ||
+      artworkFilter.minWidthCm != null ||
+      artworkFilter.maxWidthCm != null ||
+      artworkFilter.jointEffortOnly,
+  );
+}
+
+export function buildClearArtworksFilterPatch(): Partial<ArtworkFilter> {
+  return {
+    medium: null,
+    year: null,
+    artworkType: null,
+    minHeightCm: null,
+    maxHeightCm: null,
+    minWidthCm: null,
+    maxWidthCm: null,
+    jointEffortOnly: undefined,
+  };
+}
+
+export const OPEN_DIALOG_SELECTOR = '[role="dialog"], [aria-modal="true"]';
+
+export function hasOpenDialog(doc?: Pick<Document, 'querySelector'> | null): boolean {
+  const targetDoc = doc === undefined ? (typeof document !== 'undefined' ? document : null) : doc;
+  return Boolean(targetDoc?.querySelector(OPEN_DIALOG_SELECTOR));
+}
+
+export interface SearchShortcutInput {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  shortcutsDisabled: boolean;
+  dialogOpen: boolean;
+}
+
+export function shouldTriggerSearchShortcut(input: SearchShortcutInput): boolean {
+  if (!(input.metaKey || input.ctrlKey) || input.altKey || input.shiftKey) {
+    return false;
+  }
+  if (input.key.toLowerCase() !== 'k') {
+    return false;
+  }
+  if (input.shortcutsDisabled || input.dialogOpen) {
+    return false;
+  }
+  return true;
+}
+
+export interface SearchShortcutKeyboardEventLike {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  preventDefault: () => void;
+}
+
+export interface SearchShortcutWindowLike {
+  addEventListener: (
+    type: 'keydown',
+    listener: (e: SearchShortcutKeyboardEventLike) => void,
+  ) => void;
+  removeEventListener: (
+    type: 'keydown',
+    listener: (e: SearchShortcutKeyboardEventLike) => void,
+  ) => void;
+}
+
+export interface SearchShortcutListenerOptions {
+  getStage: () => AppStage;
+  onStageChange: (stage: AppStage) => void;
+  focusSearch: () => void;
+  getShortcutsDisabled: () => boolean;
+  doc?: Pick<Document, 'querySelector'> | null;
+  scheduleFocus?: (fn: () => void) => void;
+}
+
+export function attachSearchShortcutListener(
+  win: SearchShortcutWindowLike | null | undefined,
+  options: SearchShortcutListenerOptions,
+): () => void {
+  if (!win) {
+    return () => {};
+  }
+  const schedule =
+    options.scheduleFocus ??
+    ((fn: () => void) => {
+      setTimeout(fn, 0);
+    });
+  const handleKey = (e: SearchShortcutKeyboardEventLike) => {
+    const allowed = shouldTriggerSearchShortcut({
+      key: e.key,
+      metaKey: e.metaKey,
+      ctrlKey: e.ctrlKey,
+      altKey: e.altKey,
+      shiftKey: e.shiftKey,
+      shortcutsDisabled: options.getShortcutsDisabled(),
+      dialogOpen: hasOpenDialog(options.doc),
+    });
+    if (!allowed) {
+      return;
+    }
+    e.preventDefault();
+    if (options.getStage() !== 'browse') {
+      options.onStageChange('browse');
+    }
+    schedule(() => {
+      if (options.getShortcutsDisabled() || hasOpenDialog(options.doc)) {
+        return;
+      }
+      options.focusSearch();
+    });
+  };
+  win.addEventListener('keydown', handleKey);
+  return () => win.removeEventListener('keydown', handleKey);
+}
+
+export const TopBar: React.FC<TopBarProps> = ({
+  stage,
+  onStageChange,
+  viewMode,
+  displayName,
+  summary,
+  search,
+  onSearchChange,
+  canBack = false,
+  canForward = false,
+  onNavigateBack,
+  onNavigateForward,
+  onSearchBlur,
+  onClearSearch,
+  onArtworkFilterBlur,
+  artworkFilter,
+  onArtworkFilterChange,
+  eventFilter,
+  onEventFilterChange,
+  venueFilter = {},
+  onVenueFilterChange,
+  personFilter = {},
+  onPersonFilterChange,
+  year,
+  onYearChange,
+  assetRole,
+  onAssetRoleChange,
+  missingJpegOnly,
+  onToggleMissingJpeg,
+  cloudOnly,
+  onToggleCloudOnly,
+  onRescan,
+  onOpenExport,
+  theme,
+  onToggleTheme,
+  loading,
+  onOpenSettings,
+  shortcutsDisabled = false,
+}) => {
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const stageRef = useRef(stage);
+  stageRef.current = stage;
+  const onStageChangeRef = useRef(onStageChange);
+  onStageChangeRef.current = onStageChange;
+  const shortcutsDisabledRef = useRef(shortcutsDisabled);
+  shortcutsDisabledRef.current = shortcutsDisabled;
+
+  useEffect(() => {
+    return attachSearchShortcutListener(window, {
+      getStage: () => stageRef.current,
+      onStageChange: (nextStage) => onStageChangeRef.current(nextStage),
+      focusSearch: () => {
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      },
+      getShortcutsDisabled: () => shortcutsDisabledRef.current,
+    });
+  }, []);
+
+  const selectStyle: React.CSSProperties = {
+    backgroundColor: 'var(--surface-panel)',
+    borderColor: 'var(--border-hairline)',
+    color: 'var(--text-primary)',
+  };
+
+  const numInputClass =
+    'h-7 w-16 px-1.5 text-[11px] border outline-none tabular-nums bg-[var(--surface-panel)] border-[var(--border-hairline)] text-[var(--text-primary)]';
+
+  return (
+    <header
+      data-shortcuts-disabled={shortcutsDisabled ? 'true' : undefined}
+      className="flex flex-col border-b shrink-0 select-none"
+      style={{
+        backgroundColor: 'var(--surface-panel)',
+        borderColor: 'var(--border-hairline)',
+      }}
+    >
+      {/* Primary Row: Wordmark, Stage Switcher, Search, Utility Actions.
+          Wraps instead of clipping when the Interface scale shrinks the CSS viewport (140% on a
+          1280-wide window); `min-h-12` keeps the usual 48px bar when everything fits. */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-1.5 min-h-12">
+        <div className="flex items-center gap-3 flex-1 min-w-0">
+          {/* Wordmark */}
+          <div
+            className="flex items-baseline gap-2.5 pr-3 border-r shrink-0"
+            style={{ borderColor: 'var(--border-hairline)' }}
+          >
+            <span
+              data-testid="topbar-wordmark"
+              className="font-editorial text-[20px] tracking-[0.06em] font-medium leading-none"
+            >
+              {displayName?.trim() || 'TEKA'}
+            </span>
+          </div>
+
+          {/* Navigation History (Back · Forward) */}
+          <div
+            role="group"
+            aria-label="Navigation history"
+            data-testid="nav-history-controls"
+            className="flex items-center shrink-0"
+          >
+            <button
+              type="button"
+              data-testid="nav-back-btn"
+              aria-label="Back"
+              title="Back (Alt+Left)"
+              disabled={!canBack}
+              onClick={onNavigateBack}
+              className="h-7 w-7 flex items-center justify-center text-[13px] leading-none border cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--text-primary)]"
+              style={{
+                backgroundColor: 'var(--surface-panel)',
+                borderColor: 'var(--border-hairline)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              ←
+            </button>
+            <button
+              type="button"
+              data-testid="nav-forward-btn"
+              aria-label="Forward"
+              title="Forward (Alt+Right)"
+              disabled={!canForward}
+              onClick={onNavigateForward}
+              className="-ml-px h-7 w-7 flex items-center justify-center text-[13px] leading-none border cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--text-primary)]"
+              style={{
+                backgroundColor: 'var(--surface-panel)',
+                borderColor: 'var(--border-hairline)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              →
+            </button>
+          </div>
+
+          {/* Segmented Stage Switcher (Browse · Describe · Import) */}
+          <div
+            role="tablist"
+            aria-label="Workspace stages"
+            data-testid="stage-switcher"
+            className="flex items-center shrink-0"
+          >
+            {STAGES.map((tab, idx) => {
+              const active = stage === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-testid={`stage-tab-${tab.id}`}
+                  data-stage={tab.id}
+                  title={`${tab.label} (Ctrl+${tab.shortcut})`}
+                  onClick={() => onStageChange(tab.id)}
+                  className={`h-7 px-3 text-[12px] leading-none border cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--text-primary)] ${
+                    idx > 0 ? '-ml-px' : ''
+                  }`}
+                  style={{
+                    backgroundColor: active ? 'var(--accent-bg)' : 'transparent',
+                    color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
+                    borderColor: active ? 'var(--accent-bg)' : 'var(--border-hairline)',
+                    fontWeight: active ? 500 : 400,
+                    position: active ? 'relative' : undefined,
+                    zIndex: active ? 1 : undefined,
+                  }}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Global Search (Browse stage) */}
+          {stage === 'browse' && (
+            <div className="relative flex-1 max-w-md min-w-[160px]">
+              <input
+                ref={searchInputRef}
+                data-testid="topbar-search-input"
+                type="text"
+                value={search}
+                onChange={(e) => onSearchChange(e.target.value)}
+                onBlur={() => onSearchBlur?.()}
+                placeholder={
+                  viewMode === 'events'
+                    ? 'Search events, venues, cities… (Ctrl+K)'
+                    : viewMode === 'venues'
+                      ? 'Search venues, cities, countries… (Ctrl+K)'
+                      : viewMode === 'people'
+                        ? 'Search people, curators, text authors… (Ctrl+K)'
+                        : 'Search artworks, mediums, events… (Ctrl+K)'
+                }
+                aria-label="Search vault"
+                className="w-full h-8 px-2.5 text-[13px] border outline-none transition-colors"
+                style={{
+                  backgroundColor: 'var(--surface-app)',
+                  borderColor: 'var(--border-hairline)',
+                  color: 'var(--text-primary)',
+                }}
+              />
+              {search && (
+                <button
+                  type="button"
+                  data-testid="topbar-search-clear"
+                  onClick={() => (onClearSearch ? onClearSearch() : onSearchChange(''))}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] px-1 cursor-pointer"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Utility Actions */}
+        <div className="flex items-center gap-2 shrink-0">
+          {summary?.watch?.degraded && (
+            // Watching stopped: the OS could not watch this many paths. Files changed outside the app will not appear
+            // until a rescan, and saying nothing would make the archive look up to date when it is not (A-P2-6).
+            <button
+              type="button"
+              data-testid="watch-degraded-notice"
+              onClick={onRescan}
+              disabled={loading}
+              title={
+                summary.watch.reason === 'too-many-open-files'
+                  ? 'The system ran out of file handles for watching. Click to rescan for external changes.'
+                  : summary.watch.reason === 'watch-limit'
+                    ? 'The system limit on watched files was reached. Click to rescan for external changes.'
+                    : 'Watching could not start for this folder. Click to rescan for external changes.'
+              }
+              className="h-8 px-2.5 flex items-center text-[11px] border cursor-pointer disabled:opacity-50"
+              style={{
+                borderColor: 'var(--border-hairline)',
+                color: 'var(--text-secondary)',
+                backgroundColor: 'var(--surface-panel)',
+              }}
+            >
+              {loading ? 'Indexing…' : 'Not watching — rescan to update'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            data-testid="topbar-import-btn"
+            data-stage="ingest"
+            title="Import images (Ctrl+3)"
+            onClick={() => onStageChange('ingest')}
+            className="h-8 px-3 text-[12px] border cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--text-primary)]"
+            style={{
+              backgroundColor: stage === 'ingest' ? 'var(--accent-bg)' : 'var(--surface-panel)',
+              color: stage === 'ingest' ? 'var(--accent-fg)' : 'var(--text-primary)',
+              borderColor: stage === 'ingest' ? 'var(--accent-bg)' : 'var(--border-hairline)',
+              fontWeight: stage === 'ingest' ? 500 : 400,
+            }}
+          >
+            Import…
+          </button>
+
+          {stage === 'browse' && (
+            <button
+              type="button"
+              data-testid="topbar-export-btn"
+              onClick={onOpenExport}
+              disabled={!onOpenExport || !summary}
+              title={summary ? 'Export CSV or share pack' : 'Open a vault first'}
+              className="h-8 px-3 text-[12px] border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              style={{
+                backgroundColor: 'var(--surface-panel)',
+                borderColor: 'var(--border-hairline)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              Export
+            </button>
+          )}
+
+          <button
+            type="button"
+            data-testid="topbar-settings-btn"
+            onClick={onOpenSettings}
+            className="h-8 px-2.5 text-[12px] border cursor-pointer"
+            style={{
+              backgroundColor: 'var(--surface-panel)',
+              borderColor: 'var(--border-hairline)',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            Settings
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label="Toggle light or dark monochrome theme"
+            className="h-8 px-2.5 text-[12px] border cursor-pointer"
+            style={{
+              backgroundColor: 'var(--surface-panel)',
+              borderColor: 'var(--border-hairline)',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            {theme === 'light' ? 'Dark' : 'Light'}
+          </button>
+        </div>
+      </div>
+
+      {/* Mode-specific Inline Filter Bar (Browse stage only) */}
+      {stage === 'browse' && (
+        <div
+          data-testid="browse-filter-bar"
+          className="flex flex-wrap items-center gap-2 px-4 py-1.5 border-t"
+          style={{
+            backgroundColor: 'var(--surface-app)',
+            borderColor: 'var(--border-hairline)',
+          }}
+        >
+          {viewMode === 'artworks' && (
+            <>
+              <select
+                aria-label="Filter artworks by medium"
+                value={artworkFilter.medium ?? ''}
+                onChange={(e) => onArtworkFilterChange({ medium: e.target.value || null })}
+                disabled={!summary || (summary.mediums?.length ?? 0) === 0}
+                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40 max-w-[160px]"
+                style={selectStyle}
+              >
+                <option value="">All Mediums</option>
+                {(summary?.mediums ?? []).map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filter artworks by year made"
+                value={artworkFilter.year ?? ''}
+                onChange={(e) => onArtworkFilterChange({ year: e.target.value || null })}
+                disabled={!summary}
+                className="h-7 px-2 text-[12px] border outline-none tabular-nums cursor-pointer disabled:opacity-40"
+                style={selectStyle}
+              >
+                <option value="">All Years</option>
+                {summary?.years.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filter artworks by type"
+                value={artworkFilter.artworkType ?? ''}
+                onChange={(e) => onArtworkFilterChange({ artworkType: e.target.value || null })}
+                disabled={!summary || (summary.artworkTypes?.length ?? 0) === 0}
+                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40 max-w-[140px]"
+                style={selectStyle}
+              >
+                <option value="">All Types</option>
+                {(summary?.artworkTypes ?? []).map((t) => (
+                  <option key={t} value={t}>
+                    {formatArtworkTypeLabel(t)}
+                  </option>
+                ))}
+              </select>
+
+              <div className="flex items-center gap-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                <span>H</span>
+                <input
+                  type="number"
+                  aria-label="Min height (cm)"
+                  placeholder="min"
+                  disabled={!summary}
+                  value={artworkFilter.minHeightCm ?? ''}
+                  onChange={(e) =>
+                    onArtworkFilterChange(
+                      { minHeightCm: parseDimFilter(e.target.value) },
+                      'artwork-dimensions',
+                    )
+                  }
+                  onBlur={() => onArtworkFilterBlur?.()}
+                  className={numInputClass}
+                />
+                <span>–</span>
+                <input
+                  type="number"
+                  aria-label="Max height (cm)"
+                  placeholder="max"
+                  disabled={!summary}
+                  value={artworkFilter.maxHeightCm ?? ''}
+                  onChange={(e) =>
+                    onArtworkFilterChange(
+                      { maxHeightCm: parseDimFilter(e.target.value) },
+                      'artwork-dimensions',
+                    )
+                  }
+                  onBlur={() => onArtworkFilterBlur?.()}
+                  className={numInputClass}
+                />
+                <span className="ml-1">W</span>
+                <input
+                  type="number"
+                  aria-label="Min width (cm)"
+                  placeholder="min"
+                  disabled={!summary}
+                  value={artworkFilter.minWidthCm ?? ''}
+                  onChange={(e) =>
+                    onArtworkFilterChange(
+                      { minWidthCm: parseDimFilter(e.target.value) },
+                      'artwork-dimensions',
+                    )
+                  }
+                  onBlur={() => onArtworkFilterBlur?.()}
+                  className={numInputClass}
+                />
+                <span>–</span>
+                <input
+                  type="number"
+                  aria-label="Max width (cm)"
+                  placeholder="max"
+                  disabled={!summary}
+                  value={artworkFilter.maxWidthCm ?? ''}
+                  onChange={(e) =>
+                    onArtworkFilterChange(
+                      { maxWidthCm: parseDimFilter(e.target.value) },
+                      'artwork-dimensions',
+                    )
+                  }
+                  onBlur={() => onArtworkFilterBlur?.()}
+                  className={numInputClass}
+                />
+                <span>cm</span>
+              </div>
+
+              {hasActiveArtworkFilters(artworkFilter) && (
+                <button
+                  type="button"
+                  data-testid="clear-artworks-filters"
+                  onClick={() => onArtworkFilterChange(buildClearArtworksFilterPatch())}
+                  className="h-7 px-2 text-[11px] border cursor-pointer"
+                  style={selectStyle}
+                >
+                  Clear
+                </button>
+              )}
+            </>
+          )}
+
+          {viewMode === 'events' && (
+            <>
+              <select
+                aria-label="Filter events by kind"
+                value={eventFilter.kind ?? ''}
+                onChange={(e) =>
+                  onEventFilterChange({ kind: (e.target.value || null) as EventKind | null })
+                }
+                disabled={!summary}
+                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40"
+                style={selectStyle}
+              >
+                <option value="">All Kinds</option>
+                <option value="gallery">Gallery</option>
+                <option value="museum">Museum</option>
+                <option value="fair">Fair</option>
+                <option value="biennial">Biennial</option>
+                <option value="auction">Auction</option>
+                <option value="other">Other</option>
+              </select>
+
+              <select
+                aria-label="Filter events by year"
+                value={eventFilter.year ?? ''}
+                onChange={(e) => onEventFilterChange({ year: e.target.value || null })}
+                disabled={!summary}
+                className="h-7 px-2 text-[12px] border outline-none tabular-nums cursor-pointer disabled:opacity-40"
+                style={selectStyle}
+              >
+                <option value="">All Years</option>
+                {summary?.years.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filter events by composition"
+                value={eventFilter.composition ?? ''}
+                onChange={(e) =>
+                  onEventFilterChange({
+                    composition: (e.target.value || null) as EventComposition | null,
+                  })
+                }
+                disabled={!summary}
+                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40"
+                style={selectStyle}
+              >
+                <option value="">All Compositions</option>
+                <option value="solo">Solo</option>
+                <option value="duo">Duo</option>
+                <option value="group">Group</option>
+              </select>
+
+              <select
+                aria-label="Filter events by venue"
+                value={eventFilter.venue ?? ''}
+                onChange={(e) => onEventFilterChange({ venue: e.target.value || null })}
+                disabled={!summary || (summary.venues?.length ?? 0) === 0}
+                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40 max-w-[150px]"
+                style={selectStyle}
+              >
+                <option value="">All Venues</option>
+                {(summary?.venues ?? []).map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filter events by city"
+                value={eventFilter.city ?? ''}
+                onChange={(e) => onEventFilterChange({ city: e.target.value || null })}
+                disabled={!summary || (summary.cities?.length ?? 0) === 0}
+                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40 max-w-[130px]"
+                style={selectStyle}
+              >
+                <option value="">All Cities</option>
+                {(summary?.cities ?? []).map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filter events by country"
+                value={eventFilter.country ?? ''}
+                onChange={(e) => onEventFilterChange({ country: e.target.value || null })}
+                disabled={!summary || (summary.countries?.length ?? 0) === 0}
+                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40 max-w-[130px]"
+                style={selectStyle}
+              >
+                <option value="">All Countries</option>
+                {(summary?.countries ?? []).map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+
+              {(eventFilter.kind ||
+                eventFilter.year ||
+                eventFilter.composition ||
+                eventFilter.venue ||
+                eventFilter.city ||
+                eventFilter.country) && (
+                <button
+                  type="button"
+                  data-testid="clear-events-filters"
+                  onClick={() =>
+                    onEventFilterChange({
+                      kind: null,
+                      year: null,
+                      composition: null,
+                      venue: null,
+                      city: null,
+                      country: null,
+                    })
+                  }
+                  className="h-7 px-2 text-[11px] border cursor-pointer"
+                  style={selectStyle}
+                >
+                  Clear
+                </button>
+              )}
+            </>
+          )}
+
+          {viewMode === 'venues' && onVenueFilterChange && (
+            <>
+              <select
+                aria-label="Filter venues by city"
+                value={venueFilter.city ?? ''}
+                onChange={(e) => onVenueFilterChange({ city: e.target.value || null })}
+                disabled={!summary || (summary.cities?.length ?? 0) === 0}
+                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40 max-w-[150px]"
+                style={selectStyle}
+              >
+                <option value="">All Cities</option>
+                {(summary?.cities ?? []).map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filter venues by country"
+                value={venueFilter.country ?? ''}
+                onChange={(e) => onVenueFilterChange({ country: e.target.value || null })}
+                disabled={!summary || (summary.countries?.length ?? 0) === 0}
+                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40 max-w-[150px]"
+                style={selectStyle}
+              >
+                <option value="">All Countries</option>
+                {(summary?.countries ?? []).map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+
+              {(venueFilter.city || venueFilter.country) && (
+                <button
+                  type="button"
+                  data-testid="clear-venues-filters"
+                  onClick={() => onVenueFilterChange({ city: null, country: null })}
+                  className="h-7 px-2 text-[11px] border cursor-pointer"
+                  style={selectStyle}
+                >
+                  Clear
+                </button>
+              )}
+            </>
+          )}
+
+          {viewMode === 'people' && onPersonFilterChange && (
+            <>
+              <select
+                aria-label="Filter people by role"
+                value={personFilter.role ?? ''}
+                onChange={(e) =>
+                  onPersonFilterChange({ role: (e.target.value || null) as PersonRole | null })
+                }
+                disabled={!summary}
+                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40"
+                style={selectStyle}
+              >
+                <option value="">All Roles</option>
+                <option value="artist">Artists</option>
+                <option value="curator">Curators</option>
+                <option value="text_author">Text Authors</option>
+              </select>
+              {personFilter.role && (
+                <button
+                  type="button"
+                  data-testid="clear-people-filters"
+                  onClick={() => onPersonFilterChange({ role: null })}
+                  className="h-7 px-2 text-[11px] border cursor-pointer"
+                  style={selectStyle}
+                >
+                  Clear
+                </button>
+              )}
+            </>
+          )}
+
+          {viewMode === 'folders' && (
+            <>
+              <select
+                aria-label="Filter by year"
+                value={year ?? ''}
+                onChange={(e) => onYearChange(e.target.value || null)}
+                disabled={!summary}
+                className="h-7 px-2 text-[12px] border outline-none tabular-nums cursor-pointer disabled:opacity-40"
+                style={selectStyle}
+              >
+                <option value="">All Years</option>
+                {summary?.years.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filter by type"
+                value={assetRole}
+                onChange={(e) => onAssetRoleChange(e.target.value as AssetRole | 'all')}
+                disabled={!summary}
+                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40"
+                style={selectStyle}
+              >
+                <option value="all">All Types</option>
+                {ASSET_ROLE_ORDER.map((role) => (
+                  <option key={role} value={role}>
+                    {formatAssetRoleLabel(role, 'short')}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={onToggleMissingJpeg}
+                disabled={!summary}
+                className="h-7 px-2.5 text-[12px] border cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                style={{
+                  backgroundColor: missingJpegOnly ? 'var(--accent-bg)' : 'var(--surface-panel)',
+                  color: missingJpegOnly ? 'var(--accent-fg)' : 'var(--text-secondary)',
+                  borderColor: missingJpegOnly ? 'var(--accent-bg)' : 'var(--border-hairline)',
+                }}
+              >
+                Missing web JPEG
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleCloudOnly}
+                disabled={!summary}
+                className="h-7 px-2.5 text-[12px] border cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                style={{
+                  backgroundColor: cloudOnly ? 'var(--accent-bg)' : 'var(--surface-panel)',
+                  color: cloudOnly ? 'var(--accent-fg)' : 'var(--text-secondary)',
+                  borderColor: cloudOnly ? 'var(--accent-bg)' : 'var(--border-hairline)',
+                }}
+              >
+                Cloud Only
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </header>
+  );
+};

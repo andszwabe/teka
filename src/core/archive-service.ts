@@ -1,0 +1,6612 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import sharp from 'sharp';
+import type {
+  AddVaultInput,
+  AppSettings,
+  ArchiveFieldSuggestions,
+  ArchiveSummary,
+  ArtistProfile,
+  ArtworkDetail,
+  ArtworkFilter,
+  ArtworkObjectEntry,
+  ArtworkSummary,
+  BatchMetadataPatch,
+  CitySuggestion,
+  ColorInspectionResult,
+  CountryDerivationResult,
+  DatabaseDiagnostics,
+  DisagreementFilter,
+  DualLayerMetadata,
+  EventComposition,
+  EventDetail,
+  EventFilter,
+  EventKind,
+  EventSummary,
+  ExportCsvResult,
+  ExportPackDefinition,
+  ExportPackPreview,
+  ExportPackResult,
+  ExportShareFolderResult,
+  ExportShareZipResult,
+  ExternalConflictFileBaseline,
+  FileRecord,
+  FieldSuggestion,
+  FilterQuery,
+  FolderNode,
+  GenerateJpegResult,
+  IngestCard,
+  IngestDefaults,
+  IngestSourceSummary,
+  IngestExecutionResult,
+  IngestPlan,
+  IngestPlanHandle,
+  IngestRequest,
+  PendingTransactionInfo,
+  PersonFilter,
+  PersonSummary,
+  PropagationPreview,
+  PropagationResult,
+  RecordDisagreement,
+  SourceProfileChoice,
+  ImageStack,
+  SuggestField,
+  TextSnippetResult,
+  ThumbnailResult,
+  ThumbnailVariant,
+  UserProfile,
+  VaultEntry,
+  VaultMutationResult,
+  VaultRemoveResult,
+  VaultState,
+  VaultSwitchResult,
+  VenueFilter,
+  VenueSummary,
+} from '../shared/types';
+import {
+  HISTORY_CORRUPT_SAVE_MESSAGE,
+  LARGE_UNDO_FILE_OPS,
+  HistoryConflictError,
+  HistoryCorruptError,
+  HistoryUnsupportedError,
+  type HistoryHealth,
+  type HistorySessionState,
+  type HistoryStoreError,
+  type MetadataHistoryRefusal,
+  type MetadataHistoryResult,
+  type MetadataHistoryStatus,
+  type MetadataRetirementReason,
+  type MetadataSaveCommandInput,
+  type NavigationLocation,
+  type NavigationStatus,
+} from '../shared/history';
+import { DEFAULT_CREDIT_TEMPLATE, migrateProfileCreditFields } from '../shared/credit';
+import {
+  DEFAULT_USER_DISPLAY_NAME,
+  VAULT_PROFILE_SCHEMA_VERSION,
+  isDefaultUserDisplayName,
+  normalizeRepresentedGalleries,
+  normalizeUserProfile,
+  resolveCreditArtistName,
+  validateFirstRunIdentity,
+  type VaultIdentityStatus,
+  type VaultProfile,
+} from '../shared/profile';
+import type { CompleteFirstRunIdentityInput } from '../shared/ipc';
+import { DEFAULT_MAIN_LANGUAGE, type VaultLanguages } from '../shared/title-languages';
+import { computeVaultIdentityStatus, isVaultDirectoryEmpty, migrateLegacyProfileToVaultOnce, readVaultProfile, writeVaultProfile } from './profile/vault-profile';
+import { deriveEventComposition, matchPeopleSuggestions } from '../shared/event-participants';
+import { clampGridColumns, GRID_COLUMNS_DEFAULT } from '../shared/grid-density';
+import { INTERFACE_SCALE_DEFAULT, normalizeInterfaceScale } from '../shared/interface-scale';
+import { exportTypeKeyForPack } from '../shared/export-destination';
+import { extractLegacyTekaTokens } from '../shared/keywords';
+import { canServeAsShotCover } from '../shared/shot-cover';
+import { DEFAULT_REQUIRED_FIELDS, normalizeRequiredFields } from '../shared/required-fields';
+import {
+  VIEW_KIND_SEEDS,
+  deduplicateMultiValues,
+  normalizeArtworkTypeValue,
+  parseMultiValueString,
+  resolveEntryMedia,
+  resolveEntryTypes,
+} from '../shared/vocabularies';
+import { runWithRasterFallback } from './imaging/decode';
+import { CacheDb } from './db/database';
+import { detectRecordDisagreements } from './db/disagreements';
+import { OpsDb, openVaultOps } from './db/ops-db';
+import { deriveEventId, isPermanentEventId } from './db/entity-identity';
+import { type ArchiveCachePaths, resolveArchiveCachePaths, resolvePreferencesPath } from './db/paths';
+import {
+  buildArtworkDetail,
+  buildArtworkSummaries,
+  buildEventDetail,
+  buildEventSummaries,
+  buildPeopleSummaries,
+  buildVenueSummaries,
+  filterArtworks,
+  filterEvents,
+  filterPeople,
+  filterVenues,
+} from './db/queries';
+import {
+  exportDestinationPack,
+  exportInventoryCsv,
+  exportSharePackFolder,
+  exportSharePackZip,
+  formatPackOutputBaseName,
+  previewExportPack,
+} from './export/exporter';
+import {
+  computeGamutWarningOverlay,
+  convertMasterToJpeg,
+  type GamutOverlayResult,
+  inspectImageColorProfile,
+} from './imaging/color-pipeline';
+import { extractRawEmbeddedPreview } from './imaging/raw-preview';
+import { detectImportContext } from './ingest/import-context-file';
+import { planArtworkRename, type FileRename } from './artworks/artwork-rename';
+import { resolveArtworkSubject } from './artworks/artwork-subject';
+import { planShotVariantAdd, planShotVariantRename } from './artworks/shot-filename-sync';
+import { IMPORT_EDITED_DIR, type ImportContextFile } from '../shared/import-context';
+import { ThumbnailService } from './imaging/thumbnails';
+import {
+  countryForCity,
+  normalizeGeoText,
+  searchCities as searchGazetteerCities,
+} from './geo/gazetteer';
+import {
+  executeIngestPlan,
+  planIngest as buildIngestPlan,
+  scanIncomingFolder as scanIncomingDir,
+} from './ingest/ingest-engine';
+import {
+  detectSourceCityFromGps,
+  detectSourceYear,
+  extractCaptureDateIso,
+  pickLargestRasterFile,
+} from './ingest/source-hints';
+import { extractZipSource } from './ingest/zip';
+import {
+  buildCleanLegacyTokensArgs,
+  buildUndoLegacyCleanupArgs,
+  extractRawKeywordSets,
+  formatTombstoneCaption,
+  generateArtworkInvNo,
+  parseDualLayerMetadata,
+} from './metadata/dual-layer';
+import {
+  type ExifToolEngine,
+  PersistentExifToolEngine,
+  type RawTagRecord,
+} from './metadata/exiftool-adapter';
+import { hashFileStream } from './identity';
+import { findConflictOriginal, isConflictCopy } from './identity/conflict-copy';
+import { assignEventIds, type SavedShot } from './events/event-assignment';
+import {
+  EventCorrectionBlockedError,
+  EventCorrectionCollisionError,
+  planEventCorrection,
+  type EventCorrection,
+  type EventCorrectionPlan,
+  type EventCorrectionPreview,
+  type EventCorrectionResult,
+} from './events/event-correction';
+import {
+  buildEventFolderName,
+  EventFolderRenameError,
+  type EventFolderRenamePreview,
+  type EventFolderRenameRefusalCode,
+  type EventFolderRenameResult,
+} from './events/event-folder';
+
+export {
+  EventCorrectionBlockedError,
+  EventCorrectionCollisionError,
+  EventCorrectionTitleError,
+  type EventCorrection,
+  type EventCorrectionBlocker,
+  type EventCorrectionPlan,
+  type EventCorrectionPreview,
+  type EventCorrectionResult,
+} from './events/event-correction';
+export {
+  buildEventFolderName,
+  EventFolderRenameError,
+  type EventFolderRenamePreview,
+  type EventFolderRenameRefusalCode,
+  type EventFolderRenameResult,
+} from './events/event-folder';
+import {
+  applyFieldLocks,
+  parseLockedFields,
+  type LockPatch,
+} from './metadata/field-locks';
+import {
+  MetadataJournal,
+  migrateLegacyVaultJournalOnce,
+  type JournalReadResult,
+  type JournalRecordV2,
+} from './metadata/journal';
+import {
+  extractRestorableSnapshot,
+  parseJournalRecords,
+  type FileFingerprint,
+  type HistoryFileOp,
+} from './history/journal-records';
+import {
+  MetadataHistoryStack,
+  fingerprintsEqual,
+  foldSessionHistory,
+  formatSaveCommandLabel,
+  mintDistinctInstanceId,
+} from './history/metadata-history';
+import { buildRestorePlan, isRestoreRefusal } from './history/restore-plan';
+import { NavigationStore } from './history/navigation-store';
+import type { NavigationCommitOptions } from './history/navigation';
+import { CheckPass } from './checkpass';
+import { isReallyInside, resolveVaultPath, toVaultRelativePath } from './vault/paths';
+import {
+  carryRetiredShotCovers,
+  loadShotPresentation,
+  saveShotCover,
+  saveShotOrders,
+} from './vault/presentation';
+import { readOrCreateVaultId } from './vault/vault-id';
+import {
+  ConcurrentFileModificationError,
+  MetadataValidationError,
+  extractExpectedTekaFromWritePlan,
+  type LegacyCleanupPreview,
+  type LegacyCleanupResult,
+  type LegacyUndoResult,
+} from './metadata/write-verify';
+import {
+  buildRenamedFileName,
+  formatDimensionsDisplay,
+  normalizeImageVariantForFilename,
+  sanitizeSlugAscii,
+} from './naming/engine';
+import {
+  extractBaseStemNfc,
+  extractFileExtensionSuffix,
+  parseWorkInfoFromPath,
+  YEAR_FOLDER_RE,
+} from './naming/patterns';
+import { isMasterTierFolder, TIER_TOKEN_IN_STEM_RE, TIER_TOKENS } from './naming/tiers';
+import { normalizePathNfc, toNfc } from './naming/unicode';
+import { createDefaultPlatformAdapter, type PlatformAdapter } from './platform';
+import {
+  classifyMediaFamily,
+  isReadOnlyMasterExtension,
+  isWritableMetadataExtension,
+} from './scanner/classify';
+import { scanArchiveDirectory } from './scanner/scanner';
+import { buildImageStacks, shotNeedsWebImage } from './scanner/stacker';
+import { buildStackIndex } from './stack-index';
+import {
+  detectCaptureOneWarnings,
+  planSafeRenameOrder,
+  RollbackConflictError,
+  type TxExecuteOptions,
+  type TxOpInput,
+  WalTransactionEngine,
+} from './transactions/tx-engine';
+import {
+  ArchiveWatcher,
+  checkExternalEditConflict,
+  hashSample,
+} from './watcher/archive-watcher';
+import { mergeMediumParts, parseMediumParts, renderMediumParts } from '../shared/medium-parts';
+import { normalizeTitleQuery } from '../shared/title-matcher';
+import {
+  VaultVocabularyService,
+  type VaultDefaults,
+} from './vocab/vault-vocabulary';
+import { readAppVersionFromPackageJson } from './app-version';
+import { writePreferencesPatch } from './db/preferences';
+import { assertFilesLocal } from './import-session/cloud-only';
+import { loadImportSessionProvenance } from './import-session/provenance';
+import { syncDraftSuggestions as syncDraftSuggestionsForImports } from './import-session/drafts';
+
+interface StoredPreferences {
+  lastArchivePath?: string;
+  userProfile?: UserProfile;
+  vaults?: VaultEntry[];
+  activeVaultId?: string | null;
+  exportDestinations?: Record<string, string>;
+  artistProfile?: ArtistProfile;
+  appSettings?: AppSettings;
+}
+
+const EVENT_CORRECTION_METADATA_FIELDS = [
+  'eventId',
+  'eventTitle',
+  'eventYear',
+  'venue',
+  'city',
+  'country',
+  'curator',
+  'eventKind',
+  'openingDate',
+  'closingDate',
+] as const;
+
+function normalizeEventFieldValue(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  const text = String(value);
+  return text.trim() === '' ? null : text;
+}
+
+function eventCorrectionMetadataEqual(
+  next: DualLayerMetadata,
+  onDisk: DualLayerMetadata,
+): boolean {
+  for (const field of EVENT_CORRECTION_METADATA_FIELDS) {
+    if (normalizeEventFieldValue(next[field]) !== normalizeEventFieldValue(onDisk[field])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** S8: the stored event-folder style is NFC with POSIX separators and no trailing slash. */
+function normalizeEventFolderPath(value: string): string {
+  const slash = toNfc(value).replace(/\\/g, '/');
+  return slash.length > 1 ? slash.replace(/\/+$/, '') : slash;
+}
+
+function makeVaultId(folderPath: string): string {
+  const norm = normalizePathNfc(path.resolve(folderPath));
+  return `v_${crypto.createHash('sha256').update(norm, 'utf8').digest('hex').slice(0, 12)}`;
+}
+
+function defaultVaultLabel(folderPath: string): string {
+  const base = path.basename(path.resolve(folderPath));
+  return base || folderPath;
+}
+
+/**
+ * `edited/` counts as filled when any file sits below it, not only at its top level. The import copy
+ * preserves the delivery's subfolders (`JPEG FULL sRGB/`, …), so a top-level-only check would report
+ * a finished copy as "still awaiting edits".
+ */
+function directoryHasFileRecursive(dir: string): boolean {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  for (const entry of entries) {
+    if (entry.isFile()) return true;
+    if (entry.isDirectory() && directoryHasFileRecursive(path.join(dir, entry.name))) return true;
+  }
+  return false;
+}
+
+const DEFAULT_ARTIST_PROFILE: ArtistProfile = {
+  artistName: '',
+  defaultMedium: 'Oil on canvas',
+  defaultMedia: ['Oil on canvas'],
+  defaultMediumParts: [
+    { role: 'material', text: 'oil' },
+    { role: 'support', text: 'canvas' },
+  ],
+  defaultTypes: [],
+  defaultPhotographer: '',
+  defaultCreditLine: DEFAULT_CREDIT_TEMPLATE,
+  defaultCreditTemplate: DEFAULT_CREDIT_TEMPLATE,
+  defaultCopyright: '',
+  defaultCity: '',
+  defaultCountry: '',
+  representedGalleries: [],
+};
+
+export const DEFAULT_EXPORT_PACKS: ExportPackDefinition[] = [
+  {
+    slug: 'website',
+    label: 'Website',
+    destinations: ['website'],
+    includeTexts: true,
+    format: 'folder',
+  },
+  {
+    slug: 'portfolio',
+    label: 'Portfolio',
+    destinations: ['portfolio'],
+    includeTexts: true,
+    format: 'folder',
+  },
+];
+
+const DEFAULT_APP_SETTINGS: AppSettings = {
+  artworkFilenameTemplate: '',
+  exhibitionFilenameTemplate: '',
+  folderStructurePreset: 'default_yy',
+  showStackIndicators: false,
+  jpegLongEdge: 2400,
+  enableTpdfDither: false,
+  gridColumns: GRID_COLUMNS_DEFAULT,
+  interfaceScale: INTERFACE_SCALE_DEFAULT,
+  exportPacks: DEFAULT_EXPORT_PACKS,
+  requiredFields: [...DEFAULT_REQUIRED_FIELDS],
+};
+
+/**
+ * Pure, Electron-agnostic facade coordinating archive scanning, SQLite WAL caching,
+ * Dual-Layer ExifTool metadata read/write, stack/view queries, and thumbnail generation.
+ */
+async function countSubfolders(root: string): Promise<number> {
+  let total = 0;
+  const walk = async (dir: string): Promise<void> => {
+    let entries: fs.Dirent[];
+    try {
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+      total += 1;
+      await walk(path.join(dir, entry.name));
+    }
+  };
+  await walk(root);
+  return total;
+}
+
+export interface OpenArchiveOptions {
+  /**
+   * P4 §2.1: `resume` (default) adopts the journal's last valid session id so a restart keeps the
+   * undo/redo cursor; `reset` is the explicit vault-switch/session boundary and activates a new id.
+   */
+  historyMode?: 'resume' | 'reset';
+}
+
+export interface MetadataHistoryExecuteOptions {
+  txOptions?: TxExecuteOptions;
+  /** Test-only hook invoked after service preconditions pass and before `txEngine.execute`. */
+  beforeEngineExecute?: () => Promise<void>;
+  /** D-139(c): the renderer confirmed undoing a rename larger than {@link LARGE_UNDO_FILE_OPS}. */
+  confirmLarge?: boolean;
+}
+
+/**
+ * A4: the live journal is only compacted on resume once it exceeds this idle byte ceiling. An
+ * explicit reset compacts superseded sessions unconditionally. The active session is never folded.
+ */
+const HISTORY_IDLE_COMPACTION_BYTES = 64 * 1024 * 1024;
+
+/**
+ * The one message for "this service has no open archive". It doubles as the sentinel that lets
+ * fire-and-forget callers (the check-pass drain) tell a *closed* service apart from a real failure:
+ * a close observed mid-await ends the work quietly instead of becoming an unhandled rejection.
+ */
+const CLOSED_MESSAGE = 'No archive is currently open.';
+
+/** The last valid session record in NDJSON file order — timestamp is diagnostic, never ordering. */
+function lastSessionHistoryId(records: readonly JournalRecordV2[]): string | null {
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    const record = records[index];
+    if (record.recordType === 'session') return record.historySessionId;
+  }
+  return null;
+}
+
+/**
+ * §2.1 tier 2: the `historySessionId` of the last v2 file/command/retirement record in file order.
+ * When no session record exists but such commands do, adopting their id keeps them active instead
+ * of orphaning them; their sequence cursor follows from {@link nextHistorySequence}.
+ */
+function lastCommandHistoryId(records: readonly JournalRecordV2[]): string | null {
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    const record = records[index];
+    if (record.recordType === 'session') continue;
+    return record.historySessionId;
+  }
+  return null;
+}
+
+/** §2.1 resume order: last session record in file order, then the last v2 command, then mint. */
+function resumedHistoryId(records: readonly JournalRecordV2[]): string | null {
+  return lastSessionHistoryId(records) ?? lastCommandHistoryId(records);
+}
+
+/** §2.1: the next monotonic sequence inside one session is max journalled sequence + 1. */
+function nextHistorySequence(records: readonly JournalRecordV2[], sessionId: string): number {
+  let max = 0;
+  for (const record of records) {
+    if (record.recordType === 'session') continue;
+    if (record.historySessionId !== sessionId) continue;
+    if (!Number.isFinite(record.sequence)) continue;
+    if (record.sequence > max) max = record.sequence;
+  }
+  return max + 1;
+}
+
+/**
+ * Undo reverses a command's moves in the opposite order (the folder first, then its child, then the
+ * files inside it) — each op's source only exists once the later ops have been reversed.
+ */
+function invertHistoryFileOps(ops: readonly HistoryFileOp[]): HistoryFileOp[] {
+  return [...ops].reverse().map((op) => ({ from: op.to, to: op.from, kind: op.kind }));
+}
+
+/** The moves as the journal stores them: relative to the vault. Throws before anything is written if one leaves it. */
+function toStoredFileOps(vaultRoot: string, ops: readonly HistoryFileOp[]): HistoryFileOp[] {
+  return ops.map((op) => ({
+    from: toVaultRelativePath(vaultRoot, op.from),
+    to: toVaultRelativePath(vaultRoot, op.to),
+    kind: op.kind,
+  }));
+}
+
+/**
+ * The transaction ops for one move. A case-only rename goes through a temporary name: on a case-insensitive volume
+ * its source and destination are the same entry. Each move is planned on its own because later moves of a batch name
+ * paths that only exist after the earlier ones.
+ */
+function safeMoveOps(
+  move: { from: string; to: string },
+  opType: 'rename' | 'rename_dir',
+): TxOpInput[] {
+  return planSafeRenameOrder([{ sourcePath: move.from, targetPath: move.to }]).map((step) => ({
+    opType,
+    ...step,
+  }));
+}
+
+/**
+ * Maps a path from the state at step k back to the state on disk now: each op already applied is
+ * undone in reverse. A later op's source names a path that only exists AFTER the earlier moves, so
+ * existence has to be checked on its current-time equivalent.
+ */
+function inverseProjectHistoryPath(target: string, applied: readonly HistoryFileOp[]): string {
+  let current = target;
+  for (let index = applied.length - 1; index >= 0; index -= 1) {
+    const op = applied[index];
+    if (current === op.to) {
+      current = op.from;
+    } else if (current.startsWith(`${op.to}${path.sep}`)) {
+      current = `${op.from}${current.slice(op.to.length)}`;
+    }
+  }
+  return current;
+}
+
+/**
+ * Proves the whole reversing set can run before anything is written: every source must still exist
+ * in the state the earlier reversals leave behind, no destination may already be occupied, and neither
+ * may sit behind a link that leads out of the vault.
+ * Returns the first conflict, with the path as it exists on disk now, or null when the set is safe.
+ */
+function findHistoryFileOpConflict(
+  vaultRoot: string,
+  ops: readonly HistoryFileOp[],
+): { kind: 'missing' | 'occupied' | 'outside'; path: string } | null {
+  const applied: HistoryFileOp[] = [];
+  for (const op of ops) {
+    const sourceNow = inverseProjectHistoryPath(op.from, applied);
+    const targetNow = inverseProjectHistoryPath(op.to, applied);
+    const escaping = [sourceNow, targetNow].find((entry) => !isReallyInside(vaultRoot, entry));
+    if (escaping !== undefined) return { kind: 'outside', path: escaping };
+    if (!fs.existsSync(sourceNow)) return { kind: 'missing', path: sourceNow };
+    const samePath = toNfc(sourceNow).toLowerCase() === toNfc(targetNow).toLowerCase();
+    if (!samePath && fs.existsSync(targetNow)) return { kind: 'occupied', path: targetNow };
+    applied.push({ from: op.from, to: op.to, kind: op.kind });
+  }
+  return null;
+}
+
+/**
+ * The variant a shot's files carry on disk right now. The file name is the current truth — the DB's
+ * `shotVariant` is only whatever the last save wrote — so it is parsed with the scanner's own rules. A shot's
+ * files agree; the first non-empty value in path order wins if a stale duplicate disagrees.
+ */
+const CANONICAL_SHOT_VARIANT_SLUGS = new Set([
+  'crop',
+  'wall',
+  'view',
+  'detail',
+  'angle',
+  'verso',
+]);
+
+function shotVariantsFromFiles(files: readonly FileRecord[]): {
+  shotVariant: string;
+  imageVariant: string;
+} {
+  const nonReadOnly = files.filter((file) => !isReadOnlyMasterExtension(file.extension));
+  const ordered = [...(nonReadOnly.length > 0 ? nonReadOnly : files)].sort((a, b) =>
+    a.rawFsPath.localeCompare(b.rawFsPath),
+  );
+  for (const file of ordered) {
+    const extSuffix = extractFileExtensionSuffix(file.fileNameNfc);
+    const stem = file.fileNameNfc.slice(0, file.fileNameNfc.length - extSuffix.length);
+    const tierMatch = TIER_TOKEN_IN_STEM_RE.exec(stem);
+    if (tierMatch && tierMatch.index !== undefined) {
+      const tier = tierMatch[1].toLowerCase();
+      if (tier === 'master' || tier === 'web') {
+        const tail = stem.slice(tierMatch.index + tierMatch[0].length).replace(/^_/, '');
+        const segments = tail ? tail.split('_').filter(Boolean) : [];
+        const last = segments[segments.length - 1];
+        if (last !== undefined && /^\d{2,}$/.test(last)) {
+          segments.pop();
+        }
+        if (segments.length > 0) {
+          const first = segments[0].toLowerCase();
+          if (CANONICAL_SHOT_VARIANT_SLUGS.has(first)) {
+            return {
+              shotVariant: first,
+              imageVariant: segments.slice(1).join('_').toLowerCase(),
+            };
+          }
+          return {
+            shotVariant: '',
+            imageVariant: segments.join('_').toLowerCase(),
+          };
+        }
+        continue;
+      }
+    }
+    const { baseStemNfc } = extractBaseStemNfc(file.fileNameNfc);
+    const parsed = parseWorkInfoFromPath(baseStemNfc, '');
+    if (parsed.shotVariant || parsed.imageVariant) {
+      return {
+        shotVariant: parsed.shotVariant ?? '',
+        imageVariant: parsed.imageVariant ?? '',
+      };
+    }
+  }
+  return { shotVariant: '', imageVariant: '' };
+}
+
+export const INCOMING_PREVIEW_CACHE_MAX_ENTRIES = 24;
+
+export class ArchiveService {
+  protected readonly platform: PlatformAdapter;
+  protected readonly exiftool: ExifToolEngine;
+  // Rebound per vault on open (D-148 exception to D-113): backed by local `ops.sqlite`.
+  protected journal: MetadataJournal | null = null;
+  private readonly ownsExiftool: boolean;
+
+  protected db: CacheDb | null = null;
+  private ops: OpsDb | null = null;
+  protected cachePaths: ArchiveCachePaths | null = null;
+  protected thumbnails: ThumbnailService | null = null;
+  protected txEngine: WalTransactionEngine | null = null;
+  protected archiveRootRaw: string | null = null;
+  protected archiveRootNfc: string | null = null;
+  protected cachedStacks: ImageStack[] = [];
+  /** `shotKey -> stack`, rebuilt with the array: three call sites used to scan for a key inside loops. */
+  protected stackIndex: Map<string, ImageStack> = new Map();
+  protected lastIndexedAt = 0;
+  /** Lazily built artwork→event-image counts; dropped whenever the stack cache is rebuilt. */
+  private eventShotCounts: { byInv: Map<string, number>; byTitle: Map<string, number> } | null = null;
+  private readonly allowedIncomingRoots = new Set<string>();
+  private readonly incomingPreviewCache = new Map<string, Buffer>();
+  private readonly watcher = new ArchiveWatcher(750);
+  private readonly vocabulary = new VaultVocabularyService();
+  private externalChangeListener: (() => void) | null = null;
+  private internalMutationDepth = 0;
+  private readonly recentSelfWrites = new Map<
+    string,
+    { stSize: number; stMtimeMs: number; stDev: number; stIno: number; expiresAt: number }
+  >();
+  private static readonly SELF_WRITE_SUPPRESS_TTL_MS = 10_000;
+  /**
+   * Bumped by every mutation we make ourselves. A scan that started before a mutation is a
+   * photograph of an older archive — committing it afterwards would put the old paths back
+   * into the index, so `rescanArchive` drops it instead of overwriting newer truth.
+   */
+  private indexGeneration = 0;
+  private scanSequence = 0;
+  private lastCommittedScanSequence = 0;
+  /**
+   * P4 §2.1: the active metadata-history session and its in-memory sequence cursor. Both are
+   * derived from `ops.sqlite`'s `journal_entries` on activation.
+   * H4's command path writes records with {@link historyNextSequence}.
+   */
+  protected historySessionId: string | null = null;
+  protected historyNextSequence = 1;
+  protected navigationStore: NavigationStore | null = null;
+  private metadataCommandQueue: Promise<void> = Promise.resolve();
+  private pendingMetadataCommands = 0;
+  /**
+   * P-5 / R-17: dirty marks drained at defined points instead of eager refresh-everything calls.
+   * The drain handler below decides the work per mark kind; the mutation epoch makes self-writes
+   * invisible: an archive change observed while one of OUR mutations is running carries the
+   * pre-bump epoch and is dropped at drain time — never at event time.
+   */
+  private readonly checkPass = new CheckPass(async (marks) => {
+    // A drain queued just before closeArchive() must not refresh a closed service: `this.db` is
+    // nulled at close, and `rescanArchive` can be awaited across that boundary, so the check has to
+    // exist on both sides of it. The drain is fire-and-forget (`void this.checkPass.drain()`), so a
+    // close observed mid-flight ends it quietly — throwing here would surface as an unhandled
+    // rejection after the owning vault session (or test) has finished.
+    if (!this.db) return;
+    try {
+      if (marks.some((m) => m.kind === 'archive')) {
+        await this.rescanArchive();
+        return;
+      }
+      this.refreshInMemoryStacks();
+    } catch (err) {
+      if (err instanceof Error && err.message === CLOSED_MESSAGE) return;
+      throw err;
+    }
+  });
+  private prefsMigrationChecked = false;
+
+  constructor(platform?: PlatformAdapter, exiftool?: ExifToolEngine) {
+    this.platform = platform ?? createDefaultPlatformAdapter();
+    if (exiftool) {
+      this.exiftool = exiftool;
+      this.ownsExiftool = false;
+    } else {
+      this.exiftool = new PersistentExifToolEngine();
+      this.ownsExiftool = true;
+    }
+  }
+
+  getMetadataJournal(): MetadataJournal {
+    if (!this.journal) {
+      throw new Error(CLOSED_MESSAGE);
+    }
+    return this.journal;
+  }
+
+  getPlatform(): PlatformAdapter {
+    return this.platform;
+  }
+
+  getExifTool(): ExifToolEngine {
+    return this.exiftool;
+  }
+
+  getPreferencesPath(): string {
+    return resolvePreferencesPath(this.platform.getConfigBaseDir());
+  }
+
+  private atomicWriteFileSync(targetPath: string, content: string): void {
+    const dir = path.dirname(targetPath);
+    fs.mkdirSync(dir, { recursive: true });
+    const tmpPath = path.join(dir, `.preferences.tmp-${process.pid}-${crypto.randomUUID()}`);
+    const fd = fs.openSync(tmpPath, 'w');
+    try {
+      fs.writeFileSync(fd, content, 'utf8');
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    try {
+      fs.renameSync(tmpPath, targetPath);
+    } catch (err) {
+      try {
+        fs.rmSync(tmpPath, { force: true });
+      } catch {
+        // best-effort cleanup
+      }
+      throw err;
+    }
+  }
+
+  private ensurePreferencesMigrated(): void {
+    if (this.prefsMigrationChecked) return;
+    this.prefsMigrationChecked = true;
+
+    const configPath = this.getPreferencesPath();
+    const legacyPath = path.join(this.platform.getCacheBaseDir(), 'preferences.json');
+    if (path.resolve(configPath) === path.resolve(legacyPath)) return;
+
+    const configExists = fs.existsSync(configPath);
+    const legacyExists = fs.existsSync(legacyPath);
+    if (!legacyExists) return;
+
+    // Both exist: config wins and legacy cache file is left completely untouched.
+    if (configExists) return;
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(fs.readFileSync(legacyPath, 'utf8'));
+    } catch {
+      return;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return;
+    }
+
+    this.atomicWriteFileSync(configPath, JSON.stringify(parsed, null, 2));
+    if (fs.existsSync(configPath)) {
+      fs.unlinkSync(legacyPath);
+      console.info(`[TEKA] Migrated preferences from ${legacyPath} to ${configPath}`);
+    }
+  }
+
+  private readPreferences(): StoredPreferences {
+    this.ensurePreferencesMigrated();
+    const prefsPath = this.getPreferencesPath();
+    if (!fs.existsSync(prefsPath)) return {};
+    try {
+      return JSON.parse(fs.readFileSync(prefsPath, 'utf8')) as StoredPreferences;
+    } catch {
+      return {};
+    }
+  }
+
+  private writePreferences(patch: Partial<StoredPreferences>): void {
+    this.ensurePreferencesMigrated();
+    writePreferencesPatch(this.getPreferencesPath(), patch);
+  }
+
+  /** The vault open in this process right now; null before the first open. */
+  getOpenVaultRoot(): string | null {
+    return this.archiveRootNfc;
+  }
+
+  getLastArchivePath(): string | null {
+    const vaultState = this.getVaultState();
+    const active = vaultState.activeVaultId
+      ? vaultState.vaults.find((v) => v.id === vaultState.activeVaultId)
+      : null;
+    if (active && fs.existsSync(active.path)) {
+      return active.path;
+    }
+    const parsed = this.readPreferences();
+    if (parsed.lastArchivePath && fs.existsSync(parsed.lastArchivePath)) {
+      return parsed.lastArchivePath;
+    }
+    return null;
+  }
+
+  private saveLastArchivePath(archivePath: string): void {
+    this.writePreferences({ lastArchivePath: archivePath });
+  }
+
+  getVaultState(): VaultState {
+    const prefs = this.readPreferences();
+    if (Array.isArray(prefs.vaults)) {
+      const seen = new Set<string>();
+      const vaults: VaultEntry[] = [];
+      for (const raw of prefs.vaults) {
+        if (!raw || typeof raw.path !== 'string' || !raw.path.trim()) continue;
+        const resolved = path.resolve(raw.path);
+        const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : makeVaultId(resolved);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const label =
+          typeof raw.label === 'string' && raw.label.trim()
+            ? raw.label.trim()
+            : defaultVaultLabel(resolved);
+        const artistName =
+          typeof raw.artistName === 'string' && raw.artistName.trim()
+            ? raw.artistName.trim()
+            : null;
+        vaults.push({ id, path: resolved, label, artistName });
+      }
+      const activeVaultId =
+        typeof prefs.activeVaultId === 'string' && vaults.some((v) => v.id === prefs.activeVaultId)
+          ? prefs.activeVaultId
+          : (vaults[0]?.id ?? null);
+      return { vaults, activeVaultId };
+    }
+
+    // Additive, idempotent migration from legacy preferences.json with only lastArchivePath
+    if (typeof prefs.lastArchivePath === 'string' && prefs.lastArchivePath.trim().length > 0) {
+      const resolved = path.resolve(prefs.lastArchivePath);
+      const id = makeVaultId(resolved);
+      return {
+        vaults: [
+          {
+            id,
+            path: resolved,
+            label: defaultVaultLabel(resolved),
+            artistName: null,
+          },
+        ],
+        activeVaultId: id,
+      };
+    }
+
+    return { vaults: [], activeVaultId: null };
+  }
+
+  async addVault(input: AddVaultInput): Promise<VaultMutationResult> {
+    const resolvedPath = path.resolve(input.path);
+    const normTarget = normalizePathNfc(resolvedPath);
+    const currentState = this.getVaultState();
+    const isSwitchingOpenVault = this.archiveRootRaw !== null;
+    const existing = currentState.vaults.find(
+      (v) => normalizePathNfc(path.resolve(v.path)) === normTarget,
+    );
+
+    if (existing) {
+      const updatedVault: VaultEntry = {
+        ...existing,
+        label: input.label?.trim() || existing.label,
+        artistName:
+          input.artistName !== undefined
+            ? input.artistName?.trim() || null
+            : (existing.artistName ?? null),
+      };
+      const historyMode = isSwitchingOpenVault || input.replaceExisting ? 'reset' : 'resume';
+      const summary = await this.openArchive(updatedVault.path, { historyMode });
+      const nextVaults = input.replaceExisting
+        ? [updatedVault]
+        : currentState.vaults.map((v) => (v.id === existing.id ? updatedVault : v));
+      this.writePreferences({
+        vaults: nextVaults,
+        activeVaultId: updatedVault.id,
+        lastArchivePath: updatedVault.path,
+      });
+      return { vault: updatedVault, state: this.getVaultState(), summary, identityStatus: this.getVaultIdentityStatus() };
+    }
+
+    // Open target vault safely first; if it fails, previous vault stays open and preferences stay untouched
+    const summary = await this.openArchive(resolvedPath, { historyMode: 'reset' });
+    const newVault: VaultEntry = {
+      id: makeVaultId(resolvedPath),
+      path: resolvedPath,
+      label: input.label?.trim() || defaultVaultLabel(resolvedPath),
+      artistName: input.artistName?.trim() || null,
+    };
+    const nextVaults = input.replaceExisting ? [newVault] : [...currentState.vaults, newVault];
+    this.writePreferences({
+      vaults: nextVaults,
+      activeVaultId: newVault.id,
+      lastArchivePath: newVault.path,
+    });
+    return { vault: newVault, state: this.getVaultState(), summary, identityStatus: this.getVaultIdentityStatus() };
+  }
+
+  async switchVault(vaultId: string): Promise<VaultSwitchResult> {
+    const currentState = this.getVaultState();
+    const target = currentState.vaults.find((v) => v.id === vaultId);
+    if (!target) {
+      throw new Error(`Vault not found: ${vaultId}`);
+    }
+
+    const summary = await this.openArchive(target.path, { historyMode: 'reset' });
+    this.writePreferences({
+      vaults: currentState.vaults,
+      activeVaultId: target.id,
+      lastArchivePath: target.path,
+    });
+    return { state: this.getVaultState(), summary, identityStatus: this.getVaultIdentityStatus() };
+  }
+
+  updateVault(
+    vaultId: string,
+    patch: { label?: string; artistName?: string | null },
+  ): VaultState {
+    const currentState = this.getVaultState();
+    const nextVaults = currentState.vaults.map((v) => {
+      if (v.id !== vaultId) return v;
+      return {
+        ...v,
+        label: patch.label !== undefined ? patch.label.trim() || defaultVaultLabel(v.path) : v.label,
+        artistName:
+          patch.artistName !== undefined ? patch.artistName?.trim() || null : (v.artistName ?? null),
+      };
+    });
+    this.writePreferences({
+      vaults: nextVaults,
+      activeVaultId: currentState.activeVaultId,
+    });
+    return this.getVaultState();
+  }
+
+  async removeVault(vaultId: string): Promise<VaultRemoveResult> {
+    const currentState = this.getVaultState();
+    const nextVaults = currentState.vaults.filter((v) => v.id !== vaultId);
+    const wasActive = currentState.activeVaultId === vaultId;
+
+    if (!wasActive) {
+      this.writePreferences({
+        vaults: nextVaults,
+        activeVaultId: currentState.activeVaultId,
+      });
+      return { state: this.getVaultState(), summary: this.getSummary(), identityStatus: this.getVaultIdentityStatus() };
+    }
+
+    if (this.internalMutationDepth > 0 || this.pendingMetadataCommands > 0) {
+      throw new Error('Cannot switch archives while a metadata write is in flight.');
+    }
+    if (this.txEngine && this.txEngine.listPendingRecoveryTransactions().length > 0) {
+      throw new Error('Cannot switch archives while a transaction requires recovery.');
+    }
+
+    await this.closeArchive();
+    const fallback = nextVaults[0] ?? null;
+    let summary: ArchiveSummary | null = null;
+    let nextActiveId: string | null = null;
+    if (fallback && fs.existsSync(fallback.path)) {
+      try {
+        summary = await this.openArchive(fallback.path, { historyMode: 'reset' });
+        nextActiveId = fallback.id;
+      } catch {
+        summary = null;
+        nextActiveId = null;
+      }
+    }
+    this.writePreferences({
+      vaults: nextVaults,
+      activeVaultId: nextActiveId,
+      lastArchivePath: nextActiveId && fallback ? fallback.path : '',
+    });
+    return { state: this.getVaultState(), summary, identityStatus: this.getVaultIdentityStatus() };
+  }
+
+  /** D-143: the vault profile is the only source that tells a secondary title from a foreign one. */
+  private readVaultSecondLanguage(): string | null {
+    if (!this.archiveRootRaw) return null;
+    return readVaultProfile(this.archiveRootRaw, DEFAULT_ARTIST_PROFILE)?.secondLanguage ?? null;
+  }
+
+  private readGlobalUserProfile(): UserProfile {
+    return normalizeUserProfile(
+      this.readPreferences().userProfile as Partial<UserProfile> | undefined,
+    );
+  }
+
+  private writeActiveVaultProfile(patch: {
+    userProfile?: UserProfile;
+    artistProfile?: ArtistProfile;
+    languages?: VaultLanguages;
+  }): VaultProfile | null {
+    if (!this.archiveRootRaw) return null;
+    const existing = readVaultProfile(this.archiveRootRaw, DEFAULT_ARTIST_PROFILE);
+    const user = patch.userProfile ?? (existing ? { displayName: existing.displayName, role: existing.role } : this.readGlobalUserProfile());
+    const artistProfile: ArtistProfile = patch.artistProfile
+      ? patch.artistProfile
+      : existing
+        ? existing.artistProfile
+        : isVaultDirectoryEmpty(this.archiveRootRaw)
+          ? {
+              ...DEFAULT_ARTIST_PROFILE,
+              artistName:
+                user.role === 'artist' && !isDefaultUserDisplayName(user.displayName)
+                  ? user.displayName.trim()
+                  : '',
+            }
+          : { ...DEFAULT_ARTIST_PROFILE, ...(this.readPreferences().artistProfile ?? {}) };
+    const languages: VaultLanguages = patch.languages
+      ? { mainLanguage: patch.languages.mainLanguage, secondLanguage: patch.languages.secondLanguage }
+      : {
+          mainLanguage: existing?.mainLanguage ?? DEFAULT_MAIN_LANGUAGE,
+          secondLanguage: existing?.secondLanguage ?? null,
+        };
+    return writeVaultProfile(this.archiveRootRaw, {
+      schemaVersion: VAULT_PROFILE_SCHEMA_VERSION, displayName: user.displayName, role: user.role,
+      // D-143: every profile save preserves the vault's languages; only Settings changes them.
+      mainLanguage: languages.mainLanguage,
+      secondLanguage: languages.secondLanguage,
+      artistProfile, initializedAt: existing?.initializedAt,
+    }, DEFAULT_ARTIST_PROFILE);
+  }
+
+  getVaultIdentityStatus(vaultRootOverride?: string): VaultIdentityStatus {
+    return computeVaultIdentityStatus(vaultRootOverride ? path.resolve(vaultRootOverride) : this.archiveRootRaw, this.readGlobalUserProfile(), DEFAULT_ARTIST_PROFILE);
+  }
+
+  completeFirstRunIdentity(input: CompleteFirstRunIdentityInput): VaultIdentityStatus {
+    const validated = validateFirstRunIdentity(input);
+    if (!validated.ok) throw new Error(validated.error);
+    if (!this.archiveRootRaw) throw new Error('Open a vault before setting its identity.');
+    const existing = readVaultProfile(this.archiveRootRaw, DEFAULT_ARTIST_PROFILE);
+    const baseArtist: ArtistProfile = existing ? existing.artistProfile : { ...DEFAULT_ARTIST_PROFILE };
+    let artistProfile: ArtistProfile = baseArtist;
+    const defaults = validated.archiveDefaults;
+    if (defaults) {
+      const nextArtist: ArtistProfile = { ...baseArtist };
+      if (defaults.artistName !== undefined) {
+        const clean = isDefaultUserDisplayName(defaults.artistName) ? '' : defaults.artistName;
+        if (clean) nextArtist.artistName = clean;
+      }
+      if (defaults.defaultTypes !== undefined) {
+        nextArtist.defaultTypes = deduplicateMultiValues(defaults.defaultTypes)
+          .map((t) => normalizeArtworkTypeValue(t))
+          .filter(Boolean);
+      }
+      if (defaults.defaultMedia !== undefined || defaults.defaultMedium !== undefined) {
+        const rawMedia =
+          defaults.defaultMedia !== undefined
+            ? deduplicateMultiValues(defaults.defaultMedia)
+            : parseMultiValueString(defaults.defaultMedium ?? '');
+        const defaultMediumParts = mergeMediumParts(parseMediumParts(rawMedia.join('; ')));
+        const renderedDefaultMedium = renderMediumParts(defaultMediumParts);
+        nextArtist.defaultMedium = renderedDefaultMedium || rawMedia[0] || '';
+        nextArtist.defaultMedia = renderedDefaultMedium ? [renderedDefaultMedium] : rawMedia;
+        nextArtist.defaultMediumParts = defaultMediumParts;
+      }
+      if (defaults.defaultCity !== undefined) nextArtist.defaultCity = defaults.defaultCity;
+      if (defaults.defaultCountry !== undefined) nextArtist.defaultCountry = defaults.defaultCountry;
+      if (defaults.defaultCopyright !== undefined) nextArtist.defaultCopyright = defaults.defaultCopyright;
+      if (defaults.defaultCreditLine !== undefined) {
+        nextArtist.defaultCreditLine = defaults.defaultCreditLine;
+        nextArtist.defaultCreditTemplate = defaults.defaultCreditLine;
+      }
+      if (defaults.defaultPhotographer !== undefined) nextArtist.defaultPhotographer = defaults.defaultPhotographer;
+      if (defaults.representedGalleries !== undefined) {
+        nextArtist.representedGalleries = normalizeRepresentedGalleries(defaults.representedGalleries);
+      } else {
+        nextArtist.representedGalleries = normalizeRepresentedGalleries(baseArtist.representedGalleries);
+      }
+      artistProfile = nextArtist;
+    }
+    this.writeActiveVaultProfile({
+      userProfile: validated.profile,
+      artistProfile,
+      // D-143: first run is where the vault's two title languages are chosen.
+      ...(input.mainLanguage !== undefined || input.secondLanguage !== undefined
+        ? {
+            languages: {
+              mainLanguage: input.mainLanguage ?? existing?.mainLanguage ?? DEFAULT_MAIN_LANGUAGE,
+              secondLanguage:
+                input.secondLanguage !== undefined
+                  ? input.secondLanguage
+                  : (existing?.secondLanguage ?? null),
+            },
+          }
+        : {}),
+    });
+    if (
+      defaults &&
+      (defaults.defaultMedia !== undefined ||
+        defaults.defaultMedium !== undefined ||
+        defaults.defaultTypes !== undefined ||
+        defaults.defaultCreditLine !== undefined)
+    ) {
+      const vocabPatch: Partial<VaultDefaults> = {};
+      if (defaults.defaultMedia !== undefined || defaults.defaultMedium !== undefined) {
+        vocabPatch.defaultMedia = artistProfile.defaultMedia ?? [];
+      }
+      if (defaults.defaultTypes !== undefined) {
+        vocabPatch.defaultTypes = artistProfile.defaultTypes ?? [];
+      }
+      if (defaults.defaultCreditLine !== undefined) {
+        vocabPatch.creditTemplate = artistProfile.defaultCreditLine ?? '';
+      }
+      this.vocabulary.setDefaults(vocabPatch);
+    }
+    return this.getVaultIdentityStatus();
+  }
+
+  /** D-143: the active vault's title languages (main drives names, second is display-only). */
+  getVaultLanguages(): VaultLanguages {
+    if (this.archiveRootRaw) {
+      const vp = readVaultProfile(this.archiveRootRaw, DEFAULT_ARTIST_PROFILE);
+      if (vp) {
+        return { mainLanguage: vp.mainLanguage, secondLanguage: vp.secondLanguage };
+      }
+    }
+    return { mainLanguage: DEFAULT_MAIN_LANGUAGE, secondLanguage: null };
+  }
+
+  private getOpenVaultId(): string | null {
+    if (!this.archiveRootRaw || !this.archiveRootNfc) return null;
+    const state = this.getVaultState();
+    const match = state.vaults.find(
+      (v) => normalizePathNfc(path.resolve(v.path)) === this.archiveRootNfc,
+    );
+    return match ? match.id : makeVaultId(this.archiveRootRaw);
+  }
+
+  private assertExpectedVaultId(expectedVaultId?: string | null): void {
+    if (expectedVaultId === undefined) return;
+    const openVaultId = this.getOpenVaultId();
+    if (expectedVaultId !== openVaultId) {
+      throw new Error(
+        `Cannot save vault settings: expected active vault "${expectedVaultId ?? 'none'}", but open vault is "${openVaultId ?? 'none'}".`,
+      );
+    }
+  }
+
+  saveVaultLanguages(
+    languages: VaultLanguages,
+    expectedVaultId?: string | null,
+  ): VaultLanguages {
+    this.assertExpectedVaultId(expectedVaultId);
+    if (!this.archiveRootRaw) throw new Error('Open a vault before setting its languages.');
+    // `writeVaultProfile` validates both tags and refuses an invalid one instead of storing it.
+    const written = this.writeActiveVaultProfile({
+      languages: {
+        mainLanguage: languages.mainLanguage,
+        secondLanguage: languages.secondLanguage,
+      },
+    });
+    if (!written) throw new Error('Open a vault before setting its languages.');
+    return { mainLanguage: written.mainLanguage, secondLanguage: written.secondLanguage };
+  }
+
+  getUserProfile(): UserProfile {
+    if (this.archiveRootRaw) {
+      const vp = readVaultProfile(this.archiveRootRaw, DEFAULT_ARTIST_PROFILE);
+      if (vp) return { displayName: vp.displayName, role: vp.role };
+    }
+    return this.readGlobalUserProfile();
+  }
+
+  saveUserProfile(profile: UserProfile): UserProfile {
+    const normalized = normalizeUserProfile(profile);
+    if (this.archiveRootRaw) {
+      this.writeActiveVaultProfile({ userProfile: normalized });
+      return normalized;
+    }
+    this.writePreferences({ userProfile: normalized });
+    return normalized;
+  }
+
+  getExportDestinations(): Record<string, string> {
+    const raw = this.readPreferences().exportDestinations;
+    if (!raw || typeof raw !== 'object') return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (typeof k === 'string' && k.trim() && typeof v === 'string' && v.trim()) {
+        out[k.trim()] = v.trim();
+      }
+    }
+    return out;
+  }
+
+  saveExportDestination(exportType: string, folderPath: string): Record<string, string> {
+    const key = exportType.trim();
+    const cleanDir = folderPath.trim();
+    if (!key) return this.getExportDestinations();
+    const next = this.getExportDestinations();
+    if (cleanDir) {
+      next[key] = path.resolve(cleanDir);
+    } else {
+      delete next[key];
+    }
+    this.writePreferences({ exportDestinations: next });
+    return next;
+  }
+
+  /**
+   * Ensures exports never write inside the active vault's artwork folders.
+   * Allowed destinations: `<activeVaultRoot>/_exports/...` or any path outside the active vault.
+   */
+  private assertSafeExportDestination(destinationPath: string): void {
+    if (!this.archiveRootNfc) return;
+    const resolvedNfc = normalizePathNfc(path.resolve(destinationPath));
+    const vaultRoot = this.archiveRootNfc;
+    const vaultPrefix = vaultRoot.endsWith(path.sep) ? vaultRoot : `${vaultRoot}${path.sep}`;
+    const isInsideVault = resolvedNfc === vaultRoot || resolvedNfc.startsWith(vaultPrefix);
+    if (!isInsideVault) return;
+
+    const exportsRoot = normalizePathNfc(path.join(vaultRoot, '_exports'));
+    const exportsPrefix = exportsRoot.endsWith(path.sep)
+      ? exportsRoot
+      : `${exportsRoot}${path.sep}`;
+    const isInsideExports =
+      resolvedNfc === exportsRoot || resolvedNfc.startsWith(exportsPrefix);
+    if (!isInsideExports) {
+      throw new Error(
+        `Export destination cannot be inside the vault's artwork folders (${resolvedNfc}). Choose "${exportsRoot}" or a folder outside the vault.`,
+      );
+    }
+  }
+
+  private getPreferredCountry(): string | null {
+    const profileCountry = this.getArtistProfile().defaultCountry?.trim();
+    if (profileCountry) return profileCountry;
+
+    if (!this.db) return null;
+    const counts = new Map<string, number>();
+    for (const ev of this.db.getAllEventRows()) {
+      const c = ev.country?.trim();
+      if (!c) continue;
+      counts.set(c, (counts.get(c) ?? 0) + 1);
+    }
+    let best: string | null = null;
+    let bestCount = 0;
+    for (const [country, cnt] of counts.entries()) {
+      if (cnt > bestCount) {
+        best = country;
+        bestCount = cnt;
+      }
+    }
+    return best;
+  }
+
+  searchCities(query: string, limit = 10): CitySuggestion[] {
+    if (limit <= 0) return [];
+    const qNorm = normalizeGeoText(query);
+
+    const preferredCountry = this.getPreferredCountry();
+    const archiveCities = this.getSummary()?.cities ?? [];
+    const results: CitySuggestion[] = [];
+    const seen = new Set<string>();
+
+    const addCandidate = (item: CitySuggestion) => {
+      const key = `${normalizeGeoText(item.city)}::${item.countryCode}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      results.push(item);
+    };
+
+    if (!qNorm) {
+      for (const city of archiveCities) {
+        const derived = countryForCity(city, preferredCountry);
+        const geoMatch = searchGazetteerCities(city, 1)[0];
+        addCandidate({
+          city,
+          countryCode: derived.countryCode ?? '',
+          countryName: derived.countryName ?? '',
+          lat: geoMatch?.lat ?? 0,
+          lon: geoMatch?.lon ?? 0,
+          population: geoMatch?.population ?? 0,
+          source: 'archive',
+        });
+        if (results.length >= limit) return results;
+      }
+      const defaultHubs = [
+        'Warsaw',
+        'Kraków',
+        'Berlin',
+        'London',
+        'Paris',
+        'New York',
+        'Vienna',
+        'Zurich',
+      ];
+      for (const hub of defaultHubs) {
+        const hit = searchGazetteerCities(hub, 1)[0];
+        if (hit) addCandidate({ ...hit, source: 'gazetteer' });
+        if (results.length >= limit) break;
+      }
+      return results.slice(0, limit);
+    }
+
+    const matchedArchive = archiveCities
+      .map((city) => ({ city, norm: normalizeGeoText(city) }))
+      .filter((c) => c.norm.includes(qNorm))
+      .sort((a, b) => {
+        const aPref = a.norm.startsWith(qNorm) ? 0 : 1;
+        const bPref = b.norm.startsWith(qNorm) ? 0 : 1;
+        if (aPref !== bPref) return aPref - bPref;
+        return a.city.localeCompare(b.city);
+      });
+
+    for (const item of matchedArchive) {
+      const derived = countryForCity(item.city, preferredCountry);
+      const geoMatch = searchGazetteerCities(item.city, 1)[0];
+      addCandidate({
+        city: item.city,
+        countryCode: derived.countryCode ?? '',
+        countryName: derived.countryName ?? '',
+        lat: geoMatch?.lat ?? 0,
+        lon: geoMatch?.lon ?? 0,
+        population: geoMatch?.population ?? 0,
+        source: 'archive',
+      });
+      if (results.length >= limit) return results;
+    }
+
+    const geoHits = searchGazetteerCities(query, limit * 2);
+    for (const hit of geoHits) {
+      addCandidate({ ...hit, source: 'gazetteer' });
+      if (results.length >= limit) break;
+    }
+
+    return results.slice(0, limit);
+  }
+
+  deriveCountryForCity(cityName: string): CountryDerivationResult {
+    return countryForCity(cityName, this.getPreferredCountry());
+  }
+
+  getArchiveFieldSuggestions(): ArchiveFieldSuggestions {
+    if (!this.db) {
+      return {
+        people: [],
+        venues: [],
+        cities: [],
+        countries: [],
+        curators: [],
+        photographers: [],
+        credits: [],
+        eventNames: [],
+        mediums: [],
+      };
+    }
+    return this.db.getArchiveSuggestionPool();
+  }
+
+  searchPeople(query: string, limit = 8): string[] {
+    if (!this.db) return [];
+    const pool = this.db.getArchiveSuggestionPool().people;
+    return matchPeopleSuggestions(query, pool, limit);
+  }
+
+  suggestField(field: SuggestField, query: string, limit = 10): FieldSuggestion[] {
+    const pool = this.db ? this.db.getArchiveSuggestionPool() : null;
+    let extraArchive: string[] = [];
+    if (pool) {
+      switch (field) {
+        case 'medium':
+          extraArchive = pool.mediums;
+          break;
+        case 'artwork_type':
+          extraArchive = pool.artworkTypes ?? [];
+          break;
+        case 'view_kind':
+          extraArchive = pool.viewKinds ?? [];
+          break;
+        case 'venue':
+          extraArchive = pool.venues;
+          break;
+        case 'curator':
+          extraArchive = pool.curators;
+          break;
+        case 'city':
+          extraArchive = pool.cities;
+          break;
+        case 'country':
+          extraArchive = pool.countries;
+          break;
+        case 'photographer':
+          extraArchive = pool.photographers;
+          break;
+        case 'person':
+          extraArchive = pool.people;
+          break;
+        case 'work_title':
+          extraArchive = [
+            ...this.listArtworks().map((a) => a.title),
+            ...(pool.workTitles ?? []),
+          ];
+          break;
+        default:
+          extraArchive = [];
+          break;
+      }
+    }
+    return this.vocabulary.suggest(field, query, limit, extraArchive);
+  }
+
+  recordSessionSuggestion(field: SuggestField, value: string): void {
+    this.vocabulary.recordSessionValue(field, value);
+  }
+
+  async flushVaultVocabulary(): Promise<boolean> {
+    return this.vocabulary.flush();
+  }
+
+  getArtistProfile(): ArtistProfile {
+    const vp = this.archiveRootRaw ? readVaultProfile(this.archiveRootRaw, DEFAULT_ARTIST_PROFILE) : null;
+    const stored = vp ? vp.artistProfile : this.readPreferences().artistProfile;
+    const merged = { ...DEFAULT_ARTIST_PROFILE, ...(stored ?? {}) };
+    const userProfile = this.getUserProfile();
+    // Under the artist role the signed-in person is the artist; the profile field stays editable,
+    // but the cosmetic `TEKA` display-name placeholder is never synthesized as an artist name.
+    const effectiveArtistName = resolveCreditArtistName({
+      artistName: stored?.artistName,
+      displayName: userProfile.role === 'artist' ? userProfile.displayName : '',
+    });
+    const defaultMedia = Array.isArray(stored?.defaultMedia)
+      ? deduplicateMultiValues(stored.defaultMedia)
+      : stored?.defaultMedium !== undefined
+        ? parseMultiValueString(stored.defaultMedium)
+        : [...(DEFAULT_ARTIST_PROFILE.defaultMedia ?? [])];
+    const defaultMediumParts = mergeMediumParts(
+      Array.isArray(stored?.defaultMediumParts) && stored.defaultMediumParts.length > 0
+        ? stored.defaultMediumParts
+        : parseMediumParts(defaultMedia.join('; ')),
+    );
+    const renderedStoredMedium = renderMediumParts(defaultMediumParts);
+    const defaultTypes = Array.isArray(stored?.defaultTypes)
+      ? deduplicateMultiValues(stored.defaultTypes)
+          .map((t) => normalizeArtworkTypeValue(t))
+          .filter(Boolean)
+      : [...(DEFAULT_ARTIST_PROFILE.defaultTypes ?? [])];
+    const creditFields = migrateProfileCreditFields(stored);
+    if (stored && creditFields.migratedFromLegacy) {
+      const migratedArtist = { ...stored, defaultPhotographer: creditFields.defaultPhotographer, defaultCreditLine: creditFields.defaultCreditLine };
+      if (vp && this.archiveRootRaw) this.writeActiveVaultProfile({ artistProfile: migratedArtist });
+      else this.writePreferences({ artistProfile: migratedArtist });
+    }
+    return {
+      ...merged,
+      artistName: effectiveArtistName,
+      defaultMedium: renderedStoredMedium || defaultMedia[0] || '',
+      defaultMedia: renderedStoredMedium ? [renderedStoredMedium] : defaultMedia,
+      defaultMediumParts,
+      defaultTypes,
+      defaultPhotographer: creditFields.defaultPhotographer,
+      defaultCreditLine: creditFields.defaultCreditLine,
+      defaultCreditTemplate: creditFields.defaultCreditLine,
+      representedGalleries: normalizeRepresentedGalleries(stored?.representedGalleries),
+    };
+  }
+
+  saveArtistProfile(
+    profile: ArtistProfile,
+    expectedVaultId?: string | null,
+  ): ArtistProfile {
+    this.assertExpectedVaultId(expectedVaultId);
+    const defaultMedia = Array.isArray(profile.defaultMedia)
+      ? deduplicateMultiValues(profile.defaultMedia)
+      : parseMultiValueString(profile.defaultMedium);
+    const defaultMediumParts = mergeMediumParts(
+      Array.isArray(profile.defaultMediumParts) && profile.defaultMediumParts.length > 0
+        ? profile.defaultMediumParts
+        : parseMediumParts(defaultMedia.join('; ')),
+    );
+    const renderedDefaultMedium = renderMediumParts(defaultMediumParts);
+    const defaultTypes = Array.isArray(profile.defaultTypes)
+      ? deduplicateMultiValues(profile.defaultTypes)
+          .map((t) => normalizeArtworkTypeValue(t))
+          .filter(Boolean)
+      : [];
+    const creditFields = migrateProfileCreditFields(profile);
+    const normalized: ArtistProfile = {
+      ...profile,
+      defaultMedium: renderedDefaultMedium || defaultMedia[0] || '',
+      defaultMedia: renderedDefaultMedium ? [renderedDefaultMedium] : defaultMedia,
+      defaultMediumParts,
+      defaultTypes,
+      defaultPhotographer: creditFields.defaultPhotographer.trim(),
+      defaultCreditLine: creditFields.defaultCreditLine,
+      defaultCreditTemplate: creditFields.defaultCreditLine,
+      representedGalleries: normalizeRepresentedGalleries(profile.representedGalleries),
+    };
+    if (this.archiveRootRaw) this.writeActiveVaultProfile({ artistProfile: normalized });
+    else this.writePreferences({ artistProfile: normalized });
+    // Keep the synced vault state in step with the profile (one file holds the prefills).
+    this.vocabulary.setDefaults({
+      defaultMedia: normalized.defaultMedia ?? [],
+      defaultTypes: normalized.defaultTypes ?? [],
+      creditTemplate: normalized.defaultCreditLine ?? '',
+    });
+    return normalized;
+  }
+
+  /** Vault defaults merged with the artist profile and app settings (vault wins when configured). */
+  getIngestDefaults(): IngestDefaults {
+    const vault = this.vocabulary.getDefaults();
+    const artist = this.getArtistProfile();
+    const settings = this.getAppSettings();
+    const defaultPhotographer = (artist.defaultPhotographer ?? '').trim();
+    const vaultCredit =
+      vault.creditTemplate !== undefined &&
+      vault.creditTemplate !== null &&
+      vault.creditTemplate !== ''
+        ? vault.creditTemplate
+        : undefined;
+    const defaultCreditLine =
+      vaultCredit ??
+      (artist.defaultCreditLine !== undefined && artist.defaultCreditLine !== null
+        ? artist.defaultCreditLine
+        : artist.defaultCreditTemplate !== undefined && artist.defaultCreditTemplate !== null
+          ? artist.defaultCreditTemplate
+          : DEFAULT_CREDIT_TEMPLATE);
+    return {
+      defaultMedia: vault.defaultMedia.length > 0 ? vault.defaultMedia : (artist.defaultMedia ?? []),
+      defaultTypes: vault.defaultTypes.length > 0 ? vault.defaultTypes : (artist.defaultTypes ?? []),
+      defaultPhotographer,
+      defaultCreditLine,
+      creditTemplate: defaultCreditLine,
+      requiredFields:
+        vault.requiredFields.length > 0 ? vault.requiredFields : (settings.requiredFields ?? []),
+      viewKinds: vault.viewKinds.length > 0 ? vault.viewKinds : [...VIEW_KIND_SEEDS],
+    };
+  }
+
+  /** Writes a vault defaults patch into `<vault>/.teka/vault.json` (debounced atomic write). */
+  saveIngestDefaults(patch: Partial<IngestDefaults>): IngestDefaults {
+    const explicitCredit =
+      patch.defaultCreditLine !== undefined ? patch.defaultCreditLine : patch.creditTemplate;
+    const vocabPatch: Partial<VaultDefaults> = {
+      ...(patch.defaultMedia !== undefined ? { defaultMedia: patch.defaultMedia } : {}),
+      ...(patch.defaultTypes !== undefined ? { defaultTypes: patch.defaultTypes } : {}),
+      ...(explicitCredit !== undefined ? { creditTemplate: explicitCredit } : {}),
+      ...(patch.requiredFields !== undefined ? { requiredFields: patch.requiredFields } : {}),
+      ...(patch.viewKinds !== undefined ? { viewKinds: patch.viewKinds } : {}),
+    };
+    this.vocabulary.setDefaults(vocabPatch);
+    if (explicitCredit !== undefined && explicitCredit.trim() === '') {
+      const current = this.getArtistProfile();
+      if (current.defaultCreditLine !== '') {
+        const updated: ArtistProfile = {
+          ...current,
+          defaultCreditLine: '',
+          defaultCreditTemplate: '',
+        };
+        if (this.archiveRootRaw) this.writeActiveVaultProfile({ artistProfile: updated });
+        else this.writePreferences({ artistProfile: updated });
+      }
+    }
+    return this.getIngestDefaults();
+  }
+
+  getVaultDefaults(): VaultDefaults {
+    return this.vocabulary.getDefaults();
+  }
+
+  getAppSettings(): AppSettings {
+    // Legacy compat: pre-rename preferences stored webJpegLongEdge; migrate on read.
+    const raw = (this.readPreferences().appSettings ?? {}) as Partial<AppSettings> & {
+      webJpegLongEdge?: number;
+    };
+    const packs: ExportPackDefinition[] = Array.isArray(raw.exportPacks)
+      ? raw.exportPacks.map((p) => ({
+          slug: sanitizeSlugAscii(p.slug || p.label || 'pack') || 'pack',
+          label: (p.label || p.slug || 'Pack').trim(),
+          destinations: Array.isArray(p.destinations) ? [...p.destinations] : [],
+          includeTexts: Boolean(p.includeTexts),
+          format: p.format === 'zip' ? 'zip' : 'folder',
+        }))
+      : DEFAULT_EXPORT_PACKS.map((p) => ({ ...p, destinations: [...p.destinations] }));
+    const merged: AppSettings = {
+      ...DEFAULT_APP_SETTINGS,
+      ...raw,
+      jpegLongEdge: raw.jpegLongEdge ?? raw.webJpegLongEdge ?? DEFAULT_APP_SETTINGS.jpegLongEdge,
+      exportPacks: packs,
+      requiredFields: normalizeRequiredFields(raw.requiredFields),
+    };
+    // Strip deprecated preference key on read
+    delete (merged as Partial<AppSettings> & { webJpegLongEdge?: number }).webJpegLongEdge;
+    return {
+      ...merged,
+      gridColumns: clampGridColumns(merged.gridColumns),
+      interfaceScale: normalizeInterfaceScale(merged.interfaceScale),
+    };
+  }
+
+  saveAppSettings(settings: AppSettings): AppSettings {
+    const packs: ExportPackDefinition[] = Array.isArray(settings.exportPacks)
+      ? settings.exportPacks.map((p) => ({
+          slug: sanitizeSlugAscii(p.slug || p.label || 'pack') || 'pack',
+          label: (p.label || p.slug || 'Pack').trim(),
+          destinations: Array.from(new Set(p.destinations ?? [])),
+          includeTexts: Boolean(p.includeTexts),
+          format: p.format === 'zip' ? 'zip' : 'folder',
+        }))
+      : DEFAULT_EXPORT_PACKS.map((p) => ({ ...p, destinations: [...p.destinations] }));
+    const normalized: AppSettings = {
+      ...settings,
+      gridColumns: clampGridColumns(settings.gridColumns),
+      interfaceScale: normalizeInterfaceScale(settings.interfaceScale),
+      exportPacks: packs,
+      requiredFields: normalizeRequiredFields(settings.requiredFields),
+    };
+    this.writePreferences({ appSettings: normalized });
+    this.vocabulary.setDefaults({
+      requiredFields: normalized.requiredFields ?? [],
+    });
+    return normalized;
+  }
+
+  allowIncomingFolder(folderPath: string): void {
+    try {
+      const real = fs.realpathSync(path.resolve(folderPath));
+      this.allowedIncomingRoots.add(normalizePathNfc(real));
+    } catch {
+      this.allowedIncomingRoots.add(normalizePathNfc(path.resolve(folderPath)));
+    }
+  }
+
+  async scanIncomingFolder(inputFolder: string): Promise<IngestCard[]> {
+    this.allowIncomingFolder(inputFolder);
+    return scanIncomingDir(inputFolder, this.platform);
+  }
+
+  /**
+   * Prepares an ingest source: a plain folder, or a .zip delivery extracted read-only into cache staging.
+   * The zip file itself is never modified; extraction is cached by fingerprint so re-selecting the same zip
+   * does not re-extract.
+   */
+  async prepareIncomingSource(
+    sourcePath: string,
+    kind?: 'folder' | 'zip',
+  ): Promise<IngestSourceSummary> {
+    const resolvedSource = path.resolve(sourcePath);
+    const sourceKind: 'folder' | 'zip' =
+      kind ?? (resolvedSource.toLowerCase().endsWith('.zip') ? 'zip' : 'folder');
+
+    let deliveryRoot = resolvedSource;
+    let stagingDir: string | null = null;
+    let detectedRootName = path.basename(resolvedSource);
+
+    if (sourceKind === 'zip') {
+      await assertFilesLocal(this.platform, [resolvedSource]);
+      const extraction = await extractZipSource(resolvedSource, this.platform.getCacheBaseDir(), {
+        platform: this.platform.platformName === 'other' ? 'linux' : this.platform.platformName,
+      });
+      deliveryRoot = extraction.deliveryRoot;
+      stagingDir = extraction.stagingDir;
+      detectedRootName = extraction.detectedRootName;
+    } else {
+      let st;
+      try {
+        st = await this.platform.statEntry(resolvedSource);
+      } catch {
+        throw new Error(`Incoming folder not found or unreadable: ${resolvedSource}`);
+      }
+      if (!st.isDirectory) {
+        throw new Error(`Incoming source is not a folder: ${resolvedSource}`);
+      }
+    }
+
+    /**
+     * Phase 2 of the pre-process (docs/69, D-96): if the selected folder carries `import.json`, read it and scan the
+     * `edited/` subfolder — that is what the artist exported into. An import folder whose edit is not finished yet is
+     * reported rather than scanned as empty.
+     */
+    let importContext: ImportContextFile | null = null;
+    let importAwaitingEdit = false;
+    if (sourceKind === 'folder') {
+      const detected = detectImportContext(resolvedSource);
+      if (detected) {
+        importContext = detected.context;
+        const editedDir = path.join(detected.folderPath, IMPORT_EDITED_DIR);
+        const editedHasFiles = directoryHasFileRecursive(editedDir);
+        if (editedHasFiles) {
+          deliveryRoot = editedDir;
+          detectedRootName = path.basename(detected.folderPath);
+        } else {
+          importAwaitingEdit = true;
+        }
+      }
+    }
+
+    // Nothing to scan until the artist has exported: reporting this beats scanning a folder of camera originals.
+    if (importAwaitingEdit) {
+      return {
+        sourceKind,
+        sourcePath: resolvedSource,
+        resolvedRootPath: deliveryRoot,
+        stagingDir,
+        detectedRootName,
+        fileCount: 0,
+        stackCount: 0,
+        subfolderCount: 0,
+        cards: [],
+        detectedYear: null,
+        detectedYearSource: null,
+        detectedCity: null,
+        detectedCountryCode: null,
+        detectedCountryName: null,
+        detectedCountryAmbiguous: false,
+        detectedGps: null,
+        importContext,
+        importAwaitingEdit: true,
+      };
+    }
+
+    const cards = await this.scanIncomingFolder(deliveryRoot);
+    const fileCount = cards.reduce((total, card) => total + card.files.length, 0);
+    const subfolderCount = await countSubfolders(deliveryRoot);
+
+    const largestRasterPaths = cards
+      .map((c) => pickLargestRasterFile(c)?.rawFsPath ?? null)
+      .filter((p): p is string => Boolean(p));
+    const tagsByPath =
+      largestRasterPaths.length > 0
+        ? await this.exiftool.readRawTagsBatch(largestRasterPaths)
+        : new Map();
+    /**
+     * Each shot carries its own capture date once the tags are read, so planning can name an untitled work after the day
+     * it was actually photographed rather than the day it was imported (D-99).
+     */
+    const cardsWithDates: IngestCard[] = cards.map((card) => {
+      const largest = pickLargestRasterFile(card);
+      const cardDate = largest
+        ? extractCaptureDateIso(tagsByPath.get(path.resolve(largest.rawFsPath)))
+        : null;
+      return {
+        ...card,
+        files: card.files.map((file) => {
+          const own = extractCaptureDateIso(tagsByPath.get(path.resolve(file.rawFsPath)));
+          return { ...file, capturedAtIso: own ?? cardDate };
+        }),
+      };
+    });
+
+    const yearDetection = detectSourceYear(cardsWithDates, tagsByPath);
+    const gpsDetection = detectSourceCityFromGps(cards, tagsByPath, 60);
+
+    return {
+      sourceKind,
+      sourcePath: resolvedSource,
+      resolvedRootPath: deliveryRoot,
+      stagingDir,
+      detectedRootName,
+      fileCount,
+      stackCount: cards.length,
+      subfolderCount,
+      cards: cardsWithDates,
+      detectedYear: yearDetection.year,
+      detectedYearSource: yearDetection.source,
+      detectedCity: gpsDetection.city,
+      detectedCountryCode: gpsDetection.countryCode,
+      detectedCountryName: gpsDetection.countryName,
+      detectedCountryAmbiguous: gpsDetection.ambiguous,
+      detectedGps: gpsDetection.gps,
+      importContext,
+      importAwaitingEdit,
+    };
+  }
+
+  private getCachedIncomingPreview(key: string): Buffer | undefined {
+    const cached = this.incomingPreviewCache.get(key);
+    if (!cached) return undefined;
+    this.incomingPreviewCache.delete(key);
+    this.incomingPreviewCache.set(key, cached);
+    return cached;
+  }
+
+  private setCachedIncomingPreview(key: string, buffer: Buffer): void {
+    this.incomingPreviewCache.delete(key);
+    this.incomingPreviewCache.set(key, buffer);
+    while (this.incomingPreviewCache.size > INCOMING_PREVIEW_CACHE_MAX_ENTRIES) {
+      const oldestKey = this.incomingPreviewCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.incomingPreviewCache.delete(oldestKey);
+    }
+  }
+
+  async getIncomingPreview(
+    rawFsPath: string,
+    maxEdge = 420,
+  ): Promise<
+    | { status: 'ready'; buffer: Buffer; mimeType: 'image/jpeg' }
+    | { status: 'forbidden' | 'cloud_only' | 'unsupported' }
+  > {
+    if (!rawFsPath || this.allowedIncomingRoots.size === 0) {
+      return { status: 'forbidden' };
+    }
+
+    let st;
+    try {
+      st = await this.platform.statEntry(rawFsPath);
+    } catch {
+      return { status: 'unsupported' };
+    }
+    if (st.isSymlink || !st.isFile) {
+      return { status: 'forbidden' };
+    }
+
+    let realPathNfc: string;
+    try {
+      realPathNfc = normalizePathNfc(fs.realpathSync(rawFsPath));
+    } catch {
+      return { status: 'forbidden' };
+    }
+
+    const isAllowed = Array.from(this.allowedIncomingRoots).some((root) => {
+      const prefix = root.endsWith(path.sep) ? root : `${root}${path.sep}`;
+      return realPathNfc === root || realPathNfc.startsWith(prefix);
+    });
+    if (!isAllowed) {
+      return { status: 'forbidden' };
+    }
+
+    if (st.isDataless) {
+      return { status: 'cloud_only' };
+    }
+
+    const { extension, isSidecar } = extractBaseStemNfc(path.basename(rawFsPath));
+    const family = classifyMediaFamily(extension, isSidecar);
+
+    const normalizedMaxEdge = Number.isFinite(maxEdge) ? maxEdge : 420;
+    const edge = Math.max(120, Math.min(2400, Math.round(normalizedMaxEdge)));
+    const cacheKey = `${realPathNfc}\0${st.stMtimeMs}\0${st.stSize}\0${edge}`;
+    const cached = this.getCachedIncomingPreview(cacheKey);
+    if (cached) {
+      return { status: 'ready', buffer: cached, mimeType: 'image/jpeg' };
+    }
+
+    try {
+      if (family === 'raw') {
+        const previewBuf = await extractRawEmbeddedPreview(rawFsPath, this.exiftool);
+        if (!previewBuf) return { status: 'unsupported' };
+        const buf = await sharp(previewBuf, { failOn: 'none' })
+          .rotate()
+          .resize({ width: edge, height: edge, fit: 'inside', withoutEnlargement: true })
+          .toColorspace('srgb')
+          .jpeg({ quality: 80 })
+          .toBuffer();
+        this.setCachedIncomingPreview(cacheKey, buf);
+        return { status: 'ready', buffer: buf, mimeType: 'image/jpeg' };
+      }
+
+      if (family === 'raster') {
+        const buf = await runWithRasterFallback(
+          rawFsPath,
+          { failOn: 'none', sequentialRead: true },
+          (input) =>
+            input
+              .rotate()
+              .resize({ width: edge, height: edge, fit: 'inside', withoutEnlargement: true })
+              .toColorspace('srgb')
+              .jpeg({ quality: 80 })
+              .toBuffer(),
+        );
+        this.setCachedIncomingPreview(cacheKey, buf);
+        return { status: 'ready', buffer: buf, mimeType: 'image/jpeg' };
+      }
+      return { status: 'unsupported' };
+    } catch {
+      return { status: 'unsupported' };
+    }
+  }
+
+  /** R-09 / P-4: built plans live HERE, identified — the renderer gets a handle, never the payload. */
+  private ingestPlans = new Map<string, IngestPlan>();
+  /** Bounded: 32 pending plans is far past any real session; the oldest evicts when the cap is hit. */
+  private static readonly INGEST_PLAN_LIMIT = 32;
+
+  /** Inspect a pending plan (diagnostics). Not part of the renderer contract — the renderer gets handles. */
+  getPendingIngestPlan(planId: string): IngestPlan | null {
+    return this.ingestPlans.get(planId) ?? null;
+  }
+
+  private storeIngestPlan(plan: IngestPlan): string {
+    const planId = crypto.randomUUID();
+    while (this.ingestPlans.size >= ArchiveService.INGEST_PLAN_LIMIT) {
+      const oldest = this.ingestPlans.keys().next().value;
+      if (oldest === undefined) break;
+      this.ingestPlans.delete(oldest);
+    }
+    this.ingestPlans.set(planId, plan);
+    return planId;
+  }
+
+  async planIngest(request: IngestRequest): Promise<IngestPlanHandle> {
+    const cards = await scanIncomingDir(request.inputFolder, this.platform);
+    const existingArtworks = this.db ? this.listArtworks() : [];
+    const sessionId = request.sessionId?.trim();
+    const sessionProvenance = sessionId
+      ? loadImportSessionProvenance(
+          this.platform,
+          sessionId,
+          request.importSessionLabel?.trim() || sessionId,
+        )
+      : null;
+    const hasExplicitRequestTemplate =
+      request.batchDefaults?.creditTemplate !== undefined ||
+      request.exhibition?.creditTemplate !== undefined ||
+      request.studio?.creditTemplate !== undefined;
+    const configuredCreditLine = hasExplicitRequestTemplate
+      ? undefined
+      : this.getIngestDefaults().defaultCreditLine;
+    const requestWithDefaults: IngestRequest = {
+      ...request,
+      ...(configuredCreditLine !== undefined
+        ? request.batchDefaults
+          ? {
+              batchDefaults: {
+                ...request.batchDefaults,
+                creditTemplate: configuredCreditLine,
+              },
+            }
+          : request.exhibition
+            ? {
+                exhibition: {
+                  ...request.exhibition,
+                  creditTemplate: configuredCreditLine,
+                },
+              }
+            : request.studio
+              ? {
+                  studio: {
+                    ...request.studio,
+                    creditTemplate: configuredCreditLine,
+                  },
+                }
+              : {}
+        : {}),
+      settings: { ...this.getAppSettings(), ...(request.settings ?? {}) },
+    };
+    // Another folder's events are not in this index, so its photos get no event id (PlanIngestOptions).
+    const targetIsOpenArchive =
+      Boolean(this.db && this.archiveRootNfc) &&
+      normalizePathNfc(path.resolve(request.targetArchiveRoot)) === this.archiveRootNfc;
+    const plan = await buildIngestPlan(
+      requestWithDefaults,
+      cards,
+      existingArtworks,
+      {
+        platform: this.platform,
+        ...(sessionProvenance ? { sessionProvenance } : {}),
+        appVersion: readAppVersionFromPackageJson(),
+        ...(targetIsOpenArchive ? { existingEvents: this.listEvents() } : {}),
+      },
+    );
+    const planId = this.storeIngestPlan(plan);
+    return {
+      planId,
+      summary: {
+        branch: plan.branch,
+        targetArchiveRoot: plan.targetArchiveRoot,
+        operationCount: plan.operations.length,
+        excludedCount: plan.excludedCount,
+        skippedIdempotentCount: plan.skippedIdempotentCount,
+        missingJpegTargets: plan.missingJpegTargets,
+        warnings: plan.warnings,
+        validation: plan.validation,
+        ...(plan.failedCards ? { failedCards: plan.failedCards } : {}),
+      },
+    };
+  }
+
+  async executeIngest(planId: string): Promise<IngestExecutionResult> {
+    const plan = this.ingestPlans.get(planId);
+    if (!plan) {
+      throw new Error(
+        'Unknown ingest plan — it was already executed or the plan was evicted. Re-plan and try again.',
+      );
+    }
+    this.ingestPlans.delete(planId); // single-use: taken now, even if execution fails later
+
+    // R-09: re-validate occupancy against the disk BEFORE the first op — a file that appeared (or a
+    // work that was imported) between "Review Summary" and "Commit" must be refused, never
+    // overwritten. The index needs no separate check: every index row comes from a scan of this same
+    // disk, so a live file at the target would be on disk too.
+    const occupied: string[] = [];
+    for (const op of plan.operations) {
+      if (fs.existsSync(op.targetPath)) occupied.push(op.targetPath);
+    }
+    if (occupied.length > 0) {
+      const preview = occupied.slice(0, 3).join(', ');
+      throw new Error(
+        `Refusing to ingest: ${occupied.length} target${occupied.length === 1 ? '' : 's'} already exist${occupied.length === 1 ? 's' : ''} (${preview}${occupied.length > 3 ? ', ...' : ''}). The archive changed since the plan was built — re-plan.`,
+      );
+    }
+
+    const stagingRootDir = path.join(this.platform.getCacheBaseDir(), 'staging');
+    const sameArchive =
+      Boolean(this.archiveRootNfc) &&
+      normalizePathNfc(path.resolve(plan.targetArchiveRoot)) === this.archiveRootNfc;
+
+    this.internalMutationDepth += 1;
+    this.indexGeneration += 1;
+    this.checkPass.beginMutation(); // P-5: our own writes are identified and dropped at drain
+    let tempOps: OpsDb | null = null;
+    try {
+      let txEngineForIngest = sameArchive ? this.txEngine ?? undefined : undefined;
+      if (!txEngineForIngest) {
+        const { ops, paths: targetPaths } = openVaultOps(this.platform, plan.targetArchiveRoot);
+        tempOps = ops;
+        txEngineForIngest = new WalTransactionEngine({
+          ops,
+          platform: this.platform,
+          exiftool: this.exiftool,
+          stagingRootDir: targetPaths.stagingRootDir,
+          backupRootDir: targetPaths.backupRootDir,
+          journal: new MetadataJournal(ops),
+          vaultRoot: plan.targetArchiveRoot,
+        });
+      }
+
+      const result = await executeIngestPlan(plan, {
+        platform: this.platform,
+        exiftool: this.exiftool,
+        stagingRootDir,
+        txEngine: txEngineForIngest,
+      });
+      if (sameArchive) {
+        for (const op of plan.operations) {
+          if (op.metadata) {
+            this.vocabulary.recordFromMetadata(op.metadata);
+          }
+        }
+        await this.rescanArchive();
+      } else {
+        const targetVocab = new VaultVocabularyService();
+        targetVocab.openVault(plan.targetArchiveRoot);
+        for (const op of plan.operations) {
+          if (op.metadata) {
+            targetVocab.recordFromMetadata(op.metadata);
+          }
+        }
+        await targetVocab.flush();
+        targetVocab.closeVault();
+      }
+      return result;
+    } finally {
+      if (tempOps) tempOps.close();
+      this.internalMutationDepth = Math.max(0, this.internalMutationDepth - 1);
+      // P-5: marks recorded during the mutation (e.g. the watcher saw our own writes) are judged
+      // HERE, at drain time — the mutation has refreshed the state they describe, so they are
+      // dropped; a real external change observed mid-mutation is drained now.
+      if (this.internalMutationDepth === 0) {
+        this.checkPass.endMutation();
+        void this.checkPass.drain();
+      }
+    }
+  }
+
+  setExternalChangeListener(listener: (() => void) | null): void {
+    this.externalChangeListener = listener;
+  }
+
+  async checkStackExternalConflict(
+    shotKey: string,
+    expectedFiles?: readonly ExternalConflictFileBaseline[],
+  ): Promise<{ hasConflict: boolean; files: string[] }> {
+    if (!this.db) return { hasConflict: false, files: [] };
+    const files = this.db.getFilesByShotKey(shotKey);
+    const conflicted: string[] = [];
+    const pushUnique = (name: string) => {
+      if (!conflicted.includes(name)) conflicted.push(name);
+    };
+
+    if (!expectedFiles) {
+      for (const file of files) {
+        if (file.isDataless || !isWritableMetadataExtension(file.extension)) continue;
+        try {
+          const res = await checkExternalEditConflict(file, this.platform);
+          if (res.hasConflict) {
+            pushUnique(file.fileNameNfc);
+          }
+        } catch {
+          pushUnique(file.fileNameNfc);
+        }
+      }
+      return { hasConflict: conflicted.length > 0, files: conflicted };
+    }
+
+    const expectedById = new Map(expectedFiles.map((f) => [f.fileId, f]));
+    const seenIds = new Set<string>();
+    for (const file of files) {
+      if (file.isDataless || !isWritableMetadataExtension(file.extension)) continue;
+      seenIds.add(file.fileId);
+      const expected = expectedById.get(file.fileId);
+      if (!expected) {
+        pushUnique(file.fileNameNfc);
+        continue;
+      }
+      try {
+        const st = await this.platform.statEntry(file.rawFsPath);
+        const changedFromExpected =
+          st.stMtimeMs !== expected.stMtimeMs || st.stSize !== expected.stSize;
+        const changedFromIndex = st.stMtimeMs !== file.stMtimeMs || st.stSize !== file.stSize;
+        const hashChanged = Boolean(
+          expected.headTailHash &&
+            file.headTailHash &&
+            expected.headTailHash !== file.headTailHash,
+        );
+        if (changedFromExpected || changedFromIndex || hashChanged) {
+          pushUnique(file.fileNameNfc);
+        }
+      } catch {
+        pushUnique(file.fileNameNfc);
+      }
+    }
+    for (const expected of expectedFiles) {
+      if (!seenIds.has(expected.fileId)) {
+        pushUnique(expected.fileNameNfc);
+      }
+    }
+    return { hasConflict: conflicted.length > 0, files: conflicted };
+  }
+
+  async closeArchive(): Promise<void> {
+    this.watcher.stop();
+    await this.vocabulary.flush().catch(() => false);
+    this.vocabulary.closeVault();
+    if (this.db) {
+      this.db.close();
+      this.db = null;
+    }
+    if (this.ops) {
+      this.ops.close();
+      this.ops = null;
+    }
+    this.journal = null;
+    this.cachePaths = null;
+    this.thumbnails = null;
+    this.txEngine = null;
+    this.archiveRootRaw = null;
+    this.archiveRootNfc = null;
+    this.cachedStacks = [];
+    this.stackIndex = new Map();
+    this.eventShotCounts = null;
+    this.lastIndexedAt = 0;
+    this.recentSelfWrites.clear();
+    this.historySessionId = null;
+    this.historyNextSequence = 1;
+    if (this.navigationStore) {
+      this.navigationStore.flush();
+      this.navigationStore = null;
+    }
+  }
+
+  async openArchive(
+    folderPath: string,
+    options: OpenArchiveOptions = {},
+  ): Promise<ArchiveSummary> {
+    const historyMode = options.historyMode ?? 'resume';
+    const resolvedRaw = path.resolve(folderPath);
+
+    // §2.1: a writer must never leak across the vault boundary. Refuse BEFORE closing the current
+    // archive so the caller keeps a usable, consistent vault after the rejection.
+    if (this.internalMutationDepth > 0 || this.pendingMetadataCommands > 0) {
+      throw new Error('Cannot switch archives while a metadata write is in flight.');
+    }
+    if (this.txEngine && this.txEngine.listPendingRecoveryTransactions().length > 0) {
+      throw new Error('Cannot switch archives while a transaction requires recovery.');
+    }
+
+    if (!fs.existsSync(resolvedRaw)) {
+      throw new Error(`Archive folder does not exist: ${resolvedRaw}`);
+    }
+    let st: fs.Stats;
+    try {
+      st = fs.statSync(resolvedRaw);
+    } catch (err) {
+      throw new Error(
+        `Cannot access vault folder (${resolvedRaw}): ${err instanceof Error ? err.message : String(err)}`,
+        { cause: err },
+      );
+    }
+    if (!st.isDirectory()) {
+      throw new Error(`Vault path is not a directory: ${resolvedRaw}`);
+    }
+    try {
+      fs.accessSync(resolvedRaw, fs.constants.R_OK);
+    } catch (err) {
+      throw new Error(
+        `Vault folder is not readable (${resolvedRaw}): ${err instanceof Error ? err.message : String(err)}`,
+        { cause: err },
+      );
+    }
+
+    const previousRootRaw = this.archiveRootRaw;
+    await this.closeArchive();
+
+    try {
+      const cacheBaseDir = this.platform.getCacheBaseDir();
+      const wasEmpty = isVaultDirectoryEmpty(resolvedRaw);
+      // D-113 / D-148: the vault's identity lives in the vault (`.teka/vault.json`), minted once at
+      // first open. The index and `ops.sqlite` (crash recovery + metadata journal/undo history) live
+      // in app data keyed by `vaultId`. Nothing is written under `<vault>/.teka/journal/`.
+      const vaultId = readOrCreateVaultId(resolvedRaw);
+      this.cachePaths = resolveArchiveCachePaths(cacheBaseDir, resolvedRaw, {
+        dataBaseDir: this.platform.getDataBaseDir(),
+        vaultId,
+      });
+      this.archiveRootRaw = resolvedRaw;
+      this.archiveRootNfc = normalizePathNfc(resolvedRaw);
+      if (!wasEmpty) {
+        const prefs = this.readPreferences();
+        migrateLegacyProfileToVaultOnce(
+          resolvedRaw,
+          { userProfile: prefs.userProfile, artistProfile: prefs.artistProfile },
+          DEFAULT_ARTIST_PROFILE,
+        );
+      }
+
+      const ops = new OpsDb(this.cachePaths.opsDbPath);
+      this.ops = ops;
+      migrateLegacyVaultJournalOnce(ops, resolvedRaw);
+      this.journal = new MetadataJournal(ops);
+      this.db = new CacheDb(this.cachePaths.dbPath, this.cachePaths.archiveCacheDir, (covers) =>
+        carryRetiredShotCovers(resolvedRaw, covers, ops),
+      );
+      this.db.setMeta('archive_root_nfc', this.archiveRootNfc);
+      this.db.setMeta('vault_id', vaultId);
+      this.thumbnails = new ThumbnailService(this.cachePaths.thumbsDir, this.exiftool);
+      this.txEngine = new WalTransactionEngine({
+        ops: this.ops,
+        platform: this.platform,
+        exiftool: this.exiftool,
+        stagingRootDir: this.cachePaths.stagingRootDir,
+        backupRootDir: this.cachePaths.backupRootDir,
+        journal: this.journal,
+        vaultRoot: this.archiveRootNfc,
+      });
+
+      // Clean up any aborted PLANNED/STAGING artifacts on startup before scanning
+      await this.txEngine.cleanupAbortedStagingTransactions();
+
+      this.vocabulary.openVault(resolvedRaw);
+      this.saveLastArchivePath(resolvedRaw);
+      const summary = await this.rescanArchive();
+      // §2.1: the target vault is open now, so activate/resume its history session. This never
+      // fails the open on journal corruption — browsing stays available and the health getter
+      // reports HISTORY_CORRUPT.
+      await this.activateHistorySession(historyMode);
+      this.watcher.start(resolvedRaw, (changedPaths) =>
+        this.notifyExternalChange(resolvedRaw, changedPaths),
+      );
+      return summary;
+    } catch (err) {
+      await this.closeArchive();
+      if (previousRootRaw && fs.existsSync(previousRootRaw)) {
+        try {
+          await this.openArchive(previousRootRaw);
+        } catch {
+          // best-effort restore of previous vault
+        }
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * §2.1 session activation. `resume` adopts the journal's last valid session record in file order,
+   * then the last v2 command's session id, and only then mints+persists one. `reset` is the explicit
+   * boundary: it mints a new id and chains `previousSessionId` to what resume would have adopted.
+   * Crash recovery never calls this. Journal corruption is surfaced through
+   * {@link getHistoryHealth}, not thrown from openArchive.
+   */
+  private async activateHistorySession(mode: 'resume' | 'reset'): Promise<void> {
+    if (!this.journal) return;
+    let read: JournalReadResult;
+    try {
+      read = await this.journal.readHistoryRecords();
+    } catch (err) {
+      console.warn(
+        `[TEKA] Could not read history journal during session activation; starting with an empty session: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      const activeId = crypto.randomUUID();
+      this.historySessionId = activeId;
+      this.historyNextSequence = 1;
+      this.navigationStore =
+        this.archiveRootRaw !== null
+          ? new NavigationStore(this.archiveRootRaw, { historySessionId: activeId })
+          : null;
+      return;
+    }
+    const resumedId = resumedHistoryId(read.v2Records);
+
+    let activeId: string;
+    let navStore: NavigationStore | null;
+    if (mode === 'reset') {
+      activeId = crypto.randomUUID();
+      await this.appendSessionRecordIfPossible({
+        historySessionId: activeId,
+        previousSessionId: resumedId,
+      });
+      navStore =
+        this.archiveRootRaw !== null
+          ? new NavigationStore(this.archiveRootRaw, { historySessionId: activeId })
+          : null;
+      // A4: an explicit supersession folds every other session into checkpoint rows; the new
+      // active session stays live and its (empty) stacks are untouched.
+      await this.compactSupersededHistorySessions(activeId);
+    } else {
+      activeId = resumedId ?? crypto.randomUUID();
+      if (resumedId === null) {
+        await this.appendSessionRecordIfPossible({
+          historySessionId: activeId,
+          previousSessionId: null,
+        });
+      }
+      // A4: normal resume never rewrites history; only an over-ceiling journal is compacted, and
+      // the active session is excluded by compactSupersededHistorySessions.
+      if (this.journalExceedsIdleCompactionCeiling()) {
+        await this.compactSupersededHistorySessions(activeId);
+      }
+      navStore =
+        this.archiveRootRaw !== null
+          ? new NavigationStore(this.archiveRootRaw, { historySessionId: activeId })
+          : null;
+    }
+
+    let settledRecords: JournalRecordV2[] = read.v2Records;
+    try {
+      const settled = await this.journal.readHistoryRecords();
+      settledRecords = settled.v2Records;
+    } catch (err) {
+      console.warn(
+        `[TEKA] Could not re-read history journal after session activation: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
+    this.historySessionId = activeId;
+    this.historyNextSequence = nextHistorySequence(settledRecords, activeId);
+    this.navigationStore = navStore;
+  }
+
+  /** Returns false when corruption or journal unavailability refused the append; the journal stays unchanged. */
+  private async appendSessionRecordIfPossible(input: {
+    historySessionId: string;
+    previousSessionId: string | null;
+  }): Promise<boolean> {
+    if (!this.journal) return false;
+    try {
+      await this.journal.appendSessionRecord({
+        schemaVersion: 2,
+        recordType: 'session',
+        activationId: crypto.randomUUID(),
+        historySessionId: input.historySessionId,
+        previousSessionId: input.previousSessionId,
+        timestamp: new Date().toISOString(),
+      });
+      return true;
+    } catch (error) {
+      // §2.5: corruption or journal unavailability refuses history writes, never browsing/recovery.
+      if (!(error instanceof HistoryCorruptError)) {
+        console.warn(
+          `[TEKA] Could not append history session record: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+      return false;
+    }
+  }
+
+  /**
+   * A4: fold every session except the active one. The H2a compaction API refuses the active id and
+   * keeps all command outcomes plus the last file record per DocumentId in a `journal_checkpoints` row.
+   */
+  private async compactSupersededHistorySessions(activeSessionId: string): Promise<void> {
+    if (!this.journal) return;
+    let read: JournalReadResult;
+    try {
+      read = await this.journal.readHistoryRecords();
+    } catch (error) {
+      if (!(error instanceof HistoryCorruptError)) {
+        console.warn(
+          `[TEKA] Could not read history journal for compaction: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+      return;
+    }
+    if (read.corruption !== null) return;
+
+    const superseded = new Set<string>();
+    for (const record of read.v2Records) {
+      if (record.historySessionId !== activeSessionId) superseded.add(record.historySessionId);
+    }
+
+    for (const sessionId of superseded) {
+      try {
+        await this.journal.compactSupersededSession(sessionId, { activeSessionId });
+      } catch (error) {
+        if (!(error instanceof HistoryCorruptError)) {
+          console.warn(
+            `[TEKA] Could not compact superseded history session ${sessionId}: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        }
+        return;
+      }
+    }
+  }
+
+  private journalExceedsIdleCompactionCeiling(): boolean {
+    if (!this.journal) return false;
+    try {
+      return this.journal.getByteSize() > HISTORY_IDLE_COMPACTION_BYTES;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * §2.1/§2.5 corruption gate surface. Browse stays available; H4's save/undo/redo path will call
+   * this before touching media. The mirror is validated through the H1 store but never supplies the
+   * session id — the NDJSON journal is the only durable carrier.
+   */
+  async getHistoryHealth(): Promise<HistoryHealth> {
+    if (this.archiveRootRaw === null) {
+      return { historySessionId: this.historySessionId, corrupt: false, message: null };
+    }
+    const corruption = await this.detectHistoryCorruption();
+    return {
+      historySessionId: this.historySessionId,
+      corrupt: corruption !== null,
+      message: corruption !== null ? HISTORY_CORRUPT_SAVE_MESSAGE : null,
+    };
+  }
+
+  /** The active session plus the next sequence H4's command path must write. */
+  getHistorySessionState(): HistorySessionState {
+    return {
+      historySessionId: this.historySessionId,
+      nextSequence: this.historyNextSequence,
+    };
+  }
+
+  private emptyNavigationStatus(): NavigationStatus {
+    return {
+      present: null,
+      canBack: false,
+      canForward: false,
+      pendingCoalesced: false,
+    };
+  }
+
+  private static isLiveIndexedFile(file: FileRecord): boolean {
+    return file.isDataless || fs.existsSync(file.rawFsPath);
+  }
+
+  private isLiveShotKey(shotKey: string): boolean {
+    const stack = this.stackIndex.get(shotKey);
+    return stack !== undefined && stack.files.some(ArchiveService.isLiveIndexedFile);
+  }
+
+  private folderPathExists(folderPathNfc: string): boolean {
+    if (!this.archiveRootNfc) return false;
+    const target = normalizePathNfc(folderPathNfc);
+    if (target === this.archiveRootNfc) {
+      return this.cachedStacks.some(
+        (s) => !s.relativeFolderNfc && s.files.some(ArchiveService.isLiveIndexedFile),
+      );
+    }
+    const prefix = target.endsWith('/') ? target : `${target}/`;
+    return this.cachedStacks.some((s) => {
+      if (!s.relativeFolderNfc) return false;
+      const stackFolder = normalizePathNfc(path.join(this.archiveRootNfc!, s.relativeFolderNfc));
+      return (
+        (stackFolder === target || stackFolder.startsWith(prefix)) &&
+        s.files.some(ArchiveService.isLiveIndexedFile)
+      );
+    });
+  }
+
+  private sanitizeNavigationLocation(location: NavigationLocation): NavigationLocation {
+    if (!this.db || !this.archiveRootNfc) return location;
+    const sel = location.selection;
+    const needsEntityCheck =
+      sel.artworkInvNo !== null ||
+      sel.eventId !== null ||
+      sel.venueKey !== null ||
+      sel.personKey !== null;
+
+    let artworkInvNo = sel.artworkInvNo;
+    let eventId = sel.eventId;
+    let venueKey = sel.venueKey;
+    let personKey = sel.personKey;
+
+    if (needsEntityCheck) {
+      const liveFileIds = new Set(
+        this.db
+          .getAllFiles()
+          .filter(ArchiveService.isLiveIndexedFile)
+          .map((f) => f.fileId),
+      );
+      const liveFileArtworkLinks = this.db.getAllFileArtworkLinks();
+      const liveFileEventLinks = this.db.getAllFileEventLinks();
+
+      const hasLiveArtwork = (invNo: string): boolean =>
+        this.listArtworks().some((a) => a.artworkInvNo === invNo) &&
+        (liveFileArtworkLinks.some(
+          (l) => l.artwork_inv_no === invNo && liveFileIds.has(l.file_id),
+        ) ||
+          this.cachedStacks.some(
+            (s) =>
+              (s.metadata?.artworks.some((a) => a.invNo === invNo) ||
+                `${s.relativeFolderNfc}::${s.parsed.title ?? s.displayTitle}` === invNo) &&
+              s.files.some(ArchiveService.isLiveIndexedFile),
+          ));
+
+      const hasLiveEvent = (evId: string): boolean =>
+        this.listEvents().some((e) => e.eventId === evId) &&
+        (liveFileEventLinks.some((l) => l.event_id === evId && liveFileIds.has(l.file_id)) ||
+          this.cachedStacks.some(
+            (s) =>
+              s.relativeFolderNfc === evId && s.files.some(ArchiveService.isLiveIndexedFile),
+          ));
+
+      artworkInvNo = sel.artworkInvNo !== null && hasLiveArtwork(sel.artworkInvNo) ? sel.artworkInvNo : null;
+      eventId = sel.eventId !== null && hasLiveEvent(sel.eventId) ? sel.eventId : null;
+
+      if (sel.venueKey !== null) {
+        const venue = this.listVenues().find((v) => v.venueKey === sel.venueKey);
+        venueKey =
+          venue !== undefined && venue.events.some((e) => hasLiveEvent(e.eventId))
+            ? sel.venueKey
+            : null;
+      }
+
+      if (sel.personKey !== null) {
+        const person = this.listPeople().find((p) => p.personKey === sel.personKey);
+        personKey =
+          person !== undefined &&
+          (person.artworkInvNos.some((inv) => hasLiveArtwork(inv)) ||
+            person.eventIds.some((evId) => hasLiveEvent(evId)))
+            ? sel.personKey
+            : null;
+      }
+    }
+
+    return {
+      ...location,
+      selection: {
+        folderPathNfc:
+          sel.folderPathNfc !== null && this.folderPathExists(sel.folderPathNfc)
+            ? normalizePathNfc(sel.folderPathNfc)
+            : null,
+        artworkInvNo,
+        eventId,
+        venueKey,
+        personKey,
+        shotKeys: sel.shotKeys.filter((key) => this.isLiveShotKey(key)),
+        loupeShotKey:
+          sel.loupeShotKey !== null && this.isLiveShotKey(sel.loupeShotKey)
+            ? sel.loupeShotKey
+            : null,
+      },
+    };
+  }
+
+  private readNavigationStatus(): NavigationStatus {
+    if (!this.navigationStore) return this.emptyNavigationStatus();
+    const raw = this.navigationStore.status();
+    return raw.present === null
+      ? raw
+      : { ...raw, present: this.sanitizeNavigationLocation(raw.present) };
+  }
+
+  navigationStatus(): NavigationStatus {
+    if (!this.navigationStore) return this.emptyNavigationStatus();
+    return this.readNavigationStatus();
+  }
+
+  navigationCommit(
+    location: NavigationLocation,
+    options?: NavigationCommitOptions,
+  ): NavigationStatus {
+    if (!this.navigationStore) return this.emptyNavigationStatus();
+    this.navigationStore.commit(location, options);
+    return this.readNavigationStatus();
+  }
+
+  navigationBack(): NavigationStatus {
+    if (!this.navigationStore) return this.emptyNavigationStatus();
+    this.navigationStore.back();
+    return this.readNavigationStatus();
+  }
+
+  navigationForward(): NavigationStatus {
+    if (!this.navigationStore) return this.emptyNavigationStatus();
+    this.navigationStore.forward();
+    return this.readNavigationStatus();
+  }
+
+  navigationFlush(): NavigationStatus {
+    if (!this.navigationStore) return this.emptyNavigationStatus();
+    this.navigationStore.flush();
+    return this.readNavigationStatus();
+  }
+
+  private enqueueMetadataCommand<T>(fn: () => Promise<T>): Promise<T> {
+    this.pendingMetadataCommands += 1;
+    const run = this.metadataCommandQueue.then(fn, fn);
+    const settled = run.finally(() => {
+      this.pendingMetadataCommands = Math.max(0, this.pendingMetadataCommands - 1);
+    });
+    this.metadataCommandQueue = settled.then(
+      () => undefined,
+      () => undefined,
+    );
+    return settled;
+  }
+
+  async getMetadataHistoryStatus(): Promise<MetadataHistoryStatus> {
+    await this.metadataCommandQueue;
+    if (!this.db || !this.txEngine || !this.journal || !this.historySessionId) {
+      return {
+        historySessionId: null,
+        canUndo: false,
+        canRedo: false,
+        undoLabel: null,
+        redoLabel: null,
+        undoCommand: null,
+        redoCommand: null,
+        undoDepth: 0,
+        redoDepth: 0,
+        undoFileOps: 0,
+        blockedReason: null,
+        blockedMessage: null,
+        nextSteps: null,
+      };
+    }
+
+    const pendingCount = this.txEngine.listPendingRecoveryTransactions().length;
+    const corruption = await this.detectHistoryCorruption();
+    let read: JournalReadResult;
+    try {
+      read = await this.journal.readHistoryRecords();
+    } catch {
+      read = parseJournalRecords('', this.journal.journalPath);
+    }
+    const stack = MetadataHistoryStack.fromJournal(read, this.historySessionId);
+    if (!stack.isCorrupt()) {
+      this.historyNextSequence = Math.max(this.historyNextSequence, stack.getNextSequence());
+    }
+    return stack.toStatus({
+      pendingRecoveryCount: pendingCount,
+      externalCorruptionMessage: corruption ? HISTORY_CORRUPT_SAVE_MESSAGE : null,
+    });
+  }
+
+  private async detectHistoryCorruption(): Promise<HistoryStoreError | null> {
+    if (!this.journal) return null;
+    try {
+      return await this.journal.detectHistoryCorruption();
+    } catch (error) {
+      if (error instanceof HistoryCorruptError) return error;
+      throw error;
+    }
+  }
+
+  async rescanArchive(): Promise<ArchiveSummary> {
+    const db = this.db;
+    if (!db || !this.archiveRootRaw || !this.archiveRootNfc || !this.cachePaths) {
+      throw new Error(CLOSED_MESSAGE);
+    }
+
+    const indexedBefore = db.getAllFiles();
+    const prevByPath = new Map(
+      indexedBefore.map((f) => [
+        f.canonicalNfcPath,
+        {
+          stDev: f.stDev,
+          stIno: f.stIno,
+          stSize: f.stSize,
+          stMtimeMs: f.stMtimeMs,
+          headTailHash: f.headTailHash,
+          imageDataHash: f.imageDataHash,
+          pixelWidth: f.pixelWidth ?? null,
+          pixelHeight: f.pixelHeight ?? null,
+          metadataJson: f.metadataJson,
+        },
+      ]),
+    );
+
+    const generation = this.indexGeneration;
+    const scanSeq = ++this.scanSequence;
+    const scanned = await scanArchiveDirectory(
+      this.archiveRootRaw,
+      this.platform,
+      undefined,
+      { existingFilesByPath: prevByPath },
+    );
+    // closeArchive() can run while the scan or the ExifTool read is in flight, and it nulls `this.db`.
+    // Every `this.db.x` after an await is therefore a potential null dereference — re-check on the
+    // far side of each one and report the close as the ordinary "no archive open" condition.
+    if (this.db !== db) throw new Error(CLOSED_MESSAGE);
+
+    // Read embedded Dual-Layer XMP/IPTC metadata BEFORE committing to SQLite so file rows
+    // and derived artwork/event links commit together inside one single WAL transaction.
+    const toRead = scanned.filter((f) => {
+      if (f.isDataless || !isWritableMetadataExtension(f.extension)) return false;
+      const prev = prevByPath.get(f.canonicalNfcPath);
+      if (!prev) return true;
+      if (prev.metadataJson === null) return true;
+      return (
+        prev.stSize !== f.stSize ||
+        prev.stMtimeMs !== f.stMtimeMs ||
+        (f.headTailHash !== null && prev.headTailHash !== f.headTailHash)
+      );
+    });
+
+    const parsedMetadataByPath = new Map<string, DualLayerMetadata>();
+    // D-143: the reader can only tell the vault's second-language title from a foreign language
+    // member when the vault profile names it. With no second language, no member is guessed.
+    const secondLanguage = this.readVaultSecondLanguage();
+    if (toRead.length > 0) {
+      const tagMap = await this.exiftool.readRawTagsBatch(toRead.map((f) => f.rawFsPath));
+      for (const file of toRead) {
+        const rawTags = tagMap.get(path.resolve(file.rawFsPath));
+        if (!rawTags) continue;
+        parsedMetadataByPath.set(
+          file.canonicalNfcPath,
+          parseDualLayerMetadata(rawTags, { secondLanguage }),
+        );
+      }
+    }
+
+    if (this.db !== db) throw new Error(CLOSED_MESSAGE);
+    if (this.indexGeneration !== generation) {
+      // A rename, save or ingest committed while this scan was reading: the scan describes an
+      // archive that no longer exists. Keep the newer truth and re-mark so the next drain re-indexes.
+      this.checkPass.markDirty('archive', this.archiveRootRaw);
+      return this.getSummary()!;
+    }
+    if (scanSeq < this.lastCommittedScanSequence) {
+      // A newer scan already committed a fresher snapshot of the archive; drop this older one.
+      return this.getSummary()!;
+    }
+    db.syncScannedFiles(scanned, parsedMetadataByPath);
+    this.lastCommittedScanSequence = scanSeq;
+    this.lastIndexedAt = Date.now();
+    db.setMeta('last_scan_at', String(this.lastIndexedAt));
+
+    this.refreshInMemoryStacks(indexedBefore);
+    this.syncDraftSuggestions();
+    return this.getSummary()!;
+  }
+
+  /**
+   * S5B-08 / S7: rebuilds the disposable draft suggestions from the vault's paused import sessions.
+   * Missing `imports/` clears the table and yields 0; the cache is disposable, so callers may
+   * ignore failures and let the next rescan repair it.
+   */
+  syncDraftSuggestions(): number {
+    if (!this.db || !this.archiveRootRaw) return 0;
+    return syncDraftSuggestionsForImports(path.join(this.archiveRootRaw, 'imports'), this.db);
+  }
+
+  private isRecentSelfWrite(rawPath: string): boolean {
+    const key = normalizePathNfc(path.resolve(rawPath));
+    const entry = this.recentSelfWrites.get(key);
+    if (!entry) return false;
+    if (Date.now() > entry.expiresAt) {
+      this.recentSelfWrites.delete(key);
+      return false;
+    }
+    try {
+      const st = fs.lstatSync(rawPath);
+      return (
+        Number(st.size) === entry.stSize &&
+        Math.round(st.mtimeMs) === entry.stMtimeMs &&
+        Number(st.dev) === entry.stDev &&
+        Number(st.ino) === entry.stIno
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  private drainCheckPass(notifyListener = false): void {
+    void this.checkPass
+      .drain()
+      .then(() => {
+        if (notifyListener) this.externalChangeListener?.();
+        if (
+          this.db &&
+          this.internalMutationDepth === 0 &&
+          this.checkPass.pendingCount() > 0
+        ) {
+          this.drainCheckPass(notifyListener);
+        }
+      })
+      .catch((err) => {
+        console.error('[TEKA][checkPass] Background rescan failed:', err);
+      });
+  }
+
+  /**
+   * P-5 / P-9 / P-10: an observed archive change marks dirty instead of rescanning immediately.
+   * Events whose reported paths all match TEKA's recent self-writes (same size/mtime/dev/ino) are
+   * suppressed even after the mutation's depth counter returns to zero. Drain rejections are caught
+   * and any marks arriving mid-drain trigger a follow-up drain.
+   */
+  protected notifyExternalChange(root: string, changedPaths?: readonly string[] | null): void {
+    if (Array.isArray(changedPaths) && changedPaths.length > 0) {
+      const externalPaths = changedPaths.filter((p) => !this.isRecentSelfWrite(p));
+      if (externalPaths.length === 0) return;
+    }
+    this.checkPass.markDirty('archive', root);
+    if (this.internalMutationDepth === 0) {
+      this.drainCheckPass(true);
+    }
+  }
+
+  /** `before`: the files as last known, so covers and shot order can follow photos that changed. */
+  protected refreshInMemoryStacks(
+    before: readonly FileRecord[] = this.cachedStacks.flatMap((stack) => stack.files),
+  ): void {
+    if (!this.db || !this.archiveRootNfc || !this.archiveRootRaw) return;
+    const persisted = this.db.getAllFiles();
+    const { orderByFileId, coverByShotKey } = loadShotPresentation(
+      this.archiveRootRaw,
+      before,
+      persisted,
+    );
+    this.db.setStackOrders(orderByFileId);
+    for (const file of persisted) file.stackOrder = orderByFileId.get(file.fileId) ?? null;
+
+    // D-147: a cover deleted from disk before the index noticed falls back to the automatic pick. The
+    // choice itself is kept: the photo may only be waiting for the sync client.
+    const byId = new Map(persisted.map((file) => [file.fileId, file]));
+    for (const [shotKey, fileId] of coverByShotKey) {
+      if (!fs.existsSync(byId.get(fileId)!.rawFsPath)) coverByShotKey.delete(shotKey);
+    }
+
+    const targetLongEdge = this.getAppSettings().jpegLongEdge || 2400;
+    this.cachedStacks = buildImageStacks(
+      persisted,
+      this.archiveRootNfc,
+      targetLongEdge,
+      coverByShotKey,
+    );
+    this.stackIndex = buildStackIndex(this.cachedStacks);
+    this.eventShotCounts = null;
+  }
+
+  /**
+   * Day-2 metadata editing for a stack:
+   * - Writes Dual-Layer IPTC/XMP to every writable local file in the stack (.tif, .jpg, .png, .dng)
+   *   via local staging (`-o <stagingPath>`) + double validation (ExifTool readback + sharp decode)
+   *   + coordinated replace.
+   * - Strictly skips proprietary RAW files (read-only) and aborts if any target is SF_DATALESS.
+   */
+  /** P-5 slice 2: derived-index rebuild counters from the last scan or save. */
+  getLastRebuildStats(): { filesScanned: number; artworkRowsWritten: number; eventRowsWritten: number } | null {
+    return this.db?.getLastRebuildStats() ?? null;
+  }
+
+  private static toFileFingerprint(stat: {
+    stSize: number;
+    stMtimeMs: number;
+    stDev: number;
+    stIno: number;
+  }): FileFingerprint {
+    return {
+      stSize: stat.stSize,
+      stMtimeMs: stat.stMtimeMs,
+      stDev: stat.stDev,
+      stIno: stat.stIno,
+    };
+  }
+
+  private async checkHistoryCommandGate(): Promise<MetadataHistoryRefusal | null> {
+    if (!this.db || !this.cachePaths || !this.archiveRootNfc || !this.txEngine || !this.journal || !this.historySessionId) {
+      throw new Error('No archive is currently open.');
+    }
+
+    if (this.txEngine.listPendingRecoveryTransactions().length > 0) {
+      return {
+        ok: false,
+        code: 'HISTORY_RECOVERY_REQUIRED',
+        message: 'Metadata history is paused while an interrupted transaction awaits recovery.',
+        nextSteps: 'Resume or roll back the pending transaction before saving, undoing, or redoing.',
+      };
+    }
+
+    const externalCorruption = await this.detectHistoryCorruption();
+    if (externalCorruption !== null) {
+      return {
+        ok: false,
+        code: 'HISTORY_CORRUPT',
+        message: HISTORY_CORRUPT_SAVE_MESSAGE,
+        nextSteps: 'Resolve any corrupt journal file or Google Drive conflict copy before saving or using history.',
+      };
+    }
+
+    const read = await this.journal.readHistoryRecords();
+    const folded = foldSessionHistory(read, this.historySessionId);
+    if (folded.corrupt) {
+      return {
+        ok: false,
+        code: 'HISTORY_CORRUPT',
+        message: HISTORY_CORRUPT_SAVE_MESSAGE,
+        nextSteps: 'Resolve any corrupt journal file or Google Drive conflict copy before saving or using history.',
+      };
+    }
+
+    this.historyNextSequence = Math.max(this.historyNextSequence, folded.nextSequence);
+    return null;
+  }
+
+  private async executeSaveMetadataCommand(
+    input: MetadataSaveCommandInput,
+    options?: {
+      txOptions?: TxExecuteOptions;
+      /** Per-file metadata override keyed by FileRecord.fileId (setFieldLocks). */
+      perFileMetadata?: ReadonlyMap<string, DualLayerMetadata>;
+    },
+  ): Promise<MetadataHistoryResult<{ txId: string; updatedFiles: number }>> {
+    const gateRefusal = await this.checkHistoryCommandGate();
+    if (gateRefusal !== null) return gateRefusal;
+    if (!this.db || !this.txEngine || !this.journal || !this.historySessionId) {
+      throw new Error('No archive is currently open.');
+    }
+
+    interface PlannedTarget {
+      file: FileRecord;
+      metadata: DualLayerMetadata;
+      desiredKeywords?: string[];
+      lockPatch?: LockPatch;
+    }
+    const plannedByPath = new Map<string, PlannedTarget>();
+    const normalizedVocabSamples: DualLayerMetadata[] = [];
+    /** Each save item's shot files, kept for the variant-rename plan below. */
+    const shotFilesByKey = new Map<string, FileRecord[]>();
+    /** The last item per shot key is the one whose metadata the transaction writes (same as `plannedByPath`). */
+    const saveItemsByShotKey = new Map<string, MetadataSaveCommandInput['items'][number]>();
+    /** Each save item as the event assignment needs it: its photo before and after the save. */
+    const savedShots = new Map<string, SavedShot>();
+
+    const vaultSecondLanguage = this.readVaultSecondLanguage();
+    const normalizeMeta = (metadata: DualLayerMetadata): DualLayerMetadata => ({
+      ...metadata,
+      artworks: metadata.artworks.map((a) => ({
+        ...a,
+        invNo: a.invNo?.trim() || generateArtworkInvNo(a.year),
+        // D-143: the profile names the tag a typed second title is written under.
+        ...(a.titleSecondary?.trim() && !a.titleSecondaryLang && vaultSecondLanguage
+          ? { titleSecondaryLang: vaultSecondLanguage }
+          : {}),
+      })),
+    });
+    for (const item of input.items) {
+      const normalizedMeta: DualLayerMetadata = normalizeMeta(item.metadata);
+      normalizedVocabSamples.push(normalizedMeta);
+
+      const files = this.db.getFilesByShotKey(item.shotKey);
+      shotFilesByKey.set(item.shotKey, files);
+      saveItemsByShotKey.set(item.shotKey, item);
+      const writableFiles = files.filter((f) => isWritableMetadataExtension(f.extension));
+      savedShots.delete(item.shotKey);
+      for (const file of writableFiles) {
+        if (file.isDataless) {
+          return {
+            ok: false,
+            code: 'HISTORY_CONFLICT',
+            message: `Cannot write metadata to cloud-only (SF_DATALESS) file: ${file.fileNameNfc}.`,
+            nextSteps: 'Download the file locally before saving metadata.',
+            affectedPaths: [file.rawFsPath],
+          };
+        }
+
+        let freshStat;
+        try {
+          freshStat = await this.platform.statEntry(file.rawFsPath);
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+            return {
+              ok: false,
+              code: 'HISTORY_FILE_MISSING',
+              message: `Target file is missing on disk: ${file.fileNameNfc}.`,
+              nextSteps: 'Rescan the archive or restore the missing file before saving.',
+              affectedPaths: [file.rawFsPath],
+            };
+          }
+          throw err;
+        }
+        if (freshStat.isDataless) {
+          return {
+            ok: false,
+            code: 'HISTORY_CONFLICT',
+            message: `Cannot write metadata to cloud-only (SF_DATALESS) file: ${file.fileNameNfc}.`,
+            nextSteps: 'Download the file locally before saving metadata.',
+            affectedPaths: [file.rawFsPath],
+          };
+        }
+
+        const rawOnDisk = await this.exiftool.readRawTags(file.rawFsPath);
+        const rawDocId =
+          typeof rawOnDisk['XMP-xmpMM:DocumentID'] === 'string'
+            ? rawOnDisk['XMP-xmpMM:DocumentID']
+            : null;
+        const rawPreservedName =
+          typeof rawOnDisk['XMP-xmpMM:PreservedFileName'] === 'string' &&
+          rawOnDisk['XMP-xmpMM:PreservedFileName'].trim()
+            ? rawOnDisk['XMP-xmpMM:PreservedFileName'].trim()
+            : null;
+
+        const normPath = normalizePathNfc(path.resolve(file.rawFsPath));
+        const onDisk = parseDualLayerMetadata(rawOnDisk, { secondLanguage: vaultSecondLanguage });
+        const describedBy = savedShots.get(item.shotKey);
+        // The first photo that names an event speaks for the shot.
+        if (!describedBy || (!describedBy.onDisk.eventTitle && onDisk.eventTitle)) {
+          savedShots.set(item.shotKey, {
+            shotKey: item.shotKey,
+            files,
+            relativeNfcPath: file.relativeNfcPath,
+            onDisk,
+            next: applyFieldLocks(normalizedMeta, onDisk, input.lockPatch),
+            followsOriginal: files.some((f) => this.conflictOriginalOf(f) !== null),
+          });
+        }
+        const perFileOverride = options?.perFileMetadata?.get(file.fileId);
+        const fileMeta = perFileOverride ? normalizeMeta(perFileOverride) : normalizedMeta;
+        if (perFileOverride) normalizedVocabSamples.push(fileMeta);
+        const finalMeta: DualLayerMetadata = {
+          ...fileMeta,
+          ...(rawPreservedName ?? fileMeta.preservedFileName
+            ? { preservedFileName: rawPreservedName ?? fileMeta.preservedFileName }
+            : {}),
+          documentId: rawDocId ?? (writableFiles.length === 1 ? fileMeta.documentId : null),
+        };
+        plannedByPath.set(normPath, {
+          file,
+          metadata: finalMeta,
+          ...(fileMeta.keywords !== undefined
+            ? { desiredKeywords: [...fileMeta.keywords] }
+            : {}),
+          ...(input.lockPatch !== undefined ? { lockPatch: input.lockPatch } : {}),
+        });
+      }
+    }
+
+    // Per-file overrides re-emit what each photo already says (setFieldLocks), its event id included.
+    const eventAssignment = assignEventIds(
+      options?.perFileMetadata ? [] : [...savedShots.values()],
+      this.db,
+    );
+    for (const [shotKey, eventId] of eventAssignment.eventIdByShotKey) {
+      for (const file of shotFilesByKey.get(shotKey) ?? []) {
+        const planned = plannedByPath.get(normalizePathNfc(path.resolve(file.rawFsPath)));
+        if (planned) planned.metadata = { ...planned.metadata, eventId };
+      }
+    }
+
+    if (input.propagate) {
+      const { artworkInvNo, updatedArtwork } = input.propagate;
+      const refs = this.db.getReferencingFilesForArtwork(artworkInvNo);
+      const byFileId = new Map<string, FileRecord>();
+      for (const r of refs) {
+        if (isWritableMetadataExtension(r.file.extension)) {
+          byFileId.set(r.file.fileId, r.file);
+        }
+      }
+
+      for (const file of byFileId.values()) {
+        const normPath = normalizePathNfc(path.resolve(file.rawFsPath));
+        const existingPlan = plannedByPath.get(normPath);
+        if (existingPlan) {
+          existingPlan.metadata = {
+            ...existingPlan.metadata,
+            artworks: existingPlan.metadata.artworks.map((entry) =>
+              entry.invNo === artworkInvNo
+                ? { ...entry, ...updatedArtwork, invNo: artworkInvNo }
+                : entry,
+            ),
+          };
+          continue;
+        }
+
+        if (file.isDataless) {
+          return {
+            ok: false,
+            code: 'HISTORY_CONFLICT',
+            message: `Cannot propagate metadata to cloud-only (SF_DATALESS) file: ${file.fileNameNfc}.`,
+            nextSteps: 'Download the file locally before saving metadata.',
+            affectedPaths: [file.rawFsPath],
+          };
+        }
+
+        let freshStat;
+        try {
+          freshStat = await this.platform.statEntry(file.rawFsPath);
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+            return {
+              ok: false,
+              code: 'HISTORY_FILE_MISSING',
+              message: `Referencing file is missing on disk: ${file.fileNameNfc}.`,
+              nextSteps: 'Rescan the archive before propagating metadata.',
+              affectedPaths: [file.rawFsPath],
+            };
+          }
+          throw err;
+        }
+        if (freshStat.isDataless) {
+          return {
+            ok: false,
+            code: 'HISTORY_CONFLICT',
+            message: `Cannot propagate metadata to cloud-only (SF_DATALESS) file: ${file.fileNameNfc}.`,
+            nextSteps: 'Download the file locally before saving metadata.',
+            affectedPaths: [file.rawFsPath],
+          };
+        }
+
+        const rawOnDisk = await this.exiftool.readRawTags(file.rawFsPath);
+        const currentMeta = parseDualLayerMetadata(rawOnDisk);
+        if (!currentMeta.artworks.some((entry) => entry.invNo === artworkInvNo)) {
+          continue;
+        }
+        const rawDocId =
+          typeof rawOnDisk['XMP-xmpMM:DocumentID'] === 'string'
+            ? rawOnDisk['XMP-xmpMM:DocumentID']
+            : null;
+        const rawPreservedName =
+          typeof rawOnDisk['XMP-xmpMM:PreservedFileName'] === 'string' &&
+          rawOnDisk['XMP-xmpMM:PreservedFileName'].trim()
+            ? rawOnDisk['XMP-xmpMM:PreservedFileName'].trim()
+            : null;
+
+        const mergedMeta: DualLayerMetadata = {
+          ...currentMeta,
+          artworks: currentMeta.artworks.map((entry) =>
+            entry.invNo === artworkInvNo
+              ? { ...entry, ...updatedArtwork, invNo: artworkInvNo }
+              : entry,
+          ),
+          documentId: rawDocId ?? currentMeta.documentId,
+          ...(rawPreservedName ?? currentMeta.preservedFileName
+            ? { preservedFileName: rawPreservedName ?? currentMeta.preservedFileName }
+            : {}),
+        };
+        normalizedVocabSamples.push(mergedMeta);
+        plannedByPath.set(normPath, {
+          file,
+          metadata: mergedMeta,
+        });
+      }
+    }
+
+    if (input.propagateEvent) {
+      for (const target of input.propagateEvent.targets) {
+        const file = target.file;
+        const normPath = normalizePathNfc(path.resolve(file.rawFsPath));
+
+        if (file.isDataless) {
+          return {
+            ok: false,
+            code: 'HISTORY_CONFLICT',
+            message: `Cannot propagate metadata to cloud-only (SF_DATALESS) file: ${file.fileNameNfc}.`,
+            nextSteps: 'Download the file locally before saving metadata.',
+            affectedPaths: [file.rawFsPath],
+          };
+        }
+
+        let freshStat;
+        try {
+          freshStat = await this.platform.statEntry(file.rawFsPath);
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+            return {
+              ok: false,
+              code: 'HISTORY_FILE_MISSING',
+              message: `Referencing file is missing on disk: ${file.fileNameNfc}.`,
+              nextSteps: 'Rescan the archive before propagating metadata.',
+              affectedPaths: [file.rawFsPath],
+            };
+          }
+          throw err;
+        }
+        if (freshStat.isDataless) {
+          return {
+            ok: false,
+            code: 'HISTORY_CONFLICT',
+            message: `Cannot propagate metadata to cloud-only (SF_DATALESS) file: ${file.fileNameNfc}.`,
+            nextSteps: 'Download the file locally before saving metadata.',
+            affectedPaths: [file.rawFsPath],
+          };
+        }
+
+        const rawOnDisk = await this.exiftool.readRawTags(file.rawFsPath);
+        const rawDocId =
+          typeof rawOnDisk['XMP-xmpMM:DocumentID'] === 'string'
+            ? rawOnDisk['XMP-xmpMM:DocumentID']
+            : null;
+        const rawPreservedName =
+          typeof rawOnDisk['XMP-xmpMM:PreservedFileName'] === 'string' &&
+          rawOnDisk['XMP-xmpMM:PreservedFileName'].trim()
+            ? rawOnDisk['XMP-xmpMM:PreservedFileName'].trim()
+            : null;
+
+        const finalMeta: DualLayerMetadata = {
+          ...target.metadata,
+          documentId: rawDocId ?? target.metadata.documentId,
+          ...(rawPreservedName ?? target.metadata.preservedFileName
+            ? { preservedFileName: rawPreservedName ?? target.metadata.preservedFileName }
+            : {}),
+        };
+        normalizedVocabSamples.push(finalMeta);
+        plannedByPath.set(normPath, {
+          file,
+          metadata: finalMeta,
+        });
+      }
+    }
+
+    // The event of a saved shot has just received its permanent id: its other photos get it too, and
+    // nothing else changes in them. One that cannot be written now (read-only, cloud-only, missing) stays
+    // in the event through its title, year and venue, and gets the id when the event is saved again.
+    // Nor is a conflict copy beside its original: it is in the event through that file only.
+    for (const { file, eventId } of eventAssignment.carryOver.values()) {
+      if (!isWritableMetadataExtension(file.extension) || file.isDataless) continue;
+      if (this.conflictOriginalOf(file) !== null) continue;
+      const normPath = normalizePathNfc(path.resolve(file.rawFsPath));
+      const planned = plannedByPath.get(normPath);
+      if (planned) {
+        if (planned.metadata.eventTitle?.trim()) {
+          planned.metadata = { ...planned.metadata, eventId };
+        }
+        continue;
+      }
+      let onDisk: DualLayerMetadata;
+      try {
+        if ((await this.platform.statEntry(file.rawFsPath)).isDataless) continue;
+        onDisk = parseDualLayerMetadata(await this.exiftool.readRawTags(file.rawFsPath), {
+          secondLanguage: vaultSecondLanguage,
+        });
+      } catch {
+        continue;
+      }
+      if (!onDisk.eventTitle?.trim()) continue;
+      plannedByPath.set(normPath, { file, metadata: { ...onDisk, eventId } });
+    }
+
+    const targets = Array.from(plannedByPath.values());
+    if (targets.length === 0) {
+      return {
+        ok: false,
+        code: 'HISTORY_UNSUPPORTED',
+        message: 'No writable files matched the save command.',
+        nextSteps: 'Select a shot with at least one local writable image (.tif, .jpg, .png, .dng).',
+      };
+    }
+
+    /**
+     * D-139 / S3c: saving an artwork-level edit also renames the folder, its `_master` child and the files named after
+     * it when the title, dimensions or year changed. A shot-level variant edit does the same for that shot's files.
+     * Both plans are built here, after the per-file resolution and before anything is written, so a collision or a
+     * preview leaves the archive completely untouched.
+     */
+    const renamesMode = input.renames ?? 'apply';
+    const norm = (value: string): string => normalizePathNfc(path.resolve(value));
+
+    let artworkFileRenames: FileRename[] = [];
+    let artworkSubfolderRenames: FileRename[] = [];
+    let artworkFolderRename: FileRename | null = null;
+    let previewCurrentFolder = '';
+    let previewFolderName = '';
+
+    if (input.propagate) {
+      const { artworkInvNo, updatedArtwork } = input.propagate;
+      const folderPath = this.findArtworkFolderForInvNo(artworkInvNo);
+      if (folderPath !== null) {
+        const resolution = resolveArtworkSubject(this.db, folderPath);
+        if (resolution.kind === 'resolved' && resolution.subject.artworkInvNo === artworkInvNo) {
+          const resolved = resolution.subject;
+          const currentYearDirName = path.basename(path.dirname(resolved.folderPath));
+          const explicitYear =
+            updatedArtwork.year && updatedArtwork.year.trim()
+              ? updatedArtwork.year.trim()
+              : null;
+          if (
+            explicitYear !== null &&
+            (explicitYear === '.' || explicitYear === '..' || /[\\/]/.test(explicitYear))
+          ) {
+            return {
+              ok: false,
+              code: 'RENAME_CONFLICT',
+              message: `"${explicitYear}" is not a usable year folder name.`,
+              nextSteps: 'Choose a plain year name such as 2026 before saving.',
+            };
+          }
+          const targetYearDir =
+            explicitYear !== null && explicitYear !== currentYearDirName
+              ? path.join(this.archiveRootNfc ?? path.dirname(resolved.folderPath), explicitYear)
+              : undefined;
+
+          const siblingDir = targetYearDir ?? path.dirname(resolved.folderPath);
+          const siblings = fs.existsSync(siblingDir)
+            ? fs
+                .readdirSync(siblingDir, { withFileTypes: true })
+                .filter((entry) => entry.isDirectory())
+                .map((entry) => entry.name)
+            : [];
+
+          const plan = planArtworkRename({
+            folderPath: resolved.folderPath,
+            filePaths: resolved.filePaths,
+            newTitle: updatedArtwork.title ?? '',
+            siblingFolderNames: siblings,
+            year: explicitYear ?? resolved.year ?? currentYearDirName,
+            heightCm: updatedArtwork.heightCm,
+            widthCm: updatedArtwork.widthCm,
+            depthCm: updatedArtwork.depthCm,
+            ...(targetYearDir ? { targetYearDir } : {}),
+          });
+
+          const changedFiles = plan.fileRenames.filter(
+            (rename) =>
+              rename.from !== rename.to && !isReadOnlyMasterExtension(path.extname(rename.from)),
+          );
+          const changedSubfolders = plan.subfolderRenames.filter(
+            (rename) => rename.from !== rename.to,
+          );
+          const folderMoved = plan.folderRename.from !== plan.folderRename.to;
+          const hasRenames =
+            folderMoved || changedSubfolders.length > 0 || changedFiles.length > 0;
+
+          if (hasRenames) {
+            const affectedPaths = [
+              ...new Set([
+                ...(folderMoved ? [plan.folderRename.to] : []),
+                ...changedFiles.map((rename) => rename.to),
+              ]),
+            ];
+
+            if (plan.conflicts.length > 0) {
+              return {
+                ok: false,
+                code: 'RENAME_CONFLICT',
+                message: plan.conflicts.join(' '),
+                nextSteps:
+                  'Move or rename the folder that already uses the target name, then save again.',
+                affectedPaths,
+              };
+            }
+
+            const dataless = this.db
+              .getFilesUnderFolder(resolved.folderPath)
+              .find((file) => file.isDataless);
+            if (dataless) {
+              return {
+                ok: false,
+                code: 'RENAME_CONFLICT',
+                message: `Cannot rename ${path.basename(resolved.folderPath)}: ${dataless.fileNameNfc} is cloud-only (SF_DATALESS).`,
+                nextSteps: 'Download the cloud-only file in Google Drive, then save again.',
+                affectedPaths: [dataless.rawFsPath],
+              };
+            }
+
+            artworkFileRenames = changedFiles;
+            artworkSubfolderRenames = changedSubfolders;
+            artworkFolderRename = folderMoved ? plan.folderRename : null;
+            previewCurrentFolder = path.basename(resolved.folderPath);
+            previewFolderName = path.basename(plan.folderRename.to);
+          }
+        }
+      }
+    }
+
+    // A shot's variant lives in the file name as well as in the XMP. The names on disk are the current truth: parse
+    // them, and when a saved variant differs, plan that shot's files to move with it. Variant plans run on the names
+    // the artwork plan produces, so a combined edit never plans against a path that will not exist.
+    const artworkFileByFrom = new Map(
+      artworkFileRenames.map((rename) => [norm(rename.from), rename.to] as const),
+    );
+    const variantFileRenames: FileRename[] = [];
+    const variantConflicts: string[] = [];
+    const variantAffectedPaths: string[] = [];
+    const plannedVariantTargets = new Set<string>();
+    /** Original paths of files belonging to a shot whose variant plan moves at least one file. */
+    const variantRenamedSources = new Set<string>();
+
+    for (const item of saveItemsByShotKey.values()) {
+      const files = shotFilesByKey.get(item.shotKey) ?? [];
+      if (files.length === 0) continue;
+
+      const folderPath = files[0].logicalParentDirNfc;
+      const resolution = resolveArtworkSubject(this.db, folderPath);
+      if (resolution.kind !== 'resolved') continue;
+      const subject = resolution.subject;
+
+      const fromDisk = shotVariantsFromFiles(files);
+      const fromShotNorm = sanitizeSlugAscii(fromDisk.shotVariant);
+      const fromImageNorm = normalizeImageVariantForFilename(fromDisk.imageVariant, fromShotNorm);
+      const toShotRaw = item.metadata.shotVariant ?? null;
+      const toImageRaw = item.metadata.imageVariant ?? null;
+      const toShotNorm = sanitizeSlugAscii(toShotRaw ?? '');
+      const toImageNorm = normalizeImageVariantForFilename(toImageRaw, toShotNorm);
+      if (fromShotNorm === toShotNorm && fromImageNorm === toImageNorm) continue;
+
+      if (!previewCurrentFolder) previewCurrentFolder = path.basename(subject.folderPath);
+      if (!previewFolderName) previewFolderName = previewCurrentFolder;
+
+      const renamableShotFiles = files.filter(
+        (file) =>
+          file.imageRole !== 'raw' && !isReadOnlyMasterExtension(file.extension),
+      );
+      const postArtworkPaths = renamableShotFiles.map(
+        (file) => artworkFileByFrom.get(norm(file.rawFsPath)) ?? file.rawFsPath,
+      );
+      const propagated =
+        artworkFileRenames.length > 0 && input.propagate?.artworkInvNo === subject.artworkInvNo
+          ? input.propagate.updatedArtwork
+          : null;
+      const planInput = {
+        folderPath: subject.folderPath,
+        // The files already carry the renamed base in this plan; the folder itself moves last.
+        ...(propagated && artworkFolderRename
+          ? { folderName: path.basename(artworkFolderRename.to) }
+          : {}),
+        filePaths: postArtworkPaths,
+        title: propagated ? propagated.title : (subject.currentTitle ?? ''),
+        year: propagated ? (propagated.year ?? subject.year ?? '') : (subject.year ?? ''),
+        heightCm: propagated ? propagated.heightCm : subject.heightCm,
+        widthCm: propagated ? propagated.widthCm : subject.widthCm,
+        depthCm: propagated ? (propagated.depthCm ?? null) : subject.depthCm,
+        fromVariant: fromDisk.shotVariant,
+        toVariant: toShotRaw,
+        fromImageVariant: fromDisk.imageVariant,
+        toImageVariant: toImageRaw,
+      };
+      // `planShotVariantRename` swaps or drops an existing segment; adding one to a plain shot is the companion plan.
+      const hasFromVariant = Boolean(fromShotNorm || fromImageNorm);
+      const plan = hasFromVariant
+        ? planShotVariantRename(planInput)
+        : planShotVariantAdd(planInput);
+
+      if (plan.conflicts.length > 0) {
+        variantConflicts.push(...plan.conflicts);
+        variantAffectedPaths.push(...postArtworkPaths);
+        continue;
+      }
+
+      // The plan only sees the shot it was given. A target already used by another file in the artwork folder is a
+      // collision too — renaming over it would silently lose that file. The archive may sit on APFS, so compare
+      // case-insensitively and include files the index has not seen yet.
+      const ownFrom = new Set(plan.fileRenames.map((rename) => norm(rename.from).toLowerCase()));
+      const folderFiles = new Set(subject.filePaths.map((filePath) => norm(filePath).toLowerCase()));
+      const diskEntries = new Map<string, Set<string>>();
+      const diskNamesIn = (dir: string): Set<string> => {
+        let names = diskEntries.get(dir);
+        if (!names) {
+          try {
+            names = new Set(
+              fs.readdirSync(dir).map((name) => name.normalize('NFC').toLowerCase()),
+            );
+          } catch {
+            names = new Set();
+          }
+          diskEntries.set(dir, names);
+        }
+        return names;
+      };
+      for (const rename of plan.fileRenames) {
+        const target = norm(rename.to).toLowerCase();
+        if (ownFrom.has(target)) continue;
+        const targetName = path.basename(rename.to).normalize('NFC').toLowerCase();
+        const taken =
+          folderFiles.has(target) ||
+          fs.existsSync(rename.to) ||
+          diskNamesIn(path.dirname(rename.to)).has(targetName);
+        if (taken) {
+          variantConflicts.push(
+            `The new name "${path.basename(rename.to)}" is already used in ${path.basename(subject.folderPath)}, so nothing is renamed.`,
+          );
+          variantAffectedPaths.push(rename.to);
+          continue;
+        }
+        if (plannedVariantTargets.has(target)) {
+          variantConflicts.push(
+            `Two shots in this save would be renamed to the same name: "${path.basename(rename.to)}".`,
+          );
+          variantAffectedPaths.push(rename.to);
+          continue;
+        }
+        plannedVariantTargets.add(target);
+      }
+
+      variantFileRenames.push(...plan.fileRenames);
+      if (plan.fileRenames.length > 0) {
+        // Even a shot file the plan left untouched may carry a metadata write; writing it in place before the moves
+        // keeps the transaction free of two ops that claim the same destination.
+        for (const file of files) variantRenamedSources.add(norm(file.rawFsPath));
+      }
+    }
+
+    if (variantConflicts.length > 0) {
+      return {
+        ok: false,
+        code: 'RENAME_CONFLICT',
+        message: variantConflicts.join(' '),
+        nextSteps:
+          'Move or rename the file that already uses the new name, or choose another variant, then save again.',
+        affectedPaths: Array.from(new Set(variantAffectedPaths)),
+      };
+    }
+
+    const fileMoveCount = artworkFileRenames.length + variantFileRenames.length;
+    const folderMoveCount =
+      artworkSubfolderRenames.length + (artworkFolderRename !== null ? 1 : 0);
+
+    if (renamesMode === 'preview' && fileMoveCount + folderMoveCount > 0) {
+      const currentFolder = previewCurrentFolder || path.basename(this.archiveRootNfc ?? '');
+      const folderName = previewFolderName || currentFolder;
+      const counts = `${folderMoveCount} folder${folderMoveCount === 1 ? '' : 's'}, ${fileMoveCount} file${fileMoveCount === 1 ? '' : 's'}`;
+      return {
+        ok: false,
+        code: 'RENAME_CONFIRMATION_REQUIRED',
+        message:
+          folderMoveCount > 0
+            ? `Saving will rename ${currentFolder} to ${folderName} (${counts}).`
+            : `Saving will rename ${fileMoveCount} file${fileMoveCount === 1 ? '' : 's'} in ${currentFolder}.`,
+        nextSteps: 'Confirm the rename to save, or cancel and keep the current names.',
+        renamePreview: {
+          folderName,
+          currentFolder,
+          folderCount: folderMoveCount,
+          fileCount: fileMoveCount,
+        },
+      };
+    }
+
+    const variantFileByFrom = new Map(
+      variantFileRenames.map((rename) => [norm(rename.from), rename.to] as const),
+    );
+
+    // Where a file ends up: artwork file rename, variant rename, then child folder, then folder.
+    const finalPathOf = (filePath: string): string => {
+      let current = artworkFileByFrom.get(norm(filePath)) ?? filePath;
+      current = variantFileByFrom.get(norm(current)) ?? current;
+      for (const rename of artworkSubfolderRenames) {
+        const from = norm(rename.from);
+        if (current === from || current.startsWith(`${from}${path.sep}`)) {
+          current = `${rename.to}${current.slice(from.length)}`;
+        }
+      }
+      if (artworkFolderRename !== null) {
+        const from = norm(artworkFolderRename.from);
+        if (current === from || current.startsWith(`${from}${path.sep}`)) {
+          current = `${artworkFolderRename.to}${current.slice(from.length)}`;
+        }
+      }
+      return current;
+    };
+
+    // Moves: every file rename (artwork base, then variant), then `_master`, then the folder. One transaction, so a
+    // crash leaves the old name everywhere or the new one everywhere — never half.
+    const fileMoves = [...artworkFileRenames, ...variantFileRenames];
+    const folderMoves = [
+      ...artworkSubfolderRenames,
+      ...(artworkFolderRename !== null ? [artworkFolderRename] : []),
+    ];
+    const renameOps: TxOpInput[] = [
+      ...fileMoves.flatMap((move) => safeMoveOps(move, 'rename')),
+      ...folderMoves.flatMap((move) => safeMoveOps(move, 'rename_dir')),
+    ];
+
+    const writeOp = (target: PlannedTarget, targetPath: string): TxOpInput => ({
+      opType: 'metadata_write' as const,
+      sourcePath: target.file.rawFsPath,
+      targetPath,
+      metadata: target.metadata,
+      ...(target.desiredKeywords !== undefined
+        ? { desiredKeywords: target.desiredKeywords }
+        : {}),
+      ...(target.lockPatch !== undefined ? { lockPatch: target.lockPatch } : {}),
+    });
+    // A case-only artwork rename has the same problem as a variant move below: the file rename's target and the final
+    // path differ only by case, so the file is written in place first.
+    const isEarlyWrite = (filePath: string): boolean => {
+      if (variantRenamedSources.has(norm(filePath))) return true;
+      const renamedTo = artworkFileByFrom.get(norm(filePath));
+      return (
+        renamedTo !== undefined &&
+        norm(renamedTo).toLowerCase() === norm(finalPathOf(filePath)).toLowerCase()
+      );
+    };
+    const earlyMetadataOps = targets
+      .filter((target) => isEarlyWrite(target.file.rawFsPath))
+      .map((target) => writeOp(target, target.file.rawFsPath));
+    const lateMetadataOps = targets
+      .filter((target) => !isEarlyWrite(target.file.rawFsPath))
+      .map((target) => writeOp(target, finalPathOf(target.file.rawFsPath)));
+
+    // A variant-only move has no folder rename to keep the file rename's target and the metadata write's target apart.
+    // Writing such a file in place first and moving it afterwards keeps the transaction free of two ops that claim the
+    // same destination; artwork renames keep the established order (moves first, then writes at their final paths).
+    const txOps: TxOpInput[] = [...earlyMetadataOps, ...renameOps, ...lateMetadataOps];
+    const historyFileOps = toStoredFileOps(this.archiveRootRaw ?? '', [
+      ...fileMoves.map((move) => ({ from: move.from, to: move.to, kind: 'file' as const })),
+      ...folderMoves.map((move) => ({ from: move.from, to: move.to, kind: 'dir' as const })),
+    ]);
+
+    const label = formatSaveCommandLabel(input);
+
+    this.internalMutationDepth += 1;
+    this.indexGeneration += 1;
+    this.checkPass.beginMutation(); // P-5: our own writes are identified and dropped at drain
+    try {
+      let result: { txId: string; opsCompleted: number };
+      try {
+        result = await this.txEngine.execute('metadata_save', txOps, {
+          ...options?.txOptions,
+          historyContext: {
+            historySessionId: this.historySessionId,
+            kind: 'save',
+            targetTxId: null,
+            label,
+            sequence: this.historyNextSequence,
+            enforceClass3Immutability: true,
+            ...(historyFileOps.length > 0 ? { fileOps: historyFileOps } : {}),
+          },
+        });
+      } catch (err) {
+        if (err instanceof Error && err.message.startsWith('SIMULATED_CRASH_')) {
+          throw err;
+        }
+        if (err instanceof HistoryCorruptError) {
+          return {
+            ok: false,
+            code: 'HISTORY_CORRUPT',
+            message: HISTORY_CORRUPT_SAVE_MESSAGE,
+            nextSteps: 'Resolve any corrupt journal file or Google Drive conflict copy before saving.',
+            ...(err.filePath ? { affectedPaths: [err.filePath] } : {}),
+          };
+        }
+        if (err instanceof HistoryUnsupportedError) {
+          return {
+            ok: false,
+            code: 'HISTORY_UNSUPPORTED',
+            message: err.message,
+            nextSteps: 'Review stable identity/provenance fields; Day-2 saves cannot alter provenance.',
+            ...(err.filePath ? { affectedPaths: [err.filePath] } : {}),
+          };
+        }
+        if (err instanceof HistoryConflictError || err instanceof ConcurrentFileModificationError) {
+          return {
+            ok: false,
+            code: 'HISTORY_CONFLICT',
+            message: err.message,
+            nextSteps: 'Reload the shot from disk and retry the save.',
+            ...(err.filePath ? { affectedPaths: [err.filePath] } : {}),
+          };
+        }
+        throw err;
+      }
+
+      this.historyNextSequence += txOps.length + 1;
+      if (renameOps.length > 0) {
+        // The index still points at the pre-move paths; a full rescan is the honest refresh and records the row at
+        // the new path the journal already holds.
+        await this.rescanArchive();
+      } else {
+        await this.refreshDbFilesFromDisk(targets.map((t) => t.file));
+      }
+      for (const sample of normalizedVocabSamples) {
+        this.vocabulary.recordFromMetadata(sample);
+      }
+      this.refreshInMemoryStacks();
+
+      return {
+        ok: true,
+        data: { txId: result.txId, updatedFiles: targets.length },
+      };
+    } finally {
+      this.internalMutationDepth = Math.max(0, this.internalMutationDepth - 1);
+      // P-5: marks recorded during the mutation (e.g. the watcher saw our own writes) are judged
+      // HERE, at drain time — the mutation has refreshed the state they describe, so they are
+      // dropped; a real external change observed mid-mutation is drained now.
+      if (this.internalMutationDepth === 0) {
+        this.checkPass.endMutation();
+        void this.checkPass.drain();
+      }
+    }
+  }
+
+  async saveMetadataCommand(
+    input: MetadataSaveCommandInput,
+  ): Promise<MetadataHistoryResult<{ txId: string; updatedFiles: number }>> {
+    return this.enqueueMetadataCommand(async () => {
+      const res = await this.executeSaveMetadataCommand(input);
+      if (!res.ok) return res;
+      return { ok: true, data: { txId: res.data.txId, updatedFiles: res.data.updatedFiles } };
+    });
+  }
+
+  /**
+   * S5B-08 §3: sets or clears field locks on every writable file of a shot. The write re-emits the
+   * current metadata so only the bag changes; existing locks still hold their on-disk values. A
+   * patch that resolves to the on-disk set on every file writes nothing.
+   */
+  async setFieldLocks(
+    shotKey: string,
+    lockPatch: LockPatch,
+  ): Promise<{ txId: string; updatedFiles: number; lockedFields: string[] }> {
+    return this.enqueueMetadataCommand(async () => {
+      if (!this.db || !this.txEngine) throw new Error('No archive is currently open.');
+      const files = this.db.getFilesByShotKey(shotKey);
+      const writableFiles = files.filter((f) => isWritableMetadataExtension(f.extension));
+      if (writableFiles.length === 0) {
+        return { txId: '', updatedFiles: 0, lockedFields: [] };
+      }
+      const primary =
+        writableFiles.find((f) => f.imageRole === 'master') ?? writableFiles[0];
+      if (!primary) return { txId: '', updatedFiles: 0, lockedFields: [] };
+
+      // Validate the patch through the S2 helper before reading files, so an unknown key or a
+      // lock+unlock conflict propagates without touching disk.
+      applyFieldLocks(parseDualLayerMetadata({}), parseDualLayerMetadata({}), lockPatch);
+
+      const secondLanguage = this.readVaultSecondLanguage();
+      let primaryResolved: string[] = [];
+      let primaryMeta: DualLayerMetadata | null = null;
+      let anyChange = false;
+      const perFileMetadata = new Map<string, DualLayerMetadata>();
+
+      for (const file of writableFiles) {
+        const raw = await this.exiftool.readRawTags(file.rawFsPath);
+        const onDiskMeta = parseDualLayerMetadata(raw, { secondLanguage });
+        const onDiskLocks = parseLockedFields(raw);
+        const resolvedMeta = applyFieldLocks(
+          { ...onDiskMeta, lockedFields: onDiskLocks },
+          onDiskMeta,
+          lockPatch,
+        );
+        const resolved = resolvedMeta.lockedFields ?? [];
+        const same =
+          resolved.length === onDiskLocks.length &&
+          resolved.every((key, index) => key === onDiskLocks[index]);
+        if (!same) anyChange = true;
+        perFileMetadata.set(file.fileId, resolvedMeta);
+        if (file.fileId === primary.fileId) {
+          primaryResolved = resolved;
+          primaryMeta = resolvedMeta;
+        }
+      }
+
+      if (!anyChange) {
+        return { txId: '', updatedFiles: 0, lockedFields: primaryResolved };
+      }
+      if (!primaryMeta) {
+        return { txId: '', updatedFiles: 0, lockedFields: primaryResolved };
+      }
+
+      const res = await this.executeSaveMetadataCommand(
+        {
+          items: [{ shotKey, metadata: primaryMeta }],
+          lockPatch,
+        },
+        { perFileMetadata },
+      );
+      if (!res.ok) {
+        if (res.code === 'HISTORY_CORRUPT') {
+          throw new HistoryCorruptError(this.journal?.journalPath ?? null, res.message);
+        }
+        throw new Error(res.message);
+      }
+      return {
+        txId: res.data.txId,
+        updatedFiles: res.data.updatedFiles,
+        lockedFields: primaryResolved,
+      };
+    });
+  }
+
+  async undoMetadataSave(
+    options?: MetadataHistoryExecuteOptions,
+  ): Promise<MetadataHistoryResult<{ txId: string; fileOpsReversed: number }>> {
+    return this.enqueueMetadataCommand(() => this.executeHistoryRestore('undo', options));
+  }
+
+  async redoMetadataSave(
+    options?: MetadataHistoryExecuteOptions,
+  ): Promise<MetadataHistoryResult<{ txId: string; fileOpsReversed: number }>> {
+    return this.enqueueMetadataCommand(() => this.executeHistoryRestore('redo', options));
+  }
+
+  private async executeHistoryRestore(
+    direction: 'undo' | 'redo',
+    options?: MetadataHistoryExecuteOptions,
+  ): Promise<MetadataHistoryResult<{ txId: string; fileOpsReversed: number }>> {
+    const gateRefusal = await this.checkHistoryCommandGate();
+    if (gateRefusal !== null) return gateRefusal;
+    if (!this.db || !this.txEngine || !this.journal || !this.historySessionId) {
+      throw new Error('No archive is currently open.');
+    }
+
+    const read = await this.journal.readHistoryRecords();
+    const stack = MetadataHistoryStack.fromJournal(read, this.historySessionId);
+    if (stack.isCorrupt()) {
+      return {
+        ok: false,
+        code: 'HISTORY_CORRUPT',
+        message: HISTORY_CORRUPT_SAVE_MESSAGE,
+        nextSteps: 'Resolve any corrupt journal file or Google Drive conflict copy before using history.',
+      };
+    }
+    this.historyNextSequence = Math.max(this.historyNextSequence, stack.getNextSequence());
+
+    const entry = direction === 'undo' ? stack.peekUndo() : stack.peekRedo();
+    if (!entry) {
+      return {
+        ok: false,
+        code: 'HISTORY_EMPTY',
+        message: direction === 'undo' ? 'Nothing to undo.' : 'Nothing to redo.',
+        nextSteps: 'Save metadata changes before attempting to undo or redo.',
+      };
+    }
+
+    if (entry.saveFiles.length !== entry.latestFiles.length || entry.saveFiles.length === 0) {
+      return {
+        ok: false,
+        code: 'HISTORY_CORRUPT',
+        message: HISTORY_CORRUPT_SAVE_MESSAGE,
+        nextSteps: 'History entry file records are inconsistent.',
+      };
+    }
+
+    // D-139(c): a renaming save is undone by moving the files back, as part of the SAME transaction
+    // as the metadata restore. The saved command holds the moves in execution order; undo runs the
+    // inverse set in reverse order, redo runs the original set forward. An old command without
+    // `fileOps` reverses nothing, exactly as before.
+    const vaultRoot = this.archiveRootRaw;
+    if (vaultRoot === null) throw new Error(CLOSED_MESSAGE);
+    const refuseOutside = (outsidePath: string): MetadataHistoryResult<never> => ({
+      ok: false,
+      code: 'HISTORY_CONFLICT',
+      message: `Cannot ${direction}: the history entry names a path outside the open archive (${outsidePath}), so the whole action was refused.`,
+      nextSteps: 'Retire this history entry; only files inside the open archive are moved.',
+      commandTxId: entry.saveCommand.txId,
+      affectedPaths: [outsidePath],
+    });
+    // The journal syncs with the vault, so its paths are claims: nothing is planned until each one resolves inside.
+    const savedFileOps: HistoryFileOp[] = [];
+    for (const op of entry.saveCommand.fileOps ?? []) {
+      const from = resolveVaultPath(vaultRoot, op.from);
+      const to = resolveVaultPath(vaultRoot, op.to);
+      if (from === null || to === null) return refuseOutside(from === null ? op.from : op.to);
+      savedFileOps.push({ from, to, kind: op.kind });
+    }
+
+    // D-139(c): a large rename is still undoable, but never silently. Refuse before touching any
+    // path so the caller can present a notice and ask; `confirmLarge` carries the user's answer.
+    if (
+      direction === 'undo' &&
+      savedFileOps.length > LARGE_UNDO_FILE_OPS &&
+      options?.confirmLarge !== true
+    ) {
+      const moveCount = savedFileOps.length;
+      return {
+        ok: false,
+        code: 'UNDO_CONFIRMATION_REQUIRED',
+        message: `This undo will move ${moveCount} files back to their previous names.`,
+        nextSteps: 'Confirm to undo it.',
+        renamePreview: {
+          folderCount: 0,
+          fileCount: moveCount,
+          folderName: '',
+          currentFolder: '',
+        },
+      };
+    }
+
+    const fileOps =
+      direction === 'undo' ? invertHistoryFileOps(savedFileOps) : [...savedFileOps];
+
+    const fileOpConflict = findHistoryFileOpConflict(vaultRoot, fileOps);
+    if (fileOpConflict?.kind === 'outside') return refuseOutside(fileOpConflict.path);
+    if (fileOpConflict !== null) {
+      const name = path.basename(fileOpConflict.path);
+      return {
+        ok: false,
+        code: 'HISTORY_FILE_MISSING',
+        message:
+          fileOpConflict.kind === 'missing'
+            ? `Cannot ${direction}: ${name} is not where the rename left it, so the whole action was refused.`
+            : `Cannot ${direction}: ${name} is already in the way, so the whole action was refused.`,
+        nextSteps:
+          'Restore the missing file or move the other file out of the way, then try again.',
+        commandTxId: entry.saveCommand.txId,
+        affectedPaths: [fileOpConflict.path],
+      };
+    }
+
+    const usedInstanceIds = stack.getUsedInstanceIds();
+    let allIndexedFiles = this.db.getAllFiles();
+    let rescannedOnce = false;
+    const txOps: TxOpInput[] = [];
+    const resolvedDbFiles: FileRecord[] = [];
+    let needsFallbackRescan = false;
+
+    for (let i = 0; i < entry.saveFiles.length; i += 1) {
+      const saveFile = entry.saveFiles[i];
+      const latestFile = entry.latestFiles[i];
+      if (saveFile.documentId !== latestFile.documentId) {
+        return {
+          ok: false,
+          code: 'HISTORY_CORRUPT',
+          message: HISTORY_CORRUPT_SAVE_MESSAGE,
+          nextSteps: 'History entry document identities do not align.',
+        };
+      }
+      const latestDocRecord = stack.getLatestFileForDocument(saveFile.documentId) ?? latestFile;
+
+      let liveMatches = allIndexedFiles.filter(
+        (f) => f.xmpDocId === saveFile.documentId && (f.isDataless || fs.existsSync(f.rawFsPath)),
+      );
+      if (!rescannedOnce && liveMatches.length === 0) {
+        rescannedOnce = true;
+        const dbBeforeRescan: CacheDb | null = this.db;
+        await this.rescanArchive();
+        // The rescan awaits ExifTool; a vault close (or switch) during it must not be read as a live
+        // index — the transaction that follows would run against a closed or foreign database.
+        if (this.db !== dbBeforeRescan || !dbBeforeRescan) throw new Error(CLOSED_MESSAGE);
+        allIndexedFiles = dbBeforeRescan.getAllFiles();
+        liveMatches = allIndexedFiles.filter(
+          (f) => f.xmpDocId === saveFile.documentId && (f.isDataless || fs.existsSync(f.rawFsPath)),
+        );
+      }
+
+      if (liveMatches.length > 1) {
+        return {
+          ok: false,
+          code: 'HISTORY_AMBIGUOUS_ID',
+          message: `Cannot ${direction}: multiple files share DocumentID ${saveFile.documentId}.`,
+          nextSteps: 'Remove or resolve duplicate copies, or retire this history entry.',
+          commandTxId: entry.saveCommand.txId,
+          affectedPaths: liveMatches.map((m) => m.rawFsPath),
+        };
+      }
+
+      let targetFile: FileRecord | null = liveMatches.length === 1 ? liveMatches[0] : null;
+      let targetPath: string;
+      if (targetFile !== null) {
+        targetPath = targetFile.rawFsPath;
+      } else {
+        const fallbackPath = latestDocRecord.filePath;
+        if (!isReallyInside(vaultRoot, fallbackPath) || !fs.existsSync(fallbackPath)) {
+          return {
+            ok: false,
+            code: 'HISTORY_FILE_MISSING',
+            message: `Cannot ${direction}: target file is missing (${path.basename(fallbackPath)}).`,
+            nextSteps: 'Restore the missing file or retire this history entry.',
+            commandTxId: entry.saveCommand.txId,
+            affectedPaths: [fallbackPath],
+          };
+        }
+        const normFallback = normalizePathNfc(path.resolve(fallbackPath));
+        const byPath = allIndexedFiles.find((f) => f.canonicalNfcPath === normFallback) ?? null;
+        if (byPath && byPath.xmpDocId && byPath.xmpDocId !== saveFile.documentId) {
+          return {
+            ok: false,
+            code: 'HISTORY_FILE_MISSING',
+            message: `Cannot ${direction}: the file for DocumentID ${saveFile.documentId} is missing and another file occupies ${path.basename(fallbackPath)}.`,
+            nextSteps: 'Restore the original file or retire this history entry.',
+            commandTxId: entry.saveCommand.txId,
+            affectedPaths: [fallbackPath],
+          };
+        }
+        targetFile = byPath;
+        targetPath = fallbackPath;
+        if (!targetFile) needsFallbackRescan = true;
+      }
+
+      if (!isWritableMetadataExtension(path.extname(targetPath))) {
+        return {
+          ok: false,
+          code: 'HISTORY_UNSUPPORTED',
+          message: `Cannot ${direction}: ${path.basename(targetPath)} is not a writable metadata format.`,
+          nextSteps: 'Retire this history entry if the target is read-only.',
+          commandTxId: entry.saveCommand.txId,
+          affectedPaths: [targetPath],
+        };
+      }
+
+      if (targetFile?.isDataless) {
+        return {
+          ok: false,
+          code: 'HISTORY_CONFLICT',
+          message: `Cannot ${direction}: cloud-only (SF_DATALESS) file cannot be restored (${path.basename(targetPath)}).`,
+          nextSteps: 'Download the cloud-only file locally before retrying, or retire this history entry.',
+          commandTxId: entry.saveCommand.txId,
+          affectedPaths: [targetPath],
+        };
+      }
+
+      let currentStat;
+      try {
+        currentStat = await this.platform.statEntry(targetPath);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+          return {
+            ok: false,
+            code: 'HISTORY_FILE_MISSING',
+            message: `Cannot ${direction}: target file is missing (${path.basename(targetPath)}).`,
+            nextSteps: 'Restore the missing file or retire this history entry.',
+            commandTxId: entry.saveCommand.txId,
+            affectedPaths: [targetPath],
+          };
+        }
+        throw err;
+      }
+      if (currentStat.isDataless) {
+        return {
+          ok: false,
+          code: 'HISTORY_CONFLICT',
+          message: `Cannot ${direction}: cloud-only (SF_DATALESS) file cannot be restored (${path.basename(targetPath)}).`,
+          nextSteps: 'Download the cloud-only file locally before retrying, or retire this history entry.',
+          commandTxId: entry.saveCommand.txId,
+          affectedPaths: [targetPath],
+        };
+      }
+
+      const currentRaw = await this.exiftool.readRawTags(targetPath);
+      const currentDocId =
+        typeof currentRaw['XMP-xmpMM:DocumentID'] === 'string'
+          ? currentRaw['XMP-xmpMM:DocumentID']
+          : null;
+      if (currentDocId !== saveFile.documentId) {
+        return {
+          ok: false,
+          code: 'HISTORY_CONFLICT',
+          message: `Cannot ${direction}: ${path.basename(targetPath)} no longer matches DocumentID ${saveFile.documentId}.`,
+          nextSteps: 'Review external changes on disk or retire this history entry.',
+          commandTxId: entry.saveCommand.txId,
+          affectedPaths: [targetPath],
+        };
+      }
+
+      const targetSnapshot = direction === 'undo' ? saveFile.before : saveFile.after;
+      const expectedCurrentSnapshot = latestFile.after;
+      const expectedCurrentInstanceId = latestDocRecord.instanceIdAfter;
+      const expectedCurrentStat = latestDocRecord.afterStat;
+
+      const currentSnapshot = extractRestorableSnapshot(currentRaw);
+      if (currentSnapshot.digest !== expectedCurrentSnapshot.digest) {
+        const v1After = read.v1Entries.some(
+          (v1) =>
+            v1.documentId === saveFile.documentId &&
+            Date.parse(v1.timestamp) >= Date.parse(latestDocRecord.timestamp),
+        );
+        const tekaReviewNote = v1After ? ' — a later TEKA metadata change needs review' : '';
+        return {
+          ok: false,
+          code: 'HISTORY_CONFLICT',
+          message: `Cannot ${direction}: metadata on ${path.basename(targetPath)} changed since the last history action${tekaReviewNote}.`,
+          nextSteps: 'Review the current file metadata or retire this history entry.',
+          commandTxId: entry.saveCommand.txId,
+          affectedPaths: [targetPath],
+        };
+      }
+
+      const currentInstanceId =
+        typeof currentRaw['XMP-xmpMM:InstanceID'] === 'string'
+          ? currentRaw['XMP-xmpMM:InstanceID']
+          : null;
+      if (currentInstanceId !== expectedCurrentInstanceId) {
+        return {
+          ok: false,
+          code: 'HISTORY_CONFLICT',
+          message: `Cannot ${direction}: ${path.basename(targetPath)} was modified externally (InstanceID mismatch).`,
+          nextSteps: 'Review the current file metadata or retire this history entry.',
+          commandTxId: entry.saveCommand.txId,
+          affectedPaths: [targetPath],
+        };
+      }
+
+      const currentFingerprint = ArchiveService.toFileFingerprint(currentStat);
+      const expectedContentSha256 = latestDocRecord.afterContentSha256;
+      if (expectedContentSha256 !== undefined) {
+        const currentContentSha256 = await hashFileStream(targetPath);
+        if (currentContentSha256 !== expectedContentSha256) {
+          return {
+            ok: false,
+            code: 'HISTORY_CONFLICT',
+            message: `Cannot ${direction}: ${path.basename(targetPath)} file contents changed on disk since the last history action.`,
+            nextSteps: 'Review the current file on disk or retire this history entry.',
+            commandTxId: entry.saveCommand.txId,
+            affectedPaths: [targetPath],
+          };
+        }
+      } else if (!fingerprintsEqual(currentFingerprint, expectedCurrentStat)) {
+        return {
+          ok: false,
+          code: 'HISTORY_CONFLICT',
+          message: `Cannot ${direction}: ${path.basename(targetPath)} changed on disk since the last history action (legacy history entry without content hash).`,
+          nextSteps: 'Review the current file on disk or retire this history entry.',
+          commandTxId: entry.saveCommand.txId,
+          affectedPaths: [targetPath],
+        };
+      }
+
+      const planResult = buildRestorePlan({
+        target: targetSnapshot,
+        currentRaw,
+        recordIdentity: {
+          documentId: saveFile.documentId,
+          originalDocumentId: saveFile.originalDocumentId,
+        },
+        mintInstanceId: () => mintDistinctInstanceId(usedInstanceIds, currentInstanceId),
+      });
+
+      if (isRestoreRefusal(planResult)) {
+        return {
+          ok: false,
+          code: planResult.kind,
+          message: planResult.message,
+          nextSteps:
+            planResult.kind === 'HISTORY_CONFLICT'
+              ? 'Review the foreign metadata on disk or retire this history entry.'
+              : 'This history snapshot cannot be restored safely; retire this history entry.',
+          commandTxId: entry.saveCommand.txId,
+          affectedPaths: [targetPath],
+        };
+      }
+
+      txOps.push({
+        opType: 'exif_args_write',
+        sourcePath: targetPath,
+        targetPath,
+        args: planResult.args,
+        jsonPayload: planResult.jsonPayload,
+        stampIptcDigest: true,
+        operation: direction === 'undo' ? 'metadata_undo' : 'metadata_redo',
+        expectedRawTags: planResult.expectedRawTags,
+        expectedCurrentDigest: expectedCurrentSnapshot.digest,
+        expectedCurrentInstanceId,
+        expectedCurrentStat: currentFingerprint,
+      });
+
+      if (targetFile) resolvedDbFiles.push(targetFile);
+    }
+
+    // The metadata writes run at the file's CURRENT path; the moves then put it back (undo) or
+    // forward (redo). Same transaction, so a failure leaves both sides where they were.
+    for (const op of fileOps) {
+      txOps.push(...safeMoveOps(op, op.kind === 'dir' ? 'rename_dir' : 'rename'));
+    }
+    if (fileOps.length > 0) {
+      // The index still points at the pre-move paths; a full rescan is the honest refresh.
+      needsFallbackRescan = true;
+    }
+
+    if (options?.beforeEngineExecute) {
+      await options.beforeEngineExecute();
+    }
+
+    this.internalMutationDepth += 1;
+    this.indexGeneration += 1;
+    this.checkPass.beginMutation();
+    try {
+      let txResult: { txId: string; opsCompleted: number };
+      try {
+        txResult = await this.txEngine.execute(
+          direction === 'undo' ? 'metadata_undo' : 'metadata_redo',
+          txOps,
+          {
+            ...options?.txOptions,
+            historyContext: {
+              historySessionId: this.historySessionId,
+              kind: direction,
+              targetTxId: entry.saveCommand.txId,
+              label: entry.saveCommand.label,
+              sequence: this.historyNextSequence,
+              ...(fileOps.length > 0 ? { fileOps: toStoredFileOps(vaultRoot, fileOps) } : {}),
+            },
+          },
+        );
+      } catch (err) {
+        if (err instanceof Error && err.message.startsWith('SIMULATED_CRASH_')) {
+          throw err;
+        }
+        if (err instanceof HistoryCorruptError) {
+          return {
+            ok: false,
+            code: 'HISTORY_CORRUPT',
+            message: HISTORY_CORRUPT_SAVE_MESSAGE,
+            nextSteps: 'Resolve any corrupt journal file or Google Drive conflict copy.',
+            ...(err.filePath ? { affectedPaths: [err.filePath] } : {}),
+          };
+        }
+        if (err instanceof HistoryUnsupportedError) {
+          return {
+            ok: false,
+            code: 'HISTORY_UNSUPPORTED',
+            message: err.message,
+            nextSteps: 'Retire this history entry if the target cannot be restored safely.',
+            commandTxId: entry.saveCommand.txId,
+            ...(err.filePath ? { affectedPaths: [err.filePath] } : {}),
+          };
+        }
+        if (
+          err instanceof HistoryConflictError ||
+          err instanceof ConcurrentFileModificationError ||
+          err instanceof MetadataValidationError
+        ) {
+          return {
+            ok: false,
+            code: 'HISTORY_CONFLICT',
+            message: err.message,
+            nextSteps: 'Review the modified file on disk or retire this history entry.',
+            commandTxId: entry.saveCommand.txId,
+            ...('filePath' in err && typeof err.filePath === 'string'
+              ? { affectedPaths: [err.filePath] }
+              : {}),
+          };
+        }
+        throw err;
+      }
+
+      this.historyNextSequence += txOps.length + 1;
+      if (needsFallbackRescan) {
+        await this.rescanArchive();
+      } else {
+        await this.refreshDbFilesFromDisk(resolvedDbFiles);
+        this.refreshInMemoryStacks();
+      }
+
+      return {
+        ok: true,
+        code: 'HISTORY_RESTORE_VERIFIED',
+        data: { txId: txResult.txId, fileOpsReversed: fileOps.length },
+      };
+    } finally {
+      this.internalMutationDepth = Math.max(0, this.internalMutationDepth - 1);
+      if (this.internalMutationDepth === 0) {
+        this.checkPass.endMutation();
+        void this.checkPass.drain();
+      }
+    }
+  }
+
+  async retireMetadataHistoryCommand(
+    targetTxId: string,
+    reason: MetadataRetirementReason,
+  ): Promise<MetadataHistoryResult<{ retirementId: string; targetTxId: string }>> {
+    return this.enqueueMetadataCommand(async () => {
+      const gateRefusal = await this.checkHistoryCommandGate();
+      if (gateRefusal !== null) return gateRefusal;
+      if (!this.historySessionId || !this.journal) throw new Error('No archive is currently open.');
+
+      const read = await this.journal.readHistoryRecords();
+      const stack = MetadataHistoryStack.fromJournal(read, this.historySessionId);
+      if (stack.isCorrupt()) {
+        return {
+          ok: false,
+          code: 'HISTORY_CORRUPT',
+          message: HISTORY_CORRUPT_SAVE_MESSAGE,
+          nextSteps: 'Resolve any corrupt journal file or Google Drive conflict copy.',
+        };
+      }
+
+      const undoTop = stack.peekUndo();
+      const redoTop = stack.peekRedo();
+      const matchesActive =
+        undoTop?.saveCommand.txId === targetTxId || redoTop?.saveCommand.txId === targetTxId;
+      if (!matchesActive) {
+        return {
+          ok: false,
+          code: 'HISTORY_EMPTY',
+          message: `History command ${targetTxId} is not active on the undo/redo stack.`,
+          nextSteps: 'Refresh history status and try again.',
+        };
+      }
+
+      const retirementId = crypto.randomUUID();
+      const sequence = Math.max(this.historyNextSequence, stack.getNextSequence());
+      try {
+        await this.journal.appendRetirementRecord({
+          schemaVersion: 2,
+          recordType: 'retirement',
+          retirementId,
+          historySessionId: this.historySessionId,
+          sequence,
+          targetTxId,
+          timestamp: new Date().toISOString(),
+          reason,
+        });
+      } catch (err) {
+        if (err instanceof HistoryCorruptError) {
+          return {
+            ok: false,
+            code: 'HISTORY_CORRUPT',
+            message: HISTORY_CORRUPT_SAVE_MESSAGE,
+            nextSteps: 'Resolve any corrupt journal file or Google Drive conflict copy.',
+            ...(err.filePath ? { affectedPaths: [err.filePath] } : {}),
+          };
+        }
+        throw err;
+      }
+      this.historyNextSequence = sequence + 1;
+
+      return {
+        ok: true,
+        data: { retirementId, targetTxId },
+      };
+    });
+  }
+
+  async saveStackMetadata(
+    shotKey: string,
+    metadata: DualLayerMetadata,
+  ): Promise<ImageStack | null> {
+    if (!this.db || !this.cachePaths || !this.archiveRootNfc || !this.txEngine) {
+      throw new Error('No archive is currently open.');
+    }
+
+    const files = this.db.getFilesByShotKey(shotKey);
+    if (files.length === 0) return null;
+
+    const writableFiles = files.filter((f) => isWritableMetadataExtension(f.extension));
+    if (writableFiles.length === 0) {
+      this.db.rebuildDerivedIndexes();
+      this.vocabulary.recordFromMetadata(metadata);
+      this.refreshInMemoryStacks();
+      return this.stackIndex.get(shotKey) ?? null;
+    }
+
+    const res = await this.saveMetadataCommand({ items: [{ shotKey, metadata }] });
+    if (!res.ok) {
+      if (res.code === 'HISTORY_CORRUPT') {
+        throw new HistoryCorruptError(this.journal?.journalPath ?? null, res.message);
+      }
+      throw new Error(res.message);
+    }
+    return this.stackIndex.get(shotKey) ?? null;
+  }
+
+  async batchSaveStackMetadata(
+    shotKeys: string[],
+    patch: BatchMetadataPatch,
+  ): Promise<MetadataHistoryResult<{ txId: string; updatedFiles: number; updatedStacks: number }>> {
+    return this.enqueueMetadataCommand(async () => {
+      const gateRefusal = await this.checkHistoryCommandGate();
+      if (gateRefusal !== null) return gateRefusal;
+      if (!this.db || !this.cachePaths || !this.archiveRootNfc || !this.txEngine) {
+        throw new Error('No archive is currently open.');
+      }
+
+      const items: Array<{ shotKey: string; metadata: DualLayerMetadata }> = [];
+      const secondLanguage = this.readVaultSecondLanguage();
+      for (const key of shotKeys) {
+        const stack = this.stackIndex.get(key);
+        if (!stack) continue;
+
+        const writable = this.db
+          .getFilesByShotKey(key)
+          .filter((f) => isWritableMetadataExtension(f.extension));
+        const primary = writable.find((f) => f.imageRole === 'master') ?? writable[0] ?? null;
+
+        let freshDiskMeta: DualLayerMetadata | null = null;
+        if (primary && !primary.isDataless && fs.existsSync(primary.rawFsPath)) {
+          try {
+            const st = await this.platform.statEntry(primary.rawFsPath);
+            if (!st.isDataless) {
+              const rawTags = await this.exiftool.readRawTags(primary.rawFsPath);
+              freshDiskMeta = parseDualLayerMetadata(rawTags, { secondLanguage });
+            }
+          } catch {
+            freshDiskMeta = null;
+          }
+        }
+
+        const defaultArtworks =
+          stack.assetRole === 'exhibition_view'
+            ? []
+            : [
+                {
+                  invNo: generateArtworkInvNo(stack.year),
+                  title: stack.displayTitle,
+                  creator: null,
+                  year: stack.year,
+                  medium: null,
+                  heightCm: null,
+                  widthCm: null,
+                  depthCm: null,
+                  dimensionsRaw: stack.parsed.dimensionsRaw,
+                  copyright: null,
+                },
+              ];
+
+        const base: DualLayerMetadata =
+          freshDiskMeta &&
+          (freshDiskMeta.artworks.length > 0 ||
+            freshDiskMeta.eventTitle !== null ||
+            freshDiskMeta.documentId !== null ||
+            stack.metadata !== null)
+            ? freshDiskMeta
+            : stack.metadata ?? {
+                assetType: stack.assetRole === 'exhibition_view' ? 'view' : 'artwork',
+                shotVariant: freshDiskMeta?.shotVariant ?? stack.parsed.shotVariant,
+                artworks: defaultArtworks,
+                eventTitle: freshDiskMeta?.eventTitle ?? null,
+                eventKind: freshDiskMeta?.eventKind ?? null,
+                showKind: freshDiskMeta?.showKind ?? null,
+                venue: freshDiskMeta?.venue ?? stack.parsed.venue,
+                city: freshDiskMeta?.city ?? null,
+                country: freshDiskMeta?.country ?? null,
+                curator: freshDiskMeta?.curator ?? null,
+                photographer: freshDiskMeta?.photographer ?? null,
+                credit: freshDiskMeta?.credit ?? null,
+                copyright: freshDiskMeta?.copyright ?? null,
+                destinations: freshDiskMeta?.destinations ?? [],
+                autoGeneratedJpeg: freshDiskMeta?.autoGeneratedJpeg ?? false,
+                captionExtra: freshDiskMeta?.captionExtra ?? null,
+                documentId: freshDiskMeta?.documentId ?? null,
+                instanceId: freshDiskMeta?.instanceId ?? null,
+              };
+
+        const nextDests = new Set(base.destinations);
+        for (const d of patch.addDestinations ?? []) {
+          nextDests.add(d);
+        }
+
+        const nextMeta: DualLayerMetadata = {
+          ...base,
+          eventTitle: patch.eventTitle !== undefined ? patch.eventTitle : base.eventTitle,
+          eventKind: patch.eventKind !== undefined ? patch.eventKind : base.eventKind ?? null,
+          showKind:
+            patch.eventParticipants !== undefined
+              ? deriveEventComposition(patch.eventParticipants)
+              : patch.showKind !== undefined
+                ? patch.showKind
+                : base.showKind ?? null,
+          ...(patch.eventParticipants !== undefined
+            ? { eventParticipants: patch.eventParticipants }
+            : base.eventParticipants
+              ? { eventParticipants: base.eventParticipants }
+              : {}),
+          venue: patch.venue !== undefined ? patch.venue : base.venue,
+          city: patch.city !== undefined ? patch.city : base.city,
+          country: patch.country !== undefined ? patch.country : base.country,
+          curator: patch.curator !== undefined ? patch.curator : base.curator,
+          photographer: patch.photographer !== undefined ? patch.photographer : base.photographer,
+          credit: patch.credit !== undefined ? patch.credit : base.credit,
+          copyright: patch.copyright !== undefined ? patch.copyright : base.copyright,
+          destinations: Array.from(nextDests),
+          artworks: patch.assignArtwork ? [patch.assignArtwork] : base.artworks,
+        };
+
+        items.push({ shotKey: key, metadata: nextMeta });
+      }
+
+      const res = await this.executeSaveMetadataCommand({ items });
+      if (!res.ok) return res;
+      return {
+        ok: true,
+        data: {
+          txId: res.data.txId,
+          updatedFiles: res.data.updatedFiles,
+          updatedStacks: items.length,
+        },
+      };
+    });
+  }
+
+  private async refreshDbFilesFromDisk(files: readonly FileRecord[]): Promise<void> {
+    if (!this.db || files.length === 0) return;
+    const updates: Array<{
+      fileId: string;
+      meta: DualLayerMetadata;
+      stat: {
+        stSize: number;
+        stMtimeMs: number;
+        stDev: number;
+        stIno: number;
+        headTailHash: string | null;
+      };
+    }> = [];
+    const secondLanguage = this.readVaultSecondLanguage();
+
+    for (const file of files) {
+      const freshTags = await this.exiftool.readRawTags(file.rawFsPath);
+      const parsed = parseDualLayerMetadata(freshTags, { secondLanguage });
+      const st = await this.platform.statEntry(file.rawFsPath);
+      this.recentSelfWrites.set(normalizePathNfc(path.resolve(file.rawFsPath)), {
+        stSize: st.stSize,
+        stMtimeMs: st.stMtimeMs,
+        stDev: st.stDev,
+        stIno: st.stIno,
+        expiresAt: Date.now() + ArchiveService.SELF_WRITE_SUPPRESS_TTL_MS,
+      });
+      const headTailHash = await hashSample(file.rawFsPath).catch(() => null);
+      updates.push({
+        fileId: file.fileId,
+        meta: parsed,
+        stat: {
+          stSize: st.stSize,
+          stMtimeMs: st.stMtimeMs,
+          stDev: st.stDev,
+          stIno: st.stIno,
+          headTailHash,
+        },
+      });
+    }
+    this.db.updateFilesMetadataBatch(updates);
+  }
+
+  /**
+   * D-147 / S14b-2: remember which file presents a shot on its card. This is a presentation
+   * preference, not a document edit — it is saved in `.teka/presentation.json`, touches no photo and
+   * never enters the undo history. `null` clears the choice and restores the automatic pick.
+   */
+  setShotCover(shotKey: string, fileId: string | null): ImageStack | null {
+    if (!this.db || !this.archiveRootRaw) {
+      throw new Error('No archive is currently open.');
+    }
+    const files = this.db.getFilesByShotKey(shotKey);
+    if (files.length === 0) return null;
+
+    let cover: FileRecord | null = null;
+    if (fileId !== null) {
+      cover = files.find((candidate) => candidate.fileId === fileId) ?? null;
+      if (!cover) {
+        throw new Error(`File ${fileId} does not belong to shot ${shotKey}.`);
+      }
+      if (!canServeAsShotCover(cover)) {
+        throw new Error(`File ${fileId} cannot present a shot (sidecars are not images).`);
+      }
+    }
+    saveShotCover(this.archiveRootRaw, this.db.getAllFiles(), files, cover);
+
+    this.refreshInMemoryStacks();
+    return this.stackIndex.get(shotKey) ?? null;
+  }
+
+  /**
+   * Saves the display position of a shot (`>= 1`, or `null` to clear) in `.teka/presentation.json`.
+   * No photo is written, so nothing is uploaded again and the undo history is unaffected.
+   */
+  async setStackOrder(shotKey: string, order: number | null): Promise<ImageStack | null> {
+    if (order !== null && (!Number.isInteger(order) || order < 1)) {
+      throw new RangeError(
+        `StackOrder must be a positive integer or null (received ${String(order)}).`,
+      );
+    }
+    if (!this.db || !this.archiveRootRaw) {
+      throw new Error('No archive is currently open.');
+    }
+    const files = this.db.getFilesByShotKey(shotKey);
+    if (files.length === 0) return null;
+
+    saveShotOrders(this.archiveRootRaw, this.db.getAllFiles(), [{ files, order }]);
+    this.refreshInMemoryStacks();
+    return this.stackIndex.get(shotKey) ?? null;
+  }
+
+  /** Assigns the display positions `1..N` across `orderedShotKeys` in one write; see `setStackOrder`. */
+  async reorderStacks(orderedShotKeys: string[]): Promise<void> {
+    if (!this.db || !this.archiveRootRaw) {
+      throw new Error('No archive is currently open.');
+    }
+    const uniqueKeys = [...new Set(orderedShotKeys)].filter(Boolean);
+    if (uniqueKeys.length === 0) return;
+
+    const { db } = this;
+    saveShotOrders(
+      this.archiveRootRaw,
+      db.getAllFiles(),
+      uniqueKeys.map((shotKey, idx) => ({ files: db.getFilesByShotKey(shotKey), order: idx + 1 })),
+    );
+    this.refreshInMemoryStacks();
+  }
+
+  private resolveCleanupCandidates(
+    targetPaths?: string[],
+  ): Array<{ filePath: string; fileRecord?: FileRecord }> {
+    if (targetPaths) {
+      const byNormPath = new Map<string, FileRecord>();
+      if (this.db) {
+        for (const f of this.db.getAllFiles()) {
+          byNormPath.set(normalizePathNfc(path.resolve(f.rawFsPath)), f);
+        }
+      }
+      return targetPaths.map((rawPath) => {
+        const resolved = path.resolve(rawPath);
+        return {
+          filePath: resolved,
+          fileRecord: byNormPath.get(normalizePathNfc(resolved)),
+        };
+      });
+    }
+
+    if (!this.db) {
+      throw new Error('No archive is currently open.');
+    }
+
+    return this.db
+      .getAllFiles()
+      .filter((f) => isWritableMetadataExtension(f.extension))
+      .map((f) => ({ filePath: f.rawFsPath, fileRecord: f }));
+  }
+
+  /**
+   * Read-only scan counting exact closed-vocabulary legacy TEKA tokens (`isLegacyTekaToken`)
+   * before running `cleanLegacyKeywords()`. Never modifies disk.
+   */
+  async previewLegacyKeywordCleanup(targetPaths?: string[]): Promise<LegacyCleanupPreview> {
+    const candidates = this.resolveCleanupCandidates(targetPaths);
+    const localWritablePaths: string[] = [];
+
+    for (const c of candidates) {
+      if (c.fileRecord?.isDataless) continue;
+      if (!isWritableMetadataExtension(path.extname(c.filePath))) continue;
+      if (!fs.existsSync(c.filePath)) continue;
+      try {
+        const st = await this.platform.statEntry(c.filePath);
+        if (st.isDataless || !st.isFile) continue;
+      } catch {
+        continue;
+      }
+      localWritablePaths.push(c.filePath);
+    }
+
+    const tokenCounts: Record<string, number> = {};
+    const affectedPaths: string[] = [];
+    let affectedFiles = 0;
+    let totalTokensToRemove = 0;
+
+    if (localWritablePaths.length > 0) {
+      const tagMap = await this.exiftool.readRawTagsBatch(localWritablePaths);
+      for (const filePath of localWritablePaths) {
+        const raw = tagMap.get(path.resolve(filePath));
+        if (!raw) continue;
+        const { xmpSubject, iptcKeywords } = extractRawKeywordSets(raw);
+        const tokens = extractLegacyTekaTokens([...xmpSubject, ...iptcKeywords]);
+        if (tokens.length === 0) continue;
+
+        affectedFiles += 1;
+        affectedPaths.push(filePath);
+        totalTokensToRemove += tokens.length;
+        for (const token of tokens) {
+          tokenCounts[token] = (tokenCounts[token] ?? 0) + 1;
+        }
+      }
+    }
+
+    return {
+      totalFiles: localWritablePaths.length,
+      affectedFiles,
+      tokenCounts,
+      totalTokensToRemove,
+      affectedPaths,
+    };
+  }
+
+  /**
+   * Migrates any legacy v0.1.1 token state into `XMP-teka:*` and removes ONLY exact
+   * closed-vocabulary legacy tokens (`isLegacyTekaToken`) from `XMP-dc:Subject` & `IPTC:Keywords`,
+   * preserving all foreign/look-alike keywords verbatim and logging before/after snapshots to the journal.
+   */
+  async cleanLegacyKeywords(targetPaths?: string[]): Promise<LegacyCleanupResult> {
+    const candidates = this.resolveCleanupCandidates(targetPaths);
+    const skippedFiles: Array<{ filePath: string; reason: string }> = [];
+    const writableCandidates: Array<{ filePath: string; fileRecord?: FileRecord }> = [];
+
+    for (const c of candidates) {
+      if (c.fileRecord?.isDataless) {
+        skippedFiles.push({ filePath: c.filePath, reason: 'File is cloud-only (SF_DATALESS)' });
+        continue;
+      }
+      if (!isWritableMetadataExtension(path.extname(c.filePath))) {
+        skippedFiles.push({ filePath: c.filePath, reason: 'Unsupported or read-only format' });
+        continue;
+      }
+      if (!fs.existsSync(c.filePath)) {
+        skippedFiles.push({ filePath: c.filePath, reason: 'File not found' });
+        continue;
+      }
+      try {
+        const st = await this.platform.statEntry(c.filePath);
+        if (st.isDataless) {
+          skippedFiles.push({ filePath: c.filePath, reason: 'File is cloud-only (SF_DATALESS)' });
+          continue;
+        }
+        if (!st.isFile) {
+          skippedFiles.push({ filePath: c.filePath, reason: 'Not a regular file' });
+          continue;
+        }
+      } catch (err) {
+        skippedFiles.push({
+          filePath: c.filePath,
+          reason: err instanceof Error ? err.message : String(err),
+        });
+        continue;
+      }
+      writableCandidates.push(c);
+    }
+
+    const txOps: TxOpInput[] = [];
+    const cleanedRecords: FileRecord[] = [];
+    let tokensRemoved = 0;
+
+    if (writableCandidates.length > 0) {
+      const tagMap = await this.exiftool.readRawTagsBatch(
+        writableCandidates.map((c) => c.filePath),
+      );
+      for (const c of writableCandidates) {
+        const raw = tagMap.get(path.resolve(c.filePath));
+        if (!raw) continue;
+        const { xmpSubject, iptcKeywords } = extractRawKeywordSets(raw);
+        const tokens = extractLegacyTekaTokens([...xmpSubject, ...iptcKeywords]);
+        if (tokens.length === 0) continue;
+
+        const parsed = parseDualLayerMetadata(raw);
+        const args = buildCleanLegacyTokensArgs(raw, parsed);
+        if (args.length === 0) continue;
+
+        tokensRemoved += tokens.length;
+        if (c.fileRecord) cleanedRecords.push(c.fileRecord);
+        txOps.push({
+          opType: 'exif_args_write',
+          sourcePath: c.filePath,
+          targetPath: c.filePath,
+          args,
+          stampIptcDigest: true,
+          operation: 'legacy_cleanup',
+          expectedTeka: extractExpectedTekaFromWritePlan(undefined, args),
+        });
+      }
+    }
+
+    if (txOps.length === 0) {
+      return {
+        txId: '',
+        processedFiles: writableCandidates.length,
+        cleanedFiles: 0,
+        tokensRemoved: 0,
+        skippedFiles,
+      };
+    }
+
+    this.internalMutationDepth += 1;
+    this.indexGeneration += 1;
+    this.checkPass.beginMutation(); // P-5: our own writes are identified and dropped at drain
+    try {
+      // R-18: one write path. The legacy cleanup runs through the WAL engine — always, because the
+      // cleanup only ever runs with an archive (and therefore an engine) open.
+      if (!this.txEngine) {
+        throw new Error('No archive is currently open.');
+      }
+      const res = await this.txEngine.execute('legacy_cleanup', txOps);
+      const txId = res.txId;
+
+      if (this.db && cleanedRecords.length > 0) {
+        await this.refreshDbFilesFromDisk(cleanedRecords);
+        this.refreshInMemoryStacks();
+      }
+
+      return {
+        txId,
+        processedFiles: writableCandidates.length,
+        cleanedFiles: txOps.length,
+        tokensRemoved,
+        skippedFiles,
+      };
+    } finally {
+      this.internalMutationDepth = Math.max(0, this.internalMutationDepth - 1);
+      // P-5: marks recorded during the mutation (e.g. the watcher saw our own writes) are judged
+      // HERE, at drain time — the mutation has refreshed the state they describe, so they are
+      // dropped; a real external change observed mid-mutation is drained now.
+      if (this.internalMutationDepth === 0) {
+        this.checkPass.endMutation();
+        void this.checkPass.drain();
+      }
+    }
+  }
+
+  /**
+   * Restores exact removed legacy tokens verbatim from the app-data JSONL journal
+   * for the latest (or specified) `legacy_cleanup` batch, resolving moved files via `xmpMM:DocumentID`.
+   */
+  async undoLegacyKeywordCleanup(txId?: string): Promise<LegacyUndoResult> {
+    if (!this.journal) {
+      return { txId: txId ?? '', restoredFiles: 0, skippedFiles: [] };
+    }
+    const batch = await this.journal.findLatestLegacyCleanupBatch(txId);
+    if (batch.length === 0) {
+      return { txId: txId ?? '', restoredFiles: 0, skippedFiles: [] };
+    }
+
+    const batchTxId = batch[0].txId;
+    const skippedFiles: Array<{ filePath: string; reason: string }> = [];
+    const txOps: TxOpInput[] = [];
+    const affectedRecords: FileRecord[] = [];
+
+    const dbFiles = this.db?.getAllFiles() ?? [];
+    const dbByPath = new Map(
+      dbFiles.map((f) => [normalizePathNfc(path.resolve(f.rawFsPath)), f]),
+    );
+    const dbByDocId = new Map<string, FileRecord>();
+    for (const f of dbFiles) {
+      if (f.xmpDocId && !dbByDocId.has(f.xmpDocId)) {
+        dbByDocId.set(f.xmpDocId, f);
+      }
+    }
+
+    for (const entry of batch) {
+      let targetPath = entry.filePath;
+      let dbRecord = dbByPath.get(normalizePathNfc(path.resolve(targetPath)));
+
+      const outside = this.archiveRootRaw !== null && !isReallyInside(this.archiveRootRaw, targetPath);
+      if (outside || !fs.existsSync(targetPath)) {
+        const byDoc =
+          entry.documentId && !entry.documentId.startsWith('path:')
+            ? dbByDocId.get(entry.documentId)
+            : undefined;
+        if (byDoc && fs.existsSync(byDoc.rawFsPath)) {
+          targetPath = byDoc.rawFsPath;
+          dbRecord = byDoc;
+        } else {
+          skippedFiles.push({
+            filePath: entry.filePath,
+            reason: 'File not found (moved or deleted)',
+          });
+          continue;
+        }
+      }
+
+      if (!isWritableMetadataExtension(path.extname(targetPath))) {
+        skippedFiles.push({ filePath: targetPath, reason: 'Unsupported or read-only format' });
+        continue;
+      }
+
+      try {
+        const st = await this.platform.statEntry(targetPath);
+        if (st.isDataless) {
+          skippedFiles.push({ filePath: targetPath, reason: 'File is cloud-only (SF_DATALESS)' });
+          continue;
+        }
+      } catch (err) {
+        skippedFiles.push({
+          filePath: targetPath,
+          reason: err instanceof Error ? err.message : String(err),
+        });
+        continue;
+      }
+
+      const args = buildUndoLegacyCleanupArgs(entry);
+      if (args.length === 0) continue;
+
+      if (dbRecord) affectedRecords.push(dbRecord);
+      txOps.push({
+        opType: 'exif_args_write',
+        sourcePath: targetPath,
+        targetPath,
+        args,
+        stampIptcDigest: true,
+        operation: 'legacy_cleanup_undo',
+        expectedTeka: {},
+      });
+    }
+
+    if (txOps.length === 0) {
+      return { txId: batchTxId, restoredFiles: 0, skippedFiles };
+    }
+
+    this.internalMutationDepth += 1;
+    this.indexGeneration += 1;
+    this.checkPass.beginMutation(); // P-5: our own writes are identified and dropped at drain
+    try {
+      if (!this.txEngine) {
+        throw new Error('No archive is currently open.');
+      }
+      await this.txEngine.execute('legacy_cleanup_undo', txOps);
+
+      if (this.db && affectedRecords.length > 0) {
+        await this.refreshDbFilesFromDisk(affectedRecords);
+        this.refreshInMemoryStacks();
+      }
+
+      return {
+        txId: batchTxId,
+        restoredFiles: txOps.length,
+        skippedFiles,
+      };
+    } finally {
+      this.internalMutationDepth = Math.max(0, this.internalMutationDepth - 1);
+      // P-5: marks recorded during the mutation (e.g. the watcher saw our own writes) are judged
+      // HERE, at drain time — the mutation has refreshed the state they describe, so they are
+      // dropped; a real external change observed mid-mutation is drained now.
+      if (this.internalMutationDepth === 0) {
+        this.checkPass.endMutation();
+        void this.checkPass.drain();
+      }
+    }
+  }
+
+  formatTombstoneCaption(metadata: DualLayerMetadata): string {
+    return formatTombstoneCaption(metadata);
+  }
+
+  checkStackRenameWarnings(shotKey: string): string[] {
+    if (!this.db) return [];
+    const files = this.db.getFilesByShotKey(shotKey);
+    const rawPaths = files.filter((f) => f.imageRole === 'raw').map((f) => f.rawFsPath);
+    return detectCaptureOneWarnings(rawPaths);
+  }
+
+  /**
+   * Atomically renames the archive files of a shot (master, web, anything else TEKA placed) via WAL tx.
+   *
+   * D-82/D-94: a camera original never belongs to TEKA's naming. D-94 tolerates a hand-dropped original joining its
+   * shot on disk, so the filter is on the measured role, not on absence: raws and sidecars are reported back as
+   * `leftUntouched` and stay under the camera's name, exactly like `planArtworkRename` treats a hand-dropped original.
+   */
+  async renameShotImages(
+    shotKey: string,
+    newBaseName: string,
+    options: TxExecuteOptions = {},
+  ): Promise<{ txId: string; leftUntouched: string[] }> {
+    if (!this.db || !this.txEngine) {
+      throw new Error('No archive is currently open.');
+    }
+    const files = this.db.getFilesByShotKey(shotKey);
+    if (files.length === 0) {
+      throw new Error(`Stack not found: ${shotKey}`);
+    }
+
+    const cleanNewBase = toNfc(newBaseName).trim();
+    const renamable = files.filter(
+      (file) =>
+        file.imageRole !== 'raw' &&
+        file.imageRole !== 'sidecar' &&
+        !isReadOnlyMasterExtension(file.extension) &&
+        file.rawFsPath,
+    );
+    const leftUntouched = files
+      .filter((file) => !renamable.includes(file))
+      .map((file) => file.rawFsPath);
+
+    const rawPairs = renamable.map((file) => {
+      const targetName = buildRenamedFileName(file.fileNameNfc, cleanNewBase);
+      const targetPath = path.join(path.dirname(file.rawFsPath), targetName);
+      return { sourcePath: file.rawFsPath, targetPath };
+    });
+
+    const ordered = planSafeRenameOrder(rawPairs);
+    const txOps: TxOpInput[] = ordered.map((p) => ({
+      opType: 'rename',
+      sourcePath: p.sourcePath,
+      targetPath: p.targetPath,
+    }));
+
+    this.internalMutationDepth += 1;
+    this.indexGeneration += 1;
+    this.checkPass.beginMutation(); // P-5: our own writes are identified and dropped at drain
+    try {
+      const result = await this.txEngine.execute('shot_rename', txOps, options);
+      await this.rescanArchive();
+      return { txId: result.txId, leftUntouched };
+    } finally {
+      this.internalMutationDepth = Math.max(0, this.internalMutationDepth - 1);
+      // P-5: marks recorded during the mutation (e.g. the watcher saw our own writes) are judged
+      // HERE, at drain time — the mutation has refreshed the state they describe, so they are
+      // dropped; a real external change observed mid-mutation is drained now.
+      if (this.internalMutationDepth === 0) {
+        this.checkPass.endMutation();
+        void this.checkPass.drain();
+      }
+    }
+  }
+
+  /**
+   * Resolves the artwork folder that owns `artworkInvNo` from the index. The primary files' logical parent is the
+   * artwork folder — a master file in `<work>_master/` already nests under it — and `resolveArtworkSubject` re-checks
+   * that the folder really is the work's box. A work whose primary files do not share a folder is left alone.
+   */
+  private findArtworkFolderForInvNo(artworkInvNo: string): string | null {
+    if (!this.db) return null;
+    const primary = this.db
+      .getReferencingFilesForArtwork(artworkInvNo)
+      .filter((ref) => ref.refRole === 'primary');
+    const candidates = Array.from(
+      new Set(primary.map((ref) => normalizePathNfc(path.resolve(ref.file.logicalParentDirNfc)))),
+    );
+    for (const candidate of candidates) {
+      const resolution = resolveArtworkSubject(this.db, candidate);
+      if (resolution.kind === 'resolved' && resolution.subject.artworkInvNo === artworkInvNo) {
+        return resolution.subject.folderPath;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Resolves the typed rename subject for a folder from the index (P-1 / R-01). The renderer asks for
+   * the subject before renaming; a folder that is not one artwork folder throws here already.
+   */
+  resolveArtworkSubjectForFolder(folderPath: string): {
+    artworkInvNo: string;
+    folderPath: string;
+    year: string | null;
+    heightCm: number | null;
+    widthCm: number | null;
+    depthCm: number | null;
+  } {
+    if (!this.db) {
+      throw new Error('No archive is currently open.');
+    }
+    const resolution = resolveArtworkSubject(this.db, folderPath);
+    if (resolution.kind === 'error') {
+      throw new Error(resolution.error);
+    }
+    return resolution.subject;
+  }
+
+  /**
+   * Renames an artwork and applies the requested label changes: the folder, its `_master` child, and every file named
+   * after it, in one journaled transaction (D-81, D-101). The inventory number and every file's content are untouched —
+   * a rename is a label change.
+   *
+   * P-1 / R-01: the subject is TYPED — an inventory number plus the folder that owns it, resolved from the index, not
+   * a bare path the UI held. A folder that is not an artwork folder (a show folder holding views of many works, an
+   * event folder) is refused here instead of destroying it: the old path-only signature let "rename artwork" on an
+   * exhibition view retitle every work in the show.
+   *
+   * The plan is built from the CURRENT artwork row overlaid with `changes`, so a dimensions-only edit renames the
+   * folder and every file (the folder name carries the dimension slug) while the title stays as it is, and a title and
+   * a dimension change together land ONE folder name, not two sequential renames. When the year changes the folder
+   * moves into `<archiveRoot>/<newYear>/`, checked for collisions in the target year directory.
+   *
+   * The plan is refused outright on any collision, so a duplicate name cannot merge two works and a half-move cannot
+   * happen: either every rename commits or none does.
+   */
+  async renameArtworkTo(
+    subject: { artworkInvNo: string; folderPath: string },
+    changes: {
+      title?: string;
+      heightCm?: number | null;
+      widthCm?: number | null;
+      depthCm?: number | null;
+      year?: string | number | null;
+    },
+  ): Promise<{ txId: string; metadataTxId: string; folderMoved: boolean; movedTo: string | null }> {
+    if (!this.db || !this.txEngine) {
+      throw new Error('No archive is currently open.');
+    }
+    const resolution = resolveArtworkSubject(this.db, subject.folderPath);
+    if (resolution.kind === 'error') {
+      throw new Error(resolution.error);
+    }
+    const resolved = resolution.subject;
+    if (subject.artworkInvNo && subject.artworkInvNo !== resolved.artworkInvNo) {
+      throw new Error(
+        `The folder ${path.basename(resolved.folderPath)} does not own inventory number ${subject.artworkInvNo} (it owns ${resolved.artworkInvNo}) — refusing.`,
+      );
+    }
+    const folder = resolved.folderPath;
+    const folderName = path.basename(folder);
+    const parentDir = path.dirname(folder);
+    const files = this.db.getFilesUnderFolder(folder);
+    if (files.length === 0) {
+      throw new Error(`No indexed files under ${folderName}.`);
+    }
+
+    // The row overlaid with the requested changes — never parsed out of the folder label.
+    const title = changes.title !== undefined ? changes.title.trim() : (resolved.currentTitle ?? '');
+    const heightCm = changes.heightCm !== undefined ? changes.heightCm : resolved.heightCm;
+    const widthCm = changes.widthCm !== undefined ? changes.widthCm : resolved.widthCm;
+    const depthCm = changes.depthCm !== undefined ? changes.depthCm : resolved.depthCm;
+    const explicitYear =
+      changes.year !== undefined && changes.year !== null && String(changes.year).trim()
+        ? String(changes.year).trim()
+        : null;
+    if (
+      explicitYear !== null &&
+      (explicitYear === '.' || explicitYear === '..' || /[\\/]/.test(explicitYear))
+    ) {
+      throw new Error(`"${explicitYear}" is not a usable year folder name.`);
+    }
+    const currentYearDirName = path.basename(parentDir);
+    // Only an explicit different year relocates the work; a dimensions-only edit never changes its year directory.
+    const targetYearDir =
+      explicitYear !== null && explicitYear !== currentYearDirName
+        ? path.join(this.archiveRootNfc ?? parentDir, explicitYear)
+        : undefined;
+
+    // Collisions are checked where the folder is going, not where it is coming from — and reading a missing target year
+    // directory is not a write.
+    const siblingDir = targetYearDir ?? parentDir;
+    const siblings = fs.existsSync(siblingDir)
+      ? fs
+          .readdirSync(siblingDir, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => entry.name)
+      : [];
+
+    const plan = planArtworkRename({
+      folderPath: folder,
+      filePaths: resolved.filePaths,
+      newTitle: title,
+      siblingFolderNames: siblings,
+      year: explicitYear ?? resolved.year ?? currentYearDirName,
+      heightCm,
+      widthCm,
+      depthCm,
+      ...(targetYearDir ? { targetYearDir } : {}),
+    });
+
+    if (plan.conflicts.length > 0) {
+      throw new Error(plan.conflicts.join('\n'));
+    }
+    const folderMoved = plan.folderRename.from !== plan.folderRename.to;
+    const filesMoved = plan.fileRenames.some((rename) => rename.from !== rename.to);
+
+    // SF_DATALESS: a cloud-only file cannot be moved, so refuse before anything is touched — before the target year
+    // directory is even created.
+    if (folderMoved || filesMoved) {
+      const dataless = files.find((file) => file.isDataless);
+      if (dataless) {
+        throw new Error(
+          `Refusing to rename ${folderName}: ${dataless.fileNameNfc} is cloud-only (SF_DATALESS). Download it in Google Drive first.`,
+        );
+      }
+    }
+
+    // A true no-op is "same title, same dimensions, same year" — nothing moves and nothing is embedded differently.
+    const dimensionsChanged =
+      (changes.heightCm !== undefined && changes.heightCm !== resolved.heightCm) ||
+      (changes.widthCm !== undefined && changes.widthCm !== resolved.widthCm) ||
+      (changes.depthCm !== undefined && changes.depthCm !== resolved.depthCm);
+    const titleChanged = changes.title !== undefined && title !== (resolved.currentTitle ?? '');
+    const yearChanged =
+      explicitYear !== null && explicitYear !== (resolved.year ?? currentYearDirName);
+    if (!folderMoved && !dimensionsChanged && !titleChanged && !yearChanged) {
+      return { txId: '', metadataTxId: '', folderMoved: false, movedTo: null };
+    }
+
+    // P-3: the whole rename is ONE journaled plan — file renames first, then the child dirs, then the
+    // artwork folder — so a crash anywhere leaves a prefix the WAL can finish or roll back, with the
+    // journal saying exactly which ops are done. Previously the dir moves were bare fs.renameSync calls
+    // after the file tx: a crash in between was recoverable by re-running the rename, but nothing
+    // journaled the prefix.
+    const activeFileRenames = plan.fileRenames.filter(
+      (rename) =>
+        rename.from !== rename.to && !isReadOnlyMasterExtension(path.extname(rename.from)),
+    );
+    const folderMoves = [
+      ...plan.subfolderRenames.filter((rename) => rename.from !== rename.to),
+      ...(plan.folderRename.from !== plan.folderRename.to ? [plan.folderRename] : []),
+    ];
+    const moveOps: TxOpInput[] = [
+      ...activeFileRenames.flatMap((move) => safeMoveOps(move, 'rename')),
+      ...folderMoves.flatMap((move) => safeMoveOps(move, 'rename_dir')),
+    ];
+
+    /**
+     * The embedded titles follow the rename (D-102), and so do the exhibition views that reference the work: a caption
+     * that still carries the old title is the kind of quiet wrongness this project keeps outlawing. The work's inventory
+     * number identifies it in every file, so the rewrite is keyed on that and never on the folder name.
+     */
+    // P-1 / R-01: the rewrite is keyed on the SUBJECT's inventory number only. The old code unioned every
+    // invNo found under the folder — which is exactly how renaming an exhibition view rewrote every work
+    // visible in the show. A folder is renamed as the ONE work it owns; nothing else is touched.
+    const artworkInvNos = new Set<string>([resolved.artworkInvNo]);
+
+    const nextDimensionsRaw = formatDimensionsDisplay(heightCm, widthCm, depthCm);
+    /** The subject's entry carries the new labels; every other entry in the file stays exactly as it was. */
+    const changedMeta = (current: DualLayerMetadata): DualLayerMetadata => ({
+      ...current,
+      artworks: current.artworks.map((entry) => {
+        if (!artworkInvNos.has(entry.invNo)) return entry;
+        const next: ArtworkObjectEntry = { ...entry };
+        if (titleChanged) next.title = title;
+        if (yearChanged && explicitYear !== null) next.year = explicitYear;
+        if (dimensionsChanged) {
+          next.heightCm = heightCm;
+          next.widthCm = widthCm;
+          next.depthCm = depthCm;
+          next.dimensionsRaw = nextDimensionsRaw;
+        }
+        return next;
+      }),
+    });
+
+    // Files that stay where they are but carry the work's title: the views of the show.
+    const referencing = this.db.getReferencingFilesForArtwork(
+      Array.from(artworkInvNos)[0] ?? '',
+    );
+    const externalWritableRefs = artworkInvNos.size
+      ? Array.from(
+          new Map(
+            referencing
+              .filter(
+                (ref) =>
+                  isWritableMetadataExtension(ref.file.extension) &&
+                  !path.resolve(ref.file.rawFsPath).startsWith(`${folder}${path.sep}`),
+              )
+              .map((ref) => [ref.file.fileId, ref.file] as const),
+          ).values(),
+        )
+      : [];
+
+    const earlyMetadataOps: TxOpInput[] = [];
+    const lateMetadataOps: TxOpInput[] = [];
+    if (titleChanged || dimensionsChanged || yearChanged) {
+      const datalessWritable = files.find(
+        (file) => isWritableMetadataExtension(file.extension) && file.isDataless,
+      );
+      if (datalessWritable) {
+        throw new Error(
+          `Refusing to rename ${folderName}: ${datalessWritable.fileNameNfc} is cloud-only (SF_DATALESS). Download it in Google Drive first.`,
+        );
+      }
+      const datalessView = externalWritableRefs.find((file) => file.isDataless);
+      if (datalessView) {
+        throw new Error(
+          `Refusing to rename ${folderName}: referencing view ${datalessView.fileNameNfc} is cloud-only (SF_DATALESS). Download it in Google Drive first.`,
+        );
+      }
+
+      const vaultSecondLanguage = this.readVaultSecondLanguage();
+      const readFreshMetadata = async (
+        file: FileRecord,
+        roleLabel: string,
+      ): Promise<DualLayerMetadata | null> => {
+        let freshStat;
+        try {
+          freshStat = await this.platform.statEntry(file.rawFsPath);
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+            throw new Error(
+              `Refusing to rename ${folderName}: ${roleLabel}${file.fileNameNfc} is missing on disk. Rescan the archive first.`,
+              { cause: err },
+            );
+          }
+          throw err;
+        }
+        if (freshStat.isDataless) {
+          throw new Error(
+            `Refusing to rename ${folderName}: ${roleLabel}${file.fileNameNfc} is cloud-only (SF_DATALESS). Download it in Google Drive first.`,
+          );
+        }
+        const rawOnDisk = await this.exiftool.readRawTags(file.rawFsPath);
+        const parsed = parseDualLayerMetadata(
+          rawOnDisk,
+          vaultSecondLanguage ? { secondLanguage: vaultSecondLanguage } : undefined,
+        );
+        if (parsed.artworks.length === 0) return null;
+        if (!parsed.artworks.some((entry) => artworkInvNos.has(entry.invNo))) return null;
+        const rawDocId =
+          typeof rawOnDisk['XMP-xmpMM:DocumentID'] === 'string'
+            ? rawOnDisk['XMP-xmpMM:DocumentID']
+            : null;
+        const rawPreservedName =
+          typeof rawOnDisk['XMP-xmpMM:PreservedFileName'] === 'string' &&
+          rawOnDisk['XMP-xmpMM:PreservedFileName'].trim()
+            ? rawOnDisk['XMP-xmpMM:PreservedFileName'].trim()
+            : null;
+        return {
+          ...parsed,
+          documentId: rawDocId ?? parsed.documentId,
+          ...(rawPreservedName ?? parsed.preservedFileName
+            ? { preservedFileName: rawPreservedName ?? parsed.preservedFileName }
+            : {}),
+        };
+      };
+
+      const newPathByOld = new Map(activeFileRenames.map((r) => [r.from, r.to]));
+
+      /**
+       * Where a renamed file ends up once the folder moves happen too: the file rename lands it in the old directory,
+       * and the child-folder and folder renames carry it from there. Metadata writes are addressed to that final path.
+       */
+      const finalPathOf = (filePath: string): string => {
+        let current = filePath;
+        for (const rename of plan.subfolderRenames) {
+          if (current.startsWith(`${rename.from}${path.sep}`)) {
+            current = `${rename.to}${current.slice(rename.from.length)}`;
+          }
+        }
+        if (
+          plan.folderRename.from !== plan.folderRename.to &&
+          current.startsWith(`${plan.folderRename.from}${path.sep}`)
+        ) {
+          current = `${plan.folderRename.to}${current.slice(plan.folderRename.from.length)}`;
+        }
+        return current;
+      };
+
+      const moveTargetsLower = new Set(
+        moveOps
+          .filter((op) => !path.basename(op.targetPath).startsWith('.teka-rename-'))
+          .map((op) => normalizePathNfc(path.resolve(op.targetPath)).toLowerCase()),
+      );
+      const isEarlyWrite = (finalTarget: string): boolean =>
+        moveTargetsLower.has(normalizePathNfc(path.resolve(finalTarget)).toLowerCase());
+
+      for (const file of files) {
+        if (!isWritableMetadataExtension(file.extension)) continue;
+        const parsed = await readFreshMetadata(file, '');
+        if (!parsed) continue;
+        const finalTarget = finalPathOf(newPathByOld.get(file.rawFsPath) ?? file.rawFsPath);
+        if (isEarlyWrite(finalTarget)) {
+          earlyMetadataOps.push({
+            opType: 'metadata_write',
+            sourcePath: file.rawFsPath,
+            targetPath: file.rawFsPath,
+            metadata: changedMeta(parsed),
+          });
+        } else {
+          lateMetadataOps.push({
+            opType: 'metadata_write',
+            sourcePath: file.rawFsPath,
+            targetPath: finalTarget,
+            metadata: changedMeta(parsed),
+          });
+        }
+      }
+      for (const file of externalWritableRefs) {
+        const parsed = await readFreshMetadata(file, 'referencing view ');
+        if (!parsed) continue;
+        lateMetadataOps.push({
+          opType: 'metadata_write',
+          sourcePath: file.rawFsPath,
+          targetPath: file.rawFsPath,
+          metadata: changedMeta(parsed),
+        });
+      }
+    }
+
+    const metadataOpCount = earlyMetadataOps.length + lateMetadataOps.length;
+    const txOps: TxOpInput[] = [...earlyMetadataOps, ...moveOps, ...lateMetadataOps];
+    if (txOps.length === 0) {
+      return { txId: '', metadataTxId: '', folderMoved: false, movedTo: null };
+    }
+
+    /**
+     * P4 / D-139(c): moves and metadata writes run in ONE journaled `artwork_rename` transaction.
+     * The undoable command carries the moves in execution order, so undo brings the folder, its
+     * child, every file and every title back together. A rename with no metadata to write stays a
+     * plain move with no history entry.
+     */
+    const historyFileOps = toStoredFileOps(this.archiveRootRaw ?? '', [
+      ...activeFileRenames.map((move) => ({ from: move.from, to: move.to, kind: 'file' as const })),
+      ...folderMoves.map((move) => ({ from: move.from, to: move.to, kind: 'dir' as const })),
+    ]);
+    if (metadataOpCount > 0 && this.historySessionId) {
+      const gateRefusal = await this.checkHistoryCommandGate();
+      if (gateRefusal !== null) throw new Error(gateRefusal.message);
+    }
+    const historyContext =
+      metadataOpCount > 0 && this.historySessionId
+        ? {
+            historySessionId: this.historySessionId,
+            kind: 'save' as const,
+            targetTxId: null,
+            label: title ? `Rename '${title}'` : `Rename artwork ${resolved.artworkInvNo}`,
+            sequence: this.historyNextSequence,
+            ...(historyFileOps.length > 0 ? { fileOps: historyFileOps } : {}),
+          }
+        : undefined;
+
+    // The folder's target parent may not exist yet (first work of a new year); create it only after
+    // all pre-checks (cloud-only views, fresh disk reads, history gate) have passed.
+    if (targetYearDir && !fs.existsSync(targetYearDir)) {
+      fs.mkdirSync(targetYearDir, { recursive: true });
+    }
+
+    this.internalMutationDepth += 1;
+    this.indexGeneration += 1;
+    this.checkPass.beginMutation(); // P-5: our own writes are identified and dropped at drain
+    try {
+      const result = await this.txEngine.execute(
+        'artwork_rename',
+        txOps,
+        historyContext ? { historyContext } : {},
+      );
+      const metadataTxId = metadataOpCount > 0 ? result.txId : '';
+      if (historyContext) this.historyNextSequence += txOps.length + 1;
+
+      await this.rescanArchive();
+      return {
+        txId: result.txId,
+        metadataTxId,
+        folderMoved,
+        movedTo: folderMoved ? plan.folderRename.to : null,
+      };
+    } finally {
+      this.internalMutationDepth = Math.max(0, this.internalMutationDepth - 1);
+      // P-5: marks recorded during the mutation (e.g. the watcher saw our own writes) are judged
+      // HERE, at drain time — the mutation has refreshed the state they describe, so they are
+      // dropped; a real external change observed mid-mutation is drained now.
+      if (this.internalMutationDepth === 0) {
+        this.checkPass.endMutation();
+        void this.checkPass.drain();
+      }
+    }
+  }
+
+  /**
+   * Title-only rename, kept as the existing call sites know it. A thin wrapper over {@link renameArtworkTo}: the row's
+   * current dimensions and year are kept, so the folder name only changes because the title did.
+   */
+  async renameArtwork(
+    subject: { artworkInvNo: string; folderPath: string },
+    newTitle: string,
+  ): Promise<{ txId: string; metadataTxId: string; folderMoved: boolean }> {
+    const result = await this.renameArtworkTo(subject, { title: newTitle });
+    return {
+      txId: result.txId,
+      metadataTxId: result.metadataTxId,
+      folderMoved: result.folderMoved,
+    };
+  }
+
+  /**
+   * Queries inverted `artwork_references` for every file (artwork shots + exhibition views)
+   * referencing `artworkInvNo` before committing a cross-file propagation edit.
+   */
+  previewArtworkPropagation(artworkInvNo: string): PropagationPreview {
+    if (!this.db) throw new Error('No archive is currently open.');
+    const refs = this.db.getReferencingFilesForArtwork(artworkInvNo);
+    const seen = new Set<string>();
+    const referencingFiles: PropagationPreview['referencingFiles'] = [];
+    for (const r of refs) {
+      if (seen.has(r.file.fileId)) continue;
+      seen.add(r.file.fileId);
+      referencingFiles.push({
+        fileId: r.file.fileId,
+        fileNameNfc: r.file.fileNameNfc,
+        relativeNfcPath: r.file.relativeNfcPath,
+        refRole: r.refRole,
+        isDataless: r.file.isDataless,
+      });
+    }
+    return {
+      artworkInvNo,
+      referencingFiles,
+      hasDatalessReferences: referencingFiles.some((f) => f.isDataless),
+    };
+  }
+
+  private async gatherEventCorrection(
+    eventId: string,
+    correction: EventCorrection,
+  ): Promise<{
+    files: FileRecord[];
+    rawTagsByFileId: Map<string, RawTagRecord>;
+    plan: EventCorrectionPlan;
+  }> {
+    if (!this.db) throw new Error('No archive is currently open.');
+    const event = this.db.getEventById(eventId);
+    // A conflict copy beside its original may name another event; it is neither read nor written here.
+    const files = this.db
+      .getFilesByEventId(eventId)
+      .filter((file) => this.conflictOriginalOf(file) === null);
+    const secondLanguage = this.readVaultSecondLanguage();
+    const rawTagsByFileId = new Map<string, RawTagRecord>();
+    const effectiveFiles: FileRecord[] = [];
+    for (const file of files) {
+      let freshDataless = false;
+      let missing = false;
+      try {
+        const freshStat = await this.platform.statEntry(file.rawFsPath);
+        freshDataless = freshStat.isDataless;
+      } catch {
+        // ENOENT or unreadable on stat: report as missing, not dataless.
+        missing = true;
+      }
+      if (missing) {
+        effectiveFiles.push({ ...file, isDataless: false });
+        continue;
+      }
+      if (freshDataless || file.isDataless) {
+        effectiveFiles.push({ ...file, isDataless: true });
+        continue;
+      }
+      effectiveFiles.push({ ...file, isDataless: false });
+      try {
+        rawTagsByFileId.set(file.fileId, await this.exiftool.readRawTags(file.rawFsPath));
+      } catch {
+        // A failed read leaves the file out of the map so the planner reports it as `missing`.
+      }
+    }
+    const plan = planEventCorrection(effectiveFiles, rawTagsByFileId, correction, {
+      secondLanguage,
+      currentEventId: eventId,
+      ...(event?.confirmed === 0
+        ? { guessed: { title: event.title, year: event.year, venue: event.venue } }
+        : {}),
+    });
+    return { files: effectiveFiles, rawTagsByFileId, plan };
+  }
+
+  /** The indexed file a conflict copy was set aside from; null for any other file. */
+  private conflictOriginalOf(file: FileRecord): FileRecord | null {
+    return findConflictOriginal(file, (p) => this.db?.getFileByCanonicalPath(p));
+  }
+
+  private countChangedEventTargets(
+    plan: EventCorrectionPlan,
+    rawTagsByFileId: Map<string, RawTagRecord>,
+    secondLanguage?: string | null,
+  ): number {
+    const language =
+      secondLanguage === undefined ? this.readVaultSecondLanguage() : secondLanguage;
+    let changed = 0;
+    for (const target of plan.targets) {
+      const raw = rawTagsByFileId.get(target.fileId);
+      if (!raw) continue;
+      const onDisk = parseDualLayerMetadata(raw, { secondLanguage: language });
+      if (!eventCorrectionMetadataEqual(target.metadata, onDisk)) changed += 1;
+    }
+    return changed;
+  }
+
+  /**
+   * S5B-08 / S4: previews an event-level correction without writing. Blockers are reported in
+   * the result rather than thrown.
+   */
+  async previewEventCorrection(
+    eventId: string,
+    correction: EventCorrection,
+  ): Promise<EventCorrectionPreview> {
+    const { files, rawTagsByFileId, plan } = await this.gatherEventCorrection(eventId, correction);
+    const changedFileCount = this.countChangedEventTargets(plan, rawTagsByFileId);
+    return {
+      oldEventId: eventId,
+      newEventId: isPermanentEventId(eventId) ? eventId : null,
+      fileCount: files.length,
+      changedFileCount,
+      blockers: plan.blockers,
+      noop: plan.blockers.length === 0 && changedFileCount === 0,
+    };
+  }
+
+  /**
+   * S5B-08 / S4: corrects the event fields on every linked writable file in ONE transaction. The
+   * event keeps its permanent id; one that has none receives it here, on every photo, even when no
+   * field changes. Refuses on any dataless, missing or changing-locked file, and when another event
+   * already has the corrected title, year and venue. Never moves or renames files.
+   */
+  async correctEvent(
+    eventId: string,
+    correction: EventCorrection,
+    options: TxExecuteOptions = {},
+  ): Promise<EventCorrectionResult> {
+    return this.enqueueMetadataCommand(async () => {
+      if (!this.db || !this.txEngine) throw new Error('No archive is currently open.');
+      const { rawTagsByFileId, plan } = await this.gatherEventCorrection(eventId, correction);
+      if (plan.blockers.length > 0) {
+        throw new EventCorrectionBlockedError(plan.blockers);
+      }
+      const changedFileCount = this.countChangedEventTargets(plan, rawTagsByFileId);
+      if (changedFileCount === 0) {
+        return {
+          txId: '',
+          updatedFiles: 0,
+          oldEventId: eventId,
+          newEventId: eventId,
+          noop: true,
+        };
+      }
+      const event = this.db.getEventById(eventId);
+      if (plan.newEventKey !== null && event && deriveEventId(event) !== plan.newEventKey) {
+        const collision = this.db
+          .findEventsByKey(plan.newEventKey)
+          .find((other) => other.event_id !== eventId);
+        if (collision) throw new EventCorrectionCollisionError(collision.event_id);
+      }
+
+      const res = await this.executeSaveMetadataCommand(
+        {
+          items: [],
+          propagateEvent: {
+            oldEventId: eventId,
+            newEventId: plan.newEventId,
+            targets: plan.targets,
+          },
+          label: `Correct event ${event?.title ?? eventId}`,
+        },
+        { txOptions: options },
+      );
+      if (!res.ok) {
+        if (res.code === 'HISTORY_CORRUPT') {
+          throw new HistoryCorruptError(this.journal?.journalPath ?? null, res.message);
+        }
+        throw new Error(res.message);
+      }
+      return {
+        txId: res.data.txId,
+        updatedFiles: res.data.updatedFiles,
+        oldEventId: eventId,
+        newEventId: plan.newEventId,
+        noop: false,
+      };
+    });
+  }
+
+  /**
+   * S5B-08 / S8: synchronous, read-only preview of renaming the event's folder. Only the leaf is
+   * renamed inside its existing parent; any refusal is reported as `canRename: false` + `reason`.
+   */
+  previewEventFolderRename(
+    eventId: string,
+    opts?: { targetName?: string },
+  ): EventFolderRenamePreview {
+    if (!this.db) throw new Error(CLOSED_MESSAGE);
+    const event = this.db.getEventById(eventId);
+    if (!event) {
+      return {
+        eventId,
+        currentFolderPath: '',
+        currentName: '',
+        proposedName: opts?.targetName?.trim()
+          ? buildEventFolderName({ title: opts.targetName })
+          : '',
+        targetFolderPath: '',
+        noop: false,
+        canRename: false,
+        reason: 'EVENT_NOT_FOUND',
+      };
+    }
+
+    const explicitName =
+      opts?.targetName?.trim() ? buildEventFolderName({ title: opts.targetName }) : '';
+    const proposedName =
+      explicitName ||
+      buildEventFolderName({ year: event.year, title: event.title, venue: event.venue });
+    const rawFolder = event.default_folder_path?.trim() ?? '';
+    const currentFolderPath = rawFolder ? normalizeEventFolderPath(rawFolder) : '';
+    const currentName = currentFolderPath ? path.posix.basename(currentFolderPath) : '';
+    const parentFolderPath = currentFolderPath ? path.posix.dirname(currentFolderPath) : '';
+    const targetFolderPath =
+      currentFolderPath && proposedName
+        ? parentFolderPath === '/'
+          ? `/${proposedName}`
+          : `${parentFolderPath}/${proposedName}`
+        : '';
+
+    const refuse = (reason: EventFolderRenameRefusalCode): EventFolderRenamePreview => ({
+      eventId,
+      currentFolderPath,
+      currentName,
+      proposedName,
+      targetFolderPath,
+      noop: false,
+      canRename: false,
+      reason,
+    });
+
+    const vaultRoot = this.archiveRootNfc ? normalizeEventFolderPath(this.archiveRootNfc) : '';
+    if (
+      !currentFolderPath ||
+      !vaultRoot ||
+      normalizeEventFolderPath(currentFolderPath) === vaultRoot
+    ) {
+      return refuse('NO_DEFAULT_FOLDER');
+    }
+
+    let sourceIsDirectory: boolean;
+    try {
+      sourceIsDirectory = fs.statSync(currentFolderPath).isDirectory();
+    } catch {
+      sourceIsDirectory = false;
+    }
+    if (!sourceIsDirectory) return refuse('SOURCE_MISSING');
+
+    if (this.db.eventFolderHasOtherEvent(eventId, currentFolderPath)) {
+      return refuse('SHARED_FOLDER_REFUSED');
+    }
+
+    if (proposedName.normalize('NFC') === currentName.normalize('NFC')) {
+      return {
+        eventId,
+        currentFolderPath,
+        currentName,
+        proposedName,
+        targetFolderPath,
+        noop: true,
+        canRename: true,
+      };
+    }
+
+    const proposedLower = toNfc(proposedName).toLowerCase();
+    let collision: boolean;
+    try {
+      const entries = fs.readdirSync(parentFolderPath);
+      collision = entries.some((entry) => toNfc(entry).toLowerCase() === proposedLower);
+    } catch {
+      collision = false;
+    }
+    if (collision) return refuse('TARGET_COLLISION');
+
+    return {
+      eventId,
+      currentFolderPath,
+      currentName,
+      proposedName,
+      targetFolderPath,
+      noop: false,
+      canRename: true,
+    };
+  }
+
+  /**
+   * S5B-08 / S8: opt-in event-folder rename. Moves the leaf directory through the WAL transaction
+   * engine, updates `events.default_folder_path`, then rescans so file paths rebuild from disk.
+   */
+  renameEventFolder(
+    eventId: string,
+    opts?: { targetName?: string },
+  ): Promise<EventFolderRenameResult> {
+    return this.enqueueMetadataCommand(async () => {
+      if (!this.db || !this.txEngine) throw new Error(CLOSED_MESSAGE);
+      const preview = this.previewEventFolderRename(eventId, opts);
+      if (!preview.canRename || (preview.reason !== undefined && !preview.noop)) {
+        throw new EventFolderRenameError(preview.reason ?? 'EVENT_NOT_FOUND');
+      }
+      if (preview.noop) {
+        return {
+          txId: '',
+          eventId,
+          oldFolderPath: preview.currentFolderPath,
+          newFolderPath: preview.targetFolderPath,
+          noop: true,
+        };
+      }
+
+      this.internalMutationDepth += 1;
+      this.indexGeneration += 1;
+      this.checkPass.beginMutation();
+      try {
+        const result = await this.txEngine.execute('event_folder_rename', [
+          {
+            opType: 'rename_dir',
+            sourcePath: preview.currentFolderPath,
+            targetPath: preview.targetFolderPath,
+          },
+        ]);
+        this.db.updateEventDefaultFolderPath(eventId, preview.targetFolderPath);
+        await this.rescanArchive();
+        return {
+          txId: result.txId,
+          eventId,
+          oldFolderPath: preview.currentFolderPath,
+          newFolderPath: preview.targetFolderPath,
+          noop: false,
+        };
+      } finally {
+        this.internalMutationDepth = Math.max(0, this.internalMutationDepth - 1);
+        if (this.internalMutationDepth === 0) {
+          this.checkPass.endMutation();
+          void this.checkPass.drain();
+        }
+      }
+    });
+  }
+
+  /**
+   * Atomically updates an artwork entry across its primary stack AND every referencing
+   * exhibition view's `ArtworkOrObject[i]` struct + Layer 2 mirrored description in ONE
+   * WAL transaction without disturbing other artworks in the same `ArtworkOrObject[]` array.
+   */
+  async propagateArtworkEdit(
+    artworkInvNo: string,
+    updatedArtwork: ArtworkObjectEntry,
+    options: TxExecuteOptions = {},
+  ): Promise<PropagationResult> {
+    return this.enqueueMetadataCommand(async () => {
+      if (!this.db || !this.txEngine) throw new Error('No archive is currently open.');
+      const refs = this.db.getReferencingFilesForArtwork(artworkInvNo);
+      const hasWritable = refs.some((r) => isWritableMetadataExtension(r.file.extension));
+      if (!hasWritable) {
+        return { txId: '', updatedFiles: 0 };
+      }
+
+      const res = await this.executeSaveMetadataCommand(
+        { items: [], propagate: { artworkInvNo, updatedArtwork } },
+        { txOptions: options },
+      );
+      if (!res.ok) {
+        if (res.code === 'HISTORY_CORRUPT') {
+          throw new HistoryCorruptError(this.journal?.journalPath ?? null, res.message);
+        }
+        throw new Error(res.message);
+      }
+      return { txId: res.data.txId, updatedFiles: res.data.updatedFiles };
+    });
+  }
+
+  async cleanupAbortedStagingTransactions(): Promise<number> {
+    if (!this.txEngine) return 0;
+    return this.txEngine.cleanupAbortedStagingTransactions();
+  }
+
+  listPendingRecoveryTransactions(): PendingTransactionInfo[] {
+    if (!this.txEngine) return [];
+    return this.txEngine.listPendingRecoveryTransactions();
+  }
+
+  listRecentTransactions(limit = 20): PendingTransactionInfo[] {
+    if (!this.txEngine) return [];
+    return this.txEngine.listRecentTransactions(limit);
+  }
+
+  async recoverTransaction(txId: string, action: 'resume' | 'rollback'): Promise<void> {
+    if (!this.txEngine) return;
+    let conflict: RollbackConflictError | null = null;
+    try {
+      await this.txEngine.recoverTransaction(txId, action);
+    } catch (err) {
+      // The rollback finished around the conflicting files, so the index still has to catch up.
+      if (!(err instanceof RollbackConflictError)) throw err;
+      conflict = err;
+    }
+    await this.rescanArchive();
+    if (this.historySessionId && this.journal) {
+      try {
+        const read = await this.journal.readHistoryRecords();
+        this.historyNextSequence = Math.max(
+          this.historyNextSequence,
+          nextHistorySequence(read.v2Records, this.historySessionId),
+        );
+      } catch (err) {
+        console.warn(
+          `[TEKA] Could not refresh history sequence cursor after recovery: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      }
+    }
+    if (conflict) throw conflict;
+  }
+
+  private resolveStacksForExport(shotKeys: string[] | null): ImageStack[] {
+    if (!shotKeys || shotKeys.length === 0) return this.cachedStacks;
+    const set = new Set(shotKeys);
+    return this.cachedStacks.filter((s) => set.has(s.shotKey));
+  }
+
+  async exportCsv(
+    shotKeys: string[] | null,
+    outputPath: string,
+    rememberDestination = false,
+  ): Promise<ExportCsvResult> {
+    this.assertSafeExportDestination(outputPath);
+    const res = await exportInventoryCsv(this.resolveStacksForExport(shotKeys), outputPath);
+    if (rememberDestination) {
+      this.saveExportDestination('csv', path.dirname(path.resolve(outputPath)));
+    }
+    return res;
+  }
+
+  async exportShareFolder(
+    shotKeys: string[] | null,
+    outputDir: string,
+    includeTexts: boolean,
+    rememberDestination = false,
+  ): Promise<ExportShareFolderResult> {
+    this.assertSafeExportDestination(outputDir);
+    const res = await exportSharePackFolder(this.resolveStacksForExport(shotKeys), outputDir, {
+      includeTexts,
+    });
+    if (rememberDestination) {
+      this.saveExportDestination('share_folder', path.resolve(outputDir));
+    }
+    return res;
+  }
+
+  async exportShareZip(
+    shotKeys: string[] | null,
+    outputPath: string,
+    includeTexts: boolean,
+    rememberDestination = false,
+  ): Promise<ExportShareZipResult> {
+    this.assertSafeExportDestination(outputPath);
+    const res = await exportSharePackZip(this.resolveStacksForExport(shotKeys), outputPath, {
+      includeTexts,
+    });
+    if (rememberDestination) {
+      this.saveExportDestination('share_zip', path.dirname(path.resolve(outputPath)));
+    }
+    return res;
+  }
+
+  previewExportPacks(shotKeys: string[] | null): ExportPackPreview[] {
+    const packs = this.getAppSettings().exportPacks;
+    const scopeStacks = this.resolveStacksForExport(shotKeys);
+    const events = this.listEvents();
+    return packs.map((pack) =>
+      previewExportPack({
+        scopeStacks,
+        allArchiveStacks: this.cachedStacks,
+        events,
+        pack,
+      }),
+    );
+  }
+
+  async exportPack(
+    packOrSlug: string | ExportPackDefinition,
+    shotKeys: string[] | null,
+    destinationPath: string,
+    rememberDestination = false,
+  ): Promise<ExportPackResult> {
+    this.assertSafeExportDestination(destinationPath);
+    let pack: ExportPackDefinition | undefined;
+    if (typeof packOrSlug === 'string') {
+      const packs = this.getAppSettings().exportPacks;
+      pack = packs.find(
+        (p) => p.slug === packOrSlug || formatPackOutputBaseName(p.slug) === packOrSlug,
+      );
+      if (!pack) {
+        throw new Error(`Export pack not found: ${packOrSlug}`);
+      }
+    } else {
+      pack = packOrSlug;
+    }
+
+    const res = await exportDestinationPack({
+      scopeStacks: this.resolveStacksForExport(shotKeys),
+      allArchiveStacks: this.cachedStacks,
+      events: this.listEvents(),
+      pack,
+      destinationPath,
+    });
+    if (rememberDestination) {
+      const dirToRemember =
+        pack.format === 'zip'
+          ? path.dirname(path.resolve(destinationPath))
+          : path.resolve(destinationPath);
+      this.saveExportDestination(exportTypeKeyForPack(pack.slug), dirToRemember);
+    }
+    return res;
+  }
+
+  async inspectStackColorProfile(shotKey: string): Promise<ColorInspectionResult | null> {
+    if (!this.db) return null;
+    const files = this.db.getFilesByShotKey(shotKey);
+    const target =
+      files.find((f) => f.imageRole === 'master' && !f.isDataless) ??
+      files.find((f) => f.imageRole === 'web' && !f.isDataless);
+    if (!target) return null;
+    return inspectImageColorProfile(target.rawFsPath);
+  }
+
+  async generateMissingJpeg(
+    shotKey: string,
+    assignSourceProfile: SourceProfileChoice = 'srgb',
+  ): Promise<GenerateJpegResult> {
+    if (!this.db) throw new Error('No archive is currently open.');
+    const files = this.db.getFilesByShotKey(shotKey);
+    const master = files.find((f) => f.imageRole === 'master' && !f.isDataless);
+    if (!master) {
+      throw new Error('No local master file found in this stack.');
+    }
+    const existingDerivative = files.find((f) => f.imageRole === 'web');
+    if (existingDerivative) {
+      throw new Error(
+        `web JPEG already exists (${existingDerivative.fileNameNfc}); TEKA never re-encodes a delivered web file.`,
+      );
+    }
+
+    const settings = this.getAppSettings();
+    const targetLongEdge = settings.jpegLongEdge || 2400;
+    if (!shotNeedsWebImage(files, targetLongEdge)) {
+      throw new Error(
+        `master (${master.fileNameNfc}) is already within the web target long edge (${targetLongEdge} px).`,
+      );
+    }
+
+    const masterDir = path.dirname(master.rawFsPath);
+    const outputDir = isMasterTierFolder(path.basename(masterDir))
+      ? path.dirname(masterDir)
+      : masterDir;
+    const masterStem = master.fileNameNfc.slice(
+      0,
+      master.fileNameNfc.length - master.extension.length,
+    );
+    const outputFileName = TIER_TOKEN_IN_STEM_RE.test(masterStem)
+      ? `${masterStem.replace(TIER_TOKEN_IN_STEM_RE, `_${TIER_TOKENS.web}`)}.jpg`
+      : `${masterStem}_${TIER_TOKENS.web}.jpg`;
+    const outputJpegPath = path.join(outputDir, outputFileName);
+
+    let masterPreservedFileName: string | null = null;
+    try {
+      const rawMasterTags = await this.exiftool.readRawTags(master.rawFsPath);
+      if (
+        typeof rawMasterTags['XMP-xmpMM:PreservedFileName'] === 'string' &&
+        rawMasterTags['XMP-xmpMM:PreservedFileName'].trim()
+      ) {
+        masterPreservedFileName = toNfc(rawMasterTags['XMP-xmpMM:PreservedFileName'].trim());
+      }
+    } catch {
+      // Fall back to the generated output filename below if tags cannot be read.
+    }
+
+    this.internalMutationDepth += 1;
+    this.indexGeneration += 1;
+    this.checkPass.beginMutation(); // P-5: our own writes are identified and dropped at drain
+    try {
+      const res = await convertMasterToJpeg({
+        masterPath: master.rawFsPath,
+        outputJpegPath,
+        maxLongEdge: targetLongEdge,
+        quality: 90,
+        enableTpdfDither: settings.enableTpdfDither,
+        assignSourceProfile,
+        overwriteExistingJpeg: false,
+        preservedFileName: masterPreservedFileName ?? toNfc(outputFileName),
+        exiftool: this.exiftool,
+        platform: this.platform,
+        stagingRootDir: this.cachePaths?.stagingRootDir,
+      });
+
+      await this.rescanArchive();
+      return res;
+    } finally {
+      this.internalMutationDepth = Math.max(0, this.internalMutationDepth - 1);
+      // P-5: marks recorded during the mutation (e.g. the watcher saw our own writes) are judged
+      // HERE, at drain time — the mutation has refreshed the state they describe, so they are
+      // dropped; a real external change observed mid-mutation is drained now.
+      if (this.internalMutationDepth === 0) {
+        this.checkPass.endMutation();
+        void this.checkPass.drain();
+      }
+    }
+  }
+
+  async getGamutWarningOverlay(fileId: string): Promise<GamutOverlayResult | null> {
+    const file = this.getFileById(fileId);
+    if (!file || file.isDataless) return null;
+    // Prefer Master raster if the file belongs to a stack that has a local Master
+    const stackFiles = this.db?.getFilesByShotKey(file.shotKey) ?? [file];
+    const masterOrSelf =
+      stackFiles.find((f) => f.imageRole === 'master' && !f.isDataless) ?? file;
+    return computeGamutWarningOverlay(masterOrSelf.rawFsPath, 1400);
+  }
+
+  getSummary(): ArchiveSummary | null {
+    if (!this.db || !this.archiveRootNfc || !this.cachePaths) return null;
+    const files = this.db.getAllFiles();
+    const yearsSet = new Set<string>();
+    const yearCounts: Record<string, number> = {};
+    const mediumsSet = new Set<string>();
+    const artworkTypesSet = new Set<string>();
+    const eventKindsSet = new Set<EventKind>();
+    const eventCompositionsSet = new Set<EventComposition>();
+    const venuesSet = new Set<string>();
+    const citiesSet = new Set<string>();
+    const countriesSet = new Set<string>();
+
+    for (const stack of this.cachedStacks) {
+      if (stack.year) {
+        yearsSet.add(stack.year);
+        yearCounts[stack.year] = (yearCounts[stack.year] ?? 0) + 1;
+      } else {
+        yearCounts.Undated = (yearCounts.Undated ?? 0) + 1;
+      }
+      // What only a conflict copy knows reaches these lists through the indexed works and events below.
+      if (isConflictCopy(stack)) continue;
+      if (stack.metadata?.eventKind) eventKindsSet.add(stack.metadata.eventKind);
+      if (stack.metadata?.showKind) eventCompositionsSet.add(stack.metadata.showKind);
+      if (stack.metadata?.venue?.trim()) venuesSet.add(stack.metadata.venue.trim());
+      if (stack.metadata?.city?.trim()) citiesSet.add(stack.metadata.city.trim());
+      if (stack.metadata?.country?.trim()) countriesSet.add(stack.metadata.country.trim());
+      for (const art of stack.metadata?.artworks ?? []) {
+        for (const m of resolveEntryMedia(art)) mediumsSet.add(m);
+        for (const t of resolveEntryTypes(art)) artworkTypesSet.add(t);
+      }
+    }
+
+    const allEvents = this.db.getAllEventRows();
+    const allArtworks = this.db.getAllArtworkRows();
+    for (const ev of allEvents) {
+      if (ev.year?.trim()) yearsSet.add(ev.year.trim());
+      if (ev.kind) eventKindsSet.add(ev.kind as EventKind);
+      if (ev.composition) eventCompositionsSet.add(ev.composition as EventComposition);
+      if (ev.venue?.trim()) venuesSet.add(ev.venue.trim());
+      if (ev.city?.trim()) citiesSet.add(ev.city.trim());
+      if (ev.country?.trim()) countriesSet.add(ev.country.trim());
+    }
+    for (const art of allArtworks) {
+      if (art.year?.trim()) yearsSet.add(art.year.trim());
+      for (const m of resolveEntryMedia({
+        medium: art.medium,
+        media: art.media_json ? (JSON.parse(art.media_json) as string[]) : undefined,
+      })) {
+        mediumsSet.add(m);
+      }
+      for (const t of resolveEntryTypes({
+        artworkType: art.artwork_type,
+        artworkTypes: art.types_json ? (JSON.parse(art.types_json) as string[]) : undefined,
+      })) {
+        artworkTypesSet.add(t);
+      }
+    }
+
+    const eventKindOrder: EventKind[] = ['gallery', 'museum', 'fair', 'biennial', 'auction', 'other'];
+    const compOrder: EventComposition[] = ['solo', 'duo', 'group'];
+
+    return {
+      archiveRootNfc: this.archiveRootNfc,
+      archiveHash: this.cachePaths.archiveHash,
+      totalFiles: files.length,
+      totalStacks: this.cachedStacks.length,
+      unclassifiedCount: this.cachedStacks.filter((s) => s.assetRole === 'unclassified_media')
+        .length,
+      cloudOnlyCount: this.cachedStacks.filter((s) => s.hasCloudOnlyFiles).length,
+      missingJpegCount: this.cachedStacks.filter((s) => s.hasMaster && !s.hasJpeg).length,
+      watch: {
+        degraded: this.watcher.isWatchLimitReached(),
+        reason: this.watcher.getWatchLimitReason(),
+      },
+      years: Array.from(yearsSet).sort((a, b) => b.localeCompare(a)),
+      yearCounts,
+      mediums: Array.from(mediumsSet).sort((a, b) => a.localeCompare(b)),
+      artworkTypes: Array.from(artworkTypesSet).sort((a, b) => a.localeCompare(b)),
+      eventKinds: eventKindOrder.filter((k) => eventKindsSet.has(k)),
+      eventCompositions: compOrder.filter((c) => eventCompositionsSet.has(c)),
+      venues: Array.from(venuesSet).sort((a, b) => a.localeCompare(b)),
+      cities: Array.from(citiesSet).sort((a, b) => a.localeCompare(b)),
+      countries: Array.from(countriesSet).sort((a, b) => a.localeCompare(b)),
+      artworkCount: allArtworks.length,
+      eventCount: allEvents.length,
+      indexedAt: this.lastIndexedAt,
+    };
+  }
+
+  getDatabaseDiagnostics(): DatabaseDiagnostics {
+    if (!this.db) throw new Error('No archive is currently open.');
+    return this.db.getDiagnostics();
+  }
+
+  getFolderTree(): FolderNode[] {
+    if (!this.archiveRootNfc) return [];
+
+    const rootMap = new Map<string, FolderNode>();
+    const countsByFolder = new Map<string, number>();
+
+    for (const stack of this.cachedStacks) {
+      const rel = stack.relativeFolderNfc;
+      if (!rel) continue;
+      const segments = rel.split('/').filter(Boolean);
+      let acc = '';
+      for (const seg of segments) {
+        acc = acc ? `${acc}/${seg}` : seg;
+        countsByFolder.set(acc, (countsByFolder.get(acc) ?? 0) + 1);
+      }
+    }
+
+    const ensureNode = (relPath: string): FolderNode => {
+      const existing = rootMap.get(relPath);
+      if (existing) return existing;
+
+      const segments = relPath.split('/').filter(Boolean);
+      const name = segments[segments.length - 1] ?? relPath;
+      const fullPathNfc = normalizePathNfc(path.join(this.archiveRootNfc!, relPath));
+      const node: FolderNode = {
+        pathNfc: fullPathNfc,
+        relativePathNfc: relPath,
+        name,
+        isYearFolder: segments.length === 1 && YEAR_FOLDER_RE.test(name),
+        stackCount: countsByFolder.get(relPath) ?? 0,
+        children: [],
+      };
+      rootMap.set(relPath, node);
+
+      if (segments.length > 1) {
+        const parentRel = segments.slice(0, -1).join('/');
+        const parentNode = ensureNode(parentRel);
+        if (!parentNode.children.some((c) => c.relativePathNfc === relPath)) {
+          parentNode.children.push(node);
+        }
+      }
+      return node;
+    };
+
+    for (const relPath of countsByFolder.keys()) {
+      ensureNode(relPath);
+    }
+
+    const topLevel: FolderNode[] = [];
+    for (const [relPath, node] of rootMap.entries()) {
+      node.children.sort((a, b) => a.name.localeCompare(b.name));
+      if (!relPath.includes('/')) {
+        topLevel.push(node);
+      }
+    }
+
+    topLevel.sort((a, b) => {
+      if (a.isYearFolder && b.isYearFolder) return b.name.localeCompare(a.name);
+      if (a.isYearFolder) return -1;
+      if (b.isYearFolder) return 1;
+      return a.name.localeCompare(b.name);
+    });
+
+    return topLevel;
+  }
+
+  listStacks(filter: FilterQuery = {}): ImageStack[] {
+    let items = this.cachedStacks;
+    if (!this.eventShotCounts) {
+      // One pass over the cache: count event views visibly containing each artwork (by invNo and normalized title).
+      const byInv = new Map<string, number>();
+      const byTitle = new Map<string, number>();
+      for (const stack of this.cachedStacks) {
+        const isView =
+          stack.assetRole === 'exhibition_view' || stack.metadata?.assetType === 'view';
+        if (!isView || isConflictCopy(stack)) continue;
+        const seenInv = new Set<string>();
+        const seenTitle = new Set<string>();
+        for (const work of stack.metadata?.artworks ?? []) {
+          const inv = work.invNo?.trim();
+          if (inv && !seenInv.has(inv)) {
+            seenInv.add(inv);
+            byInv.set(inv, (byInv.get(inv) ?? 0) + 1);
+          }
+          const titleKey = normalizeTitleQuery(work.title ?? '');
+          if (titleKey && !seenTitle.has(titleKey)) {
+            seenTitle.add(titleKey);
+            byTitle.set(titleKey, (byTitle.get(titleKey) ?? 0) + 1);
+          }
+        }
+      }
+      this.eventShotCounts = { byInv, byTitle };
+    }
+    const eventCounts = this.eventShotCounts;
+
+    // Collection view ('artworks') always spans every folder of the active vault
+    if (filter.folderPathNfc && filter.viewMode !== 'artworks') {
+      const prefix = normalizePathNfc(filter.folderPathNfc);
+      const prefixWithSep = prefix.endsWith(path.sep) ? prefix : `${prefix}${path.sep}`;
+      items = items.filter(
+        (s) =>
+          s.logicalParentDirNfc === prefix || s.logicalParentDirNfc.startsWith(prefixWithSep),
+      );
+    }
+
+    items = items.map((s) => {
+      if (s.assetRole !== 'work_stack') return s;
+      const inv = s.metadata?.artworks?.[0]?.invNo?.trim();
+      const titleKey = normalizeTitleQuery(
+        s.metadata?.artworks?.[0]?.title ?? s.parsed.title ?? '',
+      );
+      const count =
+        (inv ? eventCounts.byInv.get(inv) : undefined) ??
+        (titleKey ? eventCounts.byTitle.get(titleKey) : undefined);
+      return count ? { ...s, eventShotCount: count } : s;
+    });
+
+    if (filter.artworkInvNo) {
+      items = items.filter(
+        (s) =>
+          s.metadata?.artworks.some((a) => a.invNo === filter.artworkInvNo) ||
+          `${s.relativeFolderNfc}::${s.parsed.title ?? s.displayTitle}` === filter.artworkInvNo,
+      );
+    } else if (filter.eventId) {
+      const targetEventId = filter.eventId;
+      const matchedEvent = this.listEvents().find((e) => e.eventId === targetEventId);
+      const eventFolderPrefix = matchedEvent?.defaultFolderPath
+        ? matchedEvent.defaultFolderPath.endsWith(path.sep)
+          ? matchedEvent.defaultFolderPath
+          : `${matchedEvent.defaultFolderPath}${path.sep}`
+        : null;
+      const linkedFileIds = new Set(
+        (this.db?.getAllFileEventLinks() ?? [])
+          .filter((l) => l.event_id === targetEventId)
+          .map((l) => l.file_id),
+      );
+      items = items.filter((s) => {
+        if (s.files.some((f) => linkedFileIds.has(f.fileId))) {
+          return true;
+        }
+        // A stack with a permanent id is matched by its links above: its title may name another event's.
+        // So is a conflict copy, whose title does not count.
+        if (s.metadata?.eventTitle && !s.metadata.eventId && !isConflictCopy(s)) {
+          const derivedId = deriveEventId({
+            title: s.metadata.eventTitle,
+            year: s.metadata.eventYear ?? s.year,
+            venue: s.metadata.venue,
+          });
+          const legacySlug =
+            sanitizeSlugAscii(s.metadata.eventTitle) || s.metadata.eventTitle.toLowerCase();
+          if (derivedId === targetEventId || legacySlug === targetEventId) {
+            return true;
+          }
+        }
+        if (s.relativeFolderNfc === targetEventId) {
+          return true;
+        }
+        if (
+          eventFolderPrefix &&
+          s.assetRole === 'accompanying_text' &&
+          (s.logicalParentDirNfc === matchedEvent?.defaultFolderPath ||
+            s.logicalParentDirNfc.startsWith(eventFolderPrefix))
+        ) {
+          return true;
+        }
+        return false;
+      });
+    } else if (filter.viewMode === 'artworks') {
+      // Whole collection of the active vault (all stacks across all folders);
+      // explicit filters (year, assetRole, medium, eventKind, missingJpegOnly, cloudOnly, search) apply below.
+    } else if (filter.viewMode === 'events') {
+      items = items.filter(
+        (s) => s.assetRole === 'exhibition_view' || Boolean(s.metadata?.eventTitle),
+      );
+    }
+
+    if (filter.assetRole && filter.assetRole !== 'all') {
+      items = items.filter((s) => s.assetRole === filter.assetRole);
+    }
+
+    if (filter.year) {
+      items = items.filter((s) => s.year === filter.year);
+    }
+
+    if (filter.medium) {
+      const targetMed = toNfc(filter.medium).trim().toLowerCase();
+      items = items.filter(
+        (s) =>
+          s.metadata?.artworks.some((a) =>
+            resolveEntryMedia(a).some((m) => toNfc(m).trim().toLowerCase() === targetMed),
+          ) ?? false,
+      );
+    }
+
+    if (filter.eventKind) {
+      items = items.filter((s) => s.metadata?.eventKind === filter.eventKind);
+    }
+
+    if (filter.missingJpegOnly) {
+      items = items.filter((s) => s.hasMaster && !s.hasJpeg);
+    }
+
+    if (filter.cloudOnly) {
+      items = items.filter((s) => s.hasCloudOnlyFiles);
+    }
+
+    if (filter.search && filter.search.trim().length > 0) {
+      const q = toNfc(filter.search.trim()).toLowerCase();
+      items = items.filter(
+        (s) =>
+          s.displayTitle.toLowerCase().includes(q) ||
+          s.baseName.toLowerCase().includes(q) ||
+          s.relativeFolderNfc.toLowerCase().includes(q) ||
+          (s.parsed.dimensionsRaw?.toLowerCase().includes(q) ?? false) ||
+          (s.parsed.venue?.toLowerCase().includes(q) ?? false) ||
+          (s.metadata?.eventTitle?.toLowerCase().includes(q) ?? false) ||
+          (s.metadata?.photographer?.toLowerCase().includes(q) ?? false) ||
+          (s.metadata?.artworks.some(
+            (a) =>
+              a.title.toLowerCase().includes(q) ||
+              (a.medium?.toLowerCase().includes(q) ?? false) ||
+              (a.creator?.toLowerCase().includes(q) ?? false),
+          ) ??
+            false) ||
+          s.files.some((f) => f.fileNameNfc.toLowerCase().includes(q)),
+      );
+    }
+
+    return items;
+  }
+
+  private buildAllArtworkSummaries(): ArtworkSummary[] {
+    if (!this.db) return [];
+    return buildArtworkSummaries({
+      artworkRows: this.db.getAllArtworkRows(),
+      files: this.db.getAllFiles(),
+      stacks: this.cachedStacks,
+      fileArtworks: this.db.getAllFileArtworkLinks(),
+      artworkEvents: this.db.getAllArtworkEventLinks(),
+      eventRows: this.db.getAllEventRows(),
+    });
+  }
+
+  private buildAllEventSummaries(artworkSummaries?: ArtworkSummary[]): EventSummary[] {
+    if (!this.db) return [];
+    const works = artworkSummaries ?? this.buildAllArtworkSummaries();
+    return buildEventSummaries({
+      eventRows: this.db.getAllEventRows(),
+      files: this.db.getAllFiles(),
+      stacks: this.cachedStacks,
+      fileEvents: this.db.getAllFileEventLinks(),
+      fileArtworks: this.db.getAllFileArtworkLinks(),
+      artworkEvents: this.db.getAllArtworkEventLinks(),
+      artworkSummaries: works,
+      eventParticipants: this.db.getAllEventParticipants(),
+    });
+  }
+
+  listArtworks(filter?: ArtworkFilter): ArtworkSummary[] {
+    const all = this.buildAllArtworkSummaries();
+    return filter ? filterArtworks(all, filter) : all;
+  }
+
+  listEvents(filter?: EventFilter): EventSummary[] {
+    const all = this.buildAllEventSummaries();
+    return filter ? filterEvents(all, filter) : all;
+  }
+
+  listVenues(filter?: VenueFilter): VenueSummary[] {
+    if (!this.db) return [];
+    const events = this.buildAllEventSummaries();
+    const all = buildVenueSummaries(events, this.db.getAllArtworkEventLinks());
+    return filter ? filterVenues(all, filter) : all;
+  }
+
+  listPeople(filter?: PersonFilter): PersonSummary[] {
+    if (!this.db) return [];
+    const artworkSummaries = this.buildAllArtworkSummaries();
+    const eventSummaries = this.buildAllEventSummaries(artworkSummaries);
+    // D-142: the Me row is the artist's own name — never the top-bar wordmark — but never unnamed.
+    const selfName =
+      this.getArtistProfile().artistName.trim() ||
+      this.getUserProfile().displayName.trim() ||
+      DEFAULT_USER_DISPLAY_NAME;
+    const all = buildPeopleSummaries({
+      artworkSummaries,
+      eventSummaries,
+      eventParticipants: this.db.getAllEventParticipants(),
+      selfName,
+    });
+    return filter ? filterPeople(all, filter) : all;
+  }
+
+  listEventDetail(eventId: string): EventDetail | null {
+    if (!this.db) return null;
+    const artworkSummaries = this.buildAllArtworkSummaries();
+    const eventSummaries = this.buildAllEventSummaries(artworkSummaries);
+    return buildEventDetail(eventId, {
+      eventSummaries,
+      artworkSummaries,
+      files: this.db.getAllFiles(),
+      stacks: this.cachedStacks,
+      fileEvents: this.db.getAllFileEventLinks(),
+      fileArtworks: this.db.getAllFileArtworkLinks(),
+      artworkEvents: this.db.getAllArtworkEventLinks(),
+    });
+  }
+
+  listArtworkDetail(artworkInvNo: string): ArtworkDetail | null {
+    if (!this.db) return null;
+    const artworkSummaries = this.buildAllArtworkSummaries();
+    const eventSummaries = this.buildAllEventSummaries(artworkSummaries);
+    return buildArtworkDetail(artworkInvNo, {
+      artworkSummaries,
+      eventSummaries,
+      files: this.db.getAllFiles(),
+      stacks: this.cachedStacks,
+      fileArtworks: this.db.getAllFileArtworkLinks(),
+      artworkEvents: this.db.getAllArtworkEventLinks(),
+    });
+  }
+
+  listDisagreements(filter?: DisagreementFilter): RecordDisagreement[] {
+    if (!this.db) return [];
+    return detectRecordDisagreements(this.db.getAllFiles(), filter);
+  }
+
+  unlinkArtworkFromEvent(artworkInvNo: string, eventId: string): boolean {
+    if (!this.db) return false;
+    return this.db.unlinkArtworkFromEvent(artworkInvNo, eventId);
+  }
+
+  getFileById(fileId: string): FileRecord | null {
+    return this.db?.getFileById(fileId) ?? null;
+  }
+
+  async getThumbnail(fileId: string, variant: ThumbnailVariant): Promise<ThumbnailResult> {
+    if (!this.db || !this.thumbnails) {
+      return { status: 'unsupported', reason: 'No archive open' };
+    }
+    const file = this.db.getFileById(fileId);
+    if (!file) {
+      return { status: 'unsupported', reason: 'File not found in index' };
+    }
+    return this.thumbnails.getOrGenerate(file, variant);
+  }
+
+  async readTextSnippet(fileId: string, maxChars = 4000): Promise<TextSnippetResult | null> {
+    const file = this.getFileById(fileId);
+    if (!file || file.isDataless) return null;
+
+    const ext = file.extension.toLowerCase();
+    if (ext === '.txt' || ext === '.md') {
+      const fh = await fs.promises.open(file.rawFsPath, 'r').catch(() => null);
+      if (!fh) return null;
+      const safeMaxChars = Math.max(1, Math.min(maxChars, 64_000));
+      const maxBytes = safeMaxChars * 4 + 4;
+      try {
+        const buf = Buffer.allocUnsafe(maxBytes);
+        const { bytesRead } = await fh.read(buf, 0, maxBytes, 0);
+        const stat = await fh.stat();
+        let decoded = buf.subarray(0, bytesRead).toString('utf8');
+        if (decoded.startsWith('\uFEFF')) {
+          decoded = decoded.slice(1);
+        }
+        const truncated = decoded.length > safeMaxChars || stat.size > bytesRead;
+        return {
+          fileId: file.fileId,
+          fileName: file.fileNameNfc,
+          content: decoded.length > safeMaxChars ? decoded.slice(0, safeMaxChars) : decoded,
+          truncated,
+          isBinaryDocument: false,
+        };
+      } finally {
+        await fh.close();
+      }
+    }
+
+    return {
+      fileId: file.fileId,
+      fileName: file.fileNameNfc,
+      content: null,
+      truncated: false,
+      isBinaryDocument: true,
+    };
+  }
+
+  async close(): Promise<void> {
+    this.incomingPreviewCache.clear();
+    await this.closeArchive();
+    if (this.ownsExiftool) {
+      await this.exiftool.close();
+    }
+  }
+}

@@ -1,0 +1,82 @@
+# dependencies
+node_modules/
+.pnp.*
+.yarn/
+
+# build output
+dist/
+dist-electron/
+out/
+release/
+build/
+*.tsbuildinfo
+.vite/
+
+# tests
+coverage/
+playwright-report/
+test-results/
+artifacts/
+
+# local caches / staging (the app keeps these OUTSIDE the archive too)
+.teka-cache/
+staging/
+backup/
+
+# environment
+.env
+.env.*
+!.env.example
+
+# os / editor
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
+*.log
+
+# agy run artefacts
+run_*.ndjson
+run_*.err
+logs/*.log
+
+# build artefacts and machine-local state
+teka-app-builds/
+state/
+builds/
+
+# agent run transcripts (oc_drive.sh)
+logs/
+tmp/
+
+# No committed image or media files: tests generate synthetic images at run time.
+# Only the app icon is allowed (see CI media allow-list).
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
+*.[pP][nN][gG]
+*.[tT][iI][fF]
+*.[tT][iI][fF][fF]
+*.[wW][eE][bB][pP]
+*.[gG][iI][fF]
+*.[bB][mM][pP]
+*.[pP][sS][dD]
+*.[aA][vV][iI][fF]
+*.[hH][eE][iI][cC]
+*.[hH][eE][iI][fF]
+*.[cC][rR]2
+*.[cC][rR]3
+*.[nN][eE][fF]
+*.[dD][nN][gG]
+*.[aA][rR][wW]
+*.[rR][aA][fF]
+*.[oO][rR][fF]
+*.[rR][wW]2
+*.[pP][eE][fF]
+*.[nN][rR][wW]
+*.[sS][rR][wW]
+*.[mM][oO][vV]
+*.[mM][pP]4
+!packaging/icon.png
+
+# local working notes
+teka-notes/

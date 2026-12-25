@@ -1,0 +1,93 @@
+appId: io.github.andszwabe.teka
+productName: TEKA
+directories:
+  output: release
+  buildResources: packaging
+files:
+  - out/**/*
+  - package.json
+  - "!node_modules/.teka-native/**"
+  - "!node_modules/exiftool-vendored.pl/**"
+  - "!node_modules/exiftool-vendored/**"
+  - "!node_modules/batch-cluster/**"
+  - "!node_modules/@photostructure/**"
+  - "!node_modules/@tanstack/**"
+  - "!node_modules/@types/**"
+  - "!node_modules/node-addon-api/**"
+  - "!**/*.map"
+asarUnpack:
+  - "**/*.node"
+  - "**/*.wasm"
+  - "**/sharp/**"
+  - "**/@img/**"
+  - "**/better-sqlite3/**"
+  - "**/heic-decode/**"
+  - "**/libheif-js/**"
+extraResources:
+  - from: src/core/imaging/profiles/sRGB-v2-compact.icc
+    to: profiles/sRGB-v2-compact.icc
+  - from: src/core/geo/data
+    to: geo
+    filter:
+      - "*.json"
+  - from: node_modules/exiftool-vendored.pl/bin
+    to: exiftool
+    filter:
+      - "**/*"
+  - from: packaging/teka.config
+    to: exiftool/teka.config
+  - from: packaging/THIRD-PARTY-LICENSES.md
+    to: THIRD-PARTY-LICENSES.md
+  - from: LICENSE
+    to: LICENSE
+  - from: node_modules/libheif-js/libheif-wasm/LICENSE
+    to: licenses/libheif-LGPL-3.0-GPL-3.0.txt
+mac:
+  icon: packaging/icon.png
+  category: public.app-category.photography
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: packaging/entitlements.mac.plist
+  entitlementsInherit: packaging/entitlements.mac.plist
+  extraResources:
+    - from: native/macos/build/Release
+      to: native
+      filter:
+        - "teka_macos.node"
+    - from: build/relocatable-perl
+      to: perl
+      filter:
+        - "**/*"
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+dmg:
+  title: TEKA
+  contents:
+    - x: 140
+      y: 180
+      type: file
+    - x: 420
+      y: 180
+      type: link
+      path: /Applications
+linux:
+  icon: packaging/icon.png
+  category: Graphics
+  maintainer: TEKA Project
+  syncDesktopName: true
+  desktop:
+    entry:
+      Name: TEKA
+      Comment: Folder-first media browser, organizer, and guided ingest tool for visual artists
+      StartupWMClass: TEKA
+  target:
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64
+npmRebuild: false

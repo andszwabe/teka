@@ -1,0 +1,1000 @@
+import { deriveEventComposition } from './event-participants';
+import { cardPrimaryFileName } from './ingest-cards';
+import { resolveCopyrightTemplate } from './credit';
+import type { WorkDraft } from './work-draft';
+import {
+  DEFAULT_REQUIRED_FIELDS,
+  getMissingRequiredFieldsForStack,
+} from './required-fields';
+import { resolveTitleSubmission, type TitleCandidate } from './title-matcher';
+import {
+  mergeMediumParts,
+  parseMediumParts,
+  renderMediumParts,
+  type MediumPart,
+} from './medium-parts';
+import { DEFAULT_UNTITLED_WORD } from './vocabularies';
+import {
+  deduplicateMultiValues,
+  normalizeArtworkTypeValue,
+  parseMultiValueString,
+  resolveEntryMediumParts,
+  resolveEntryTypes,
+} from './vocabularies';
+import type {
+  ArtistProfile,
+  ArtworkObjectEntry,
+  ArtworkSummary,
+  BatchIngestDefaults,
+  CardCaptureBranch,
+  IngestCard,
+  IngestClassification,
+  IngestItemDecision,
+  IngestSourceSummary,
+  RoutingDestination,
+  ImageStack,
+} from './types';
+
+export type BatchOverrideKey =
+  | 'year'
+  | 'medium'
+  | 'artworkTypes'
+  | 'photographer'
+  | 'credit'
+  | 'eventName'
+  | 'venue'
+  | 'city'
+  | 'country'
+  | 'countryCode'
+  | 'curator';
+
+export interface CardDraft {
+  classification: IngestClassification;
+  cardBranch: CardCaptureBranch;
+  artworkInvNo: string;
+  workTitle: string;
+  /** D-143: display-only title in the vault's second language; never used in a name. */
+  titleSecondary?: string;
+  titleSecondaryLang?: string | null;
+  year: string;
+  heightStr: string;
+  widthStr: string;
+  depthStr: string;
+  medium: string;
+  media: string[];
+  /** Composable medium segments (material | support); `medium`/`media` mirror the rendered string. */
+  mediumParts: MediumPart[];
+  artworkType: string;
+  artworkTypes: string[];
+  shotVariant: string;
+  /** Optional filename-level variant label (deduplicated against shotVariant & tiers in filenames). */
+  imageVariant: string;
+  /** Free-text shot note pre-filled from incoming primary filename; decoupled from PreservedFileName, never renames. */
+  shotNote: string;
+  viewKind: string;
+  visibleArtworkInvNos: string[];
+  /**
+   * Works created from this shot's "Works Visible" field. Kept when the chip is removed or the shot
+   * is reclassified: another view may already point at the same work.
+   */
+  createdWorks?: ArtworkObjectEntry[];
+  otherVisibleText: string;
+  destinations: RoutingDestination[];
+  captionExtra: string;
+  photographer: string;
+  credit: string;
+  eventName: string;
+  venue: string;
+  city: string;
+  country: string;
+  countryCode: string | null;
+  curator: string;
+  dirtyFields: Partial<Record<BatchOverrideKey, boolean>>;
+  autofilledFields?: Record<string, boolean>;
+  autofilledChips?: {
+    media?: string[];
+    artworkTypes?: string[];
+    visibleWorks?: string[];
+  };
+  /** ISO timestamp stamped once this shot's archive writes succeed; read-only on resume. */
+  committedAt?: string;
+}
+
+export type IngestWizardStep = 'prestage' | 'classify' | 'describe' | 'summary';
+
+/**
+ * P-6 slice 2: the wizard's form draft becomes the ONE WorkDraft shape. The shared title rule lives
+ * here — an emptied workTitle is null (untitled), never a resurrection of any other field's value.
+ */
+export function cardDraftToWorkDraft(draft: CardDraft): WorkDraft {
+  return {
+    title: draft.workTitle.trim() || null,
+    creators: [],
+    year: draft.year.trim() || null,
+    mediumParts: draft.mediumParts ?? [],
+    artworkTypes: draft.artworkTypes ?? [],
+    heightCm: parseNumOrNull(draft.heightStr),
+    widthCm: parseNumOrNull(draft.widthStr),
+    depthCm: parseNumOrNull(draft.depthStr),
+    dimensionsRaw: formatDimensionsRaw(
+      parseNumOrNull(draft.heightStr),
+      parseNumOrNull(draft.widthStr),
+      parseNumOrNull(draft.depthStr),
+    ),
+    copyright: null,
+    shotVariant: draft.shotVariant.trim() || null,
+  };
+}
+
+export function parseNumOrNull(val: string): number | null {
+  const trimmed = val.trim().replace(',', '.');
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
+
+export function formatDimensionsRaw(
+  h: number | null,
+  w: number | null,
+  d: number | null,
+): string | null {
+  if (h == null || w == null) return null;
+  return d != null ? `${h} × ${w} × ${d} cm` : `${h} × ${w} cm`;
+}
+
+export function parseDimensionsRawFallback(raw: string | null | undefined): {
+  heightStr: string;
+  widthStr: string;
+  depthStr: string;
+} {
+  if (!raw) return { heightStr: '', widthStr: '', depthStr: '' };
+  const match = raw.match(/(\d+(?:[.,]\d+)?)\s*[x×]\s*(\d+(?:[.,]\d+)?)(?:\s*[x×]\s*(\d+(?:[.,]\d+)?))?/i);
+  if (!match) return { heightStr: '', widthStr: '', depthStr: '' };
+  return {
+    heightStr: match[1].replace(',', '.'),
+    widthStr: match[2].replace(',', '.'),
+    depthStr: match[3] ? match[3].replace(',', '.') : '',
+  };
+}
+
+export function createDefaultBatchDefaults(
+  artistProfile?: Partial<ArtistProfile>,
+): BatchIngestDefaults {
+  const defaultMedia = Array.isArray(artistProfile?.defaultMedia)
+    ? deduplicateMultiValues(artistProfile.defaultMedia)
+    : parseMultiValueString(artistProfile?.defaultMedium);
+  const defaultMediumParts = mergeMediumParts(
+    Array.isArray(artistProfile?.defaultMediumParts) && artistProfile.defaultMediumParts.length > 0
+      ? artistProfile.defaultMediumParts
+      : parseMediumParts(defaultMedia.join('; ')),
+  );
+  const defaultTypes = Array.isArray(artistProfile?.defaultTypes)
+    ? deduplicateMultiValues(artistProfile.defaultTypes)
+        .map((t) => normalizeArtworkTypeValue(t))
+        .filter(Boolean)
+    : [];
+  return {
+    captureType: 'exhibition',
+    untitledWord: DEFAULT_UNTITLED_WORD,
+    photographer: '',
+    eventName: '',
+    credit: '',
+    year: String(new Date().getFullYear()),
+    openingDate: '',
+    closingDate: '',
+    venue: '',
+    city: artistProfile?.defaultCity ?? '',
+    country: artistProfile?.defaultCountry ?? '',
+    countryCode: null,
+    curator: '',
+    eventKind: null,
+    showKind: 'solo',
+    eventParticipants: [],
+    artistName: artistProfile?.artistName ?? '',
+    defaultMedium: renderMediumParts(defaultMediumParts) || defaultMedia[0] || '',
+    defaultMedia,
+    defaultMediumParts,
+    defaultTypes,
+    defaultCopyright: artistProfile?.defaultCopyright ?? '',
+    exhibitionText: '',
+    exhibitionTextAuthor: '',
+    pressRelease: '',
+    pressReleaseAuthor: '',
+    textFormat: 'md',
+  };
+}
+
+export type DetectedYearHint = 'from photos' | 'from file dates' | null;
+
+export interface SourceTouchedState {
+  year?: boolean;
+  city?: boolean;
+}
+
+/**
+ * Applies source-detected hints (year from EXIF/mtime, city+country from GPS) to pre-stage
+ * batch defaults only while the corresponding field has not been edited by the artist.
+ */
+export function applySourceDetectedHints(
+  prevDefaults: BatchIngestDefaults,
+  touched: SourceTouchedState,
+  summary: Pick<
+    IngestSourceSummary,
+    | 'detectedYear'
+    | 'detectedYearSource'
+    | 'detectedCity'
+    | 'detectedCountryCode'
+    | 'detectedCountryName'
+  >,
+): { defaults: BatchIngestDefaults; yearHint: DetectedYearHint; gpsCityApplied: boolean } {
+  const next = { ...prevDefaults };
+  let yearHint: DetectedYearHint = null;
+  let gpsCityApplied = false;
+
+  if (!touched.year && summary.detectedYear) {
+    next.year = summary.detectedYear;
+    yearHint = summary.detectedYearSource === 'exif' ? 'from photos' : 'from file dates';
+  }
+
+  if (!touched.city && summary.detectedCity) {
+    next.city = summary.detectedCity;
+    next.country = summary.detectedCountryName ?? '';
+    next.countryCode = summary.detectedCountryCode ?? null;
+    gpsCityApplied = true;
+  }
+
+  return { defaults: next, yearHint, gpsCityApplied };
+}
+
+export function defaultShotNoteForCard(card?: IngestCard | null): string {
+  if (!card) return '';
+  return cardPrimaryFileName(card).trim();
+}
+
+export function createInitialCardDraft(
+  defaults: BatchIngestDefaults,
+  card?: IngestCard,
+): CardDraft {
+  const defaultBranch: CardCaptureBranch =
+    defaults.captureType === 'studio' ? 'studio' : 'exhibition';
+  const defaultMedia = Array.isArray(defaults.defaultMedia)
+    ? deduplicateMultiValues(defaults.defaultMedia)
+    : parseMultiValueString(defaults.defaultMedium);
+  const defaultMediumParts = mergeMediumParts(
+    Array.isArray(defaults.defaultMediumParts) && defaults.defaultMediumParts.length > 0
+      ? defaults.defaultMediumParts
+      : parseMediumParts(defaultMedia.join('; ')),
+  );
+  const renderedDefaultMedium = renderMediumParts(defaultMediumParts);
+  const defaultTypes = Array.isArray(defaults.defaultTypes)
+    ? deduplicateMultiValues(defaults.defaultTypes)
+        .map((t) => normalizeArtworkTypeValue(t))
+        .filter(Boolean)
+    : [];
+  return {
+    // Import is a two-pass flow: every card is undecided until the artist classifies it.
+    classification: 'unassigned',
+    cardBranch: defaultBranch,
+    artworkInvNo: '',
+    workTitle: '',
+    titleSecondary: '',
+    titleSecondaryLang: null,
+    year: defaults.year ?? '',
+    heightStr: '',
+    widthStr: '',
+    depthStr: '',
+    medium: renderedDefaultMedium,
+    media: renderedDefaultMedium ? [renderedDefaultMedium] : [],
+    mediumParts: defaultMediumParts,
+    artworkType: defaultTypes[0] ?? '',
+    artworkTypes: defaultTypes,
+    shotVariant: 'wall',
+    imageVariant: '',
+    shotNote: defaultShotNoteForCard(card),
+    viewKind: 'Installation view',
+    visibleArtworkInvNos: [],
+    createdWorks: [],
+    otherVisibleText: '',
+    destinations: [],
+    captionExtra: '',
+    photographer: defaults.photographer ?? '',
+    credit: defaults.credit ?? '',
+    eventName: defaults.eventName ?? '',
+    venue: defaults.venue ?? '',
+    city: defaults.city ?? '',
+    country: defaults.country ?? '',
+    countryCode: defaults.countryCode ?? null,
+    curator: defaults.curator ?? '',
+    dirtyFields: {},
+    autofilledFields: {},
+    autofilledChips: {},
+  };
+}
+
+export function initializeCardDrafts(
+  cards: readonly IngestCard[],
+  defaults: BatchIngestDefaults,
+): Record<string, CardDraft> {
+  const next: Record<string, CardDraft> = {};
+  for (const card of cards) {
+    next[card.cardId] = createInitialCardDraft(defaults, card);
+  }
+  return next;
+}
+
+/**
+ * A card counts as described when its classification has enough content to survive a resume:
+ * `exclude` is always complete; `artwork` needs any identifier/title/dimension/medium/type;
+ * `view` is complete from the pre-filled `viewKind`; `unassigned` is never complete.
+ */
+export function isCardDraftComplete(draft: CardDraft): boolean {
+  if (draft.committedAt) return true;
+  switch (draft.classification) {
+    case 'exclude':
+      return true;
+    case 'artwork':
+      return Boolean(
+        draft.workTitle.trim() ||
+          draft.artworkInvNo.trim() ||
+          draft.heightStr.trim() ||
+          draft.medium.trim() ||
+          draft.artworkType.trim(),
+      );
+    case 'view':
+      return Boolean(
+        draft.viewKind.trim() ||
+          draft.visibleArtworkInvNos.length > 0 ||
+          draft.otherVisibleText.trim(),
+      );
+    default:
+      return false;
+  }
+}
+
+export function countCompleteDrafts(
+  cards: readonly IngestCard[],
+  drafts: Record<string, CardDraft>,
+): number {
+  let count = 0;
+  for (const card of cards) {
+    const draft = drafts[card.cardId];
+    if (draft && isCardDraftComplete(draft)) count += 1;
+  }
+  return count;
+}
+
+/** Cards that carry no decision yet — the classify pass cannot be left until this is zero. */
+export function countUndecidedCards(
+  cards: readonly IngestCard[],
+  drafts: Record<string, CardDraft>,
+): number {
+  let count = 0;
+  for (const card of cards) {
+    if ((drafts[card.cardId]?.classification ?? 'unassigned') === 'unassigned') count += 1;
+  }
+  return count;
+}
+
+export function isClassifyComplete(
+  cards: readonly IngestCard[],
+  drafts: Record<string, CardDraft>,
+): boolean {
+  return cards.length > 0 && countUndecidedCards(cards, drafts) === 0;
+}
+
+/**
+ * The next card still waiting for a decision, searching forward and wrapping once.
+ * Returns `from` when nothing is left, so the caller keeps the selection where it is.
+ */
+export function nextUndecidedCardIndex(
+  cards: readonly IngestCard[],
+  drafts: Record<string, CardDraft>,
+  from: number,
+): number {
+  for (let step = 1; step <= cards.length; step += 1) {
+    const idx = (from + step) % cards.length;
+    if ((drafts[cards[idx].cardId]?.classification ?? 'unassigned') === 'unassigned') return idx;
+  }
+  return from;
+}
+
+/**
+ * Describe order: artworks first, then views, then rejects — so a view can point at works that
+ * already carry a title in this session. Stable within a group; the plan keeps card order.
+ */
+export function orderCardsForDescribe(
+  cards: readonly IngestCard[],
+  drafts: Record<string, CardDraft>,
+): number[] {
+  const rank = (cls: CardDraft['classification']): number =>
+    cls === 'artwork' ? 0 : cls === 'view' ? 1 : cls === 'exclude' ? 2 : 3;
+  return cards
+    .map((_, idx) => idx)
+    .sort((a, b) => {
+      const ra = rank(drafts[cards[a].cardId]?.classification ?? 'unassigned');
+      const rb = rank(drafts[cards[b].cardId]?.classification ?? 'unassigned');
+      return ra === rb ? a - b : ra - rb;
+    });
+}
+
+/**
+ * Where the describe pass lands when there is no restored selection: the first card of the same
+ * order the rail shows (artworks, then views, then rejects). A card with no preview keeps its
+ * place — the preview's own error surface handles a file that cannot be shown.
+ */
+export function firstDescribeCardIndex(
+  cards: readonly IngestCard[],
+  drafts: Record<string, CardDraft>,
+): number {
+  return orderCardsForDescribe(cards, drafts)[0] ?? 0;
+}
+
+/** Group label for the rail heading, or null for a card with no decision yet. */
+export function describeGroupLabel(cls: CardDraft['classification']): string | null {
+  switch (cls) {
+    case 'artwork':
+      return 'Artworks';
+    case 'view':
+      return 'Views';
+    case 'exclude':
+      return 'Rejected';
+    default:
+      return null;
+  }
+}
+
+export function canEditShot(
+  draft: Pick<CardDraft, 'committedAt'> | null | undefined,
+): boolean {
+  return !draft?.committedAt;
+}
+
+export function findFirstUncommittedCardIndex(
+  cards: readonly IngestCard[],
+  drafts: Readonly<Record<string, CardDraft>>,
+  order?: readonly number[],
+): number {
+  const sequence = order ?? orderCardsForDescribe(cards, drafts);
+  for (const idx of sequence) {
+    const card = cards[idx];
+    if (card && canEditShot(drafts[card.cardId])) return idx;
+  }
+  return sequence[0] ?? 0;
+}
+
+export function findFirstIncompleteCardIndex(
+  cards: readonly IngestCard[],
+  drafts: Record<string, CardDraft>,
+): number {
+  for (let idx = 0; idx < cards.length; idx += 1) {
+    const draft = drafts[cards[idx].cardId];
+    if (!draft || !isCardDraftComplete(draft)) return idx;
+  }
+  return 0;
+}
+
+/**
+ * Syncs card drafts with updated pre-stage batch defaults without discarding any per-card edits.
+ * Only fields not marked in `draft.dirtyFields` pick up new batch defaults.
+ */
+export function syncDraftsWithBatchDefaults(
+  existing: Record<string, CardDraft>,
+  cards: readonly IngestCard[],
+  defaults: BatchIngestDefaults,
+): Record<string, CardDraft> {
+  const next: Record<string, CardDraft> = {};
+  for (const card of cards) {
+    const prev = existing[card.cardId];
+    if (!prev) {
+      next[card.cardId] = createInitialCardDraft(defaults, card);
+      continue;
+    }
+    const dirty = prev.dirtyFields ?? {};
+    const nextCardBranch: CardCaptureBranch =
+      defaults.captureType === 'studio'
+        ? 'studio'
+        : defaults.captureType === 'exhibition'
+          ? 'exhibition'
+          : prev.cardBranch;
+    const nextClassification: IngestClassification =
+      defaults.captureType === 'studio' && prev.classification === 'view'
+        ? 'artwork'
+        : prev.classification;
+
+    const nextDefaultMedia = Array.isArray(defaults.defaultMedia)
+      ? deduplicateMultiValues(defaults.defaultMedia)
+      : parseMultiValueString(defaults.defaultMedium);
+    const nextDefaultMediumParts = mergeMediumParts(
+      Array.isArray(defaults.defaultMediumParts) && defaults.defaultMediumParts.length > 0
+        ? defaults.defaultMediumParts
+        : parseMediumParts(nextDefaultMedia.join('; ')),
+    );
+    const nextRenderedMedium = renderMediumParts(nextDefaultMediumParts);
+    const nextDefaultTypes = Array.isArray(defaults.defaultTypes)
+      ? deduplicateMultiValues(defaults.defaultTypes)
+          .map((t) => normalizeArtworkTypeValue(t))
+          .filter(Boolean)
+      : [];
+
+    next[card.cardId] = {
+      ...prev,
+      cardBranch: nextCardBranch,
+      classification: nextClassification,
+      year: dirty.year ? prev.year : (defaults.year ?? ''),
+      medium: dirty.medium ? prev.medium : nextRenderedMedium,
+      media: dirty.medium ? prev.media : nextRenderedMedium ? [nextRenderedMedium] : [],
+      mediumParts: dirty.medium ? prev.mediumParts : nextDefaultMediumParts,
+      artworkType: dirty.artworkTypes ? prev.artworkType : (nextDefaultTypes[0] ?? ''),
+      artworkTypes: dirty.artworkTypes ? prev.artworkTypes : nextDefaultTypes,
+      photographer: dirty.photographer ? prev.photographer : (defaults.photographer ?? ''),
+      credit: dirty.credit ? prev.credit : (defaults.credit ?? ''),
+      eventName: dirty.eventName ? prev.eventName : (defaults.eventName ?? ''),
+      venue: dirty.venue ? prev.venue : (defaults.venue ?? ''),
+      city: dirty.city ? prev.city : (defaults.city ?? ''),
+      country: dirty.country ? prev.country : (defaults.country ?? ''),
+      countryCode: dirty.countryCode ? prev.countryCode : (defaults.countryCode ?? null),
+      curator: dirty.curator ? prev.curator : (defaults.curator ?? ''),
+    };
+  }
+  return next;
+}
+
+export function updateCardDraft(
+  drafts: Record<string, CardDraft>,
+  cardId: string,
+  patch: Partial<CardDraft>,
+  markDirtyKeys: readonly BatchOverrideKey[] = [],
+): Record<string, CardDraft> {
+  const current = drafts[cardId];
+  if (!current) return drafts;
+  const nextDirty = { ...current.dirtyFields };
+  for (const key of markDirtyKeys) {
+    nextDirty[key] = true;
+  }
+  return {
+    ...drafts,
+    [cardId]: {
+      ...current,
+      ...patch,
+      dirtyFields: nextDirty,
+    },
+  };
+}
+
+export function applyCandidateToDraft(draft: CardDraft, candidate: TitleCandidate): CardDraft {
+  const hasKnownDims =
+    candidate.heightCm != null ||
+    candidate.widthCm != null ||
+    Boolean(candidate.dimensionsRaw?.trim());
+  const fallbackDims =
+    candidate.heightCm == null && candidate.widthCm == null
+      ? parseDimensionsRawFallback(candidate.dimensionsRaw)
+      : { heightStr: '', widthStr: '', depthStr: '' };
+  const candidateParts = resolveEntryMediumParts(candidate);
+  const candidateTypes = resolveEntryTypes(candidate);
+
+  const nextYear = candidate.year?.trim()
+    ? candidate.year
+    : draft.dirtyFields.year
+      ? draft.year
+      : '';
+  const nextMediumParts =
+    candidateParts.length > 0
+      ? candidateParts
+      : draft.dirtyFields.medium
+        ? draft.mediumParts
+        : [];
+  const nextRenderedMedium = renderMediumParts(nextMediumParts);
+  const nextTypes =
+    candidateTypes.length > 0
+      ? candidateTypes
+      : draft.dirtyFields.artworkTypes
+        ? draft.artworkTypes
+        : [];
+
+  return {
+    ...draft,
+    artworkInvNo: candidate.invNo,
+    workTitle: candidate.title,
+    year: nextYear,
+    heightStr:
+      candidate.heightCm != null
+        ? String(candidate.heightCm)
+        : hasKnownDims
+          ? fallbackDims.heightStr
+          : '',
+    widthStr:
+      candidate.widthCm != null
+        ? String(candidate.widthCm)
+        : hasKnownDims
+          ? fallbackDims.widthStr
+          : '',
+    depthStr:
+      candidate.depthCm != null
+        ? String(candidate.depthCm)
+        : hasKnownDims
+          ? fallbackDims.depthStr
+          : '',
+    medium: nextRenderedMedium,
+    media: nextRenderedMedium ? [nextRenderedMedium] : [],
+    mediumParts: nextMediumParts,
+    artworkType: nextTypes[0] ?? '',
+    artworkTypes: nextTypes,
+    dirtyFields: {
+      ...draft.dirtyFields,
+      year: true,
+      medium: true,
+      artworkTypes: true,
+    },
+    autofilledFields: {
+      ...(draft.autofilledFields ?? {}),
+      workTitle: true,
+      ...(candidate.year?.trim() ? { year: true } : {}),
+      ...(candidate.heightCm != null || hasKnownDims ? { heightStr: true, widthStr: true } : {}),
+      ...(candidate.depthCm != null ? { depthStr: true } : {}),
+    },
+    autofilledChips: {
+      ...(draft.autofilledChips ?? {}),
+      media: nextMediumParts.map((p) => (p.role === 'support' ? `on ${p.text}` : p.text)),
+      artworkTypes: candidateTypes,
+    },
+  };
+}
+
+/**
+ * The session's own artworks, rebuilt from the describe patches persisted in `session.json`.
+ *
+ * A work described in one shot is referenced by `invNo` from another — a view's "Works Visible"
+ * carries `visibleArtworkInvNos` — and that reference must resolve in the main process, after a
+ * reload, without the wizard's React state. `buildIngestItemDecisions` drops every `invNo` it has no
+ * candidate for, which is how a view came to be archived with "Works Visible (0)".
+ */
+export function sessionArtworksFromDrafts(
+  drafts: Readonly<Record<string, CardDraft>>,
+  defaults: BatchIngestDefaults,
+): ArtworkObjectEntry[] {
+  const out: ArtworkObjectEntry[] = [];
+  const seen = new Set<string>();
+  const creator = defaults.artistName?.trim() || null;
+  for (const draft of Object.values(drafts)) {
+    if (draft.classification === 'view') continue;
+    const invNo = sanitizePersistedInvNo(draft.artworkInvNo);
+    const title = draft.workTitle.normalize('NFC').replace(/\s+/g, ' ').trim();
+    if (!invNo || !title || seen.has(invNo)) continue;
+    seen.add(invNo);
+    const heightCm = parseNumOrNull(draft.heightStr);
+    const widthCm = parseNumOrNull(draft.widthStr);
+    const depthCm = parseNumOrNull(draft.depthStr);
+    out.push({
+      invNo,
+      title,
+      ...(draft.titleSecondary?.trim()
+        ? {
+            titleSecondary: draft.titleSecondary.trim(),
+            ...(draft.titleSecondaryLang ? { titleSecondaryLang: draft.titleSecondaryLang } : {}),
+          }
+        : {}),
+      creator,
+      creators: creator ? [creator] : [],
+      year: draft.year.trim() || null,
+      medium: draft.media[0] ?? null,
+      media: draft.media,
+      mediumParts: draft.mediumParts,
+      artworkType: draft.artworkTypes[0] ?? null,
+      artworkTypes: draft.artworkTypes,
+      heightCm,
+      widthCm,
+      depthCm,
+      dimensionsRaw: formatDimensionsRaw(heightCm, widthCm, depthCm),
+      copyright:
+        resolveCopyrightTemplate(defaults.defaultCopyright ?? '', {
+          artistName: defaults.artistName,
+          artworkYear: draft.year,
+          eventYear: defaults.openingDate,
+        }).trim() || null,
+    });
+  }
+  // Second pass, over every shot: works a view created by title alone. A described artwork with the
+  // same id was added above and wins.
+  for (const draft of Object.values(drafts)) {
+    for (const work of draft.createdWorks ?? []) {
+      if (!work.invNo || !work.title?.trim() || seen.has(work.invNo)) continue;
+      seen.add(work.invNo);
+      out.push(work);
+    }
+  }
+  return out;
+}
+
+export function buildTitleCandidates(
+  sessionWorks: readonly ArtworkObjectEntry[],
+  archiveArtworks: readonly ArtworkSummary[],
+): TitleCandidate[] {
+  const seenInv = new Set<string>();
+  const out: TitleCandidate[] = [];
+  // Session works most recent first so a title typed minutes ago ranks at the top
+  for (let i = sessionWorks.length - 1; i >= 0; i--) {
+    const w = sessionWorks[i];
+    if (!w.title?.trim() || seenInv.has(w.invNo)) continue;
+    seenInv.add(w.invNo);
+    out.push({ ...w, source: 'session' });
+  }
+  for (const a of archiveArtworks) {
+    if (!a.title?.trim() || seenInv.has(a.artworkInvNo)) continue;
+    seenInv.add(a.artworkInvNo);
+    out.push({
+      invNo: a.artworkInvNo,
+      title: a.title,
+      creator: a.creator,
+      ...(a.creators && a.creators.length > 0 ? { creators: a.creators } : {}),
+      year: a.year,
+      medium: a.medium,
+      media: a.media,
+      mediumParts: a.mediumParts,
+      artworkType: a.artworkType ?? null,
+      artworkTypes: a.artworkTypes,
+      heightCm: a.heightCm,
+      widthCm: a.widthCm,
+      depthCm: a.depthCm,
+      dimensionsRaw: a.dimensionsRaw,
+      copyright: a.copyright,
+      source: 'archive',
+    });
+  }
+  return out;
+}
+
+function sanitizePersistedInvNo(invNo: string): string {
+  // Archive heuristic artworks use `<folder>::<title>` synthetic keys; never write those as AOSourceInvNo.
+  if (!invNo || invNo.includes('::')) return '';
+  return invNo.trim();
+}
+
+export function buildIngestItemDecisions(
+  cards: readonly IngestCard[],
+  drafts: Record<string, CardDraft>,
+  allCandidates: readonly TitleCandidate[],
+  defaults: BatchIngestDefaults,
+): IngestItemDecision[] {
+  const candidateByInv = new Map(allCandidates.map((c) => [c.invNo, c]));
+  const workingCandidates: TitleCandidate[] = [...allCandidates];
+
+  return cards.map((card) => {
+    const d = drafts[card.cardId] ?? createInitialCardDraft(defaults, card);
+    const cleanImageVariant = d.imageVariant.trim() || null;
+    const cleanShotNote = d.shotNote.trim() || null;
+    const captureYear =
+      card.files.map((f) => f.capturedAtIso).find((iso) => Boolean(iso)) ?? null;
+
+    const dirty = d.dirtyFields ?? {};
+    const overrideFields: Partial<IngestItemDecision> = {
+      ...(dirty.photographer ? { photographer: d.photographer } : {}),
+      ...(dirty.credit ? { credit: d.credit } : {}),
+      ...(dirty.eventName ? { eventName: d.eventName } : {}),
+      ...(dirty.venue ? { venue: d.venue } : {}),
+      ...(dirty.city ? { city: d.city } : {}),
+      ...(dirty.country ? { country: d.country } : {}),
+      ...(dirty.countryCode ? { countryCode: d.countryCode } : {}),
+      ...(dirty.curator ? { curator: d.curator } : {}),
+    };
+
+    if (d.classification === 'exclude' || d.classification === 'unassigned') {
+      return {
+        cardId: card.cardId,
+        classification: d.classification,
+        cardBranch: d.cardBranch,
+      };
+    }
+
+    if (d.classification === 'view') {
+      const visibleList: ArtworkObjectEntry[] = d.visibleArtworkInvNos
+        .map((id) => candidateByInv.get(id))
+        .filter((w): w is TitleCandidate => Boolean(w))
+        .map((w) => ({
+          invNo: sanitizePersistedInvNo(w.invNo),
+          title: w.title,
+          creator: w.creator,
+          ...(w.creators && w.creators.length > 0 ? { creators: w.creators } : {}),
+          year: w.year,
+          medium: w.medium,
+          media: w.media,
+          mediumParts: w.mediumParts,
+          heightCm: w.heightCm,
+          widthCm: w.widthCm,
+          depthCm: w.depthCm,
+          dimensionsRaw: w.dimensionsRaw,
+          copyright: w.copyright,
+        }));
+
+      if (d.otherVisibleText.trim()) {
+        for (const line of d.otherVisibleText.split(',')) {
+          const clean = line.trim();
+          if (!clean) continue;
+          visibleList.push({
+            invNo: '',
+            title: clean,
+            creator: null,
+            year: null,
+            medium: null,
+            media: [],
+            mediumParts: [],
+            artworkType: null,
+            artworkTypes: [],
+            heightCm: null,
+            widthCm: null,
+            depthCm: null,
+            dimensionsRaw: null,
+            copyright: null,
+          });
+        }
+      }
+
+      return {
+        cardId: card.cardId,
+        classification: 'view',
+        cardBranch: defaults.captureType === 'mixed' ? d.cardBranch : undefined,
+        viewKind: d.viewKind.trim() || 'install',
+        visibleArtworks: visibleList,
+        destinations: d.destinations,
+        captionExtra: d.captionExtra.trim() || undefined,
+        ...(cleanImageVariant ? { imageVariant: cleanImageVariant } : {}),
+        ...(cleanShotNote ? { shotNote: cleanShotNote } : {}),
+        ...(defaults.eventParticipants !== undefined
+          ? {
+              eventParticipants: defaults.eventParticipants,
+              showKind: deriveEventComposition(defaults.eventParticipants),
+            }
+          : {}),
+        ...overrideFields,
+      };
+    }
+
+    // classification === 'artwork'
+    const mediumParts = mergeMediumParts(
+      dirty.medium
+        ? d.mediumParts
+        : d.mediumParts && d.mediumParts.length > 0
+          ? d.mediumParts
+          : parseMediumParts(
+              d.medium.trim() ||
+                (Array.isArray(defaults.defaultMediumParts) && defaults.defaultMediumParts.length > 0
+                  ? renderMediumParts(defaults.defaultMediumParts)
+                  : Array.isArray(defaults.defaultMedia)
+                    ? defaults.defaultMedia.join('; ')
+                    : defaults.defaultMedium) ||
+                '',
+            ),
+    );
+    const renderedMedium = renderMediumParts(mediumParts);
+    const mediaList = renderedMedium ? [renderedMedium] : [];
+    const typesList = dirty.artworkTypes
+      ? deduplicateMultiValues(d.artworkTypes).map((t) => normalizeArtworkTypeValue(t)).filter(Boolean)
+      : d.artworkTypes && d.artworkTypes.length > 0
+        ? deduplicateMultiValues(d.artworkTypes).map((t) => normalizeArtworkTypeValue(t)).filter(Boolean)
+        : d.artworkType.trim()
+          ? parseMultiValueString(d.artworkType).map((t) => normalizeArtworkTypeValue(t)).filter(Boolean)
+          : Array.isArray(defaults.defaultTypes)
+            ? deduplicateMultiValues(defaults.defaultTypes).map((t) => normalizeArtworkTypeValue(t)).filter(Boolean)
+            : [];
+
+    // P-6 slice 2: the work facts come from the one WorkDraft conversion — the title rule
+    // (empty = untitled = null) and the dimension parsing live in exactly one place.
+    const workDraft = cardDraftToWorkDraft(d);
+    const h = workDraft.heightCm;
+    const w = workDraft.widthCm;
+    const depth = workDraft.depthCm;
+    const dimsRaw = workDraft.dimensionsRaw;
+    const cleanTitle = d.workTitle.normalize('NFC').replace(/\s+/g, ' ').trim();
+    const yearVal = dirty.year
+      ? d.year.trim() || null
+      : d.year.trim() || defaults.year?.trim() || null;
+    const mediumVal = renderedMedium || null;
+    const artworkTypeVal = typesList[0] ?? null;
+
+    let artwork: ArtworkObjectEntry | undefined;
+    if (cleanTitle || h != null || w != null || mediumVal || artworkTypeVal || yearVal) {
+      let resolvedInvNo = sanitizePersistedInvNo(d.artworkInvNo);
+      let resolvedTitle = cleanTitle;
+      let resolvedCreator = defaults.artistName?.trim() || null;
+      let resolvedCreators: string[] = [];
+      let resolvedCopyright =
+        resolveCopyrightTemplate(defaults.defaultCopyright ?? '', {
+          artistName: defaults.artistName,
+          artworkYear: yearVal,
+          eventYear: defaults.openingDate,
+          exifYear: captureYear,
+        }).trim() || null;
+
+      if (cleanTitle) {
+        const res = resolveTitleSubmission(cleanTitle, workingCandidates, (title) => {
+          const newInv = `TK-${(yearVal || '26').slice(-2)}-${Date.now().toString(36).toUpperCase()}-${workingCandidates.length + 1}`;
+          return {
+            invNo: newInv,
+            title,
+            creator: defaults.artistName?.trim() || null,
+            year: yearVal,
+            medium: mediumVal,
+            media: mediaList,
+            mediumParts,
+            artworkType: artworkTypeVal,
+            artworkTypes: typesList,
+            heightCm: h,
+            widthCm: w,
+            depthCm: depth,
+            dimensionsRaw: dimsRaw,
+            copyright: resolvedCopyright,
+          };
+        });
+        if (res.kind === 'existing') {
+          resolvedInvNo = sanitizePersistedInvNo(res.candidate.invNo);
+          resolvedTitle = res.candidate.title;
+          resolvedCreator = res.candidate.creator ?? resolvedCreator;
+          // D-106 / R-02: a matched artwork hands its full creator list to the work being ingested.
+          if (res.candidate.creators && res.candidate.creators.length > 0) {
+            resolvedCreators = res.candidate.creators;
+          } else if (res.candidate.creator && resolvedCreators.length === 0) {
+            resolvedCreators = [res.candidate.creator];
+          }
+          resolvedCopyright = res.candidate.copyright ?? resolvedCopyright;
+        } else if (res.kind === 'created') {
+          resolvedInvNo = res.artwork.invNo;
+          workingCandidates.push({ ...res.artwork, source: 'session' });
+        }
+      }
+
+      artwork = {
+        invNo: resolvedInvNo,
+        title: resolvedTitle,
+        ...(d.titleSecondary?.trim()
+          ? {
+              titleSecondary: d.titleSecondary.normalize('NFC').replace(/\s+/g, ' ').trim(),
+              ...(d.titleSecondaryLang ? { titleSecondaryLang: d.titleSecondaryLang } : {}),
+            }
+          : {}),
+        creators: resolvedCreators.length > 0 ? resolvedCreators : resolvedCreator ? [resolvedCreator] : [],
+        creator: resolvedCreator,
+        year: yearVal,
+        medium: mediumVal,
+        media: mediaList,
+        mediumParts,
+        artworkType: artworkTypeVal,
+        artworkTypes: typesList,
+        heightCm: h,
+        widthCm: w,
+        depthCm: depth,
+        dimensionsRaw: dimsRaw,
+        copyright: resolvedCopyright,
+      };
+    }
+
+    return {
+      cardId: card.cardId,
+      classification: 'artwork',
+      cardBranch: defaults.captureType === 'mixed' ? d.cardBranch : undefined,
+      artwork,
+      shotVariant: d.shotVariant || 'wall',
+      ...(cleanImageVariant ? { imageVariant: cleanImageVariant } : {}),
+      ...(cleanShotNote ? { shotNote: cleanShotNote } : {}),
+      destinations: d.destinations,
+      captionExtra: d.captionExtra.trim() || undefined,
+      ...(defaults.eventParticipants !== undefined
+        ? {
+            eventParticipants: defaults.eventParticipants,
+            showKind: deriveEventComposition(defaults.eventParticipants),
+          }
+        : {}),
+      ...overrideFields,
+    };
+  });
+}
+
+/**
+ * Returns true if a stack in the vault is missing essential descriptive metadata
+ * (dimensions or a work/event title) and should be surfaced by Describe's "Needs metadata" chip.
+ */
+export function stackNeedsMetadata(
+  stack: ImageStack,
+  requiredFields: readonly string[] = DEFAULT_REQUIRED_FIELDS,
+): boolean {
+  return getMissingRequiredFieldsForStack(stack, requiredFields).length > 0;
+}

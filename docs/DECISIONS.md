@@ -1,0 +1,491 @@
+# TEKA design decisions log
+
+Design decisions for TEKA with their reasons; a later entry overrides an earlier one. Numbering has gaps.
+
+**D-72 — Drafts are rows in the session DB, written on every card switch, with `synchronous=FULL`.**
+Evidence: benchmark — one upsert per transaction costs 1.65 ms p50 / 2.15 ms p95 at 2 000 drafts; NORMAL is faster in the
+median (0.016 ms) but its tail (14.7 ms) is worse and it can lose the last commits on power loss. A JSON sidecar rewrites the
+whole file per switch, so its cost grows and a crash mid-write can truncate the only copy. Consequence: `session_drafts` +
+`session_ingest_state`, 300 ms debounce while typing, flush on switch, on blur and on unmount.
+
+**D-73 — Duplicate detection at import is name-first, and the heavy pass is not built now.**
+Evidence: similarity scoring was already falsified for the provenance case and cannot separate "same file, other size"
+from "same artwork, other frame" without geometry, which is disabled. Consequence: `canonicalDeliveryStem()` strips
+delivery prefixes (`Web_`, `HiRes_`) and size/format suffixes (`_2400px`, `-small`, `_2048`, `_web`) for incoming scans only;
+sequence numbers (`Repassage_02`), shot variants (`-detail`) and copy markers are untouched. Undecidable cases go to a
+review list, never to a silent merge. Applies to import grouping, **not** to provenance (names are not provenance).
+
+**D-74 — `busy_timeout = 5000` on every connection, and `synchronous=FULL` stays.**
+A second writer must wait, not fail instantly. FULL was kept deliberately after measurement (D-72), not by inertia.
+
+**D-75 — "Portfolio" is a per-file XMP destination; order is artwork-level in the DB, never in filenames.**
+`teka:Destinations` already exists as a bag; order cannot live there without a second source of truth. Consequence for a
+future portfolio: content = destinations, order = DB rows, the export manifest carries the order.
+
+**D-76 — Undo/redo and back/forward are two stacks with disjoint subjects.**
+Undo covers data mutations (metadata, classification, rename/move) as a command log with inverses; back/forward covers view
+state only (tab, filter, selection). They never share state, and they are placed differently in the UI so the distinction is
+learned by looking. Undo does not cross a vault switch.
+
+**D-77 — Gallery model: N read-only vault connections merged in the query layer; writes go only to the owning vault.**
+A federated index and a merged copy both add a second source of truth. The existing vault registry already lists vaults;
+what is missing is a multi-vault index, not a new storage model.
+
+**D-78 — Artist identity is a multi-value list; "joint effort" is derived, never a type.**
+`AOCreator` is written as an array and IPTC allows repeats; the app must not collapse it on read. `count(creators) > 1` is a
+derived filter; person ids stay in the index only.
+
+**D-79 — Untitled works: `<user-word>-(YYYY-MM-DD)-NN`, counter per vault, word configurable with per-work override.**
+A bare `untitled` with no date or counter collides and discards the artist's own word.
+
+**D-80 — Windows is out of scope; the app targets macOS and Linux only.**
+The `win32` fallback in `platform/index.ts` is an explicit unsupported-platform path that fails safe with a clear message.
+Revisit only if distribution changes to include Windows users.
+
+---
+
+## D-81 · Three levels — shot, image, artwork — and names are labels over a stable identity
+
+**Shot** = one frame and all its images (RAW, master, web JPEG); **image** = one file of a shot; **artwork** = every shot of
+one work, which is the archive folder. Naming happens at the artwork level only.
+
+Identity is metadata and never moves; the label may change at any time and everything derived from it changes with it. The
+stable anchors in the files are `Iptc4xmpExt:AOSourceInvNo` (artwork id, written once) and `xmpMM:OriginalDocumentID`
+(UUIDv5 of the source RAW's hash), with `ImageDataHash` + PDQ identifying the pixels. The artwork **title** is the mutable
+label, and renaming it must update folder, file names, XMP titles, and the index in one journaled operation — during import
+and years afterwards, as a normal action rather than a repair.
+
+*Rules out:* treating a folder name or file name as an identity; deriving what a file is from a `_raw` / `_jpeg` suffix;
+making "rename the artwork later" an exception path. Full model: `docs/66_OBJECT-MODEL.md`.
+
+## D-82 · RAW is never renamed as a pre-processing step
+
+A "prep the card" step that renames camera originals was rejected. The app must also be **agnostic** to whatever editing
+software or catalog the photographer uses. Renaming a RAW in place breaks sidecar XMP, catalogs and client references, and
+sync clients see it as delete + create, producing the very conflict copies naming was meant to avoid.
+
+Order is achieved by TEKA's own records (shot id, pixel hashes, session metadata), not by renaming originals. A staged copy
+with TEKA names, if ever wanted, is a **copy** into a new staging area, never a rename of the card.
+
+*Rules out:* any write path that renames or modifies a RAW file; a naming scheme that only works when the artist has not yet
+opened the files in another tool.
+
+## D-83 · Terminology: Shot and ArtworkStack. "Stack" means the artwork level, always
+
+`StackCard` becomes **Shot** (one frame and all its images); the artwork level is **ArtworkStack** — the collection of shots
+one artwork is visible on, which is the archive folder. "Image Stack" was rejected: it names the contents of a shot, which
+would force a second "stack" word for the artwork level.
+
+*Rules out:* "stack" ever meaning a shot; "card" as a domain noun (it is a view); two levels sharing a word.
+
+## D-84 · Identity is content; the path is a location
+
+Session asset ids derived from `sha256(resolved path)` meant a move renamed identity: renaming an artwork folder would orphan
+every PDQ fingerprint and provenance link inside it, and any future computer vision index keyed the same way would lose what
+it learned. Identity moves to the content already recorded on those rows — `image_data_hash` and PDQ — with the path demoted
+to a mutable column the rename updates. Matching is by pixels (PDQ) and lineage (`xmpMM:OriginalDocumentID`), attachment is
+by `AOSourceInvNo`, and no name or path is ever consulted to decide what a file is.
+
+*Rules out:* path-derived identity anywhere in provenance or computer vision; an index keyed by filename; treating a rename
+as a re-ingest.
+
+## D-85 · No downstream deduplication: unique names are made, not repaired
+
+Two artworks in a vault never share a name, and no stage appends `_01` to hide a duplicate. Carrying the artwork folder as
+an export path segment was rejected: every file name already contains the artwork base and the tier token
+(`<base>_<tier>[_variant][_NN]`), so a flat export cannot collide. The export stays flat, keeps the names the namer produced,
+and `uniqueName()` becomes an assertion that throws.
+
+*Rules out:* silent renaming during export; inventing archive structure to compensate for a defect the naming rule prevents.
+
+## D-86 · An untitled artwork's date is frozen when the artwork is created
+
+The date is the capture date of the earliest shot among the shots of the artwork at the moment it is created. A later import
+containing an earlier-dated shot does not rename the artwork. Falls back to the import date when no shot carries a capture
+date.
+
+*Rules out:* recomputing a name from newly arrived evidence.
+
+## D-87 · Project stage: testing — architecture beats data preservation
+
+There are no real archives, only test deliveries and throwaway indexes. Renaming XMP properties, database columns, tables,
+naming schemes or on-disk layout is allowed whenever it makes the design right: rebuild the index, rewrite the test
+archives, discard what is stale.
+
+*Rules out:* migration shims and legacy compatibility layers for data that does not matter. This ends the day real work lives
+in a real archive (see `AGENTS.md`).
+
+## D-88 · Derive, don't store
+
+Before adding a metadata field, ask what it can be computed from. Files carry identity, what a human or another program
+needs, and nothing that duplicates a derivation; everything else is derived and cached in the disposable index, in exactly
+one place.
+
+*Rules out:* metadata bloat "for convenience"; two sources of truth for one fact; storing in a file what the index can
+recompute.
+
+## D-89 · "CV" is ambiguous and must be resolved from context
+
+"CV" means either computer vision or curriculum vitae, and both are plausible. Decide from context; **ask when context does
+not settle it**. In written documentation, spell out "computer vision".
+
+## D-90 · Tiers: `master`, `web`, `raw` — lowercase, never localised
+
+(Superseded in part by D-94: `raw` is not an archive tier.)
+
+`master` = edited, colour-corrected, the highest resolution TEKA stores, kept in the vault and used for prints and detail
+crops; `web` = compressed, fitted for web and portfolio use, the file that is actually sent; `raw` = the untouched camera
+original. Lowercase matches the photographic convention and sits beside a lowercase slug.
+
+*Rules out:* `S`/`UExp`/`URaw`, `derivative`, `share image`, `orig`, `ARCHIVE`/`PORTFOLIO`, capitalised or localised tokens,
+and any suffix invented at a stage that is not naming.
+
+## D-91 · The cover shot of an ArtworkStack is derived, by category then order
+
+`crop` → `wall` → `view`, never `detail` unless a detail is the only kind present; within the winning category, the first
+shot in the stack's manual order. Recomputed whenever the order or the shot kinds change — including immediately after a
+drag, before paint. (Amended by D-103.)
+
+*Rules out:* a cover chosen by file time; "detail" winning automatically over a wall shot.
+
+## D-92 · The check pass: verify the visible, drain the dirty
+
+**After any interaction, nothing visible may be stale; everything else converges and its state is visible.** Values are
+assigned a strategy — covers and flags on write, counts and "needs a `_web` file" on read, thumbnails and content hashes
+eventually. Events mark dirty; a single coalescing scheduler drains, on-write and visible items first, pruning unchanged
+values. Correctness against outside edits comes from a size+mtime fingerprint recorded when a value was derived, with a
+content hash as the escalation, never from the watcher alone.
+
+**UI correctness is purely event-scheduled** (no timer decides what the user sees), while **completeness may be
+time-scheduled**, off-screen and surfaced as a status — otherwise silent watcher drops have no defence. Full design:
+`docs/68_CHECK-PASS.md`.
+
+*Rules out:* a full archive recheck per click; polling to refresh what is on screen; storing a derived value and syncing it
+with an effect; trusting path-keyed caches after an outside rename.
+
+## D-93 · A share export takes the `_web` file; a pack export takes the master
+
+The share export always uses the shot's `_web` image — the master stays in the vault. The pack export ships the `_master`
+file and includes `_web` alongside it when one exists.
+
+*Rules out:* sending a 300 MB master to a curator because it happened to be the largest file in the folder.
+
+## D-94 · A camera original never enters the archive
+
+Copying every RAW into `<artwork>_raw/`, renamed to the artwork base, duplicated the untouched copy the import session
+already keeps: one file, two names, and the second one renamed, contradicting D-82.
+
+**The rule.** A camera original lives in exactly one place: the import session's `raw/` folder, under the name the camera
+gave it, untouched. TEKA does not rename it, copy it into the archive, or write metadata into it. The artwork folder holds
+what TEKA produces: `_master/` and the flat `_web` image.
+
+- `raw` is **not a tier**. `TIER_TOKENS = { master, web }`.
+- The plan filters `raw` and `sidecar` files out of every archive operation. A card with nothing else produces no
+  operations and a warning: *"only camera originals, nothing to archive"*.
+- The scanner no longer folds `_raw/` child folders onto their parent. A camera original that an artist drops into an
+  artwork folder by hand still joins its shot by base stem.
+- Provenance is unaffected: the session record carries the original's path and hash.
+
+## D-95 · `imports/` lives inside the vault
+
+The import root was previously beside the vault so RAW deliveries stayed out of Google Drive. It now lives inside the vault,
+accepting the space cost: the originals are the only copy that exists, so they belong inside the thing that gets backed up.
+
+One folder, `<vault>/imports/`, beside the year folders, one subfolder per import. The scanner treats `imports/` as reserved
+and never polls it as archive content. The sync warning now fires only for a root moved out to some other cloud-synced
+folder.
+
+## D-96 · The import pre-process: originals first, context once
+
+A card leaves the camera days or weeks before the edit is finished, and the shoot's context — studio or exhibition, venue,
+photographer, title — is known when the card is in hand. The pre-process, offered on the same Import button and using the
+same describe fields, creates `imports/import_<venue-or-studio>_<title>_<YYYY-MM-DD>/` with `raw/` and `edited/`, copies the
+card's originals into `raw/` untouched, and writes the typed context to `import.json`.
+
+When the edit is finished, the artist exports into `edited/`, clicks Import and selects that folder. TEKA finds
+`import.json`, fills the describe stage from it and skips asking. Detection is by file presence, never by folder name.
+
+`raw/` is never written to. The import folder is named once and never renamed. Nothing deletes it after ingest. Uniqueness
+is settled at creation (`…_02`). Details: `docs/69_IMPORT-PREPROCESS.md`.
+
+## D-97 · A session holds exactly `raw/` and `edited/`
+
+```
+<vault>/imports/<session>/
+├── raw/        camera originals, never written to
+├── edited/     the artist's exports — what ingest reads
+├── session.json
+└── import-report.json
+```
+
+No `work/` or `meta/` level. Session ingest staging is scratch and lives in the cache directory, not in a folder the artist
+is meant to understand. `processedDir` is renamed `editedDir` everywhere.
+
+## D-98 · The copy is announced, and the card is kept until the edit is finished
+
+After a verified copy into `imports/<session>/raw/`, TEKA says: the copy finished, here is the path, and **keep the raw
+files on the SD card until the editing process is complete**. It never says the card can be wiped: such a claim would have
+to be earned on every run, including one where verification failed, while advice to keep the card fails in the safe
+direction.
+
+## D-99 · An untitled work is dated by the shutter, not by the import
+
+The date in `untitled-(YYYY-MM-DD)-NN` is the earliest capture date among the arriving shots, falling back to the import
+date only when nothing carries one. It is decided once, when the folder is created. The source scan reads
+`DateTimeOriginal -> CreateDate -> MediaCreateDate` for each shot.
+
+## D-100 · A session asset is identified by its bytes
+
+A path-derived asset id orphaned `provenance_link` rows on rename. The id is now the first 22 hex characters of
+`sha256(content)` plus a two-digit ordinal, so identical bytes arriving twice in one delivery stay two distinct assets.
+Cost: one full read per placed file at import time, accepted because the file has just been copied.
+
+## D-101 · An artwork rename is planned before it is executed
+
+`planArtworkRename` computes every move a rename implies — the folder, its `_master` child folder, every file whose name
+carries the artwork base — and refuses the whole thing on a collision. A file named after the artwork swaps its base and
+keeps tier, variant, sequence and extension; a file that does not carry the base is left alone, because renaming it would be
+TEKA editing something it did not create. Execution is journaled, ordered files → child folders → folder.
+
+## D-102 · A rename rewrites the embedded title, in the work's files and in the show's views
+
+Folder and file names carry the title, and so does `dc:Title` (with its IPTC mirror). Renaming only the names would leave
+every file claiming the old title. So the rename:
+
+1. renames the files inside their existing directories, in one journaled transaction;
+2. moves the `_master` child folder and the artwork folder atomically;
+3. writes the new title into every writable file of the work and into the exhibition views that reference it, in a second
+   transaction addressed to the final paths.
+
+The rewrite is keyed on the inventory number, never on the folder name. Pixels, `xmpMM:OriginalDocumentID` and the inventory
+number are untouched. Renaming is an explicit action in the Details panel: a folder must not be renamed because focus left a
+text field.
+
+## D-103 · An artist's manual order beats the cover category (amends D-91)
+
+If the artist re-orders a detail picture to be the cover, the app allows it. The category rules apply to **automatic** cover
+selection only; an explicit human decision always wins. The app must never *guess* a detail cover on its own.
+
+## D-104 · `untitled` never auto-links to an existing untitled artwork
+
+Auto-linking happens only when the artist explicitly picked a candidate. Two untitled works stay two artworks until the
+artist titles one — recoverable — whereas linking them shares one inventory number between two folders, and a later rename
+retitles both. A fuller architecture for untitled works is still open.
+
+## D-105 · No second instance of the app
+
+The app takes Electron's `requestSingleInstanceLock`; a second launch focuses the first window and exits. Two processes
+writing one archive, while racing a sync client over it, is not a supported mode.
+
+## D-106 · `AOCreator` is plural end to end
+
+`creators: string[]` runs through types, reader, dual-layer write plan, Details and CSV. A single-element round trip would
+destroy co-author credit on save: silent, irreversible attribution loss.
+
+## D-107 · A show folder is not an artwork
+
+The rename action takes an artwork inventory number and refuses anything else. An exhibition or other event folder has its
+own rules: a show is a composition of works, not a work.
+
+## D-108 · The folder name is the artwork name
+
+The folder name and the artwork name must always agree; a title field that never renames was rejected. The decision to be
+served eventually is that typing a title in Details is the same act as renaming the folder. Until then the rename is an
+explicit action. (See D-139.)
+
+## D-109 · Automatic rename is accepted, sequenced last
+
+Before building it, establish why other tools in this class do not rename a folder from a title edit, in case there is a
+reason that should change the decision. (This gate was later waived by D-139.)
+
+## D-110 · An artwork is a collection; the folder is its box
+
+An artwork is the collection of files that show it, so it gets one folder, named after the artwork. All its files carry the
+identical base name, the **archival spelling of the title plus the size**; only the suffix (`_master`, `_web`, variant,
+sequence, extension) differs, marking what kind of data the file carries. A file named differently is either not part of the
+work or a hand-placed original the app must not rename.
+
+## D-111 · Rename confirmation is proportional
+
+A small, local rename just happens and shows *Renamed — Undo*. Anything with reach — exhibition views touched, many
+megabytes rewritten, a name collision, a possible cloud-only file, a very recent rename — shows the diff sheet first. A sheet
+for every rename would teach the artist to click through it.
+
+## D-112 · If a folder and its title disagree, TEKA offers to rename the folder back
+
+When an artwork folder was renamed outside TEKA, TEKA notifies the user and offers to rename it back to match the title,
+keyed on the inventory number. Embedded metadata is what makes such repairs possible without guessing.
+
+## D-113 · No information outside the vault; no derived state inside it
+
+- **Information** — anything unique or durable: metadata journal, session drafts, vault identity, vocabulary, the artist's
+  choices — lives **inside the vault as human-readable files**.
+- **Derived state** — anything rebuildable from the vault's files: index, thumbnails, caches — lives **outside**, in app
+  data, keyed by the vault's ID.
+
+Durable append-only state is one small file per subject, never a directory of segments; the index rebuild must be provable
+(delete → rescan → identical conclusions). Placement of profile and app preferences is a separate question. See
+`docs/71_STORAGE-CONTRACT.md`, and D-148 for an exception.
+
+## D-120 · Default artwork type is one optional value
+
+A single value that may be empty, including when setting up a new profile. No legacy migration.
+
+## D-121 · Settings is a proper window panel
+
+## D-122 · The gallery (multi-vault) variant is parked
+
+It is not part of current development.
+
+## D-123 · Literal-title handling for untitled works and multi-vault support are deferred
+
+## D-124 · Artwork page layout
+
+One canonical shot list per artwork (grouped by shot, kind badges raw/edited/delivered, identity block on top), with no
+repeated sections. A two-tab Work/Files layout remains a possible later expansion.
+
+## D-125 · Drag reorder on Artwork and Event pages; event–artwork model
+
+Reorder exists on both pages, starting with shot order inside an artwork. The Event page shows first the gallery-space view
+shots (classified as `view` at import), then an **Artworks** subsection with thumbnails of all artworks in the event. An
+Event carries an explicit, visible and editable list of its artworks: those typed as visible in its `view` shots, plus any
+the user adds manually. A manually added artwork that is visible on no `view` shot is marked in orange.
+
+## D-126 · History: navigation back/forward first, undo/redo later, never combined
+
+Both browser-like navigation history (pure UI state) and undo/redo of changes are wanted; one combined history is rejected.
+The undo design must be examined together with the write-verify guarantees of the single journaled metadata write path.
+Filesystem moves keep their own confirmed, verified path.
+
+## D-127 · Splitting a card into separate shots
+
+Planned as: a tested model, a session DB column with persistence, resume/scan wiring, a keyboard-first split button, and
+verification coverage.
+
+## D-128 · Agent-first as a general app-wide rule
+
+The app should be easy to operate by agents: core logic is engine-reachable, UI-only logic is avoided, refusals are
+machine-readable and state is inspectable. A command-line interface is preferred over MCP. Exposing this is additive, not a
+rebuild. The working guards are in `AGENTS.md`.
+
+## D-129 · Shot stacking is rebuilt, not patched
+
+Automatic stacking is one of the most important features and has to be very stable, so it is rebuilt from the ground up
+rather than fixed surgically. The acceptance dataset is a real-world delivery with `hr_`/`web_` and re-edit variants, kept
+outside the repository.
+
+## D-130 · Photographer naming conventions are learned, not hardcoded
+
+Every photographer has their own convention, and one folder can mix several (e.g. "Repassaga" for "Repassage"). The app
+needs a way to learn patterns, ideally per photographer, and **must work without AI agents**. Context the user already
+provides (venue, host gallery, artist, event title) can be filtered out of filenames as known, leaving the remainder to be
+analysed for tier evidence.
+
+For fairs, the venue name is the title: when Event type = Fair, the title prefills as `<venue> <year>` (year only if not
+already in the venue string). The import form has a **host gallery** field, allowing several for a fair.
+
+## D-131 · Re-edit variants
+
+A re-edit (for example a fixed shadow) produces a second file of the same shot that is not a quality-tier variant. It is
+added as a new Shot and the artist marks the old one **retired**. Until then it is treated as a different shot; near-identical
+but textually distinct files are flagged for the artist, never silently merged or split.
+
+## D-132 · Quality measurement: pixels, then file size
+
+After content verification confirms two files are the same image, file size is a legitimate quality signal alongside
+resolution. Caveats: metadata adds weight, so size compares best on same-format pairs, and chroma subsampling (4:2:0 vs
+4:4:4) can invert size at equal dimensions. Content check first, then pixels, then size breaks ties; filename hints are only
+proposals.
+
+## D-133 · Import behaviour
+
+- A re-edit of a master wins as the archive master; a re-edit of a web file replaces only the web variant. A re-edit is
+  imported as a new shot, and the artist marks the replaced one retired. Retired shots are hidden from the main grid and
+  shown greyed out at the end of the shot grid.
+- Image files that seem unrelated are always imported, flagged, with the reason (for example another camera, or a
+  screenshot).
+- Host galleries are stored as one bag property (`teka:HostGalleries`); the field is optional and shown only for fairs.
+- The resume banner also appears in the Browse shell, only for `awaiting-edits` sessions.
+
+## D-134 · Cleanup of `edited/` is an explicit prompt
+
+After commit, a button offers to delete only the TEKA-made copies in `edited/`, never `raw/`, never the source. The default
+is to keep.
+
+## D-135 · Defaults for untitled works and credit fields
+
+The default untitled word is "untitled" (editable in the profile). "Photographer (camera)" and "Credit line (as published)"
+remain separate fields with tooltips.
+
+## D-138 · Caption is per shot
+
+A caption says what is visible in that frame, so it belongs to the shot — artwork shot or view — and is never multiplied
+across the artworks a view shows. `Caption Note` stays on every shot in Import and is editable per shot in Details.
+Artwork-level notes are a separate future feature, stored per artwork.
+
+## D-139 · Renames are owned by the archive; external links are warned about and undoable
+
+- `Save Metadata` renames `shotVariant` filenames immediately, and renames the artwork folder and files when title or
+  dimensions change, with D-111 proportional confirmation.
+- Editing an artwork's `year` moves its folder into the new `YYYY/` directory. External links are not a design constraint:
+  renames are expected early, to correct mistakes.
+- Any edit that would break a link the artist already made shows a plain-language notice before applying, using placed
+  images in InDesign and Photoshop as the reference cases.
+- Undo remains available for a renaming save, and a large job asks first.
+- A visible change history, where clicking an entry returns the archive to that point, is desired but not scheduled.
+
+## D-140 · `{year}` in the default copyright resolves artwork-first
+
+Artwork creation year → event opening year for views → photo EXIF capture year → today. A 2023 painting imported in 2026
+must not be stamped 2026.
+
+## D-141 · First run asks for the Artist Name only
+
+`Display Name` defaults to "TEKA" and stays editable in Settings. The two never collide in People or in credits.
+
+## D-142 · People pins "Me" now; the contacts store waits for its own specification
+
+## D-143 · Languages use standard codes; everything typed at Import is editable later
+
+A curated BCP-47 list lets the second title write standard `XMP-dc:Title-<lang>`. That title is visible and editable in the
+right panel while browsing. In general, every value entered during Import can be changed later in the right-hand panel.
+
+## D-144 · `Rescan` leaves the top bar but stays reachable
+
+It appears inline in the "not watching" banner and as "Rescan archive" in Settings → Diagnostics. The degraded-watcher
+escape hatch is required (`docs/68_CHECK-PASS.md`).
+
+## D-145 · Grid zoom and interface scale are separate
+
+`Ctrl+=` / `Ctrl+-` change grid thumbnail size and `Ctrl+0` resets to 4 columns; whole-window page zoom is disabled on those
+keys. A persisted **Interface scale** setting scales the whole UI.
+
+## D-146 · Actions on leftover images in Review wait for a viewer
+
+Deciding what to do with a leftover image needs sight of it: zoom, native resolution and file name. The actions (split into
+its own shot, swap master, include in this shot, leave out) wait for the shot viewer of D-147, which should also let the
+user preview the original file names before importing.
+
+## D-147 · A shot's images open in a pop-out, from a hover button
+
+Each shot card has a hover button with a stack-of-images icon and the tooltip *"Show all images in this Shot"*. It opens a
+pop-out covering most of the screen, showing all images of the shot with an indicator on the cover image. Dragging an image
+to the left makes it the cover. The line under a shot counts **images**, not shots.
+
+## D-148 · Metadata journal and undo history live in local `ops.sqlite` (exception to D-113)
+
+- The journal moves from `<vault>/.teka/journal/` into `<app data>/teka/archives/<vaultId>/ops.sqlite` (`journal_entries`,
+  `journal_checkpoints` and `ops_meta`, beside `batch_tx` and `tx_ops`), outside the synced vault so one machine's undo
+  history never syncs or collides over Google Drive.
+- TEKA no longer writes journal files inside the vault.
+- On first open of a vault that still has `.teka/journal/metadata-journal.jsonl` and an empty `ops.sqlite` journal, valid
+  entries are imported once; the legacy file is left untouched.
+- A damaged or unavailable journal must not stop transaction recovery.
+
+---
+
+## Open questions
+
+- Where profile and app preference data live, and exactly what they include.
+- Sweep the remaining state (staging, backups, locks, logs, thumbnails, session caches, preferences) through the D-113 test
+  and record each placement.

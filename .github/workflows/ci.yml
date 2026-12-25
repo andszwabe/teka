@@ -1,0 +1,49 @@
+name: CI (Linux Verification)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    env:
+      SHARP_IGNORE_GLOBAL_LIBVIPS: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Verify no tracked media files outside allow-list
+        run: |
+          bad=$(git ls-files \
+            | grep -iE '\.(jpg|jpeg|png|tif|tiff|webp|gif|bmp|psd|avif|heic|heif|cr2|cr3|nef|dng|arw|raf|orf|rw2|pef|nrw|srw|mov|mp4)$' \
+            | grep -Ev '^packaging/icon\.png$' || true)
+          if [ -n "$bad" ]; then
+            echo "ERROR: tracked media files outside allow-list:"
+            printf '%s\n' "$bad"
+            exit 1
+          fi
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Run full unit, integration, crash-recovery & CIEDE2000 color test suites
+        run: npm test
+
+      - name: Production build
+        run: npm run build

@@ -1,0 +1,59 @@
+name: Release AppImage (Linux)
+
+# Runs on a version tag or on demand. Linux minutes are 1x, so this is the cheap path.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-22.04
+    env:
+      SHARP_IGNORE_GLOBAL_LIBVIPS: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Run test suite
+        run: npm test
+
+      - name: Fetch relocatable Perl for Linux (x64)
+        run: |
+          set -euo pipefail
+          PERL_VERSION="5.44.0.1"
+          PERL_SHA256="4fb2f29fd2ac9b507b554007857d17bbe0a03fe2039a69e5bd39749c1d2f68f4"
+          mkdir -p build/relocatable-perl
+          curl -fsSL "https://github.com/skaji/relocatable-perl/releases/download/${PERL_VERSION}/perl-linux-amd64.tar.xz" \
+            -o /tmp/relocatable-perl-linux.tar.xz
+          echo "${PERL_SHA256}  /tmp/relocatable-perl-linux.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/relocatable-perl-linux.tar.xz --strip-components=1 -C build/relocatable-perl
+          build/relocatable-perl/bin/perl -v
+
+      - name: Build Linux AppImage with bundled relocatable Perl
+        run: |
+          npm run build
+          node scripts/ci-builder-config.mjs build/relocatable-perl /tmp/electron-builder.ci.json
+          npx electron-builder --linux AppImage --config /tmp/electron-builder.ci.json --publish never
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: teka-linux-appimage
+          path: release/*.AppImage

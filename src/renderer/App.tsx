@@ -1,0 +1,2662 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  AppSettings,
+  AppStage,
+  ArchiveSummary,
+  ArtworkDetail,
+  ArtworkFilter,
+  ArtworkSummary,
+  BatchMetadataPatch,
+  DualLayerMetadata,
+  EventDetail,
+  EventFilter,
+  EventSummary,
+  FolderNode,
+  PendingTransactionInfo,
+  PersonFilter,
+  PersonSummary,
+  RecordDisagreement,
+  ImageStack,
+  UserProfile,
+  VaultState,
+  VenueFilter,
+  VenueSummary,
+} from '../shared/types';
+import type {
+  MetadataHistoryRefusal,
+  MetadataHistoryResult,
+  MetadataHistoryStatus,
+  MetadataRetirementReason,
+  MetadataSaveCommandInput,
+  NavigationLocation,
+  NavigationStage,
+  NavigationViewMode,
+} from '../shared/history';
+import type {
+  CompleteFirstRunIdentityInput,
+  CompleteFirstRunIdentityResult,
+  NavigationCommitOptions,
+} from '../shared/ipc';
+import { clampGridColumns, GRID_COLUMNS_DEFAULT, gridColumnsForZoom } from '../shared/grid-density';
+import {
+  getActiveDateFormat,
+  setActiveDateFormat,
+  setActiveSystemLocale,
+} from '../shared/date-format';
+import { isImportRefusal, type ResumableSummary } from '../shared/import-session';
+import { ResumeBanner } from './components/import/ResumeBanner';
+import { awaitingEditsStageFilter } from '../shared/import-resume-filter';
+import { ArtworksView } from './components/ArtworksView';
+import { CrashRecoveryModal } from './components/CrashRecoveryModal';
+import { DescribeStage } from './components/DescribeStage';
+import {
+  DIRTY_DRAFT_UNDO_MESSAGE,
+  DetailsPanel,
+  EMPTY_METADATA_HISTORY_STATUS,
+  MetadataHistoryContext,
+  type MetadataHistoryUiContext,
+} from './components/DetailsPanel';
+import { EmptyState } from './components/EmptyState';
+import { FirstRunIdentityGate } from './components/FirstRunIdentityGate';
+import { DEFAULT_USER_DISPLAY_NAME, type VaultIdentityStatus } from '../shared/profile';
+import { EventsView } from './components/EventsView';
+import { SelectionDock } from './components/SelectionDock';
+import { ExportModal } from './components/ExportModal';
+import { GalleryGrid } from './components/GalleryGrid';
+import { clearTextSnippetCache } from './components/ImageStack';
+import { IngestWizard } from './components/IngestWizard';
+import { LeftSidebar } from './components/LeftSidebar';
+import { LoupeOverlay } from './components/LoupeOverlay';
+import { PeopleView } from './components/PeopleView';
+import {
+  restoreFocusToElement,
+  SettingsDrawer,
+  type FocusableElement,
+  type SettingsDrawerInitialData,
+} from './components/SettingsDrawer';
+import { attachEscapeBlurListener, resolveActiveEditableElement, type EscapeDocumentLike } from './lib/keyboard-focus';
+import { TopBar, hasOpenDialog } from './components/TopBar';
+import { VenuesView } from './components/VenuesView';
+
+const VAULT_SWITCH_HISTORY_NOTICE = 'History cleared for this vault switch.';
+
+export function resetVaultRenderCaches(
+  clearSnippetCache: () => void = clearTextSnippetCache,
+): void {
+  clearSnippetCache();
+}
+
+export async function performArchiveRescan(
+  rescanArchive: () => Promise<ArchiveSummary | null>,
+  onSummary: (nextSummary: ArchiveSummary) => Promise<void>,
+  clearSnippetCache: () => void = clearTextSnippetCache,
+): Promise<ArchiveSummary | null> {
+  const nextSummary = await rescanArchive();
+  if (!nextSummary) return null;
+  clearSnippetCache();
+  await onSummary(nextSummary);
+  return nextSummary;
+}
+
+export interface ExternalChangeQueue {
+  notify: () => void;
+  setStage: (nextStage: AppStage) => void;
+  clear: () => void;
+  hasPending: () => boolean;
+}
+
+export function createExternalChangeQueue(
+  initialStage: AppStage,
+  onRescan: () => void | Promise<void>,
+): ExternalChangeQueue {
+  let currentStage: AppStage = initialStage;
+  let pending = false;
+  const isRescanEligible = (s: AppStage): boolean => s === 'browse' || s === 'describe';
+
+  return {
+    notify() {
+      if (isRescanEligible(currentStage)) {
+        void onRescan();
+      } else {
+        pending = true;
+      }
+    },
+    setStage(nextStage: AppStage) {
+      currentStage = nextStage;
+      if (pending && isRescanEligible(currentStage)) {
+        pending = false;
+        void onRescan();
+      }
+    },
+    clear() {
+      pending = false;
+    },
+    hasPending() {
+      return pending;
+    },
+  };
+}
+
+function createDefaultNavigationLocation(): NavigationLocation {
+  return {
+    stage: 'browse',
+    viewMode: 'artworks',
+    selection: {
+      folderPathNfc: null,
+      artworkInvNo: null,
+      eventId: null,
+      venueKey: null,
+      personKey: null,
+      shotKeys: [],
+      loupeShotKey: null,
+    },
+    filters: {
+      search: '',
+      year: null,
+      assetRole: 'all',
+      missingJpegOnly: false,
+      cloudOnly: false,
+      artwork: {},
+      event: {},
+      venue: {},
+      person: {},
+    },
+  };
+}
+
+function cleanFilter<T extends object>(filter: T): T {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(filter as Record<string, unknown>)) {
+    if (value !== undefined && value !== null && value !== '' && value !== false) {
+      out[key] = value;
+    }
+  }
+  return out as T;
+}
+
+export interface ShotSelectionState {
+  focusedShotKey: string | null;
+  selectedShotKeys: string[];
+}
+
+export function getFocusedShotKeyFromLocation(location: NavigationLocation): string | null {
+  return location.selection.shotKeys[0] ?? null;
+}
+
+export function applyFocusShot(
+  prev: NavigationLocation,
+  shotKey: string | null,
+): NavigationLocation {
+  return normalizeNavigationLocation({
+    ...prev,
+    selection: {
+      ...prev.selection,
+      shotKeys: shotKey ? [shotKey] : [],
+    },
+  });
+}
+
+export function toggleShotSelectionKey(
+  selectedShotKeys: readonly string[],
+  shotKey: string,
+): string[] {
+  const exists = selectedShotKeys.includes(shotKey);
+  return exists
+    ? selectedShotKeys.filter((k) => k !== shotKey)
+    : [...selectedShotKeys, shotKey];
+}
+
+export function applyShotClick(
+  state: ShotSelectionState,
+  shotKey: string,
+): { state: ShotSelectionState; mode: 'focus' | 'toggle-selection' } {
+  if (state.selectedShotKeys.length > 0) {
+    return {
+      mode: 'toggle-selection',
+      state: {
+        focusedShotKey: state.focusedShotKey,
+        selectedShotKeys: toggleShotSelectionKey(state.selectedShotKeys, shotKey),
+      },
+    };
+  }
+  return {
+    mode: 'focus',
+    state: {
+      focusedShotKey: shotKey,
+      selectedShotKeys: [],
+    },
+  };
+}
+
+export function applyShotCheckboxToggle(
+  state: ShotSelectionState,
+  shotKey: string,
+): ShotSelectionState {
+  return {
+    focusedShotKey: state.focusedShotKey,
+    selectedShotKeys: toggleShotSelectionKey(state.selectedShotKeys, shotKey),
+  };
+}
+
+export function applyClearShotSelection(state: ShotSelectionState): ShotSelectionState {
+  return {
+    focusedShotKey: state.focusedShotKey,
+    selectedShotKeys: [],
+  };
+}
+
+export function resolveInspectorShotKeys(
+  focusedShotKey: string | null,
+  selectedShotKeys: readonly string[],
+): string[] {
+  if (selectedShotKeys.length > 0) return [...selectedShotKeys];
+  return focusedShotKey ? [focusedShotKey] : [];
+}
+
+export function normalizeNavigationLocation(location: NavigationLocation): NavigationLocation {
+  const inPeopleView = location.stage === 'browse' && location.viewMode === 'people';
+  const focusedKey = getFocusedShotKeyFromLocation(location);
+  return {
+    stage: location.stage,
+    viewMode: location.viewMode,
+    selection: {
+      ...location.selection,
+      personKey: inPeopleView ? location.selection.personKey : null,
+      shotKeys: focusedKey ? [focusedKey] : [],
+    },
+    filters: {
+      ...location.filters,
+      artwork: cleanFilter(location.filters.artwork),
+      event: cleanFilter(location.filters.event),
+      venue: cleanFilter(location.filters.venue),
+      person: inPeopleView ? cleanFilter(location.filters.person) : {},
+    },
+  };
+}
+
+export function applyPersonFilterChange(
+  prev: NavigationLocation,
+  patch: Partial<PersonFilter>,
+): NavigationLocation {
+  return normalizeNavigationLocation({
+    ...prev,
+    stage: 'browse',
+    viewMode: 'people',
+    selection: {
+      ...prev.selection,
+      personKey: null,
+    },
+    filters: {
+      ...prev.filters,
+      person: cleanFilter({ ...prev.filters.person, ...patch }),
+    },
+  });
+}
+
+export function applyArtworkFilterChange(
+  prev: NavigationLocation,
+  patch: Partial<ArtworkFilter>,
+): NavigationLocation {
+  return normalizeNavigationLocation({
+    ...prev,
+    filters: {
+      ...prev.filters,
+      artwork: cleanFilter({ ...prev.filters.artwork, ...patch }),
+    },
+  });
+}
+
+export function toggleJointEffortFilter(prev: NavigationLocation): NavigationLocation {
+  const nextActive = !prev.filters.artwork.jointEffortOnly;
+  return normalizeNavigationLocation({
+    ...prev,
+    stage: 'browse',
+    viewMode: 'artworks',
+    selection: {
+      ...prev.selection,
+      artworkInvNo: nextActive ? null : prev.selection.artworkInvNo,
+      loupeShotKey: null,
+    },
+    filters: {
+      ...prev.filters,
+      artwork: cleanFilter({
+        ...prev.filters.artwork,
+        jointEffortOnly: nextActive ? true : undefined,
+      }),
+    },
+  });
+}
+
+function isEditableEventTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return (
+    target.tagName === 'INPUT' ||
+    target.tagName === 'TEXTAREA' ||
+    target.tagName === 'SELECT' ||
+    target.isContentEditable ||
+    Boolean(target.closest('[contenteditable="true"], [contenteditable=""]'))
+  );
+}
+
+export const DIRTY_DRAFT_NAV_MESSAGE = 'Save or discard your changes before going back.';
+
+export interface MetadataShortcutInput {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+  hasOpenArchive: boolean;
+  stage: NavigationStage;
+  isEditableTarget: boolean;
+  modalOpen: boolean;
+  busy: boolean;
+  isDirty: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  blockedReason: MetadataHistoryStatus['blockedReason'];
+}
+
+export type MetadataShortcutDecision =
+  | { action: 'ignore' }
+  | { action: 'refuse_dirty'; message: string }
+  | { action: 'undo' }
+  | { action: 'redo' };
+
+export function resolveMetadataHistoryShortcut(
+  input: MetadataShortcutInput,
+): MetadataShortcutDecision {
+  if (!(input.metaKey || input.ctrlKey) || input.altKey || input.key.toLowerCase() !== 'z') {
+    return { action: 'ignore' };
+  }
+  if (
+    !input.hasOpenArchive ||
+    input.stage === 'ingest' ||
+    input.isEditableTarget ||
+    input.modalOpen ||
+    input.busy ||
+    input.blockedReason !== null
+  ) {
+    return { action: 'ignore' };
+  }
+  const direction = input.shiftKey ? 'redo' : 'undo';
+  const available = direction === 'undo' ? input.canUndo : input.canRedo;
+  if (!available) return { action: 'ignore' };
+  if (input.isDirty) {
+    return { action: 'refuse_dirty', message: DIRTY_DRAFT_UNDO_MESSAGE };
+  }
+  return { action: direction };
+}
+
+export function shouldRefuseNavigationForDirtyDraft(isDirty: boolean): string | null {
+  return isDirty ? DIRTY_DRAFT_NAV_MESSAGE : null;
+}
+
+export function resolveSettingsTriggerElement(
+  doc:
+    | Pick<Document, 'activeElement' | 'body' | 'documentElement' | 'querySelector'>
+    | null
+    | undefined,
+): FocusableElement | null {
+  if (!doc) return null;
+  const topbarBtn = doc.querySelector('[data-testid="topbar-settings-btn"]');
+  if (topbarBtn && typeof (topbarBtn as unknown as FocusableElement).focus === 'function') {
+    return topbarBtn as unknown as FocusableElement;
+  }
+  const active = doc.activeElement;
+  if (
+    active &&
+    active !== doc.body &&
+    active !== doc.documentElement &&
+    typeof (active as unknown as FocusableElement).focus === 'function'
+  ) {
+    return active as unknown as FocusableElement;
+  }
+  return null;
+}
+
+export function isFirstRunGateActive(
+  vaultIdentityStatus: VaultIdentityStatus | null | undefined,
+): boolean {
+  return Boolean(vaultIdentityStatus?.needsFirstRunIdentity);
+}
+
+export function canSwitchStage(needsFirstRunIdentity: boolean): boolean {
+  return !needsFirstRunIdentity;
+}
+
+export function canOpenSettings(needsFirstRunIdentity: boolean): boolean {
+  return !needsFirstRunIdentity;
+}
+
+export function resolveSettingsIdentityLocked(
+  vaultIdentityStatus: VaultIdentityStatus | null | undefined,
+): boolean | undefined {
+  if (!vaultIdentityStatus) return undefined;
+  return !vaultIdentityStatus.needsFirstRunIdentity;
+}
+
+export async function submitFirstRunIdentity(
+  profile: CompleteFirstRunIdentityInput,
+  completeFirstRunIdentity: (
+    input: CompleteFirstRunIdentityInput,
+  ) => Promise<CompleteFirstRunIdentityResult>,
+): Promise<VaultIdentityStatus> {
+  const res = await completeFirstRunIdentity(profile);
+  if (!res.ok) {
+    throw new Error(res.error);
+  }
+  return res.status;
+}
+
+export async function runBatchMetadataSaveCommand(
+  shotKeys: string[],
+  patch: BatchMetadataPatch,
+  deps: {
+    batchSaveStackMetadata: (
+      shotKeys: string[],
+      patch: BatchMetadataPatch,
+    ) => Promise<MetadataHistoryResult<{ txId: string; updatedFiles: number; updatedStacks: number }>>;
+    setHistoryRefusal: (refusal: MetadataHistoryRefusal | null) => void;
+    clearDirtyDraft: () => void;
+    refreshArchiveViews: () => Promise<void>;
+    refreshStacks: () => Promise<void>;
+    refreshMetadataHistoryStatus: () => Promise<void>;
+    bumpRehydrateSeq: () => void;
+  },
+): Promise<MetadataHistoryResult<{ txId: string; updatedFiles: number; updatedStacks: number }>> {
+  const res = await deps.batchSaveStackMetadata(shotKeys, patch);
+  if (res.ok) {
+    deps.setHistoryRefusal(null);
+    deps.clearDirtyDraft();
+    await deps.refreshArchiveViews();
+    await deps.refreshStacks();
+    await deps.refreshMetadataHistoryStatus();
+    deps.bumpRehydrateSeq();
+  } else {
+    deps.setHistoryRefusal(res);
+    await deps.refreshMetadataHistoryStatus();
+  }
+  return res;
+}
+
+export interface StageShortcutInput {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  needsFirstRunIdentity: boolean;
+  modalOpen: boolean;
+}
+
+export function resolveStageShortcutAction(input: StageShortcutInput): AppStage | null {
+  if (!(input.metaKey || input.ctrlKey) || input.altKey || input.shiftKey) return null;
+  if (input.needsFirstRunIdentity || input.modalOpen) return null;
+  if (input.key === '1') return 'browse';
+  if (input.key === '2') return 'describe';
+  if (input.key === '3') return 'ingest';
+  return null;
+}
+
+export interface StageShortcutKeyboardEventLike {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  preventDefault: () => void;
+}
+
+export interface StageShortcutWindowLike {
+  addEventListener: (
+    type: 'keydown',
+    listener: (e: StageShortcutKeyboardEventLike) => void,
+    options?: boolean,
+  ) => void;
+  removeEventListener: (
+    type: 'keydown',
+    listener: (e: StageShortcutKeyboardEventLike) => void,
+    options?: boolean,
+  ) => void;
+}
+
+export interface StageShortcutListenerOptions {
+  getNeedsFirstRunIdentity: () => boolean;
+  getModalOpen: () => boolean;
+  onSelectStage: (stage: AppStage) => void;
+  doc?: Pick<Document, 'querySelector'> | null;
+}
+
+export function attachStageShortcutListener(
+  win: StageShortcutWindowLike | null | undefined,
+  options: StageShortcutListenerOptions,
+): () => void {
+  if (!win) return () => {};
+  const handleStageShortcut = (e: StageShortcutKeyboardEventLike) => {
+    const targetStage = resolveStageShortcutAction({
+      key: e.key,
+      metaKey: e.metaKey,
+      ctrlKey: e.ctrlKey,
+      altKey: e.altKey,
+      shiftKey: e.shiftKey,
+      needsFirstRunIdentity: options.getNeedsFirstRunIdentity(),
+      modalOpen: options.getModalOpen() || hasOpenDialog(options.doc),
+    });
+    if (!targetStage) return;
+    e.preventDefault();
+    options.onSelectStage(targetStage);
+  };
+  win.addEventListener('keydown', handleStageShortcut, true);
+  return () => win.removeEventListener('keydown', handleStageShortcut, true);
+}
+
+export interface GridZoomShortcutInput {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  modalOpen: boolean;
+  editableFocus: boolean;
+}
+
+export type GridZoomShortcutAction = 'in' | 'out' | 'reset';
+
+/**
+ * Cmd/Ctrl + `=` zooms in (fewer columns), Cmd/Ctrl + `−` zooms out, Cmd/Ctrl + `0`
+ * returns to the default density. Text fields keep their own `=` key.
+ */
+export function resolveGridZoomShortcutAction(
+  input: GridZoomShortcutInput,
+): GridZoomShortcutAction | null {
+  if (!(input.metaKey || input.ctrlKey) || input.altKey) return null;
+  if (input.modalOpen || input.editableFocus) return null;
+  if (input.key === '=' || input.key === '+') return 'in';
+  if (input.key === '-' || input.key === '−' || input.key === '_') return 'out';
+  if (input.key === '0' && !input.shiftKey) return 'reset';
+  return null;
+}
+
+export interface GridZoomShortcutKeyboardEventLike {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  target?: unknown;
+  preventDefault: () => void;
+}
+
+export interface GridZoomShortcutWindowLike {
+  addEventListener: (
+    type: 'keydown',
+    listener: (e: GridZoomShortcutKeyboardEventLike) => void,
+    options?: boolean,
+  ) => void;
+  removeEventListener: (
+    type: 'keydown',
+    listener: (e: GridZoomShortcutKeyboardEventLike) => void,
+    options?: boolean,
+  ) => void;
+}
+
+export interface GridZoomShortcutListenerOptions {
+  getModalOpen: () => boolean;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onReset: () => void;
+  doc?: EscapeDocumentLike | null;
+}
+
+export function attachGridZoomShortcutListener(
+  win: GridZoomShortcutWindowLike | null | undefined,
+  options: GridZoomShortcutListenerOptions,
+): () => void {
+  if (!win) return () => {};
+  const handleKey = (e: GridZoomShortcutKeyboardEventLike) => {
+    const activeDoc =
+      options.doc !== undefined
+        ? options.doc
+        : typeof document !== 'undefined'
+          ? document
+          : null;
+    const action = resolveGridZoomShortcutAction({
+      key: e.key,
+      metaKey: e.metaKey,
+      ctrlKey: e.ctrlKey,
+      altKey: e.altKey,
+      shiftKey: e.shiftKey,
+      modalOpen: options.getModalOpen(),
+      editableFocus: Boolean(resolveActiveEditableElement(e.target, activeDoc)),
+    });
+    if (!action) return;
+    e.preventDefault();
+    if (action === 'in') options.onZoomIn();
+    else if (action === 'out') options.onZoomOut();
+    else options.onReset();
+  };
+  win.addEventListener('keydown', handleKey, true);
+  return () => win.removeEventListener('keydown', handleKey, true);
+}
+
+export function resolveActiveVaultRawPath(
+  summary: Pick<ArchiveSummary, 'archiveRootNfc'> | null,
+  vaultState: VaultState,
+): string | null {
+  if (!summary) return null;
+  const activeVault = vaultState.activeVaultId
+    ? vaultState.vaults.find((v) => v.id === vaultState.activeVaultId) ?? null
+    : null;
+  if (activeVault && activeVault.path.normalize('NFC') === summary.archiveRootNfc) {
+    return activeVault.path;
+  }
+  const matched = vaultState.vaults.find(
+    (v) => v.path.normalize('NFC') === summary.archiveRootNfc,
+  );
+  return matched ? matched.path : summary.archiveRootNfc;
+}
+
+export interface AppInitialState {
+  summary?: ArchiveSummary | null;
+  vaultState?: VaultState;
+  userProfile?: UserProfile;
+  vaultIdentityStatus?: VaultIdentityStatus | null;
+  stage?: AppStage;
+  viewMode?: NavigationViewMode;
+  stacks?: ImageStack[];
+  artworkDetail?: ArtworkDetail | null;
+  focusedShotKey?: string | null;
+  selectedShotKeys?: string[];
+  showSettings?: boolean;
+  settingsInitialData?: SettingsDrawerInitialData;
+}
+
+export interface AppProps {
+  initialState?: AppInitialState;
+}
+
+export const App: React.FC<AppProps> = ({ initialState } = {}) => {
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [summary, setSummary] = useState<ArchiveSummary | null>(initialState?.summary ?? null);
+  const [folderTree, setFolderTree] = useState<FolderNode[]>([]);
+  const [stacks, setStacks] = useState<ImageStack[]>(() => initialState?.stacks ?? []);
+  const [artworks, setArtworks] = useState<ArtworkSummary[]>([]);
+  const [events, setEvents] = useState<EventSummary[]>([]);
+  const [venues, setVenues] = useState<VenueSummary[]>([]);
+  const [people, setPeople] = useState<PersonSummary[]>([]);
+  const [artworkDetail, setArtworkDetail] = useState<ArtworkDetail | null>(
+    initialState?.artworkDetail ?? null,
+  );
+  const [eventDetail, setEventDetail] = useState<EventDetail | null>(null);
+  const [disagreements, setDisagreements] = useState<RecordDisagreement[]>([]);
+
+  const [navLocation, setNavLocation] = useState<NavigationLocation>(() => {
+    const base = createDefaultNavigationLocation();
+    return {
+      ...base,
+      ...(initialState?.stage ? { stage: initialState.stage } : {}),
+      ...(initialState?.viewMode ? { viewMode: initialState.viewMode } : {}),
+      ...(initialState?.focusedShotKey !== undefined
+        ? {
+            selection: {
+              ...base.selection,
+              shotKeys: initialState.focusedShotKey ? [initialState.focusedShotKey] : [],
+            },
+          }
+        : {}),
+    };
+  });
+  const navLocationRef = useRef<NavigationLocation>(navLocation);
+  const [navStatus, setNavStatus] = useState<{ canBack: boolean; canForward: boolean }>({
+    canBack: false,
+    canForward: false,
+  });
+  const [historyNotice, setHistoryNotice] = useState<string | null>(null);
+  const summaryRef = useRef<ArchiveSummary | null>(initialState?.summary ?? null);
+  const navQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const navEpochRef = useRef<number>(0);
+
+  const { stage, viewMode } = navLocation;
+  const {
+    folderPathNfc: selectedFolderNfc,
+    artworkInvNo: selectedArtworkInvNo,
+    eventId: selectedEventId,
+    venueKey: selectedVenueKey,
+    personKey: selectedPersonKey,
+    loupeShotKey,
+  } = navLocation.selection;
+  const focusedShotKey = getFocusedShotKeyFromLocation(navLocation);
+  const [selectedShotKeys, setSelectedShotKeys] = useState<string[]>(() => [
+    ...(initialState?.selectedShotKeys ?? []),
+  ]);
+  const selectedShotKeysRef = useRef<string[]>(selectedShotKeys);
+  selectedShotKeysRef.current = selectedShotKeys;
+
+  const updateSelectedShotKeys = useCallback((nextKeys: string[]) => {
+    selectedShotKeysRef.current = nextKeys;
+    setSelectedShotKeys(nextKeys);
+    if (nextKeys.length === 0) {
+      setSelectionDockOpen(false);
+    }
+  }, []);
+  const {
+    search,
+    year,
+    assetRole,
+    missingJpegOnly,
+    cloudOnly,
+    artwork: artworkFilter,
+    event: eventFilter,
+    venue: venueFilter,
+    person: personFilter,
+  } = navLocation.filters;
+
+  const [resumableImports, setResumableImports] = useState<ResumableSummary[]>([]);
+  const [pendingImportResumeId, setPendingImportResumeId] = useState<string | null>(null);
+  const [selectionDockOpen, setSelectionDockOpen] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [showSettings, setShowSettings] = useState(initialState?.showSettings ?? false);
+  const [vaultIdentityStatus, setVaultIdentityStatus] = useState<VaultIdentityStatus | null>(
+    initialState?.vaultIdentityStatus ?? null,
+  );
+  const needsFirstRunIdentity = isFirstRunGateActive(vaultIdentityStatus);
+  const needsFirstRunIdentityRef = useRef<boolean>(needsFirstRunIdentity);
+  needsFirstRunIdentityRef.current = needsFirstRunIdentity;
+  const settingsTriggerRef = useRef<FocusableElement | null>(null);
+  const prevShowSettingsRef = useRef<boolean>(false);
+
+  const handleOpenSettings = useCallback(() => {
+    if (!canOpenSettings(needsFirstRunIdentityRef.current)) return;
+    settingsTriggerRef.current = resolveSettingsTriggerElement(
+      typeof document !== 'undefined' ? document : null,
+    );
+    setShowSettings(true);
+  }, []);
+
+  const handleCloseSettings = useCallback(() => {
+    setShowSettings(false);
+  }, []);
+
+  useEffect(() => {
+    if (prevShowSettingsRef.current && !showSettings) {
+      const trigger = settingsTriggerRef.current;
+      settingsTriggerRef.current = null;
+      if (
+        trigger &&
+        (typeof document === 'undefined' ||
+          (document.activeElement as unknown) !== trigger)
+      ) {
+        restoreFocusToElement(trigger);
+      }
+    }
+    prevShowSettingsRef.current = showSettings;
+  }, [showSettings]);
+  const [pendingRecovery, setPendingRecovery] = useState<PendingTransactionInfo[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [userProfile, setUserProfile] = useState<UserProfile>(
+    initialState?.userProfile ?? { displayName: DEFAULT_USER_DISPLAY_NAME, role: 'artist' },
+  );
+  const [vaultState, setVaultState] = useState<VaultState>(
+    initialState?.vaultState ?? { vaults: [], activeVaultId: null },
+  );
+  const openedPathRef = useRef<string | null>(null);
+  const [pendingArtistReplacePath, setPendingArtistReplacePath] = useState<string | null>(null);
+  const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
+  const [gridColumns, setGridColumns] = useState<number>(GRID_COLUMNS_DEFAULT);
+  const gridColumnsRef = useRef<number>(GRID_COLUMNS_DEFAULT);
+  const densitySaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  const [metadataHistoryStatus, setMetadataHistoryStatus] = useState<MetadataHistoryStatus>(
+    EMPTY_METADATA_HISTORY_STATUS,
+  );
+  const metadataHistoryStatusRef = useRef<MetadataHistoryStatus>(EMPTY_METADATA_HISTORY_STATUS);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const historyBusyRef = useRef(false);
+  const [historyRefusal, setHistoryRefusal] = useState<MetadataHistoryRefusal | null>(null);
+  const [dirtyDraftNotice, setDirtyDraftNotice] = useState<string | null>(null);
+  const [rehydrateSeq, setRehydrateSeq] = useState(0);
+  const detailsDirtyRef = useRef(false);
+  const historyEpochRef = useRef(0);
+  const stageRef = useRef<NavigationStage>(stage);
+  stageRef.current = stage;
+
+  const resetMetadataHistoryState = useCallback(() => {
+    historyEpochRef.current += 1;
+    detailsDirtyRef.current = false;
+    metadataHistoryStatusRef.current = EMPTY_METADATA_HISTORY_STATUS;
+    setMetadataHistoryStatus(EMPTY_METADATA_HISTORY_STATUS);
+    setHistoryRefusal(null);
+    setDirtyDraftNotice(null);
+  }, []);
+
+  const refreshMetadataHistoryStatus = useCallback(async () => {
+    if (!summaryRef.current || typeof window.teka.getMetadataHistoryStatus !== 'function') {
+      return;
+    }
+    const epoch = historyEpochRef.current;
+    try {
+      const status = await window.teka.getMetadataHistoryStatus();
+      if (epoch !== historyEpochRef.current) return;
+      metadataHistoryStatusRef.current = status;
+      setMetadataHistoryStatus(status);
+    } catch {
+      // Keep current status on transient error
+    }
+  }, []);
+
+  const handleDirtyChange = useCallback((dirty: boolean) => {
+    detailsDirtyRef.current = dirty;
+    if (!dirty) setDirtyDraftNotice(null);
+  }, []);
+
+  const enqueueNav = useCallback((fn: () => Promise<void>) => {
+    navQueueRef.current = navQueueRef.current.then(fn, fn).catch(() => undefined);
+    return navQueueRef.current;
+  }, []);
+
+  const commitNavigation = useCallback(
+    (
+      updater: (prev: NavigationLocation) => NavigationLocation,
+      options?: NavigationCommitOptions,
+    ) => {
+      const next = normalizeNavigationLocation(updater(navLocationRef.current));
+      navLocationRef.current = next;
+      setNavLocation(next);
+      if (!summaryRef.current || typeof window.teka.navigationCommit !== 'function') return;
+      const epoch = ++navEpochRef.current;
+      const isCoalesced = options?.coalesceKey !== undefined;
+      void enqueueNav(async () => {
+        const status = await window.teka.navigationCommit(next, options);
+        if (epoch !== navEpochRef.current) return;
+        setNavStatus({ canBack: status.canBack, canForward: status.canForward });
+        if (!isCoalesced && status.present) {
+          const normalized = normalizeNavigationLocation(status.present);
+          navLocationRef.current = normalized;
+          setNavLocation(normalized);
+        }
+      });
+    },
+    [enqueueNav],
+  );
+
+  const flushNavigation = useCallback(() => {
+    if (!summaryRef.current || typeof window.teka.navigationFlush !== 'function') return;
+    const epoch = ++navEpochRef.current;
+    void enqueueNav(async () => {
+      const status = await window.teka.navigationFlush();
+      if (epoch !== navEpochRef.current) return;
+      setNavStatus({ canBack: status.canBack, canForward: status.canForward });
+    });
+  }, [enqueueNav]);
+
+  const stepNavigation = useCallback(
+    (direction: 'back' | 'forward') => {
+      const fn =
+        direction === 'back' ? window.teka.navigationBack : window.teka.navigationForward;
+      if (!summaryRef.current || typeof fn !== 'function') return;
+      const navRefusal = shouldRefuseNavigationForDirtyDraft(detailsDirtyRef.current);
+      if (navRefusal) {
+        setDirtyDraftNotice(navRefusal);
+        return;
+      }
+      const epoch = ++navEpochRef.current;
+      void enqueueNav(async () => {
+        const status = await fn();
+        if (epoch !== navEpochRef.current) return;
+        setNavStatus({ canBack: status.canBack, canForward: status.canForward });
+        if (status.present) {
+          const normalized = normalizeNavigationLocation(status.present);
+          navLocationRef.current = normalized;
+          setNavLocation(normalized);
+        }
+      });
+    },
+    [enqueueNav],
+  );
+
+  const handleNavigateBack = useCallback(() => stepNavigation('back'), [stepNavigation]);
+  const handleNavigateForward = useCallback(() => stepNavigation('forward'), [stepNavigation]);
+
+  const handleStageChange = useCallback(
+    (nextStage: AppStage) => {
+      if (!canSwitchStage(needsFirstRunIdentityRef.current)) return;
+      commitNavigation((prev) => ({
+        ...prev,
+        stage: nextStage,
+        selection: {
+          ...prev.selection,
+          loupeShotKey: null,
+        },
+      }));
+    },
+    [commitNavigation],
+  );
+
+  const handleOpenLoupe = useCallback(
+    (shotKey: string) => {
+      commitNavigation((prev) => ({
+        ...prev,
+        selection: {
+          ...prev.selection,
+          loupeShotKey: shotKey,
+        },
+      }));
+    },
+    [commitNavigation],
+  );
+
+  useEffect(() => {
+    const handleBeforeUnload = () => {
+      if (summaryRef.current && typeof window.teka.navigationFlush === 'function') {
+        void window.teka.navigationFlush();
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, []);
+
+  const isModalOrGateOpen =
+    showExportModal ||
+    showSettings ||
+    needsFirstRunIdentity ||
+    Boolean(pendingArtistReplacePath) ||
+    pendingRecovery.length > 0;
+  const modalOpenRef = useRef<boolean>(false);
+  modalOpenRef.current = isModalOrGateOpen;
+  const handleNavigateBackRef = useRef(handleNavigateBack);
+  handleNavigateBackRef.current = handleNavigateBack;
+  const handleNavigateForwardRef = useRef(handleNavigateForward);
+  handleNavigateForwardRef.current = handleNavigateForward;
+
+  useEffect(() => {
+    const handleNavShortcut = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (isEditableEventTarget(e.target)) return;
+      if (modalOpenRef.current || hasOpenDialog()) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.key === 'ArrowLeft') handleNavigateBackRef.current();
+      else handleNavigateForwardRef.current();
+    };
+    window.addEventListener('keydown', handleNavShortcut, true);
+    return () => window.removeEventListener('keydown', handleNavShortcut, true);
+  }, []);
+
+  useEffect(() => attachEscapeBlurListener(window), []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  const activeVault = useMemo(
+    () =>
+      vaultState.activeVaultId
+        ? vaultState.vaults.find((v) => v.id === vaultState.activeVaultId) ?? null
+        : null,
+    [vaultState],
+  );
+
+  const activeVaultRawPath = useMemo(
+    () => resolveActiveVaultRawPath(summary, vaultState),
+    [summary, vaultState],
+  );
+
+  // D-133 Q-5: the Browse top bar carries only the stop state — the artist who exported weeks later
+  // must see that TEKA is waiting without opening Import. Every other stage stays inside Import.
+  useEffect(() => {
+    const archiveRoot = activeVaultRawPath;
+    if (!archiveRoot) {
+      setResumableImports([]);
+      return;
+    }
+    const importsRoot = `${archiveRoot.replace(/[\\/]+$/, '')}/imports`;
+    let cancelled = false;
+    void window.teka
+      .listResumableImports(importsRoot, 'awaiting-edits')
+      .then((reply) => {
+        if (cancelled || isImportRefusal(reply)) return;
+        setResumableImports(reply.data);
+      })
+      .catch(() => {
+        // Offering a resume is optional; never block Browse on the read.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeVaultRawPath, stage]);
+
+  useEffect(() => {
+    void window.teka.getUserProfile().then((profile) => {
+      setUserProfile(profile);
+    });
+    void window.teka.getVaultState().then((vs) => {
+      setVaultState(vs);
+    });
+    void window.teka.getAppSettings().then((settings) => {
+      if (settings.systemLocale) setActiveSystemLocale(settings.systemLocale);
+      if (getActiveDateFormat() === 'system' && settings.dateFormat) {
+        setActiveDateFormat(settings.dateFormat);
+      }
+      const clamped = clampGridColumns(settings.gridColumns);
+      setAppSettings(settings);
+      gridColumnsRef.current = clamped;
+      setGridColumns(clamped);
+    });
+  }, []);
+
+  const applyGridColumns = useCallback((next: number) => {
+    const clamped = clampGridColumns(next);
+    if (clamped === gridColumnsRef.current) return;
+    gridColumnsRef.current = clamped;
+    setGridColumns(clamped);
+    densitySaveQueueRef.current = densitySaveQueueRef.current.then(async () => {
+      const latest = await window.teka.getAppSettings();
+      const saved = await window.teka.saveAppSettings({ ...latest, gridColumns: clamped });
+      setAppSettings(saved);
+    });
+  }, []);
+
+  const handleAdjustGridColumns = useCallback(
+    (delta: number) => {
+      applyGridColumns(
+        gridColumnsForZoom(gridColumnsRef.current, delta < 0 ? 'in' : 'out'),
+      );
+    },
+    [applyGridColumns],
+  );
+
+  const handleResetGridColumns = useCallback(() => {
+    applyGridColumns(GRID_COLUMNS_DEFAULT);
+  }, [applyGridColumns]);
+
+  const effectiveArtworkFilter = useMemo<ArtworkFilter>(
+    () => ({
+      ...artworkFilter,
+      search: search.trim() || undefined,
+    }),
+    [artworkFilter, search],
+  );
+
+  const effectiveEventFilter = useMemo<EventFilter>(
+    () => ({
+      ...eventFilter,
+      search: search.trim() || undefined,
+    }),
+    [eventFilter, search],
+  );
+
+  const effectiveVenueFilter = useMemo<VenueFilter>(
+    () => ({
+      ...venueFilter,
+      search: search.trim() || undefined,
+    }),
+    [venueFilter, search],
+  );
+
+  const effectivePersonFilter = useMemo<PersonFilter>(
+    () => ({
+      ...personFilter,
+      search: search.trim() || undefined,
+    }),
+    [personFilter, search],
+  );
+
+  const effectiveSelectedPersonKey = useMemo(
+    () =>
+      selectedPersonKey && people.some((p) => p.personKey === selectedPersonKey)
+        ? selectedPersonKey
+        : null,
+    [selectedPersonKey, people],
+  );
+
+  const refreshArchiveViews = useCallback(async () => {
+    const activeArtworkInvNo = navLocationRef.current.selection.artworkInvNo;
+    const activeEventId = navLocationRef.current.selection.eventId;
+    const [nextSummary, tree, works, evs, vens, ppl, nextArtDetail, nextEventDetail, nextDisagreements] =
+      await Promise.all([
+        window.teka.getSummary(),
+        window.teka.getFolderTree(),
+        window.teka.listArtworks(effectiveArtworkFilter),
+        window.teka.listEvents(effectiveEventFilter),
+        window.teka.listVenues(effectiveVenueFilter),
+        window.teka.listPeople(effectivePersonFilter),
+        activeArtworkInvNo
+          ? window.teka.listArtworkDetail(activeArtworkInvNo)
+          : Promise.resolve(null),
+        activeEventId ? window.teka.listEventDetail(activeEventId) : Promise.resolve(null),
+        typeof window.teka?.listDisagreements === 'function'
+          ? window.teka.listDisagreements()
+          : Promise.resolve([]),
+      ]);
+    if (nextSummary) {
+      summaryRef.current = nextSummary;
+      setSummary(nextSummary);
+    }
+    setFolderTree(tree);
+    setArtworks(works);
+    setEvents(evs);
+    setVenues(vens);
+    setPeople(ppl);
+    setDisagreements(nextDisagreements);
+    if (activeArtworkInvNo && navLocationRef.current.selection.artworkInvNo === activeArtworkInvNo) {
+      setArtworkDetail(nextArtDetail);
+    }
+    if (activeEventId && navLocationRef.current.selection.eventId === activeEventId) {
+      setEventDetail(nextEventDetail);
+    }
+  }, [effectiveArtworkFilter, effectiveEventFilter, effectiveVenueFilter, effectivePersonFilter]);
+
+  useEffect(() => {
+    if (!summary) return;
+    void window.teka.listArtworks(effectiveArtworkFilter).then(setArtworks);
+  }, [summary, effectiveArtworkFilter]);
+
+  useEffect(() => {
+    if (!summary) return;
+    void window.teka.listEvents(effectiveEventFilter).then(setEvents);
+  }, [summary, effectiveEventFilter]);
+
+  useEffect(() => {
+    if (!summary) return;
+    void window.teka.listVenues(effectiveVenueFilter).then(setVenues);
+  }, [summary, effectiveVenueFilter]);
+
+  useEffect(() => {
+    if (!summary) return;
+    void window.teka.listPeople(effectivePersonFilter).then(setPeople);
+  }, [summary, effectivePersonFilter]);
+
+  useEffect(() => {
+    if (!summary) {
+      setDisagreements([]);
+      return;
+    }
+    if (typeof window.teka?.listDisagreements !== 'function') {
+      setDisagreements([]);
+      return;
+    }
+    let active = true;
+    void window.teka.listDisagreements().then((list) => {
+      if (active) setDisagreements(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, [summary]);
+
+  useEffect(() => {
+    if (!summary || !selectedArtworkInvNo) {
+      setArtworkDetail(null);
+      return;
+    }
+    let active = true;
+    void window.teka.listArtworkDetail(selectedArtworkInvNo).then((det) => {
+      if (active) setArtworkDetail(det);
+    });
+    return () => {
+      active = false;
+    };
+  }, [summary, selectedArtworkInvNo, artworks]);
+
+  useEffect(() => {
+    if (!summary || !selectedEventId) {
+      setEventDetail(null);
+      return;
+    }
+    let active = true;
+    void window.teka.listEventDetail(selectedEventId).then((det) => {
+      if (active) setEventDetail(det);
+    });
+    return () => {
+      active = false;
+    };
+  }, [summary, selectedEventId, events]);
+
+  const refreshStacks = useCallback(async () => {
+    if (!summary) return;
+    const list = await window.teka.listStacks({
+      viewMode,
+      folderPathNfc: viewMode === 'folders' ? selectedFolderNfc : null,
+      artworkInvNo: selectedArtworkInvNo,
+      eventId: selectedEventId,
+      search,
+      year,
+      assetRole,
+      missingJpegOnly,
+      cloudOnly,
+    });
+    setStacks(list);
+  }, [
+    summary,
+    viewMode,
+    selectedFolderNfc,
+    selectedArtworkInvNo,
+    selectedEventId,
+    search,
+    year,
+    assetRole,
+    missingJpegOnly,
+    cloudOnly,
+  ]);
+
+  const applyOpenedVault = useCallback(
+    async (
+      nextSummary: ArchiveSummary,
+      nextVaultState: VaultState,
+      options?: { showHistoryClearedNotice?: boolean; identityStatus?: VaultIdentityStatus },
+    ) => {
+      const epoch = ++navEpochRef.current;
+      resetMetadataHistoryState();
+      resetVaultRenderCaches();
+      externalChangeQueueRef.current?.clear();
+      // Track the actually-open vault so the reopen effect never re-fires for it.
+      summaryRef.current = nextSummary;
+      openedPathRef.current = nextSummary.archiveRootNfc;
+      setSummary(nextSummary);
+      setVaultState(nextVaultState);
+      if (options?.identityStatus) {
+        setVaultIdentityStatus(options.identityStatus);
+        setUserProfile(options.identityStatus.profile);
+        if (options.identityStatus.needsFirstRunIdentity) {
+          setShowSettings(false);
+          setShowExportModal(false);
+        }
+      } else {
+        setVaultIdentityStatus(null);
+        void window.teka.getUserProfile().then(setUserProfile);
+      }
+      setArtworkDetail(null);
+      setEventDetail(null);
+      updateSelectedShotKeys([]);
+      const initial = createDefaultNavigationLocation();
+      navLocationRef.current = initial;
+      setNavLocation(initial);
+      setNavStatus({ canBack: false, canForward: false });
+      setHistoryNotice(options?.showHistoryClearedNotice ? VAULT_SWITCH_HISTORY_NOTICE : null);
+
+      const [tree, works, evs, vens, ppl] = await Promise.all([
+        window.teka.getFolderTree(),
+        window.teka.listArtworks({}),
+        window.teka.listEvents({}),
+        window.teka.listVenues({}),
+        window.teka.listPeople({}),
+      ]);
+      setFolderTree(tree);
+      setArtworks(works);
+      setEvents(evs);
+      setVenues(vens);
+      setPeople(ppl);
+
+      if (typeof window.teka.navigationCommit === 'function') {
+        void enqueueNav(async () => {
+          const status = await window.teka.navigationCommit(initial);
+          if (epoch !== navEpochRef.current) return;
+          setNavStatus({ canBack: status.canBack, canForward: status.canForward });
+          if (status.present) {
+            navLocationRef.current = status.present;
+            setNavLocation(status.present);
+          }
+        });
+      }
+
+      const pending = await window.teka.listPendingRecoveryTransactions();
+      setPendingRecovery(pending);
+      await refreshMetadataHistoryStatus();
+    },
+    [enqueueNav, refreshMetadataHistoryStatus, resetMetadataHistoryState, updateSelectedShotKeys],
+  );
+
+  const openVaultAtPath = useCallback(
+    async (
+      folderPath: string,
+      replaceExisting = false,
+      options?: { announceHistoryCleared?: boolean },
+    ) => {
+      setLoading(true);
+      setErrorMessage(null);
+      try {
+        const res = await window.teka.addVault({ path: folderPath, replaceExisting });
+        await applyOpenedVault(res.summary, res.state, {
+          showHistoryClearedNotice: options?.announceHistoryCleared,
+          identityStatus: res.identityStatus,
+        });
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : 'Failed to open vault');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [applyOpenedVault],
+  );
+
+  const handleSwitchVault = useCallback(
+    async (vaultId: string) => {
+      setLoading(true);
+      setErrorMessage(null);
+      try {
+        const res = await window.teka.switchVault(vaultId);
+        await applyOpenedVault(res.summary, res.state, {
+          showHistoryClearedNotice: true,
+          identityStatus: res.identityStatus,
+        });
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : 'Failed to switch vault');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [applyOpenedVault],
+  );
+
+  const handleUpdateVault = useCallback(
+    async (vaultId: string, patch: { label?: string; artistName?: string | null }) => {
+      const nextState = await window.teka.updateVault(vaultId, patch);
+      setVaultState(nextState);
+    },
+    [],
+  );
+
+  const handleRemoveVault = useCallback(
+    async (vaultId: string) => {
+      setLoading(true);
+      setErrorMessage(null);
+      try {
+        const res = await window.teka.removeVault(vaultId);
+        setVaultState(res.state);
+        if (res.summary) {
+          await applyOpenedVault(res.summary, res.state, {
+            showHistoryClearedNotice: true,
+            identityStatus: res.identityStatus,
+          });
+        } else {
+          navEpochRef.current += 1;
+          resetMetadataHistoryState();
+          resetVaultRenderCaches();
+          externalChangeQueueRef.current?.clear();
+          summaryRef.current = null;
+          openedPathRef.current = null;
+          setSummary(null);
+          setVaultIdentityStatus(null);
+          setFolderTree([]);
+          setStacks([]);
+          setArtworks([]);
+          setEvents([]);
+          setVenues([]);
+          setPeople([]);
+          setArtworkDetail(null);
+          setEventDetail(null);
+          updateSelectedShotKeys([]);
+          const initial = createDefaultNavigationLocation();
+          navLocationRef.current = initial;
+          setNavLocation(initial);
+          setNavStatus({ canBack: false, canForward: false });
+          setHistoryNotice(null);
+        }
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : 'Failed to remove vault');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [applyOpenedVault, resetMetadataHistoryState, updateSelectedShotKeys],
+  );
+
+  useEffect(() => {
+    void window.teka.getLastArchivePath().then((lastPath) => {
+      if (!lastPath) return;
+      // getLastArchivePath returns the RAW picked path; the summary carries the NFC form.
+      const lastPathNfc = lastPath.normalize('NFC');
+      if (openedPathRef.current === lastPathNfc) return;
+      openedPathRef.current = lastPathNfc;
+      void openVaultAtPath(lastPath, false, { announceHistoryCleared: false });
+    });
+  }, [openVaultAtPath]);
+
+  useEffect(() => {
+    void refreshStacks();
+  }, [refreshStacks]);
+
+  const handlePickAndAddVault = async () => {
+    const picked = await window.teka.pickArchiveFolder();
+    if (!picked) return;
+
+    const alreadyListed = vaultState.vaults.some((v) => v.path === picked);
+    if (userProfile.role === 'artist' && vaultState.vaults.length >= 1 && !alreadyListed) {
+      setPendingArtistReplacePath(picked);
+      return;
+    }
+    await openVaultAtPath(picked, false, {
+      announceHistoryCleared: openedPathRef.current !== null,
+    });
+  };
+
+  const handleRescan = useCallback(async () => {
+    setLoading(true);
+    try {
+      await performArchiveRescan(
+        () => window.teka.rescanArchive(),
+        async (nextSummary) => {
+          summaryRef.current = nextSummary;
+          setSummary(nextSummary);
+          await refreshArchiveViews();
+          await refreshStacks();
+          await refreshMetadataHistoryStatus();
+          if (typeof window.teka.navigationStatus === 'function') {
+            const epoch = navEpochRef.current;
+            void enqueueNav(async () => {
+              const status = await window.teka.navigationStatus();
+              if (epoch === navEpochRef.current && status.present && !status.pendingCoalesced) {
+                navLocationRef.current = status.present;
+                setNavLocation(status.present);
+                setNavStatus({ canBack: status.canBack, canForward: status.canForward });
+              }
+            });
+          }
+        },
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [refreshArchiveViews, refreshStacks, refreshMetadataHistoryStatus, enqueueNav]);
+
+  useEffect(() => {
+    return attachStageShortcutListener(window, {
+      getNeedsFirstRunIdentity: () => needsFirstRunIdentityRef.current,
+      getModalOpen: () => modalOpenRef.current,
+      onSelectStage: handleStageChange,
+    });
+  }, [handleStageChange]);
+
+  useEffect(() => {
+    return attachGridZoomShortcutListener(window, {
+      getModalOpen: () => modalOpenRef.current,
+      onZoomIn: () => handleAdjustGridColumns(-1),
+      onZoomOut: () => handleAdjustGridColumns(1),
+      onReset: handleResetGridColumns,
+    });
+  }, [handleAdjustGridColumns, handleResetGridColumns]);
+
+  const handleRescanRef = useRef(handleRescan);
+  handleRescanRef.current = handleRescan;
+
+  const externalChangeQueueRef = useRef<ExternalChangeQueue | null>(null);
+  if (!externalChangeQueueRef.current) {
+    externalChangeQueueRef.current = createExternalChangeQueue(stage, () => {
+      void handleRescanRef.current();
+    });
+  }
+
+  useEffect(() => {
+    externalChangeQueueRef.current?.setStage(stage);
+  }, [stage]);
+
+  useEffect(() => {
+    if (typeof window.teka.onArchiveExternalChange !== 'function') return;
+    return window.teka.onArchiveExternalChange(() => {
+      externalChangeQueueRef.current?.notify();
+    });
+  }, []);
+
+  const handleFocusShot = useCallback(
+    (shotKey: string) => {
+      commitNavigation((prev) => applyFocusShot(prev, shotKey));
+    },
+    [commitNavigation],
+  );
+
+  const handleToggleShotSelection = useCallback(
+    (shotKey: string) => {
+      const next = applyShotCheckboxToggle(
+        {
+          focusedShotKey: getFocusedShotKeyFromLocation(navLocationRef.current),
+          selectedShotKeys: selectedShotKeysRef.current,
+        },
+        shotKey,
+      );
+      updateSelectedShotKeys(next.selectedShotKeys);
+    },
+    [updateSelectedShotKeys],
+  );
+
+  const handleClickShot = useCallback(
+    (shotKey: string) => {
+      const outcome = applyShotClick(
+        {
+          focusedShotKey: getFocusedShotKeyFromLocation(navLocationRef.current),
+          selectedShotKeys: selectedShotKeysRef.current,
+        },
+        shotKey,
+      );
+      if (outcome.mode === 'toggle-selection') {
+        updateSelectedShotKeys(outcome.state.selectedShotKeys);
+        return;
+      }
+      commitNavigation((prev) => applyFocusShot(prev, outcome.state.focusedShotKey));
+    },
+    [commitNavigation, updateSelectedShotKeys],
+  );
+
+  const handleSaveMetadataCommand = useCallback(
+    async (
+      input: MetadataSaveCommandInput,
+    ): Promise<MetadataHistoryResult<{ txId: string; updatedFiles: number }>> => {
+      historyBusyRef.current = true;
+      setHistoryBusy(true);
+      try {
+        const res = await window.teka.saveMetadataCommand(input);
+        if (res.ok) {
+          setHistoryRefusal(null);
+          setDirtyDraftNotice(null);
+          detailsDirtyRef.current = false;
+          await refreshArchiveViews();
+          await refreshStacks();
+          await refreshMetadataHistoryStatus();
+          setRehydrateSeq((s) => s + 1);
+        } else {
+          setHistoryRefusal(res);
+          await refreshMetadataHistoryStatus();
+        }
+        return res;
+      } finally {
+        historyBusyRef.current = false;
+        setHistoryBusy(false);
+      }
+    },
+    [refreshArchiveViews, refreshStacks, refreshMetadataHistoryStatus],
+  );
+
+  const handleSaveStackMetadata = useCallback(
+    async (shotKey: string, metadata: DualLayerMetadata) => {
+      const res = await handleSaveMetadataCommand({ items: [{ shotKey, metadata }] });
+      if (!res.ok) throw new Error(res.message);
+    },
+    [handleSaveMetadataCommand],
+  );
+
+  const handleBatchSaveMetadataCommand = useCallback(
+    async (
+      shotKeys: string[],
+      patch: BatchMetadataPatch,
+    ): Promise<MetadataHistoryResult<{ txId: string; updatedFiles: number; updatedStacks: number }>> => {
+      historyBusyRef.current = true;
+      setHistoryBusy(true);
+      try {
+        return await runBatchMetadataSaveCommand(shotKeys, patch, {
+          batchSaveStackMetadata: (keys, p) => window.teka.batchSaveStackMetadata(keys, p),
+          setHistoryRefusal,
+          clearDirtyDraft: () => {
+            setDirtyDraftNotice(null);
+            detailsDirtyRef.current = false;
+          },
+          refreshArchiveViews,
+          refreshStacks,
+          refreshMetadataHistoryStatus,
+          bumpRehydrateSeq: () => setRehydrateSeq((s) => s + 1),
+        });
+      } finally {
+        historyBusyRef.current = false;
+        setHistoryBusy(false);
+      }
+    },
+    [refreshArchiveViews, refreshStacks, refreshMetadataHistoryStatus],
+  );
+
+  const handleBatchSaveMetadata = useCallback(
+    async (shotKeys: string[], patch: BatchMetadataPatch) => {
+      const res = await handleBatchSaveMetadataCommand(shotKeys, patch);
+      if (!res.ok) throw new Error(res.message);
+    },
+    [handleBatchSaveMetadataCommand],
+  );
+
+  const handleReorderArtworkShots = useCallback(
+    async (orderedShotKeys: string[]) => {
+      await window.teka.reorderStacks(orderedShotKeys);
+      await refreshArchiveViews();
+      await refreshStacks();
+      await refreshMetadataHistoryStatus();
+    },
+    [refreshArchiveViews, refreshStacks, refreshMetadataHistoryStatus],
+  );
+
+  const runMetadataHistoryStep = useCallback(
+    async (
+      direction: 'undo' | 'redo',
+      options?: { confirmLarge?: boolean },
+    ): Promise<MetadataHistoryResult<{ txId: string }> | null> => {
+      if (historyBusyRef.current || !summaryRef.current) return null;
+      if (detailsDirtyRef.current) {
+        setDirtyDraftNotice(DIRTY_DRAFT_UNDO_MESSAGE);
+        return null;
+      }
+      historyBusyRef.current = true;
+      setHistoryBusy(true);
+      try {
+        const res =
+          direction === 'undo'
+            ? await window.teka.undoMetadataSave(options)
+            : await window.teka.redoMetadataSave();
+        if (res.ok) {
+          setHistoryRefusal(null);
+          setDirtyDraftNotice(null);
+          await refreshArchiveViews();
+          await refreshStacks();
+          await refreshMetadataHistoryStatus();
+          setRehydrateSeq((s) => s + 1);
+        } else {
+          setHistoryRefusal(res);
+          await refreshMetadataHistoryStatus();
+        }
+        return res;
+      } finally {
+        historyBusyRef.current = false;
+        setHistoryBusy(false);
+      }
+    },
+    [refreshArchiveViews, refreshStacks, refreshMetadataHistoryStatus],
+  );
+
+  const handleUndoMetadataSave = useCallback(
+    (options?: { confirmLarge?: boolean }) => runMetadataHistoryStep('undo', options),
+    [runMetadataHistoryStep],
+  );
+
+  const handleRedoMetadataSave = useCallback(
+    () => runMetadataHistoryStep('redo'),
+    [runMetadataHistoryStep],
+  );
+
+  const handleRetireMetadataHistoryCommand = useCallback(
+    async (
+      targetTxId: string,
+      reason: MetadataRetirementReason,
+    ): Promise<MetadataHistoryResult<{ retirementId: string; targetTxId: string }> | null> => {
+      if (historyBusyRef.current || !summaryRef.current) return null;
+      historyBusyRef.current = true;
+      setHistoryBusy(true);
+      try {
+        const res = await window.teka.retireMetadataHistoryCommand(targetTxId, reason);
+        if (res.ok) {
+          setHistoryRefusal(null);
+          await refreshMetadataHistoryStatus();
+        } else {
+          setHistoryRefusal(res);
+          await refreshMetadataHistoryStatus();
+        }
+        return res;
+      } finally {
+        historyBusyRef.current = false;
+        setHistoryBusy(false);
+      }
+    },
+    [refreshMetadataHistoryStatus],
+  );
+
+  const handleUndoRef = useRef(handleUndoMetadataSave);
+  handleUndoRef.current = handleUndoMetadataSave;
+  const handleRedoRef = useRef(handleRedoMetadataSave);
+  handleRedoRef.current = handleRedoMetadataSave;
+
+  useEffect(() => {
+    const handleHistoryShortcut = (e: KeyboardEvent) => {
+      const decision = resolveMetadataHistoryShortcut({
+        key: e.key,
+        metaKey: e.metaKey,
+        ctrlKey: e.ctrlKey,
+        shiftKey: e.shiftKey,
+        altKey: e.altKey,
+        hasOpenArchive: summaryRef.current !== null,
+        stage: stageRef.current,
+        isEditableTarget: isEditableEventTarget(e.target),
+        modalOpen: modalOpenRef.current || hasOpenDialog(),
+        busy: historyBusyRef.current,
+        isDirty: detailsDirtyRef.current,
+        canUndo: metadataHistoryStatusRef.current.canUndo,
+        canRedo: metadataHistoryStatusRef.current.canRedo,
+        blockedReason: metadataHistoryStatusRef.current.blockedReason,
+      });
+      if (decision.action === 'ignore') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (decision.action === 'refuse_dirty') {
+        setDirtyDraftNotice(decision.message);
+        return;
+      }
+      if (decision.action === 'undo') {
+        void handleUndoRef.current();
+      } else {
+        void handleRedoRef.current();
+      }
+    };
+    window.addEventListener('keydown', handleHistoryShortcut, true);
+    return () => window.removeEventListener('keydown', handleHistoryShortcut, true);
+  }, []);
+
+  const onDismissRefusal = useCallback(() => setHistoryRefusal(null), []);
+  const onDismissDirtyNotice = useCallback(() => setDirtyDraftNotice(null), []);
+
+  const metadataHistoryContextValue = useMemo<MetadataHistoryUiContext>(
+    () => ({
+      status: metadataHistoryStatus,
+      busy: historyBusy,
+      refusal: historyRefusal,
+      dirtyDraftNotice,
+      rehydrateSeq,
+      onDismissRefusal,
+      onDismissDirtyNotice,
+      onDirtyChange: handleDirtyChange,
+      onSaveMetadataCommand: handleSaveMetadataCommand,
+      onBatchSaveStackMetadata: handleBatchSaveMetadataCommand,
+      onUndoMetadataSave: handleUndoMetadataSave,
+      onRedoMetadataSave: handleRedoMetadataSave,
+      onRetireMetadataHistoryCommand: handleRetireMetadataHistoryCommand,
+    }),
+    [
+      metadataHistoryStatus,
+      historyBusy,
+      historyRefusal,
+      dirtyDraftNotice,
+      rehydrateSeq,
+      onDismissRefusal,
+      onDismissDirtyNotice,
+      handleDirtyChange,
+      handleSaveMetadataCommand,
+      handleBatchSaveMetadataCommand,
+      handleUndoMetadataSave,
+      handleRedoMetadataSave,
+      handleRetireMetadataHistoryCommand,
+    ],
+  );
+
+  const knownStacks = useMemo(() => {
+    const map = new Map<string, ImageStack>();
+    for (const s of stacks) map.set(s.shotKey, s);
+    if (artworkDetail) {
+      for (const s of artworkDetail.artworkShots) map.set(s.shotKey, s);
+      for (const s of artworkDetail.eventImages) map.set(s.shotKey, s);
+      for (const s of artworkDetail.shotsByVariant.crop) map.set(s.shotKey, s);
+      for (const s of artworkDetail.shotsByVariant.wall) map.set(s.shotKey, s);
+      for (const s of artworkDetail.shotsByVariant.view) map.set(s.shotKey, s);
+      for (const s of artworkDetail.shotsByVariant.detail) map.set(s.shotKey, s);
+      for (const s of artworkDetail.shotsByVariant.angle) map.set(s.shotKey, s);
+      for (const s of artworkDetail.shotsByVariant.verso) map.set(s.shotKey, s);
+      for (const s of artworkDetail.shotsByVariant.other) map.set(s.shotKey, s);
+    }
+    if (eventDetail) {
+      for (const s of eventDetail.views) map.set(s.shotKey, s);
+      for (const item of eventDetail.artworks) {
+        for (const s of item.shots) map.set(s.shotKey, s);
+      }
+      for (const s of eventDetail.texts) map.set(s.shotKey, s);
+    }
+    return Array.from(map.values());
+  }, [stacks, artworkDetail, eventDetail]);
+
+  const checkedStacks = useMemo(() => {
+    if (selectedShotKeys.length === 0) return [];
+    const byKey = new Map(knownStacks.map((s) => [s.shotKey, s]));
+    return selectedShotKeys
+      .map((key) => byKey.get(key))
+      .filter((s): s is ImageStack => Boolean(s));
+  }, [knownStacks, selectedShotKeys]);
+
+  const inspectorStacks = useMemo(() => {
+    const keys = resolveInspectorShotKeys(focusedShotKey, selectedShotKeys);
+    if (keys.length === 0) return [];
+    const set = new Set(keys);
+    return knownStacks.filter((s) => set.has(s.shotKey));
+  }, [knownStacks, focusedShotKey, selectedShotKeys]);
+
+  const activeSelectedShotKeys = useMemo(
+    () => checkedStacks.map((s) => s.shotKey),
+    [checkedStacks],
+  );
+
+  const visibleShotKeys = useMemo(() => {
+    if (viewMode === 'artworks' && artworkDetail) {
+      const seen = new Set<string>();
+      const ordered = [
+        ...artworkDetail.artworkShots,
+        ...artworkDetail.eventImages,
+        ...artworkDetail.shotsByVariant.crop,
+        ...artworkDetail.shotsByVariant.wall,
+        ...artworkDetail.shotsByVariant.view,
+        ...artworkDetail.shotsByVariant.detail,
+        ...artworkDetail.shotsByVariant.angle,
+        ...artworkDetail.shotsByVariant.verso,
+        ...artworkDetail.shotsByVariant.other,
+      ];
+      return ordered.filter((s) => {
+        if (seen.has(s.shotKey)) return false;
+        seen.add(s.shotKey);
+        return true;
+      }).map((s) => s.shotKey);
+    }
+    if (viewMode === 'events' && eventDetail) {
+      const keys = new Set<string>();
+      for (const s of eventDetail.views) keys.add(s.shotKey);
+      for (const item of eventDetail.artworks) {
+        for (const s of item.shots) keys.add(s.shotKey);
+      }
+      for (const s of eventDetail.texts) keys.add(s.shotKey);
+      return Array.from(keys);
+    }
+    return stacks.map((s) => s.shotKey);
+  }, [viewMode, artworkDetail, eventDetail, stacks]);
+
+  const heading = useMemo(() => {
+    if (!summary) return { title: 'Vault', subtitle: '' };
+    if (viewMode === 'folders' && selectedFolderNfc) {
+      const rel = selectedFolderNfc.startsWith(summary.archiveRootNfc)
+        ? selectedFolderNfc.slice(summary.archiveRootNfc.length).replace(/^[/\\]+/, '')
+        : selectedFolderNfc;
+      const parts = rel.split('/').filter(Boolean);
+      return {
+        title: parts[parts.length - 1] ?? 'Folders',
+        subtitle: rel || summary.archiveRootNfc,
+      };
+    }
+    const labels: Record<string, string> = {
+      folders: 'All Folders',
+      artworks: 'Artworks',
+      events: 'Events',
+      venues: 'Venues',
+      people: 'People',
+    };
+    return {
+      title: labels[viewMode] ?? 'Artworks',
+      subtitle: activeVault ? activeVault.label : summary.archiveRootNfc,
+    };
+  }, [summary, activeVault, selectedFolderNfc, viewMode]);
+
+  const pendingReplaceLabel = useMemo(() => {
+    if (!pendingArtistReplacePath) return '';
+    const segments = pendingArtistReplacePath.replace(/[\\/]+$/, '').split(/[\\/]/);
+    return segments[segments.length - 1] || pendingArtistReplacePath;
+  }, [pendingArtistReplacePath]);
+
+  const openArtworkFromAnywhere = (invNo: string) => {
+    commitNavigation((prev) => ({
+      ...prev,
+      viewMode: 'artworks',
+      selection: {
+        ...prev.selection,
+        artworkInvNo: invNo,
+        eventId: null,
+        folderPathNfc: null,
+      },
+    }));
+  };
+
+  const openEventFromAnywhere = (eventId: string) => {
+    commitNavigation((prev) => ({
+      ...prev,
+      viewMode: 'events',
+      selection: {
+        ...prev.selection,
+        eventId,
+        artworkInvNo: null,
+        folderPathNfc: null,
+      },
+    }));
+  };
+
+  return (
+    <MetadataHistoryContext.Provider value={metadataHistoryContextValue}>
+      <div className="h-screen w-screen flex flex-col overflow-hidden">
+      <div
+        data-testid="topbar-shell"
+        className={
+          needsFirstRunIdentity
+            ? 'shrink-0 opacity-50 pointer-events-none select-none'
+            : 'shrink-0'
+        }
+        inert={needsFirstRunIdentity}
+        aria-hidden={needsFirstRunIdentity || undefined}
+      >
+      <TopBar
+        stage={stage}
+        onStageChange={handleStageChange}
+        shortcutsDisabled={isModalOrGateOpen}
+        viewMode={viewMode}
+        displayName={userProfile.displayName}
+        summary={summary}
+        search={search}
+        canBack={needsFirstRunIdentity ? false : navStatus.canBack}
+        canForward={needsFirstRunIdentity ? false : navStatus.canForward}
+        onNavigateBack={handleNavigateBack}
+        onNavigateForward={handleNavigateForward}
+        onSearchChange={(val) =>
+          commitNavigation(
+            (prev) => ({ ...prev, filters: { ...prev.filters, search: val } }),
+            { coalesceKey: 'search' },
+          )
+        }
+        onSearchBlur={flushNavigation}
+        onClearSearch={() =>
+          commitNavigation((prev) => ({ ...prev, filters: { ...prev.filters, search: '' } }))
+        }
+        artworkFilter={artworkFilter}
+        onArtworkFilterChange={(patch, coalesceKey) =>
+          commitNavigation(
+            (prev) => applyArtworkFilterChange(prev, patch),
+            coalesceKey ? { coalesceKey } : undefined,
+          )
+        }
+        onArtworkFilterBlur={flushNavigation}
+        eventFilter={eventFilter}
+        onEventFilterChange={(patch) =>
+          commitNavigation((prev) => ({
+            ...prev,
+            filters: {
+              ...prev.filters,
+              event: cleanFilter({ ...prev.filters.event, ...patch }),
+            },
+          }))
+        }
+        venueFilter={venueFilter}
+        onVenueFilterChange={(patch) =>
+          commitNavigation((prev) => ({
+            ...prev,
+            filters: {
+              ...prev.filters,
+              venue: cleanFilter({ ...prev.filters.venue, ...patch }),
+            },
+          }))
+        }
+        personFilter={personFilter}
+        onPersonFilterChange={(patch) =>
+          commitNavigation((prev) => applyPersonFilterChange(prev, patch))
+        }
+        year={year}
+        onYearChange={(val) =>
+          commitNavigation((prev) => ({ ...prev, filters: { ...prev.filters, year: val } }))
+        }
+        assetRole={assetRole}
+        onAssetRoleChange={(val) =>
+          commitNavigation((prev) => ({ ...prev, filters: { ...prev.filters, assetRole: val } }))
+        }
+        missingJpegOnly={missingJpegOnly}
+        onToggleMissingJpeg={() =>
+          commitNavigation((prev) => ({
+            ...prev,
+            filters: { ...prev.filters, missingJpegOnly: !prev.filters.missingJpegOnly },
+          }))
+        }
+        cloudOnly={cloudOnly}
+        onToggleCloudOnly={() =>
+          commitNavigation((prev) => ({
+            ...prev,
+            filters: { ...prev.filters, cloudOnly: !prev.filters.cloudOnly },
+          }))
+        }
+        onRescan={() => void handleRescan()}
+        onOpenExport={needsFirstRunIdentity ? undefined : () => setShowExportModal(true)}
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+        loading={loading}
+        onOpenSettings={needsFirstRunIdentity ? undefined : handleOpenSettings}
+      />
+      </div>
+
+      {historyNotice && (
+        <div
+          data-testid="vault-switch-history-notice"
+          role="status"
+          className="px-4 py-1.5 text-[12px] border-b flex items-center justify-between gap-3 shrink-0"
+          style={{
+            color: 'var(--text-secondary)',
+            borderColor: 'var(--border-hairline)',
+            backgroundColor: 'var(--surface-panel)',
+          }}
+        >
+          <span>{historyNotice}</span>
+          <button
+            type="button"
+            onClick={() => setHistoryNotice(null)}
+            className="text-[11px] px-1.5 py-0.5 border cursor-pointer"
+            style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {!needsFirstRunIdentity && stage === 'browse' && resumableImports.length > 0 && (
+        <div className="px-4 pt-2">
+          <ResumeBanner
+            sessions={resumableImports}
+            onResume={(id) => {
+              setPendingImportResumeId(id);
+              handleStageChange('ingest');
+            }}
+            stageFilter={awaitingEditsStageFilter}
+          />
+        </div>
+      )}
+
+      {errorMessage && (
+        <div
+          data-testid="app-error-banner"
+          className="px-4 py-2 text-[12px] border-b flex items-center justify-between gap-3"
+          style={{
+            color: 'var(--alert-error)',
+            borderColor: 'var(--border-hairline)',
+            backgroundColor: 'var(--surface-panel)',
+          }}
+        >
+          <span>{errorMessage}</span>
+          <button
+            type="button"
+            onClick={() => setErrorMessage(null)}
+            className="text-[11px] px-1.5 py-0.5 border cursor-pointer"
+            style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {!needsFirstRunIdentity && (
+      <SelectionDock
+        stacks={checkedStacks}
+        open={selectionDockOpen}
+        onToggleOpen={() => setSelectionDockOpen((v) => !v)}
+        onRemove={(shotKey) =>
+          updateSelectedShotKeys(selectedShotKeysRef.current.filter((k) => k !== shotKey))
+        }
+        onClear={() => updateSelectedShotKeys([])}
+        onOpenStack={(shotKey) => {
+          updateSelectedShotKeys([]);
+          commitNavigation((prev) => applyFocusShot(prev, shotKey));
+        }}
+      />
+      )}
+
+      <div className="flex-1 flex min-h-0 min-w-0">
+        {needsFirstRunIdentity ? (
+          <FirstRunIdentityGate
+            vaultLabel={activeVault?.label ?? 'New Vault'}
+            initialProfile={vaultIdentityStatus?.profile}
+            initialMainLanguage={vaultIdentityStatus?.mainLanguage}
+            initialSecondLanguage={vaultIdentityStatus?.secondLanguage}
+            onComplete={async (profile) => {
+              const status = await submitFirstRunIdentity(
+                profile,
+                (input) => window.teka.completeFirstRunIdentity(input),
+              );
+              setUserProfile(status.profile);
+              setVaultIdentityStatus(status);
+            }}
+          />
+        ) : (
+          <>
+        {stage === 'browse' && (
+          <>
+            <LeftSidebar
+              summary={summary}
+              viewMode={viewMode}
+              onViewModeChange={(mode) => {
+                commitNavigation((prev) => ({
+                  ...prev,
+                  viewMode: mode,
+                  selection: {
+                    ...prev.selection,
+                    folderPathNfc: null,
+                    artworkInvNo: null,
+                    eventId: null,
+                    venueKey: null,
+                    personKey: null,
+                  },
+                  // N-16: the person filter belongs to the People view; leaving it applied while the
+                  // selection resets made the two disagree (returning to People still showed the role).
+                  filters: {
+                    ...prev.filters,
+                    person: {},
+                  },
+                }));
+              }}
+              folderTree={folderTree}
+              selectedFolderNfc={selectedFolderNfc}
+              onSelectFolder={(pathNfc) => {
+                commitNavigation((prev) => ({
+                  ...prev,
+                  viewMode: 'folders',
+                  selection: {
+                    ...prev.selection,
+                    folderPathNfc: pathNfc,
+                    artworkInvNo: null,
+                    eventId: null,
+                    venueKey: null,
+                    personKey: null,
+                  },
+                }));
+              }}
+              selectedYear={artworkFilter.year ?? null}
+              onSelectYear={(yr) => {
+                commitNavigation((prev) =>
+                  applyArtworkFilterChange(
+                    {
+                      ...prev,
+                      viewMode: 'artworks',
+                      selection: {
+                        ...prev.selection,
+                        artworkInvNo: null,
+                        loupeShotKey: null,
+                      },
+                    },
+                    { year: yr },
+                  ),
+                );
+              }}
+              artworks={artworks}
+              selectedArtworkInvNo={selectedArtworkInvNo}
+              onSelectArtwork={(invNo) => {
+                commitNavigation((prev) => ({
+                  ...prev,
+                  viewMode: 'artworks',
+                  selection: {
+                    ...prev.selection,
+                    artworkInvNo: invNo,
+                    eventId: null,
+                    folderPathNfc: null,
+                    venueKey: null,
+                    personKey: null,
+                  },
+                }));
+              }}
+              events={events}
+              selectedEventId={selectedEventId}
+              onSelectEvent={(evId) => {
+                commitNavigation((prev) => ({
+                  ...prev,
+                  viewMode: 'events',
+                  selection: {
+                    ...prev.selection,
+                    eventId: evId,
+                    artworkInvNo: null,
+                    folderPathNfc: null,
+                    venueKey: null,
+                    personKey: null,
+                  },
+                }));
+              }}
+              venues={venues}
+              selectedVenueKey={selectedVenueKey}
+              onSelectVenue={(venueKey) => {
+                commitNavigation((prev) => ({
+                  ...prev,
+                  viewMode: 'venues',
+                  selection: {
+                    ...prev.selection,
+                    venueKey,
+                    personKey: null,
+                    eventId: null,
+                    artworkInvNo: null,
+                    folderPathNfc: null,
+                  },
+                }));
+              }}
+              people={people}
+              selectedPersonKey={effectiveSelectedPersonKey}
+              onSelectPerson={(personKey) => {
+                commitNavigation((prev) => ({
+                  ...prev,
+                  viewMode: 'people',
+                  selection: {
+                    ...prev.selection,
+                    personKey,
+                    venueKey: null,
+                    eventId: null,
+                    artworkInvNo: null,
+                    folderPathNfc: null,
+                  },
+                  filters:
+                    personKey === null && prev.selection.personKey === null
+                      ? { ...prev.filters, person: {} }
+                      : prev.filters,
+                }));
+              }}
+              vaultState={vaultState}
+              userRole={userProfile.role}
+              onSwitchVault={(id) => void handleSwitchVault(id)}
+              onAddVault={() => void handlePickAndAddVault()}
+            />
+
+            {!summary ? (
+              <EmptyState onOpenArchive={() => void handlePickAndAddVault()} />
+            ) : viewMode === 'artworks' ? (
+              <div className="flex-1 flex flex-col min-w-0 min-h-0">
+                <div
+                  data-testid="artworks-creator-filter-bar"
+                  className="h-9 px-6 border-b flex items-center justify-between gap-3 shrink-0"
+                  style={{ backgroundColor: 'var(--surface-app)', borderColor: 'var(--border-hairline)' }}
+                >
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="filter-joint-effort-btn"
+                      aria-pressed={Boolean(artworkFilter.jointEffortOnly)}
+                      onClick={() => commitNavigation((prev) => toggleJointEffortFilter(prev))}
+                      className="h-6 px-2.5 text-[11px] border cursor-pointer transition-colors"
+                      style={{
+                        backgroundColor: artworkFilter.jointEffortOnly ? 'var(--accent-bg)' : 'var(--surface-app)',
+                        color: artworkFilter.jointEffortOnly ? 'var(--accent-fg)' : 'var(--text-secondary)',
+                        borderColor: artworkFilter.jointEffortOnly ? 'var(--accent-bg)' : 'var(--border-hairline)',
+                      }}
+                    >
+                      Joint effort
+                    </button>
+                    <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      Works with more than one artist
+                    </span>
+                  </div>
+                  {artworkFilter.jointEffortOnly && (
+                    <button
+                      type="button"
+                      data-testid="clear-joint-effort-filter"
+                      onClick={() => commitNavigation((prev) => toggleJointEffortFilter(prev))}
+                      className="h-6 px-2 text-[11px] border cursor-pointer"
+                      style={{ backgroundColor: 'var(--surface-app)', color: 'var(--text-secondary)', borderColor: 'var(--border-hairline)' }}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <ArtworksView
+                  artworks={artworks}
+                  detail={artworkDetail}
+                  disagreements={disagreements}
+                  focusedShotKey={focusedShotKey}
+                  selectedShotKeys={selectedShotKeys}
+                  onSelectArtwork={(invNo) => {
+                    commitNavigation((prev) => {
+                      const work = invNo ? artworks.find((a) => a.artworkInvNo === invNo) : undefined;
+                      return {
+                        ...prev,
+                        selection: {
+                          ...prev.selection,
+                          artworkInvNo: invNo,
+                          folderPathNfc: work?.folderPathNfc ?? prev.selection.folderPathNfc,
+                        },
+                      };
+                    });
+                  }}
+                  onOpenEvent={openEventFromAnywhere}
+                  onSelectStack={handleClickShot}
+                  onToggleSelectStack={handleToggleShotSelection}
+                  onOpenLoupe={handleOpenLoupe}
+                  onReorderShots={handleReorderArtworkShots}
+                  gridColumns={gridColumns}
+                  onAdjustGridColumns={handleAdjustGridColumns}
+                  showStackIndicators={appSettings?.showStackIndicators ?? false}
+                  headingTitle={heading.title}
+                  headingSubtitle={heading.subtitle}
+                />
+              </div>
+            ) : viewMode === 'events' ? (
+              <EventsView
+                events={events}
+                detail={eventDetail}
+                disagreements={disagreements}
+                focusedShotKey={focusedShotKey}
+                selectedShotKeys={selectedShotKeys}
+                onSelectEvent={(evId) =>
+                  commitNavigation((prev) => ({
+                    ...prev,
+                    selection: {
+                      ...prev.selection,
+                      eventId: evId,
+                    },
+                  }))
+                }
+                onOpenArtwork={openArtworkFromAnywhere}
+                onSelectStack={handleClickShot}
+                onToggleSelectStack={handleToggleShotSelection}
+                onOpenLoupe={handleOpenLoupe}
+                showStackIndicators={appSettings?.showStackIndicators ?? false}
+                headingTitle={heading.title}
+                headingSubtitle={heading.subtitle}
+              />
+            ) : viewMode === 'venues' ? (
+              <VenuesView
+                venues={venues}
+                selectedVenueKey={selectedVenueKey}
+                onSelectVenue={(venueKey) =>
+                  commitNavigation((prev) => ({
+                    ...prev,
+                    selection: {
+                      ...prev.selection,
+                      venueKey,
+                    },
+                  }))
+                }
+                onOpenEvent={openEventFromAnywhere}
+                headingTitle={heading.title}
+                headingSubtitle={heading.subtitle}
+              />
+            ) : viewMode === 'people' ? (
+              <PeopleView
+                people={people}
+                artworks={artworks}
+                events={events}
+                selectedPersonKey={effectiveSelectedPersonKey}
+                selectedRole={personFilter.role ?? null}
+                onSelectPerson={(personKey) =>
+                  commitNavigation((prev) => ({
+                    ...prev,
+                    selection: {
+                      ...prev.selection,
+                      personKey,
+                    },
+                  }))
+                }
+                onSelectRole={(role) =>
+                  commitNavigation((prev) => applyPersonFilterChange(prev, { role }))
+                }
+                onOpenArtwork={openArtworkFromAnywhere}
+                onOpenEvent={openEventFromAnywhere}
+                headingTitle={heading.title}
+                headingSubtitle={heading.subtitle}
+              />
+            ) : (
+              <GalleryGrid
+                stacks={stacks}
+                focusedShotKey={focusedShotKey}
+                selectedShotKeys={selectedShotKeys}
+                onSelectStack={handleClickShot}
+                onFocusStack={handleFocusShot}
+                onToggleSelectStack={handleToggleShotSelection}
+                onOpenLoupe={handleOpenLoupe}
+                headingTitle={heading.title}
+                headingSubtitle={heading.subtitle}
+                gridColumns={gridColumns}
+                onAdjustGridColumns={handleAdjustGridColumns}
+                showStackIndicators={appSettings?.showStackIndicators ?? false}
+                groupByYear={false}
+              />
+            )}
+
+            <DetailsPanel
+              summary={summary}
+              selectedStacks={inspectorStacks}
+              allArtworks={artworks}
+              disagreements={disagreements}
+              requiredFields={appSettings?.requiredFields}
+              onSaveStackMetadata={handleSaveStackMetadata}
+              onBatchSaveMetadata={handleBatchSaveMetadata}
+              onRescan={handleRescan}
+              onRefresh={async () => {
+                await refreshArchiveViews();
+                await refreshStacks();
+              }}
+              onRevealFolder={(folderPathNfc) => {
+                commitNavigation((prev) => ({
+                  ...prev,
+                  viewMode: 'folders',
+                  selection: {
+                    ...prev.selection,
+                    folderPathNfc,
+                    artworkInvNo: null,
+                    eventId: null,
+                  },
+                }));
+              }}
+            />
+          </>
+        )}
+
+        {stage === 'describe' && (
+          <DescribeStage
+            summary={summary}
+            stacks={stacks}
+            selectedShotKeys={focusedShotKey ? [focusedShotKey] : []}
+            onSelectShotKey={handleFocusShot}
+            allArtworks={artworks}
+            requiredFields={appSettings?.requiredFields}
+            secondLanguage={vaultIdentityStatus?.secondLanguage}
+            hasActiveBrowseFilters={Boolean(
+              search.trim() ||
+                year ||
+                assetRole !== 'all' ||
+                missingJpegOnly ||
+                cloudOnly ||
+                (viewMode === 'folders' && selectedFolderNfc) ||
+                selectedArtworkInvNo ||
+                selectedEventId ||
+                Object.values(artworkFilter).some((v) => v != null && v !== '') ||
+                Object.values(eventFilter).some((v) => v != null && v !== ''),
+            )}
+            onClearBrowseFilters={() => {
+              commitNavigation((prev) => ({
+                ...prev,
+                selection: {
+                  ...prev.selection,
+                  folderPathNfc: null,
+                  artworkInvNo: null,
+                  eventId: null,
+                },
+                filters: {
+                  ...prev.filters,
+                  search: '',
+                  year: null,
+                  assetRole: 'all',
+                  missingJpegOnly: false,
+                  cloudOnly: false,
+                  artwork: {},
+                  event: {},
+                },
+              }));
+            }}
+            onSaveStackMetadata={handleSaveStackMetadata}
+            onBatchSaveMetadata={handleBatchSaveMetadata}
+            onRescan={handleRescan}
+            onRefresh={async () => {
+              await refreshArchiveViews();
+              await refreshStacks();
+            }}
+            onRevealFolder={(folderPathNfc) => {
+              commitNavigation((prev) => ({
+                ...prev,
+                stage: 'browse',
+                viewMode: 'folders',
+                selection: {
+                  ...prev.selection,
+                  folderPathNfc,
+                  artworkInvNo: null,
+                  eventId: null,
+                  loupeShotKey: null,
+                },
+              }));
+            }}
+            onOpenArchive={() => void handlePickAndAddVault()}
+          />
+        )}
+
+        {stage === 'ingest' && (
+          <IngestWizard
+            defaultArchiveRoot={activeVaultRawPath}
+            archiveArtworks={artworks}
+            requiredFields={appSettings?.requiredFields}
+            onClose={() => handleStageChange('browse')}
+            onCompleted={async (targetRoot) => {
+              await openVaultAtPath(targetRoot, false, {
+                announceHistoryCleared:
+                  openedPathRef.current !== null &&
+                  targetRoot.normalize('NFC') !== openedPathRef.current,
+              });
+              handleStageChange('browse');
+            }}
+            pendingResumeId={pendingImportResumeId}
+            onPendingResumeConsumed={() => setPendingImportResumeId(null)}
+            onOpenVault={async (vaultPath) => {
+              await openVaultAtPath(vaultPath, false, { announceHistoryCleared: true });
+              handleStageChange('browse');
+            }}
+          />
+        )}
+          </>
+        )}
+      </div>
+
+      {!needsFirstRunIdentity && loupeShotKey && stage === 'browse' && (
+        <LoupeOverlay
+          stacks={knownStacks}
+          activeShotKey={loupeShotKey}
+          onChangeStack={(nextKey) => {
+            commitNavigation((prev) => ({
+              ...prev,
+              selection: {
+                ...prev.selection,
+                loupeShotKey: nextKey,
+                shotKeys: [nextKey],
+              },
+            }));
+          }}
+          onClose={() =>
+            commitNavigation((prev) => ({
+              ...prev,
+              selection: {
+                ...prev.selection,
+                loupeShotKey: null,
+              },
+            }))
+          }
+        />
+      )}
+
+      {!needsFirstRunIdentity && showExportModal && summary && (
+        <ExportModal
+          activeVaultRoot={activeVaultRawPath ?? summary.archiveRootNfc}
+          selectedShotKeys={activeSelectedShotKeys}
+          visibleShotKeys={visibleShotKeys}
+          totalArchiveCount={summary.totalStacks}
+          onClose={() => setShowExportModal(false)}
+        />
+      )}
+
+      {!needsFirstRunIdentity && showSettings && (
+        <SettingsDrawer
+          key={vaultState.activeVaultId ?? 'no-vault'}
+          onClose={handleCloseSettings}
+          returnFocusTo={settingsTriggerRef.current}
+          identityLocked={resolveSettingsIdentityLocked(vaultIdentityStatus)}
+          initialData={initialState?.settingsInitialData}
+          onRescan={() => void handleRescan()}
+          onUserProfileSaved={(updatedProfile) => {
+            setUserProfile(updatedProfile);
+            if (updatedProfile.displayName.trim().length > 0) {
+              setVaultIdentityStatus((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      hasVaultProfile: true,
+                      needsFirstRunIdentity: false,
+                      profile: updatedProfile,
+                    }
+                  : prev,
+              );
+            }
+          }}
+          onVaultLanguagesSaved={(languages) => {
+            setVaultIdentityStatus((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    mainLanguage: languages.mainLanguage,
+                    secondLanguage: languages.secondLanguage,
+                  }
+                : prev,
+            );
+          }}
+          onSettingsSaved={(updated) => {
+            setActiveDateFormat(updated.dateFormat);
+            if (updated.systemLocale) setActiveSystemLocale(updated.systemLocale);
+            const clamped = clampGridColumns(updated.gridColumns);
+            setAppSettings(updated);
+            gridColumnsRef.current = clamped;
+            setGridColumns(clamped);
+          }}
+          vaultState={vaultState}
+          onAddVault={() => void handlePickAndAddVault()}
+          onSwitchVault={(id) => void handleSwitchVault(id)}
+          onUpdateVault={handleUpdateVault}
+          onRemoveVault={handleRemoveVault}
+        />
+      )}
+
+      {pendingArtistReplacePath && (
+        <div
+          data-testid="artist-replace-vault-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center p-6"
+          style={{ backgroundColor: 'rgba(20, 20, 20, 0.5)' }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-md border p-6 flex flex-col gap-4"
+            style={{
+              backgroundColor: 'var(--surface-panel)',
+              borderColor: 'var(--border-strong)',
+            }}
+          >
+            <h2 className="font-editorial text-[20px] font-normal m-0">Replace Active Vault?</h2>
+            <p className="text-[12px] m-0 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              Artist profiles hold one vault at a time. Replace{' '}
+              <strong>{activeVault?.label ?? vaultState.vaults[0]?.label ?? 'current vault'}</strong>{' '}
+              with <strong>{pendingReplaceLabel}</strong>? This only changes which folder TEKA
+              tracks — no files on disk are deleted or moved.
+            </p>
+            <div className="text-[11px] font-mono break-all p-2 border" style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}>
+              {pendingArtistReplacePath}
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingArtistReplacePath(null)}
+                className="h-8 px-3 text-[12px] border cursor-pointer"
+                style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = pendingArtistReplacePath;
+                  setPendingArtistReplacePath(null);
+                  void openVaultAtPath(target, true, {
+                    announceHistoryCleared: openedPathRef.current !== null,
+                  });
+                }}
+                className="h-8 px-4 text-[12px] font-medium border cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--accent-bg)',
+                  color: 'var(--accent-fg)',
+                  borderColor: 'var(--accent-bg)',
+                }}
+              >
+                Replace Vault
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <CrashRecoveryModal
+        transactions={pendingRecovery}
+        onRecover={async (txId, action) => {
+          await window.teka.recoverTransaction(txId, action);
+          setPendingRecovery(await window.teka.listPendingRecoveryTransactions());
+          await refreshArchiveViews();
+          await refreshStacks();
+          setHistoryRefusal(null);
+          await refreshMetadataHistoryStatus();
+        }}
+      />
+      </div>
+    </MetadataHistoryContext.Provider>
+  );
+};

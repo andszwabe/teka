@@ -1,0 +1,11 @@
+{
+  "name": "teka-macos-native",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TEKA macOS Objective-C++ N-API addon for SF_DATALESS, setiopolicy_np, and NSFileCoordinator",
+  "main": "index.js",
+  "os": ["darwin"],
+  "scripts": {
+    "build": "node-gyp rebuild"
+  }
+}

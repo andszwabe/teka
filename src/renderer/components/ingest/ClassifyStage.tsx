@@ -1,0 +1,593 @@
+import { useEffect, useState } from 'react';
+import type {
+  BatchIngestDefaults,
+  IngestCard,
+  IngestCardFile,
+  IngestClassification,
+} from '../../../shared/types';
+import { canEditShot, type CardDraft } from '../../../shared/ingest-draft';
+import {
+  archivedFileCount,
+  cardFlagWords,
+  cardMasterCandidates,
+  cardPrimaryFileName,
+  cardState,
+  largestCardImage,
+} from '../../../shared/ingest-cards';
+import { formatPixelDimensions } from '../../../shared/media-format';
+import { useResizablePanelWidth } from '../../hooks/useResizablePanelWidth';
+import { ZoomableImageViewer, incomingPreviewUrl } from '../ZoomableImageViewer';
+
+export const CLASSIFY_RAIL_DEFAULT_WIDTH = 512;
+export const CLASSIFY_RAIL_MIN_WIDTH = 220;
+
+export interface ClassifyStageProps {
+  cards: readonly IngestCard[];
+  drafts: Record<string, CardDraft>;
+  activeCardIdx: number;
+  captureType: BatchIngestDefaults['captureType'];
+  /** The last master swap, named in words; null before the first `M`. */
+  masterNotice: string | null;
+  showKeyMap: boolean;
+  /** Split mode is open: the file list shows a checkbox per file plus confirm/cancel. */
+  splitOpen: boolean;
+  onSelect: (idx: number) => void;
+  onClassify: (cardId: string, classification: IngestClassification) => void;
+  onPickMaster: (cardId: string, fsPath: string) => void;
+  onToggleKeyMap: () => void;
+  onToggleSplit: () => void;
+  onCloseSplit: () => void;
+  onSplit: (cardId: string, fsPaths: string[]) => void | Promise<void>;
+}
+
+const STATE_DOT: Record<string, string> = {
+  undecided: '○',
+  decided: '●',
+  flagged: '◐',
+};
+
+function classificationOf(draft: CardDraft | undefined): IngestClassification {
+  return draft?.classification ?? 'unassigned';
+}
+
+function fileBadges(file: IngestCardFile): string[] {
+  const badges: string[] = [];
+  if (file.imageRole === 'master') badges.push('master');
+  if (file.imageRole === 'web') badges.push('web');
+  if (file.variantLabel) badges.push('re-edit');
+  if (file.verdict === 'unverified') badges.push('unverified');
+  if (file.verdict === 'divergent') badges.push('divergent');
+  if (file.verdict === 'uncertain') badges.push('uncertain');
+  if (file.flags.length > 0) badges.push('outlier');
+  return badges;
+}
+
+function railLabel(card: IngestCard): string {
+  return card.seq === null ? '—' : String(card.seq);
+}
+
+const ClassifyRail: React.FC<{
+  cards: readonly IngestCard[];
+  drafts: Record<string, CardDraft>;
+  activeCardIdx: number;
+  onSelect: (idx: number) => void;
+}> = ({ cards, drafts, activeCardIdx, onSelect }) => {
+  const { width, isDragging, handleProps } = useResizablePanelWidth({
+    defaultWidth: CLASSIFY_RAIL_DEFAULT_WIDTH,
+    minWidth: CLASSIFY_RAIL_MIN_WIDTH,
+    ariaLabel: 'Resize shots rail',
+  });
+
+  return (
+    <aside
+      data-testid="classify-rail"
+      className="relative shrink-0 border-r flex flex-col min-h-0 select-none"
+      style={{
+        width: `${width}px`,
+        backgroundColor: 'var(--surface-app)',
+        borderColor: 'var(--border-hairline)',
+      }}
+    >
+      <div
+        {...handleProps}
+        data-testid="classify-rail-resize-handle"
+        title="Drag to resize · Double-click to reset"
+        className={`absolute top-0 right-0 bottom-0 w-1 cursor-col-resize z-10 transition-colors outline-none hover:bg-[var(--border-strong)] focus:bg-[var(--border-strong)] focus-visible:bg-[var(--border-strong)] ${
+          isDragging ? 'bg-[var(--border-strong)]' : ''
+        }`}
+        style={{ cursor: 'col-resize' }}
+      />
+      <div
+        className="px-3 py-2 border-b text-[11px] flex items-center justify-between shrink-0"
+        style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
+      >
+        <span className="uppercase tracking-[0.06em]">Shots</span>
+        <span className="tabular-nums">{cards.length}</span>
+      </div>
+      <div className="flex-1 overflow-y-auto flex flex-col">
+        {cards.map((card, idx) => {
+          const draft = drafts[card.cardId];
+          const isArchived = !canEditShot(draft);
+          const classification = classificationOf(draft);
+          const state = cardState(card, classification);
+          const flags = cardFlagWords(card);
+          const isSelected = idx === activeCardIdx;
+          const fullFileName = cardPrimaryFileName(card);
+          return (
+            <button
+              key={card.cardId}
+              type="button"
+              data-testid="classify-card"
+              data-card-id={card.cardId}
+              data-active={isSelected ? 'true' : 'false'}
+              data-state={state}
+              data-archived={isArchived ? 'true' : undefined}
+              data-candidate-masters={cardMasterCandidates(card).length}
+              aria-selected={isSelected}
+              title={fullFileName}
+              onClick={() => onSelect(idx)}
+              className={`text-left px-3 py-2 flex items-start gap-2 cursor-pointer outline-none border-b${isArchived ? ' opacity-60' : ''}`}
+              style={{
+                backgroundColor: isSelected ? 'var(--surface-panel)' : 'transparent',
+                borderColor: 'var(--border-hairline)',
+                boxShadow: isSelected ? 'inset 2px 0 0 var(--text-primary)' : 'none',
+              }}
+            >
+              <span
+                className="text-[11px] tabular-nums w-8 shrink-0"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {railLabel(card)}
+              </span>
+              <span
+                className="text-[12px] shrink-0"
+                aria-hidden="true"
+                title={state}
+              >
+                {STATE_DOT[state]}
+              </span>
+              <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                <span className="flex items-center justify-between gap-2 min-w-0">
+                  <span
+                    data-testid="classify-card-filename"
+                    title={fullFileName}
+                    className="text-[12px] font-medium truncate"
+                    style={{ color: isArchived ? 'var(--text-muted)' : 'var(--text-primary)' }}
+                  >
+                    {fullFileName}
+                  </span>
+                  {isArchived ? (
+                    <span
+                      data-testid="classify-card-archived-badge"
+                      className="text-[9px] uppercase tracking-[0.06em] px-1 py-0 border shrink-0"
+                      style={{
+                        borderColor: 'var(--border-hairline)',
+                        color: 'var(--text-muted)',
+                        backgroundColor: 'var(--surface-subtle)',
+                      }}
+                    >
+                      Archived
+                    </span>
+                  ) : (
+                    <span
+                      className="text-[10px] shrink-0"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {classification === 'unassigned'
+                        ? 'undecided'
+                        : classification === 'exclude'
+                          ? 'rejected'
+                          : classification}
+                    </span>
+                  )}
+                </span>
+                {flags.length > 0 && (
+                  <span
+                    className="text-[10px] leading-snug"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    {flags.join(' · ')}
+                  </span>
+                )}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </aside>
+  );
+};
+
+/**
+ * Pass 1 of import (spec §7.1–§7.3): the shot large, its files under it, one decision each.
+ *
+ * The rail is navigation only; the photograph is the content. Decisions and the master swap call
+ * engine verbs through the wizard, so nothing on this screen is a UI-only capability.
+ */
+export const ClassifyStage: React.FC<ClassifyStageProps> = ({
+  cards,
+  drafts,
+  activeCardIdx,
+  captureType,
+  masterNotice,
+  showKeyMap,
+  splitOpen,
+  onSelect,
+  onClassify,
+  onPickMaster,
+  onToggleKeyMap,
+  onToggleSplit,
+  onCloseSplit,
+  onSplit,
+}) => {
+  const [splitSelection, setSplitSelection] = useState<string[]>([]);
+  // A split round-trip is in flight: the confirm button must not record a second override.
+  const [splitting, setSplitting] = useState(false);
+
+  const activeCard = cards[activeCardIdx] ?? null;
+  const activeCardId = activeCard?.cardId ?? null;
+
+  // A split selection belongs to one card and to one open panel; leaving either starts over.
+  useEffect(() => {
+    setSplitSelection([]);
+    setSplitting(false);
+  }, [activeCardId, splitOpen]);
+
+  const activeDraft = activeCard ? drafts[activeCard.cardId] : undefined;
+  const isArchived = Boolean(activeCard) && !canEditShot(activeDraft);
+  const classification = classificationOf(activeDraft);
+  const isStudio = captureType === 'studio';
+
+  const classified = cards.filter(
+    (card) => classificationOf(drafts[card.cardId]) !== 'unassigned',
+  ).length;
+  const keptOut = cards.filter(
+    (card) => classificationOf(drafts[card.cardId]) === 'exclude',
+  ).length;
+  const needLook = cards.filter((card) => cardFlagWords(card).length > 0).length;
+
+  const image = activeCard ? largestCardImage(activeCard) : null;
+  const dims = image ? formatPixelDimensions(image.pixelWidth, image.pixelHeight) : null;
+  const master = activeCard?.files.find((file) => file.imageRole === 'master') ?? null;
+  const candidates = activeCard ? cardMasterCandidates(activeCard) : [];
+
+  return (
+    <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+      <div className="flex-1 flex min-h-0">
+        <ClassifyRail
+          cards={cards}
+          drafts={drafts}
+          activeCardIdx={activeCardIdx}
+          onSelect={onSelect}
+        />
+
+        <div className="flex-1 min-w-0 flex flex-col min-h-0">
+          <div
+            className="px-4 py-2 border-b flex items-center justify-between shrink-0 text-[11px]"
+            style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
+          >
+            <span className="tabular-nums">
+              {activeCardIdx + 1} of {cards.length}
+            </span>
+            <span className="tabular-nums">
+              {activeCard?.files.length ?? 0} images
+            </span>
+          </div>
+
+          <div
+            className="flex-1 min-h-0 flex items-center justify-center overflow-hidden"
+            style={{ backgroundColor: 'var(--surface-image)' }}
+          >
+            {image ? (
+              <ZoomableImageViewer
+                fitSrc={incomingPreviewUrl(image.rawFsPath, 'large')}
+                viewSrc={incomingPreviewUrl(image.rawFsPath, 'view')}
+                alt={activeCard?.baseName ?? image.fileNameNfc}
+                naturalWidth={image.pixelWidth}
+                naturalHeight={image.pixelHeight}
+                resetKey={`${activeCardId ?? ''}::${image.rawFsPath}`}
+                imageTestId="classify-photo"
+              />
+            ) : (
+              <span className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                No previewable image on this shot.
+              </span>
+            )}
+          </div>
+
+          {activeCard && (
+            <div
+              data-testid="classify-files"
+              className="shrink-0 max-h-48 overflow-y-auto border-t"
+              style={{ borderColor: 'var(--border-hairline)' }}
+            >
+              {activeCard.files.length > 1 && (
+                <div
+                  data-testid="classify-split-strip"
+                  className="px-4 py-1.5 flex items-center gap-2 text-[11px] border-b"
+                  style={{ borderColor: 'var(--border-hairline)' }}
+                >
+                  {splitOpen ? (
+                    <>
+                      <button
+                        type="button"
+                        data-testid="classify-split-confirm"
+                        disabled={isArchived || splitSelection.length === 0 || splitting}
+                        onClick={() => {
+                          if (isArchived) return;
+                          setSplitting(true);
+                          void Promise.resolve(onSplit(activeCard.cardId, splitSelection)).finally(
+                            () => setSplitting(false),
+                          );
+                        }}
+                        className="h-6 px-2 text-[10px] border cursor-pointer disabled:opacity-40 disabled:cursor-default"
+                        style={{
+                          borderColor: 'var(--border-hairline)',
+                          color: 'var(--text-primary)',
+                        }}
+                      >
+                        Split selected
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="classify-split-cancel"
+                        onClick={() => {
+                          setSplitSelection([]);
+                          onCloseSplit();
+                        }}
+                        className="h-6 px-2 text-[10px] border cursor-pointer"
+                        style={{
+                          borderColor: 'var(--border-hairline)',
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="classify-split-toggle"
+                      aria-pressed={splitOpen}
+                      disabled={isArchived}
+                      onClick={() => {
+                        if (!isArchived) onToggleSplit();
+                      }}
+                      className="h-6 px-2 text-[10px] border cursor-pointer disabled:opacity-40 disabled:cursor-default"
+                      style={{
+                        borderColor: 'var(--border-hairline)',
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      <span className="tabular-nums mr-1.5">S</span>Split
+                    </button>
+                  )}
+                </div>
+              )}
+              {activeCard.files.map((file) => {
+                const fileDims = formatPixelDimensions(file.pixelWidth, file.pixelHeight);
+                return (
+                  <div
+                    key={file.rawFsPath}
+                    data-testid="classify-file-row"
+                    data-role={file.imageRole}
+                    className="px-4 py-1.5 flex items-center gap-3 text-[11px] border-b"
+                    style={{ borderColor: 'var(--border-hairline)' }}
+                  >
+                    {splitOpen && activeCard.files.length > 1 && (
+                      <input
+                        type="checkbox"
+                        data-testid="classify-split-check"
+                        data-fs-path={file.rawFsPath}
+                        aria-label={file.fileNameNfc}
+                        checked={splitSelection.includes(file.rawFsPath)}
+                        disabled={isArchived}
+                        onChange={() => {
+                          if (isArchived) return;
+                          setSplitSelection((prev) =>
+                            prev.includes(file.rawFsPath)
+                              ? prev.filter((fsPath) => fsPath !== file.rawFsPath)
+                              : [...prev, file.rawFsPath],
+                          );
+                        }}
+                        className={`shrink-0 ${isArchived ? 'cursor-default opacity-40' : 'cursor-pointer'}`}
+                        style={{ accentColor: 'var(--text-primary)' }}
+                      />
+                    )}
+                    <span
+                      title={file.fileNameNfc}
+                      className="flex-1 min-w-0 truncate font-mono"
+                    >
+                      {file.fileNameNfc}
+                    </span>
+                    <span
+                      className="tabular-nums shrink-0"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {fileDims ?? '—'}
+                    </span>
+                    <span className="flex items-center gap-1 shrink-0">
+                      {fileBadges(file).map((badge) => (
+                        <span
+                          key={badge}
+                          className="text-[9px] uppercase tracking-[0.05em] px-1 py-0 border"
+                          style={{
+                            borderColor: 'var(--border-hairline)',
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          {badge}
+                        </span>
+                      ))}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <aside
+          data-testid="classify-state"
+          className="w-52 shrink-0 border-l px-4 py-3 flex flex-col gap-2 text-[11px]"
+          style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+        >
+          {isArchived && (
+            <div
+              data-testid="classify-shot-archived-notice"
+              className="border px-2.5 py-1.5 text-[11px]"
+              style={{
+                borderColor: 'var(--border-hairline)',
+                backgroundColor: 'var(--surface-app)',
+                color: 'var(--text-muted)',
+              }}
+            >
+              Archived — already written to the vault and read-only.
+            </div>
+          )}
+          <div className="tabular-nums">
+            {classified} of {cards.length} shots classified
+          </div>
+          <div className="tabular-nums">{activeCard?.files.length ?? 0} images</div>
+          {dims && <div className="tabular-nums">{dims}</div>}
+          <div className="flex flex-col gap-0.5">
+            <span style={{ color: 'var(--text-muted)' }}>Archived master</span>
+            <span data-testid="classify-master-name" className="font-mono break-all">
+              {master?.fileNameNfc ?? '—'}
+            </span>
+            <span data-testid="classify-archived-count" className="tabular-nums">
+              {activeCard ? archivedFileCount(activeCard) : 0} archived
+            </span>
+            {candidates.length > 1 && (
+              <span style={{ color: 'var(--text-muted)' }}>
+                {candidates.length} candidate masters · M cycles
+              </span>
+            )}
+          </div>
+          {masterNotice && (
+            <div data-testid="classify-master-notice" style={{ color: 'var(--text-primary)' }}>
+              {masterNotice}
+            </div>
+          )}
+          {activeCard && cardFlagWords(activeCard).length > 0 && (
+            <div data-testid="classify-flags" className="flex flex-col gap-0.5">
+              <span style={{ color: 'var(--text-muted)' }}>Needs a look</span>
+              <span>{cardFlagWords(activeCard).join(' · ')}</span>
+            </div>
+          )}
+          <button
+            type="button"
+            data-testid="classify-keymap-toggle"
+            onClick={onToggleKeyMap}
+            className="mt-auto self-start h-6 px-2 text-[10px] border cursor-pointer"
+            style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
+          >
+            ? keys
+          </button>
+        </aside>
+      </div>
+
+      {showKeyMap && (
+        <div
+          data-testid="classify-keymap"
+          className="px-4 py-2 border-t text-[11px] grid grid-cols-2 gap-x-6 gap-y-1 shrink-0"
+          style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+        >
+          <span>1 — this shot is an Artwork</span>
+          {!isStudio && <span>2 — this shot is a View</span>}
+          <span>X — reject; leave it out of the archive</span>
+          <span>← → or J K — move without deciding</span>
+          <span>M — swap the archived master</span>
+          <span>S — split this shot into two</span>
+          <span>? — show or hide this map</span>
+        </div>
+      )}
+
+      <div
+        className="px-4 py-2 border-t flex items-center gap-2 shrink-0"
+        style={{ borderColor: 'var(--border-hairline)' }}
+      >
+        <button
+          type="button"
+          data-testid="classify-artwork"
+          aria-pressed={classification === 'artwork'}
+          disabled={!activeCard || isArchived}
+          onClick={() => activeCard && !isArchived && onClassify(activeCard.cardId, 'artwork')}
+          className="h-8 px-3 text-[12px] border cursor-pointer disabled:opacity-40 disabled:cursor-default"
+          style={{
+            backgroundColor: classification === 'artwork' ? 'var(--accent-bg)' : 'var(--surface-app)',
+            color: classification === 'artwork' ? 'var(--accent-fg)' : 'var(--text-primary)',
+            borderColor: 'var(--border-hairline)',
+          }}
+        >
+          <span className="tabular-nums mr-1.5">1</span>Artwork
+        </button>
+        {!isStudio && (
+          <button
+            type="button"
+            data-testid="classify-view"
+            aria-pressed={classification === 'view'}
+            disabled={!activeCard || isArchived}
+            onClick={() => activeCard && !isArchived && onClassify(activeCard.cardId, 'view')}
+            className="h-8 px-3 text-[12px] border cursor-pointer disabled:opacity-40 disabled:cursor-default"
+            style={{
+              backgroundColor: classification === 'view' ? 'var(--accent-bg)' : 'var(--surface-app)',
+              color: classification === 'view' ? 'var(--accent-fg)' : 'var(--text-primary)',
+              borderColor: 'var(--border-hairline)',
+            }}
+          >
+            <span className="tabular-nums mr-1.5">2</span>View
+          </button>
+        )}
+        <button
+          type="button"
+          data-testid="classify-exclude"
+          aria-pressed={classification === 'exclude'}
+          disabled={!activeCard || isArchived}
+          onClick={() => activeCard && !isArchived && onClassify(activeCard.cardId, 'exclude')}
+          className="h-8 px-3 text-[12px] border cursor-pointer disabled:opacity-40 disabled:cursor-default"
+          style={{
+            backgroundColor: classification === 'exclude' ? 'var(--accent-bg)' : 'var(--surface-app)',
+            color: classification === 'exclude' ? 'var(--accent-fg)' : 'var(--text-primary)',
+            borderColor: 'var(--border-hairline)',
+          }}
+        >
+          <span className="tabular-nums mr-1.5">X</span>Reject
+        </button>
+
+        {candidates.length > 1 && activeCard && (
+          <button
+            type="button"
+            data-testid="classify-next-master"
+            disabled={isArchived}
+            onClick={() => {
+              if (isArchived) return;
+              const current = candidates.findIndex((file) => file.imageRole === 'master');
+              const next = candidates[(current + 1) % candidates.length];
+              if (next) onPickMaster(activeCard.cardId, next.rawFsPath);
+            }}
+            className="h-8 px-3 text-[12px] border cursor-pointer disabled:opacity-40 disabled:cursor-default"
+            style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+          >
+            <span className="tabular-nums mr-1.5">M</span>Swap master
+          </button>
+        )}
+
+        <span className="ml-auto text-[11px]" style={{ color: 'var(--text-muted)' }}>
+          {isStudio
+            ? 'Studio import — every shot is an artwork or rejected; there are no views.'
+            : null}
+        </span>
+      </div>
+
+      <div
+        data-testid="classify-progress"
+        className="px-4 py-1.5 border-t text-[11px] tabular-nums shrink-0"
+        style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
+      >
+        {classified} of {cards.length} shots classified · {keptOut} kept out · {needLook} need a
+        look
+      </div>
+    </div>
+  );
+};

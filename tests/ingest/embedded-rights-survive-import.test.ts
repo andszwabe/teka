@@ -1,0 +1,109 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  executeIngestPlan,
+  planIngest,
+  scanIncomingFolder,
+} from '../../src/core/ingest/ingest-engine';
+import { PersistentExifToolEngine, type RawTagRecord } from '../../src/core/metadata/exiftool-adapter';
+import { createDefaultPlatformAdapter } from '../../src/core/platform';
+import type { IngestRequest } from '../../src/shared/types';
+import { cleanupTempDir, createTempDir, makeJpegBuffer } from '../fixtures/helpers';
+
+/** A blank import field means "not typed": it must not strip the notice a delivered file carries. */
+describe('Embedded creator and rights survive an import with blank fields', () => {
+  let engine: PersistentExifToolEngine;
+  let root: string;
+  let runs = 0;
+
+  beforeAll(() => {
+    engine = new PersistentExifToolEngine({ maxWorkers: 1 });
+    root = createTempDir('teka-embedded-rights-');
+  });
+
+  afterAll(async () => {
+    await engine.close();
+    cleanupTempDir(root);
+  });
+
+  async function importTagged(photographer: string, copyright: string): Promise<RawTagRecord> {
+    const runDir = path.join(root, `run-${(runs += 1)}`);
+    const deliveryDir = path.join(runDir, 'delivery');
+    const archiveDir = path.join(runDir, 'archive');
+    fs.mkdirSync(deliveryDir, { recursive: true });
+    fs.mkdirSync(archiveDir, { recursive: true });
+
+    const blank = path.join(runDir, 'blank.jpg');
+    fs.writeFileSync(blank, await makeJpegBuffer(1200, 900));
+    await engine.writeMetadataToStaging(blank, path.join(deliveryDir, 'shot.jpg'), [
+      '-XMP-dc:Creator=Delivered Photographer',
+      '-IPTC:By-line=Delivered Photographer',
+      '-XMP-dc:Rights=Delivered Notice',
+      '-IPTC:CopyrightNotice=Delivered Notice',
+    ]);
+
+    const platform = createDefaultPlatformAdapter({
+      cacheBaseDirOverride: path.join(runDir, 'cache'),
+    });
+    const cards = await scanIncomingFolder(deliveryDir, platform);
+    expect(cards).toHaveLength(1);
+    const request: IngestRequest = {
+      branch: 'studio',
+      inputFolder: deliveryDir,
+      targetArchiveRoot: archiveDir,
+      studio: {
+        year: '2026',
+        photographer,
+        credit: '',
+        artistName: 'Marcel Broodthaers',
+        defaultMedium: '',
+        defaultCopyright: copyright,
+      },
+      items: [
+        {
+          cardId: cards[0].cardId,
+          classification: 'artwork',
+          shotVariant: 'crop',
+          artwork: {
+            invNo: 'TK-26-RGHT',
+            title: 'Moules rouges',
+            creator: 'Marcel Broodthaers',
+            year: '1965',
+            medium: null,
+            heightCm: 40,
+            widthCm: 30,
+            depthCm: null,
+            dimensionsRaw: '40 × 30 cm',
+            copyright: null,
+          },
+        },
+      ],
+    };
+    const plan = await planIngest(request, cards);
+    const op = plan.operations.find((candidate) => candidate.action === 'embed_and_copy');
+    if (!op) throw new Error('The import planned no embedded copy.');
+    await executeIngestPlan(plan, {
+      platform,
+      exiftool: engine,
+      stagingRootDir: path.join(runDir, 'cache', 'staging'),
+    });
+    return engine.readRawTags(op.targetPath);
+  }
+
+  it('keeps the delivered values when the fields are blank', async () => {
+    const raw = await importTagged('', '');
+    expect([raw['XMP-dc:Creator']].flat()).toEqual(['Delivered Photographer']);
+    expect(raw['IPTC:By-line']).toBe('Delivered Photographer');
+    expect(raw['XMP-dc:Rights']).toBe('Delivered Notice');
+    expect(raw['IPTC:CopyrightNotice']).toBe('Delivered Notice');
+  });
+
+  it('replaces them when the fields are typed', async () => {
+    const raw = await importTagged('Typed Photographer', 'Typed Notice');
+    expect([raw['XMP-dc:Creator']].flat()).toEqual(['Typed Photographer']);
+    expect(raw['IPTC:By-line']).toBe('Typed Photographer');
+    expect(raw['XMP-dc:Rights']).toBe('Typed Notice');
+    expect(raw['IPTC:CopyrightNotice']).toBe('Typed Notice');
+  });
+});

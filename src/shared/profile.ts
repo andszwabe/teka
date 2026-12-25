@@ -1,0 +1,193 @@
+import {
+  DEFAULT_MAIN_LANGUAGE,
+  normalizeMainLanguage,
+  normalizeSecondLanguage,
+  type VaultLanguages,
+} from './title-languages';
+import type { ArtistProfile, UserProfile, UserRole } from './types';
+
+export const VAULT_PROFILE_SCHEMA_VERSION = 2;
+/** D-141: the top-bar label starts as the app name and is editable at any time. */
+export const DEFAULT_USER_DISPLAY_NAME = 'TEKA';
+export const ALLOWED_PROFILE_ROLES: readonly UserRole[] = ['artist', 'gallerist'] as const;
+export const PROFILE_ROLE_LABELS: Readonly<Record<UserRole, string>> = {
+  artist: 'Artist',
+  gallerist: 'Gallerist',
+};
+
+export interface VaultProfile {
+  schemaVersion: number;
+  displayName: string;
+  role: UserRole;
+  /**
+   * D-143: the language of the primary title. It drives titles and filenames; `secondLanguage`
+   * is display-only and never reaches a name.
+   */
+  mainLanguage: string;
+  secondLanguage: string | null;
+  artistProfile: ArtistProfile;
+  initializedAt?: string;
+}
+
+export function normalizeVaultLanguages(input?: {
+  mainLanguage?: unknown;
+  secondLanguage?: unknown;
+}): VaultLanguages {
+  return {
+    mainLanguage: normalizeMainLanguage(input?.mainLanguage),
+    secondLanguage: normalizeSecondLanguage(input?.secondLanguage),
+  };
+}
+
+export { DEFAULT_MAIN_LANGUAGE };
+
+export interface VaultIdentityStatus {
+  vaultRoot: string | null;
+  hasVaultProfile: boolean;
+  isEmptyVault: boolean;
+  needsFirstRunIdentity: boolean;
+  profile: UserProfile;
+  /** D-143: the vault's title languages, carried alongside the identity for first-run and Settings. */
+  mainLanguage?: string;
+  secondLanguage?: string | null;
+}
+
+export function isValidProfileRole(value: unknown): value is UserRole {
+  return value === 'artist' || value === 'gallerist';
+}
+
+export function normalizeProfileRole(value: unknown): UserRole {
+  return value === 'gallerist' ? 'gallerist' : 'artist';
+}
+
+export function normalizeUserProfile(input?: Partial<UserProfile> | null): UserProfile {
+  return {
+    displayName: typeof input?.displayName === 'string' ? input.displayName.trim() : '',
+    role: normalizeProfileRole(input?.role),
+  };
+}
+
+export interface FirstRunArchiveDefaults {
+  artistName?: string;
+  defaultTypes?: string[];
+  defaultMedia?: string[];
+  defaultMedium?: string;
+  defaultCity?: string;
+  defaultCountry?: string;
+  defaultCopyright?: string;
+  defaultCreditLine?: string;
+  defaultPhotographer?: string;
+  /** Vault-profile only (`.teka/profile.json`); never written to image XMP/IPTC. */
+  representedGalleries?: string[];
+}
+
+export interface FirstRunIdentityInput {
+  displayName?: unknown;
+  role?: unknown;
+  artistName?: unknown;
+  defaultTypes?: unknown;
+  defaultMedia?: unknown;
+  defaultMedium?: unknown;
+  defaultCity?: unknown;
+  defaultCountry?: unknown;
+  defaultCopyright?: unknown;
+  defaultCreditLine?: unknown;
+  defaultPhotographer?: unknown;
+  representedGalleries?: unknown;
+}
+
+const FIRST_RUN_STRING_DEFAULT_KEYS = [
+  'artistName',
+  'defaultMedium',
+  'defaultCity',
+  'defaultCountry',
+  'defaultCopyright',
+  'defaultCreditLine',
+  'defaultPhotographer',
+] as const;
+
+const FIRST_RUN_ARRAY_DEFAULT_KEYS = [
+  'defaultTypes',
+  'defaultMedia',
+  'representedGalleries',
+] as const;
+
+export function normalizeRepresentedGalleries(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of input) {
+    if (typeof item !== 'string') continue;
+    const clean = item.normalize('NFC').replace(/\s+/g, ' ').trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  return out;
+}
+
+export function normalizeFirstRunArchiveDefaults(
+  input: Record<string, unknown> | null | undefined,
+): FirstRunArchiveDefaults | undefined {
+  if (!input || typeof input !== 'object') return undefined;
+  const out: FirstRunArchiveDefaults = {};
+  for (const key of FIRST_RUN_STRING_DEFAULT_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(input, key)) continue;
+    const value = input[key];
+    if (typeof value === 'string') {
+      out[key] = value.normalize('NFC').trim();
+    }
+  }
+  for (const key of FIRST_RUN_ARRAY_DEFAULT_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(input, key)) continue;
+    const value = input[key];
+    if (Array.isArray(value)) {
+      out[key] = normalizeRepresentedGalleries(value);
+    }
+  }
+  return Object.keys(out).length === 0 ? undefined : out;
+}
+
+export function validateFirstRunIdentity(
+  input: FirstRunIdentityInput,
+):
+  | { ok: true; profile: UserProfile; archiveDefaults?: FirstRunArchiveDefaults }
+  | { ok: false; error: string } {
+  const displayName =
+    typeof input.displayName === 'string' && input.displayName.trim()
+      ? input.displayName.trim()
+      : DEFAULT_USER_DISPLAY_NAME;
+  if (!isValidProfileRole(input.role)) return { ok: false, error: 'Choose Artist or Gallerist.' };
+  const archiveDefaults = normalizeFirstRunArchiveDefaults(input as Record<string, unknown>);
+  return {
+    ok: true,
+    profile: { displayName, role: input.role },
+    ...(archiveDefaults ? { archiveDefaults } : {}),
+  };
+}
+
+export function isDefaultUserDisplayName(value: unknown): boolean {
+  return typeof value === 'string' && value.trim() === DEFAULT_USER_DISPLAY_NAME;
+}
+
+/**
+ * Resolves the artist name used when deriving credit or copyright lines.
+ * Prefers the explicit vault `artistName`, falls back to a customised `displayName`,
+ * and finally to an optional item-level fallback (such as the shot's first saved creator),
+ * excluding the cosmetic `DEFAULT_USER_DISPLAY_NAME` placeholder (`'TEKA'`) wherever it
+ * appears (including when `getArtistProfile()` synthesises it on a fresh artist vault).
+ */
+export function resolveCreditArtistName(input: {
+  artistName?: string | null;
+  displayName?: string | null;
+  fallback?: string | null;
+}): string {
+  const artist = typeof input.artistName === 'string' ? input.artistName.trim() : '';
+  if (artist && !isDefaultUserDisplayName(artist)) return artist;
+  const display = typeof input.displayName === 'string' ? input.displayName.trim() : '';
+  if (display && !isDefaultUserDisplayName(display)) return display;
+  const fallback = typeof input.fallback === 'string' ? input.fallback.trim() : '';
+  return fallback;
+}

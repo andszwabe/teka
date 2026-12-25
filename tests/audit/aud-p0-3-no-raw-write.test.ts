@@ -1,0 +1,199 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { OpsDb } from '../../src/core/db/ops-db';
+import { resolveArchiveCachePaths } from '../../src/core/db/paths';
+import { PersistentExifToolEngine } from '../../src/core/metadata/exiftool-adapter';
+import { MetadataJournal } from '../../src/core/metadata/journal';
+import { assertWritableMetadataPath } from '../../src/core/metadata/namespace';
+import { createDefaultPlatformAdapter } from '../../src/core/platform';
+import { RAW_EXTENSIONS, isReadOnlyMasterExtension, isWritableMetadataExtension, metadataWriteStrategy } from '../../src/core/scanner/classify';
+import { WalTransactionEngine } from '../../src/core/transactions/tx-engine';
+import { cleanupTempDir, createTempDir } from '../fixtures/helpers';
+
+/**
+ * A-P0-3. The archive must be safe by construction, not by remembering: no write path may be handed a RAW file.
+ *
+ * Three layers, because a guard nobody calls is decoration:
+ *   1. the rule itself refuses every proprietary RAW container;
+ *   2. a real writer call against a real .arw leaves the bytes untouched;
+ *   3. the extension list exists in exactly one module, and the guard is called in every module that writes.
+ */
+
+const REPO_ROOT = path.resolve(__dirname, '../..');
+
+describe('no write path can reach a RAW', () => {
+  let tmpRoot: string;
+
+  beforeAll(() => {
+    tmpRoot = createTempDir('teka-raw-guard-');
+  });
+
+  afterAll(() => {
+    cleanupTempDir(tmpRoot);
+  });
+
+  it('refuses every proprietary RAW container, whatever the casing', () => {
+    const proprietary = [...RAW_EXTENSIONS].filter((ext) => ext !== '.dng');
+    expect(proprietary.length).toBeGreaterThanOrEqual(15);
+    for (const ext of proprietary) {
+      expect(() => assertWritableMetadataPath(`/vault/a${ext}`)).toThrow(/proprietary RAW/i);
+      expect(() => assertWritableMetadataPath(`/vault/a${ext.toUpperCase()}`)).toThrow(
+        /proprietary RAW/i,
+      );
+    }
+  });
+
+  it('allows embedded containers, treats .heic/.heif as read-only master extensions, and refuses everything else', () => {
+    for (const ext of ['.tif', '.tiff', '.jpg', '.jpeg', '.png', '.dng', '.webp', '.avif']) {
+      expect(() => assertWritableMetadataPath(`/vault/a${ext}`)).not.toThrow();
+      expect(isWritableMetadataExtension(ext)).toBe(true);
+      expect(metadataWriteStrategy(ext)).toBe('embedded');
+    }
+    // A raw container we do not write is a RAW container we do not write, .dng included when the policy changes:
+    // this pin says DNG is currently writable on purpose (Adobe-sanctioned, XMP-aware), not by omission.
+    expect(isWritableMetadataExtension('.dng')).toBe(true);
+    for (const ext of ['.heic', '.heif']) {
+      expect(() => assertWritableMetadataPath(`/vault/a${ext}`)).toThrow();
+      expect(isWritableMetadataExtension(ext)).toBe(false);
+      expect(metadataWriteStrategy(ext)).toBe('refused');
+      expect(isReadOnlyMasterExtension(ext)).toBe(true);
+    }
+    for (const ext of ['.txt', '.pdf', '.csv']) {
+      expect(() => assertWritableMetadataPath(`/vault/a${ext}`)).toThrow(/Unsupported/i);
+      expect(metadataWriteStrategy(ext)).toBe('refused');
+    }
+  });
+
+  it('refuses a real .arw before anything is staged, and the file keeps its bytes', async () => {
+    const arwPath = path.join(tmpRoot, 'DSC01234.ARW');
+    const original = crypto.randomBytes(64 * 1024);
+    fs.writeFileSync(arwPath, original);
+    const before = crypto.createHash('sha256').update(fs.readFileSync(arwPath)).digest('hex');
+
+    const platform = createDefaultPlatformAdapter({
+      cacheBaseDirOverride: path.join(tmpRoot, 'cache'),
+    });
+    // A stub engine on purpose: the refusal has to happen before ExifTool is ever touched, and a real engine here
+    // would hide that by failing to spawn instead. R-18: the ONE write path is the WAL engine.
+    const cachePaths = resolveArchiveCachePaths(path.join(tmpRoot, 'cache'), tmpRoot);
+    const ops = new OpsDb(cachePaths.opsDbPath);
+    const txEngine = new WalTransactionEngine({
+      ops,
+      platform,
+      exiftool: {} as unknown as PersistentExifToolEngine,
+      stagingRootDir: cachePaths.stagingRootDir,
+      backupRootDir: cachePaths.backupRootDir,
+      journal: new MetadataJournal(ops),
+    });
+
+    try {
+      await expect(
+        txEngine.execute('metadata_save', [
+          {
+            opType: 'metadata_write',
+            sourcePath: arwPath,
+            targetPath: arwPath,
+            metadata: {
+              assetType: 'artwork',
+              shotVariant: null,
+              artworks: [],
+              eventTitle: null,
+              venue: null,
+              city: null,
+              country: null,
+              curator: null,
+              photographer: null,
+              credit: null,
+              copyright: null,
+              destinations: [],
+              autoGeneratedJpeg: false,
+              captionExtra: null,
+              documentId: null,
+              instanceId: null,
+            },
+          },
+        ]),
+      ).rejects.toThrow(/proprietary RAW/i);
+    } finally {
+      ops.close();
+    }
+
+    const after = crypto.createHash('sha256').update(fs.readFileSync(arwPath)).digest('hex');
+    expect(after).toBe(before);
+    // Nothing was left behind in staging for a refused write.
+    expect(fs.existsSync(path.join(tmpRoot, 'staging'))).toBe(false);
+  });
+
+  it('keeps the RAW extension list in one module', () => {
+    const srcRoot = path.join(REPO_ROOT, 'src');
+    const offenders: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx')) {
+          const rel = path.relative(REPO_ROOT, full);
+          const text = fs.readFileSync(full, 'utf8');
+          // The literal, not the mention: comments and docs may name a RAW format.
+          if (/['"]\.arw['"]/.test(text) && rel !== 'src/core/scanner/classify.ts') {
+            offenders.push(rel);
+          }
+        }
+      }
+    };
+    walk(srcRoot);
+    expect(offenders).toEqual([]);
+  });
+
+  it('covers the import raws branch and the raws screen: family-routed, probe-driven', () => {
+    // The copy decides "this is a camera original" from the shared media family, never from a name.
+    const copyText = fs.readFileSync(
+      path.join(REPO_ROOT, 'src/core/import-session/copy.ts'),
+      'utf8',
+    );
+    expect(copyText).toContain("file.family === 'raw'");
+    expect(copyText).not.toContain('RAW_EXTENSIONS');
+
+    // The raws screen prints the probe's own histogram; it never carries an extension list either.
+    const screenText = fs.readFileSync(
+      path.join(REPO_ROOT, 'src/renderer/components/import/StepRaws.tsx'),
+      'utf8',
+    );
+    expect(screenText).toContain('rawsByExtension');
+    expect(screenText).not.toContain('RAW_EXTENSIONS');
+  });
+
+  it('spawns a write from one module only, and that module guards', () => {
+    const srcRoot = path.join(REPO_ROOT, 'src');
+    const spawners: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name.endsWith('.ts')) {
+          if (fs.readFileSync(full, 'utf8').includes('-overwrite_original')) {
+            spawners.push(path.relative(REPO_ROOT, full));
+          }
+        }
+      }
+    };
+    walk(srcRoot);
+    expect(spawners).toEqual(['src/core/metadata/exiftool-adapter.ts']);
+  });
+
+  it('calls the guard in every module that writes metadata', () => {
+    const mustGuard = [
+      'src/core/metadata/exiftool-adapter.ts', // the only module that spawns a write
+      'src/core/transactions/tx-engine.ts',
+    ];
+    for (const rel of mustGuard) {
+      const text = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+      // A call, not the import (imports in this codebase are multi-line and break the identifier differently).
+      const calls = (text.match(/assertWritableMetadataPath\(/g) ?? []).length;
+      expect({ file: rel, calls: calls > 0 }).toEqual({ file: rel, calls: true });
+    }
+  });
+});

@@ -1,0 +1,163 @@
+import React, { useEffect, useState } from 'react';
+import type { ImageStack } from '../../shared/types';
+
+interface LoupeOverlayProps {
+  stacks: ImageStack[];
+  activeShotKey: string;
+  onChangeStack: (shotKey: string) => void;
+  onClose: () => void;
+}
+
+export const LoupeOverlay: React.FC<LoupeOverlayProps> = ({
+  stacks,
+  activeShotKey,
+  onChangeStack,
+  onClose,
+}) => {
+  const [showGamutWarning, setShowGamutWarning] = useState(false);
+  const index = stacks.findIndex((s) => s.shotKey === activeShotKey);
+  const stack = index >= 0 ? stacks[index] : null;
+
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key === ' ' || e.key.toLowerCase() === 'g') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+        return;
+      }
+      if (e.key === 'ArrowRight' && index >= 0 && index < stacks.length - 1) {
+        e.preventDefault();
+        onChangeStack(stacks[index + 1].shotKey);
+      } else if (e.key === 'ArrowLeft' && index > 0) {
+        e.preventDefault();
+        onChangeStack(stacks[index - 1].shotKey);
+      }
+    };
+    window.addEventListener('keydown', handleKey, true);
+    return () => window.removeEventListener('keydown', handleKey, true);
+  }, [index, stacks, onChangeStack, onClose]);
+
+  if (!stack) return null;
+
+  const preview = stack.previewFile;
+  const isCloudOnly = Boolean(preview?.isDataless);
+  const loupeUrl =
+    preview && !isCloudOnly
+      ? `thumb://asset/${encodeURIComponent(preview.fileId)}?size=loupe`
+      : null;
+  const gamutUrl =
+    showGamutWarning && preview && !isCloudOnly
+      ? `thumb://gamut/${encodeURIComponent(preview.fileId)}`
+      : null;
+
+  return (
+    <div
+      data-testid="loupe-overlay"
+      className="fixed inset-0 z-50 flex flex-col"
+      style={{ backgroundColor: 'var(--surface-app)' }}
+    >
+      {/* Top Loupe Bar */}
+      <div
+        className="h-12 px-5 border-b flex items-center justify-between shrink-0"
+        style={{
+          backgroundColor: 'var(--surface-panel)',
+          borderColor: 'var(--border-hairline)',
+        }}
+      >
+        <div className="flex items-baseline gap-3 min-w-0">
+          <span className="font-editorial text-[19px] truncate">{stack.displayTitle}</span>
+          <span className="text-[12px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+            {index + 1} / {stacks.length}
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowGamutWarning((v) => !v)}
+            className="h-7 px-2.5 text-[12px] border cursor-pointer"
+            style={{
+              backgroundColor: showGamutWarning ? 'var(--accent-bg)' : 'var(--surface-app)',
+              color: showGamutWarning ? 'var(--accent-fg)' : 'var(--text-primary)',
+              borderColor: showGamutWarning ? 'var(--accent-bg)' : 'var(--border-hairline)',
+            }}
+          >
+            Gamut Warning
+          </button>
+          <button
+            type="button"
+            disabled={index <= 0}
+            onClick={() => index > 0 && onChangeStack(stacks[index - 1].shotKey)}
+            className="h-7 px-2.5 text-[12px] border cursor-pointer disabled:opacity-40"
+            style={{
+              backgroundColor: 'var(--surface-app)',
+              borderColor: 'var(--border-hairline)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            disabled={index >= stacks.length - 1}
+            onClick={() =>
+              index < stacks.length - 1 && onChangeStack(stacks[index + 1].shotKey)
+            }
+            className="h-7 px-2.5 text-[12px] border cursor-pointer disabled:opacity-40"
+            style={{
+              backgroundColor: 'var(--surface-app)',
+              borderColor: 'var(--border-hairline)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            Next
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-7 px-3 text-[12px] border cursor-pointer"
+            style={{
+              backgroundColor: 'var(--accent-bg)',
+              color: 'var(--accent-fg)',
+              borderColor: 'var(--accent-bg)',
+            }}
+          >
+            Grid (G)
+          </button>
+        </div>
+      </div>
+
+      {/* Main Loupe Canvas */}
+      <div className="flex-1 flex items-center justify-center p-8 min-h-0">
+        {isCloudOnly ? (
+          <div className="text-center" style={{ color: 'var(--text-secondary)' }}>
+            <div className="font-editorial text-[20px] mb-1">Cloud-Only File</div>
+            <div className="text-[12px]">
+              Marked SF_DATALESS. Download in Google Drive before inspecting full resolution.
+            </div>
+          </div>
+        ) : loupeUrl ? (
+          <div className="relative max-w-full max-h-full flex items-center justify-center">
+            <img
+              src={loupeUrl}
+              alt={stack.displayTitle}
+              className="max-w-full max-h-[calc(100vh-120px)] object-contain"
+            />
+            {gamutUrl && (
+              <img
+                src={gamutUrl}
+                alt="Out-of-sRGB Gamut Warning Overlay"
+                className="absolute inset-0 w-full h-full object-contain pointer-events-none"
+              />
+            )}
+          </div>
+        ) : (
+          <div className="text-center" style={{ color: 'var(--text-secondary)' }}>
+            <div className="font-editorial text-[20px] mb-1">{stack.baseName}</div>
+            <div className="text-[12px]">No visual preview available for this file type.</div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
