@@ -174,6 +174,6 @@ corrupt the archive.
 | inventory number | `Iptc4xmpExt:ArtworkOrObject.AOSourceInvNo` | already correct |
 | **never** | order or machine tokens in `dc:subject`; invented meanings in `photoshop:*`; sidecars | the audit's three findings |
 
-Open decision: **RAW.** The owner's rule forbids sidecars; ExifTool can write RAW safely, Adobe cannot. Recommendation
-pending his call — either write only to formats proven in our own test matrix (DNG, CR3 first) and leave the rest pristine,
-or write to all RAWs and prove pixel equality per format.
+Decision: **RAW.** Camera RAW files other than DNG are never written and never renamed (AGENTS.md rule 5; ExifTool can
+write RAW safely, Adobe cannot). DNG is the single documented write exception, proven in the test matrix; other formats
+stay pristine until a per-format pixel-equality test exists.

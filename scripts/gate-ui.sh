@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gate-ui.sh — the UI-slice gate for TEKA (H5/H6). One command, the same one the overseer re-runs.
+# gate-ui.sh — the UI-slice gate for TEKA, in one command.
 #
 # Why: a green vitest alone is not evidence for a renderer change; the built app has to be checked too.
 #
@@ -42,7 +42,7 @@ done
 
 echo "GATE_UI stage 4/4 build + verify:stages"
 npm run build || { echo "GATE_UI build FAILED"; exit 1; }
-ps -eo pid,comm | awk '$2=="electron"{print $1}' | xargs -r kill
+ps -eo pid,args | awk '/[e]lectron/ && tolower($0) ~ /teka/ {print $1}' | xargs -r kill
 timeout 300 npm run verify:stages
 rc=$?
 echo "GATE_UI rc=$rc"

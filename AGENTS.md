@@ -69,7 +69,8 @@ first, before any further schema change.
 4. **No downstream deduplication.** Unique names are made where names are made. A later stage that invents `_01` suffixes
    is hiding an upstream defect — it must assert instead.
 5. **RAW is never written and never renamed.** The archive copies and exports; it does not edit the artist's originals,
-   and assumes nothing about sidecars or catalogs other tools keep next to them.
+   and assumes nothing about sidecars or catalogs other tools keep next to them. One write exception: DNG accepts
+   embedded metadata (`.agents/rules/metadata-and-naming.md`); it is still never renamed as a camera original.
 6. **Every file inside an artwork folder is `<artwork-base>_<tier>[_variant][_NN].<ext>`** (`buildArtworkFilename`).
    Nothing else belongs there; a file that does not match is a defect to surface, not a name to invent. The archive tiers
    are **`master`** (edited, colour-corrected, highest resolution) and **`web`** (compressed, the file that is sent) —

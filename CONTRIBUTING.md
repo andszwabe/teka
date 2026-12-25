@@ -23,6 +23,11 @@ npm run build
 Check both the exit code and the test summary: a run that prints `Errors N` is not passing, even with exit code 0. For
 user interface changes also run `bash scripts/gate-ui.sh`.
 
+## Branches
+
+Work happens on `dev` (feature branches fork from `dev` and merge back into it). Merging `dev` into `main` and cutting a
+release tag is the maintainer's decision; CI verifies both `main` and `dev`.
+
 ## Pull requests
 
 1. Open an issue first for large or design-changing work.

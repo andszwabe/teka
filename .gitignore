@@ -35,17 +35,11 @@ Thumbs.db
 *.swp
 *.log
 
-# agy run artefacts
-run_*.ndjson
-run_*.err
-logs/*.log
-
 # build artefacts and machine-local state
-teka-app-builds/
 state/
 builds/
 
-# agent run transcripts (oc_drive.sh)
+# logs and scratch
 logs/
 tmp/
 

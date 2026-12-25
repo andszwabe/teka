@@ -1,6 +1,6 @@
 name: Release AppImage (Linux)
 
-# Runs on a version tag or on demand. Linux minutes are 1x, so this is the cheap path.
+# Runs on a version tag or on demand.
 on:
   push:
     tags:

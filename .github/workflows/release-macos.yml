@@ -1,6 +1,6 @@
 name: Release .dmg (macOS, manual)
 
-# Manual only: a macOS runner burns 10x minutes and the build is unsigned/ad-hoc for now.
+# Manual only: the build is ad-hoc signed for now.
 # This workflow must never trigger on push.
 on:
   workflow_dispatch:

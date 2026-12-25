@@ -4,7 +4,7 @@ A metadata-first, local desktop app for artists who document photographs of thei
 
 TEKA works directly on plain folders and files. It reads photo metadata and writes it back non-destructively: embedded
 IPTC Core, IPTC Extension and XMP metadata in finished masters and web files. Image pixels are never changed, camera
-originals are never written to, and no `.xmp` sidecars are created for finished images. The files are all yours, all the
+RAW files other than DNG are never written to, and no `.xmp` sidecars are created for finished images. The files are all yours, all the
 time: there is no proprietary library, and the SQLite index is a disposable cache kept outside your archive.
 
 > **Pre-release, testing stage.** TEKA is not ready for real work. File naming, metadata layout and the index format can
@@ -12,7 +12,9 @@ time: there is no proprietary library, and the SQLite index is a disposable cach
 
 ## Install
 
-Builds are published on the repository's **Releases** page:
+Builds are produced by the release workflows — download the latest published **Release** on the
+[Releases](https://github.com/andszwabe/teka/releases) page, or (if no release is published yet) the workflow artifacts on
+the [Actions](https://github.com/andszwabe/teka/actions) page:
 
 - **Linux:** AppImage (x64). Make it executable (`chmod +x TEKA-*.AppImage`) and run it.
 - **macOS:** `.dmg` for Apple Silicon (arm64).
