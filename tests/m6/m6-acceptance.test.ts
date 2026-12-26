@@ -147,8 +147,11 @@ describe('Milestone 6 Acceptance Criteria — macOS Addon, Packaging & CI', () =
     expect(linux).toContain('--publish never');
 
     const readme = fs.readFileSync(readmePath, 'utf8');
-    expect(readme).toContain('How to run the app');
-    expect(readme).toContain('How to run the tests');
+    expect(readme).toMatch(/^# Releases\r?$/m);
+    expect(readme).toMatch(/^# What is TEKA\r?$/m);
+    expect(readme).toMatch(/^## Development\r?$/m);
+    expect(readme).toContain('npm run dev');
+    expect(readme).toContain('npm test');
     expect(readme).toContain('Open Anyway');
   });
 });

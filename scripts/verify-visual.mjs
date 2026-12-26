@@ -16,67 +16,197 @@ if (!fs.existsSync(builtEntry)) {
 
 fs.mkdirSync(artifactsDir, { recursive: true });
 
+// Demo images are original abstract placeholders generated here, never reproductions of any artwork.
+const ART_WIDTH = 720;
+const ART_HEIGHT = 540;
+
+const PALETTES = {
+  tealOchre: ['#1f5c63', '#3f8a86', '#d29a3a', '#ead7a8', '#173a44'],
+  rustCream: ['#8f3b25', '#c2603a', '#f0e4cc', '#d9a27a', '#4e261d'],
+  blueSand: ['#14284b', '#2e5689', '#d8c29a', '#8ea9c1', '#0c1730'],
+  greenRose: ['#2f5a41', '#6f9468', '#d98f92', '#efd9d0', '#1d3428'],
+};
+
+function seededRandom(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function grainLayer(random) {
+  const data = Buffer.alloc(ART_WIDTH * ART_HEIGHT * 4);
+  for (let i = 0; i < data.length; i += 4) {
+    data.fill(96 + Math.floor(random() * 64), i, i + 3);
+    data[i + 3] = 150;
+  }
+  return { input: data, raw: { width: ART_WIDTH, height: ART_HEIGHT, channels: 4 }, blend: 'soft-light' };
+}
+
+/** Four distinct hard-edged abstract compositions; `random` only jitters positions. */
+const COMPOSITIONS = {
+  geometry([base, mid, accent, light, dark], random) {
+    const jitter = () => Math.round(random() * 30 - 15);
+    const split = 300 + jitter();
+    const horizon = 320 + jitter();
+    return `
+      <rect width="720" height="540" fill="${light}"/>
+      <rect x="48" y="48" width="${split}" height="${horizon}" fill="${base}"/>
+      <rect x="${48 + split}" y="48" width="${624 - split}" height="${190 + jitter()}" fill="${accent}"/>
+      <rect x="48" y="${48 + horizon}" width="${190 + jitter()}" height="${444 - horizon}" fill="${dark}"/>
+      <polygon points="${split - 30},492 672,${210 + jitter()} 672,492" fill="${mid}"/>
+      <circle cx="${split + 70}" cy="${horizon - 20}" r="${88 + jitter()}" fill="${light}"/>
+      <path d="M 90 ${horizon} L ${split} 90" stroke="${accent}" stroke-width="5"/>`;
+  },
+  arches([base, mid, accent, light, dark], random) {
+    const cx = Math.round(330 + random() * 60);
+    const arch = (r, fill) =>
+      `<path d="M ${cx - r} 540 V 300 A ${r} ${r} 0 0 1 ${cx + r} 300 V 540 Z" fill="${fill}"/>`;
+    return `
+      <rect width="720" height="540" fill="${light}"/>
+      ${arch(252, base)}${arch(194, accent)}${arch(136, light)}${arch(78, mid)}
+      <path d="M -20 430 C 160 330, 300 520, 470 400 S 650 330, 740 370" stroke="${dark}" stroke-width="34" fill="none"/>
+      <path d="M -20 468 C 160 368, 300 558, 470 438 S 650 368, 740 408" stroke="${accent}" stroke-width="10" fill="none"/>`;
+  },
+  bands([base, mid, accent, light, dark], random) {
+    let top = 0;
+    const bands = [
+      [light, 118],
+      [mid, 54],
+      [base, 132],
+      [accent, 30],
+      [light, 46],
+      [dark, 72],
+      [mid, 88],
+    ]
+      .map(([fill, height]) => {
+        const tilt = Math.round(random() * 22 - 11);
+        const band = `<polygon points="0,${top} 720,${top + tilt} 720,540 0,540" fill="${fill}"/>`;
+        top += height;
+        return band;
+      })
+      .join('');
+    return `${bands}<rect x="${Math.round(430 + random() * 80)}" y="64" width="112" height="112" fill="${accent}"/>`;
+  },
+  layers([base, mid, accent, light, dark], random) {
+    const jitter = () => Math.round(random() * 40 - 20);
+    return `
+      <rect width="720" height="540" fill="${light}"/>
+      <circle cx="${270 + jitter()}" cy="${235 + jitter()}" r="180" fill="${mid}" opacity="0.85"/>
+      <polygon points="${250 + jitter()},480 ${455 + jitter()},55 ${665 + jitter()},440" fill="${accent}" opacity="0.75"/>
+      <rect x="${95 + jitter()}" y="${280 + jitter()}" width="400" height="180" transform="rotate(-9 295 370)" fill="${base}" opacity="0.7"/>
+      <path d="M 70 ${120 + jitter()} Q 250 40 420 ${130 + jitter()}" stroke="${dark}" stroke-width="14" stroke-linecap="round" fill="none"/>
+      <path d="M ${520 + jitter()} 80 L ${610 + jitter()} 250 M ${565 + jitter()} 70 L ${650 + jitter()} 225" stroke="${dark}" stroke-width="7" stroke-linecap="round"/>`;
+  },
+};
+
+async function renderSvg(body, random) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${ART_WIDTH}" height="${ART_HEIGHT}">
+    <defs>
+      <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="34"/></filter>
+      <filter id="edge" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5"/></filter>
+      <radialGradient id="vignette" cx="0.5" cy="0.45" r="0.75">
+        <stop offset="0.55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.14"/>
+      </radialGradient>
+    </defs>
+    ${body}
+    <rect width="720" height="540" fill="url(#vignette)"/>
+  </svg>`;
+  return sharp(Buffer.from(svg))
+    .composite([grainLayer(random)])
+    .removeAlpha()
+    .jpeg({ quality: 90 })
+    .toBuffer();
+}
+
+function mkPainting(composition, palette, seed) {
+  const random = seededRandom(seed);
+  return renderSvg(COMPOSITIONS[composition](palette, random), random);
+}
+
+/** A generic gallery room: lit wall, floor and abstract canvases. `hang` lists [x, y, width, palette, composition]. */
+function mkRoomView(hang, seed) {
+  const random = seededRandom(seed);
+  const canvases = hang
+    .map(([x, y, width, palette, composition]) => {
+      const height = width * 0.75;
+      return (
+        `<rect x="${x + 10}" y="${y + 14}" width="${width}" height="${height}" fill="#000" opacity="0.28" filter="url(#edge)"/>` +
+        `<svg x="${x}" y="${y}" width="${width}" height="${height}" viewBox="0 0 720 540">${COMPOSITIONS[composition](palette, random)}</svg>`
+      );
+    })
+    .join('');
+  return renderSvg(
+    `<rect width="720" height="540" fill="#e4e0d8"/>
+     <ellipse cx="360" cy="110" rx="380" ry="190" fill="#fbf9f4" opacity="0.8" filter="url(#soft)"/>
+     <rect y="412" width="720" height="128" fill="#9b8a75"/>
+     <path d="M0 412 H720 M150 412 L60 540 M360 412 V540 M570 412 L660 540" stroke="#6f604f" stroke-width="2" opacity="0.45"/>
+     ${canvases}`,
+    random,
+  );
+}
+
+function writeFixtureFile(filePath, content) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, content);
+}
+
+// Titles, years and exhibitions are real (Marcel Broodthaers); dimensions are deliberately omitted.
 async function buildFixtureArchive(archiveDir) {
-  const mkImg = (r, g, b) =>
-    sharp({ create: { width: 480, height: 360, channels: 3, background: { r, g, b } } })
-      .jpeg({ quality: 90 })
-      .toBuffer();
+  const at = (...segments) => path.join(archiveDir, ...segments);
 
-  // 1. Artwork 2026 with TIFF + JPEG + _RAW + _wall + conflict copy
-  const workDir = path.join(archiveDir, '2026', '26_swiatlo-nad-woda_100x120cm');
-  const rawDir = path.join(workDir, '_RAW');
-  fs.mkdirSync(rawDir, { recursive: true });
-  fs.writeFileSync(
-    path.join(workDir, '26_swiatlo-nad-woda_100x120cm_crop.jpg'),
-    await mkImg(188, 72, 54),
+  // 1–4. Two artworks in each of two years, one web image per work
+  const works = [
+    ['1968', '68_Académie-I', 'geometry', PALETTES.tealOchre],
+    ['1968', '68_Truly', 'arches', PALETTES.rustCream],
+    ['1975', '75_La-Salle-Blanche', 'bands', PALETTES.blueSand],
+    ['1975', '75_Décor-A-Conquest', 'layers', PALETTES.greenRose],
+  ];
+  for (const [index, [year, slug, composition, palette]] of works.entries()) {
+    writeFixtureFile(at(year, slug, `${slug}_crop.jpg`), await mkPainting(composition, palette, index + 1));
+  }
+
+  // 5. Exhibition folders with install view + texts
+  const moma = at('2016', '16_moma_marcel-broodthaers-a-retrospective');
+  writeFixtureFile(
+    path.join(moma, '16_marcel-broodthaers-a-retrospective_install_01.jpg'),
+    await mkRoomView(
+      [
+        [60, 150, 180, PALETTES.blueSand, 'bands'],
+        [270, 130, 220, PALETTES.rustCream, 'arches'],
+        [520, 160, 150, PALETTES.tealOchre, 'geometry'],
+      ],
+      2016,
+    ),
   );
-  fs.writeFileSync(
-    path.join(workDir, '26_swiatlo-nad-woda_100x120cm_crop.tif'),
-    await sharp({ create: { width: 480, height: 360, channels: 3, background: { r: 188, g: 72, b: 54 } } })
-      .tiff()
-      .toBuffer(),
+  writeFixtureFile(
+    path.join(moma, 'texts', 'nota-prasowa.txt'),
+    'Marcel Broodthaers: A Retrospective — The Museum of Modern Art, New York, 2016.\n',
   );
-  fs.writeFileSync(path.join(rawDir, '26_swiatlo-nad-woda_100x120cm_crop.cr3'), Buffer.from('mock-cr3'));
-  fs.writeFileSync(
-    path.join(workDir, '26_swiatlo-nad-woda_100x120cm_wall.jpg'),
-    await mkImg(74, 108, 128),
-  );
-  fs.writeFileSync(
-    path.join(workDir, '26_swiatlo-nad-woda_100x120cm_crop (1).jpg'),
-    await mkImg(188, 72, 54),
+  writeFixtureFile(
+    path.join(moma, 'texts', 'tekst-kuratorski.docx'),
+    Buffer.from('PK\x03\x04mock', 'latin1'),
   );
 
-  // 2–4. Additional artworks across 2026 and 2025 for multi-year Artworks grid verification
-  const work2 = path.join(archiveDir, '2026', '26_brzask_80x100cm');
-  fs.mkdirSync(work2, { recursive: true });
-  fs.writeFileSync(path.join(work2, '26_brzask_80x100cm_crop.jpg'), await mkImg(142, 118, 86));
-
-  const work3 = path.join(archiveDir, '2025', '25_noc-nad-wisla_90x120cm');
-  fs.mkdirSync(work3, { recursive: true });
-  fs.writeFileSync(path.join(work3, '25_noc-nad-wisla_90x120cm_wall.jpg'), await mkImg(62, 78, 104));
-
-  const work4 = path.join(archiveDir, '2025', '25_poranek_60x80cm');
-  fs.mkdirSync(work4, { recursive: true });
-  fs.writeFileSync(path.join(work4, '25_poranek_60x80cm_crop.jpg'), await mkImg(176, 154, 128));
-
-  // 5. Event folder with install view + texts
-  const exhibDir = path.join(archiveDir, '2026', '26_repassage_ciche-ogrody');
-  const textsDir = path.join(exhibDir, 'texts');
-  fs.mkdirSync(textsDir, { recursive: true });
-  fs.writeFileSync(
-    path.join(exhibDir, '26_ciche-ogrody_install_01.jpg'),
-    await mkImg(212, 208, 198),
+  const documenta = at('1972', '72_neue-galerie_documenta-5');
+  writeFixtureFile(
+    path.join(documenta, '72_documenta-5_install_01.jpg'),
+    await mkRoomView(
+      [
+        [90, 120, 250, PALETTES.greenRose, 'layers'],
+        [390, 150, 230, PALETTES.rustCream, 'arches'],
+      ],
+      1972,
+    ),
   );
-  fs.writeFileSync(
-    path.join(textsDir, 'nota-prasowa.txt'),
-    'Ciche ogrody — Galerie Repassage, Warszawa 2026.\n',
-    'utf8',
+  writeFixtureFile(
+    path.join(documenta, 'texts', 'nota-prasowa.txt'),
+    'documenta 5 — Neue Galerie, Kassel, 1972. Marcel Broodthaers: Section Publicité.\n',
   );
-  fs.writeFileSync(path.join(textsDir, 'tekst-kuratorski.docx'), Buffer.from('PK\x03\x04mock', 'latin1'));
-
-  const miscDir = path.join(archiveDir, '2026', 'unsorted');
-  fs.mkdirSync(miscDir, { recursive: true });
-  fs.writeFileSync(path.join(miscDir, 'IMG_4821.jpg'), await mkImg(96, 122, 86));
 }
 
 async function waitForCdpTarget(port, timeoutMs = 20000) {
@@ -186,8 +316,8 @@ fs.mkdirSync(dataDir, { recursive: true });
 fs.mkdirSync(userDataDir, { recursive: true });
 fs.mkdirSync(tekaConfigDir, { recursive: true });
 
-const EXPECTED_DISPLAY_NAME = 'Katarzyna Kobro';
-const EXPECTED_VAULT_LABEL = 'Warsaw Studio';
+const EXPECTED_DISPLAY_NAME = 'Marcel Broodthaers';
+const EXPECTED_VAULT_LABEL = 'Marcel Broodthaers_teka';
 
 fs.writeFileSync(
   path.join(tekaConfigDir, 'preferences.json'),
@@ -300,6 +430,14 @@ try {
     await new Promise((r) => setTimeout(r, 250));
   }
 
+  // 16:10 hero view at default density, sized for both year groups.
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: 1440,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await new Promise((r) => setTimeout(r, 600));
   const shotPath = path.join(artifactsDir, 'visual-grid.png');
   const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(shotPath, Buffer.from(shot.data, 'base64'));

@@ -1,5 +1,8 @@
 <img src="docs/assets/teka-screenshot.png" alt="TEKA app screenshot" width="100%">
 
+_Demo data references works and exhibitions by Marcel Broodthaers. Thumbnails are generated placeholders, not
+reproductions. TEKA is not affiliated with or endorsed by the artist's estate or any museum._
+
 # Releases
 
 These links always download the latest published release.
