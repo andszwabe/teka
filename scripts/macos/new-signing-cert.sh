@@ -23,7 +23,17 @@ esac
 [ -n "$2" ] || die 'output directory is empty'
 [ -n "${MAC_P12_PASSWORD:-}" ] || die 'MAC_P12_PASSWORD must be set and non-empty'
 export MAC_P12_PASSWORD
-command -v openssl >/dev/null 2>&1 || die 'openssl not found'
+openssl_bin=${OPENSSL_BIN:-openssl}
+if [ "${openssl_bin#*/}" != "$openssl_bin" ]; then
+  [ -x "$openssl_bin" ] || die "openssl binary not executable: $openssl_bin"
+else
+  command -v "$openssl_bin" >/dev/null 2>&1 || die 'openssl not found'
+fi
+legacy_flag=''
+if "$openssl_bin" version 2>/dev/null | grep -q 'OpenSSL 3'; then
+  # macOS `security import` can reject OpenSSL 3's default PKCS#12 encryption.
+  legacy_flag='-legacy'
+fi
 
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 outdir=$(realpath -m -- "$2")
@@ -55,18 +65,17 @@ keyUsage=critical,digitalSignature
 extendedKeyUsage=critical,codeSigning
 EOF
 
-if ! openssl req -x509 -newkey rsa:3072 -sha256 -days 7300 -config "$work/cert.cnf" \
+if ! "$openssl_bin" req -x509 -newkey rsa:3072 -sha256 -days 7300 -config "$work/cert.cnf" \
   -passout env:MAC_P12_PASSWORD -keyout "$work/$slot.key" -out "$work/$slot.crt" 2>"$work/err"; then
   cat "$work/err" >&2
   die 'certificate generation failed'
 fi
 
-# -legacy: macOS `security import` can reject OpenSSL 3's default PKCS#12 encryption.
-openssl pkcs12 -export -legacy -inkey "$work/$slot.key" -in "$work/$slot.crt" \
+"$openssl_bin" pkcs12 -export $legacy_flag -inkey "$work/$slot.key" -in "$work/$slot.crt" \
   -name "TEKA Release Signing $slot" -passin env:MAC_P12_PASSWORD \
   -passout env:MAC_P12_PASSWORD -out "$work/$slot.p12" || die 'PKCS#12 export failed'
 
-fingerprint=$(openssl x509 -in "$work/$slot.crt" -noout -fingerprint -sha1)
+fingerprint=$("$openssl_bin" x509 -in "$work/$slot.crt" -noout -fingerprint -sha1)
 fingerprint=${fingerprint#*=}
 fingerprint=${fingerprint//:/}
 

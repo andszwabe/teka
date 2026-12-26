@@ -47,9 +47,20 @@ esac
 
 feed="$app/Contents/Resources/app-update.yml"
 [ -f "$feed" ] || die 'Contents/Resources/app-update.yml is missing'
-for entry in 'provider: github' 'owner: andszwabe' 'repo: teka'; do
-  grep -Eq "^${entry}[[:space:]]*$" "$feed" || die "app-update.yml lacks '$entry'"
-done
+provider=$(sed -n 's/^provider:[[:space:]]*//p' "$feed")
+case "$provider" in
+  github)
+    for entry in 'owner: andszwabe' 'repo: teka'; do
+      grep -Eq "^${entry}[[:space:]]*$" "$feed" || die "app-update.yml lacks '$entry'"
+    done
+    ;;
+  generic)
+    # The update e2e signs an app pointed at a loopback feed. Real releases use GitHub.
+    grep -Eq '^url:[[:space:]]*http://(127\.0\.0\.1|localhost):[0-9]+/?[[:space:]]*$' "$feed" ||
+      die 'generic app-update.yml must point at a loopback http feed'
+    ;;
+  *) die 'app-update.yml must use the GitHub or a loopback generic provider' ;;
+esac
 
 [ "$(uname -s)" = Darwin ] || die 'macOS only'
 
