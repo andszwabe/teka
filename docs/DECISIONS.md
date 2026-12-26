@@ -584,6 +584,13 @@ Supersedes the unsigned/manual macOS behaviour in D-150. Linux AppImage updates 
 - Fallback procedure: if GitHub reports the runner was not acquired, do not repeatedly re-run the same failed job; wait or dispatch once on the same tag with `sign_runner=macos-15`. Intel runner images are announced to retire in 2027; revisit the runner choice before then.
 - Verification: architecture tests guard the input options/default, runner expression, runner separation, secret isolation, `lipo` arm64 check, and all-architecture signature verification. A real arm64 Squirrel update using an Intel-signed app remains the acceptance test on the next release before publishing.
 
+## D-154 · Retry cancelled arm64 macOS builds in-run on a second arm64 image
+
+- Follow-up inspection found D-153 was incomplete: the first two `v0.2.1` failures were `build-test` queue cancellations on `macos-15` (`runner_id=0`), not `sign` failures. The build job needs arm64 because it compiles/loads the arm64 native addon, runs arm64 relocatable Perl, builds the arm64 app, and runs the CDP + Squirrel e2e against it. No other email failure is newer than 16:54 UTC; the six unread `v0.2.1` notifications are all pre-fix attempts.
+- `.github/workflows/build-test-mac.yml` is now a reusable `workflow_call` workflow with all checks unchanged, an early `uname -m` arm64 assertion, no secrets, and one artifact. `.github/workflows/release-macos.yml` calls it in up to three sequential jobs: `build_test_1` on `macos-15`, `build_test_2` on `macos-26` (also arm64) only if the first result is `cancelled`, and `build_test_3` on `macos-15` only if the second is also `cancelled`. Real test failures do not fall through.
+- `sign` runs only when at least one build attempt has result `success` and keeps the isolated Intel runner default; `upload-draft` still depends on `sign`. If all three arm64 attempts are queue-cancelled, nothing is signed or uploaded; rerun later with `gh run rerun <id> --failed` or dispatch again. A run can still show a cancelled attempt and send a failure email even when a later attempt published; check the release itself. Do not mute notifications. Only dedicated/paid arm64 hardware removes the GitHub capacity dependency.
+- Verification: architecture tests guard the fallback conditions, arm64-only labels, no-`continue-on-error`, secret isolation and the sign-success condition. Dispatch the workflow from dev (non-publishing) to prove `macos-15` and `macos-26` toolchains; a true queue miss cannot be forced on demand.
+
 ## Open questions
 
 - Where profile and app preference data live, and exactly what they include.

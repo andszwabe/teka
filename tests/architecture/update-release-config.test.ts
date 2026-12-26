@@ -60,20 +60,48 @@ describe('update release configuration', () => {
     );
   });
 
-  it('tests the macOS build without secrets and uploads an unsigned zip', () => {
-    const build = job(read('.github/workflows/release-macos.yml'), 'build-test');
-    expect(build).toContain('runs-on: macos-15');
+  it('tests the macOS build in a reusable workflow without secrets', () => {
+    const workflow = read('.github/workflows/build-test-mac.yml');
+    expect(workflow).toMatch(/^on:\n {2}workflow_call:\n {4}inputs:\n {6}runner:/m);
+    const build = job(workflow, 'build-test');
+    expect(build).toContain('runs-on: ${{ inputs.runner }}');
+    expect(build).toContain('if [ "$ARCH" != "arm64" ]; then');
     expect(build).toContain('npm run typecheck && npm run lint && npm test');
     expect(build).toContain('node scripts/verify-visual.mjs');
     expect(build).toContain('node scripts/verify-update-mac.mjs');
     expect(build).toContain('name: teka-macos-unsigned-zip');
     expect(build).toContain('path: release/TEKA-arm64.zip');
     expect(build).not.toMatch(/secrets\.|environment:|contents: write/);
+    expect(workflow).not.toContain('continue-on-error');
+  });
+
+  it('retries only a capacity-cancelled arm64 build on another arm64 label', () => {
+    const workflow = read('.github/workflows/release-macos.yml');
+    const first = job(workflow, 'build_test_1');
+    const second = job(workflow, 'build_test_2');
+    const third = job(workflow, 'build_test_3');
+    for (const attempt of [first, second, third]) {
+      expect(attempt).toContain('uses: ./.github/workflows/build-test-mac.yml');
+    }
+    expect(first).toMatch(/with:\n {6}runner: macos-15\b/);
+    expect(second).toContain('needs: build_test_1');
+    expect(second).toContain("if: always() && needs.build_test_1.result == 'cancelled'");
+    expect(second).toMatch(/with:\n {6}runner: macos-26\b/);
+    expect(third).toContain('needs: [build_test_1, build_test_2]');
+    expect(third).toContain(
+      "if: always() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled'",
+    );
+    expect(third).toMatch(/with:\n {6}runner: macos-15\b/);
+    expect(workflow).not.toContain('continue-on-error');
   });
 
   it('signs in an isolated job that always removes the keychain', () => {
     const workflow = read('.github/workflows/release-macos.yml');
     const sign = job(workflow, 'sign');
+    expect(sign).toContain('needs: [build_test_1, build_test_2, build_test_3]');
+    expect(sign).toContain(
+      "if: always() && startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' && (needs.build_test_1.result == 'success' || needs.build_test_2.result == 'success' || needs.build_test_3.result == 'success')",
+    );
     expect(sign).toContain("runs-on: ${{ inputs.sign_runner || 'macos-15-intel' }}");
     expect(sign).toContain('environment: macos-signing');
     expect(sign).toContain('contents: read');

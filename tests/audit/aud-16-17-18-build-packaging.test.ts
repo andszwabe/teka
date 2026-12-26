@@ -26,7 +26,11 @@ describe('AUD-16, AUD-17, AUD-18: Packaging hygiene, macOS CI signing order, and
     const dmgCreateIdx = rel.indexOf('scripts/macos/package.sh');
     expect(signIdx).toBeGreaterThan(-1);
     expect(dmgCreateIdx).toBeGreaterThan(signIdx);
-    expect(rel).toContain('verify-visual.mjs');
+    const build = fs.readFileSync(
+      path.join(REPO_ROOT, '.github', 'workflows', 'build-test-mac.yml'),
+      'utf8',
+    );
+    expect(build).toContain('verify-visual.mjs');
     // The Linux job (and its relocatable Perl) lives in its own workflow since the release split.
     const linux = fs.readFileSync(
       path.join(REPO_ROOT, '.github', 'workflows', 'release-linux.yml'),
