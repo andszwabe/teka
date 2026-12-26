@@ -1,0 +1,162 @@
+name: Sign macOS draft (recovery, manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (v0.2.1)
+        required: true
+        type: string
+      run_id:
+        description: Workflow run containing artifact teka-macos-unsigned-zip
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    runs-on: macos-15-intel
+    environment: macos-signing
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Validate inputs
+        env:
+          TAG: ${{ inputs.tag }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad tag" >&2; exit 1; }
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "bad run_id" >&2; exit 1; }
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: ".nvmrc"
+
+      - name: Download unsigned app artifact from original tag run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/unsigned-zip"
+          gh run download "$RUN_ID" -n teka-macos-unsigned-zip -D "$RUNNER_TEMP/unsigned-zip"
+          test -s "$RUNNER_TEMP/unsigned-zip/TEKA-arm64.zip"
+
+      - name: Extract and validate TEKA.app
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/unsigned-app"
+          ditto -x -k "$RUNNER_TEMP/unsigned-zip/TEKA-arm64.zip" "$RUNNER_TEMP/unsigned-app"
+          APP="$RUNNER_TEMP/unsigned-app/TEKA.app"
+          test -d "$APP/Contents"
+          test ! -L "$APP"
+          VERSION=$(node -p "require('./package.json').version")
+          BUILT=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")
+          if [ "$BUILT" != "$VERSION" ]; then
+            echo "ERROR: app version '${BUILT}' does not match package.json version '${VERSION}'" >&2
+            exit 1
+          fi
+
+      - name: Read pinned certificate fingerprints
+        id: pins
+        run: |
+          python3 -I - >>"$GITHUB_OUTPUT" <<'PY'
+          import json, re, sys
+          with open("packaging/macos-signing.json", encoding="utf-8") as handle:
+              data = json.load(handle)
+          active, spare = data.get("active"), data.get("spare")
+          for value in (active, spare):
+              if not isinstance(value, str) or not re.fullmatch(r"[0-9A-F]{40}", value):
+                  sys.exit("macos-signing.json: active and spare must be uppercase SHA-1 hex")
+          if active == spare:
+              sys.exit("macos-signing.json: active and spare must differ")
+          print(f"pins={active},{spare}")
+          PY
+
+      - name: Import signing certificate into a temporary keychain
+        env:
+          MAC_SIGN_P12_BASE64: ${{ secrets.MAC_SIGN_P12_BASE64 }}
+          MAC_SIGN_P12_PASSWORD: ${{ secrets.MAC_SIGN_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          P12="$RUNNER_TEMP/teka-signing.p12"
+          printf '%s' "$MAC_SIGN_P12_BASE64" | base64 -D >"$P12"
+          chmod 600 "$P12"
+          scripts/macos/ci-keychain.sh "$P12" "$RUNNER_TEMP/teka-signing.keychain-db" "$MAC_SIGN_P12_PASSWORD"
+          rm -f "$P12"
+
+      - name: Sign, package, and write latest-mac.yml
+        env:
+          TEKA_MAC_UPDATES_ENABLED: "1"
+          PINS: ${{ steps.pins.outputs.pins }}
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/unsigned-app/TEKA.app"
+          OUT="$RUNNER_TEMP/signed"
+          KEYCHAIN="$RUNNER_TEMP/teka-signing.keychain-db"
+          VERSION=$(node -p "require('./package.json').version")
+          scripts/macos/sign-app.sh "$APP" "$PINS" "$KEYCHAIN"
+          scripts/macos/package.sh "$APP" "$OUT"
+          node scripts/macos/write-latest-mac.mjs "$VERSION" "$OUT/TEKA-arm64.zip" "$OUT/latest-mac.yml"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: teka-macos-signed-recovery
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/signed/TEKA-arm64.dmg
+            ${{ runner.temp }}/signed/TEKA-arm64.zip
+            ${{ runner.temp }}/signed/latest-mac.yml
+
+      - name: Delete temporary keychain and certificate file
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/teka-signing.p12"
+          if [ -e "$RUNNER_TEMP/teka-signing.keychain-db" ]; then
+            security delete-keychain "$RUNNER_TEMP/teka-signing.keychain-db"
+          fi
+
+  upload-draft:
+    needs: sign
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: teka-macos-signed-recovery
+          path: release
+
+      - name: Upload macOS assets to existing draft (latest-mac.yml last)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          DMG_PATH="release/TEKA-arm64.dmg"
+          ZIP_PATH="release/TEKA-arm64.zip"
+          LATEST_YML="release/latest-mac.yml"
+          test -s "$DMG_PATH"
+          test -s "$ZIP_PATH"
+          test -s "$LATEST_YML"
+          if ! gh release view "$TAG" --json isDraft --jq .isDraft | grep -qx true; then
+            echo "ERROR: release $TAG is missing or not a draft" >&2
+            exit 1
+          fi
+          gh release upload "$TAG" "$DMG_PATH" --clobber
+          gh release upload "$TAG" "$ZIP_PATH" --clobber
+          gh release upload "$TAG" "$LATEST_YML" --clobber
