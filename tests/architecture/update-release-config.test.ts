@@ -56,7 +56,7 @@ describe('update release configuration', () => {
     expect(on).toMatch(/default: false/);
     expect(on).not.toMatch(/\b(?:push|pull_request|schedule):/);
     expect(on).toMatch(
-      /sign_runner:\n(?: {8}.*\n)*? {8}type: choice\n(?: {8}.*\n)*? {8}default: macos-15-intel\n {8}options:\n {10}- macos-15-intel\n {10}- macos-15\n/,
+      /sign_runner:\n(?: {8}.*\n)*? {8}type: choice\n(?: {8}.*\n)*? {8}default: macos-26-intel\n {8}options:\n {10}- macos-26-intel\n {10}- macos-15-intel\n/,
     );
   });
 
@@ -83,15 +83,15 @@ describe('update release configuration', () => {
     for (const attempt of [first, second, third]) {
       expect(attempt).toContain('uses: ./.github/workflows/build-test-mac.yml');
     }
-    expect(first).toMatch(/with:\n {6}runner: macos-15\b/);
+    expect(first).toMatch(/with:\n {6}runner: macos-26\b/);
     expect(second).toContain('needs: build_test_1');
     expect(second).toContain("if: always() && needs.build_test_1.result == 'cancelled'");
-    expect(second).toMatch(/with:\n {6}runner: macos-26\b/);
+    expect(second).toMatch(/with:\n {6}runner: macos-15\b/);
     expect(third).toContain('needs: [build_test_1, build_test_2]');
     expect(third).toContain(
       "if: always() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled'",
     );
-    expect(third).toMatch(/with:\n {6}runner: macos-15\b/);
+    expect(third).toMatch(/with:\n {6}runner: macos-26\b/);
     expect(workflow).not.toContain('continue-on-error');
   });
 
@@ -102,7 +102,7 @@ describe('update release configuration', () => {
     expect(sign).toContain(
       "if: always() && startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' && (needs.build_test_1.result == 'success' || needs.build_test_2.result == 'success' || needs.build_test_3.result == 'success')",
     );
-    expect(sign).toContain("runs-on: ${{ inputs.sign_runner || 'macos-15-intel' }}");
+    expect(sign).toContain("runs-on: ${{ inputs.sign_runner || 'macos-26-intel' }}");
     expect(sign).toContain('environment: macos-signing');
     expect(sign).toContain('contents: read');
     expect(sign).not.toMatch(/contents: write|npm |npx |electron-builder|verify-/);
