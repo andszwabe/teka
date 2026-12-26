@@ -82,8 +82,53 @@ CREATE INDEX idx_tx_ops_tx ON tx_ops(tx_id, op_order);
 ${OPS_JOURNAL_SCHEMA_SQL}
 `;
 
+/** Supported older `ops.sqlite` schema versions that can be migrated to `OPS_SCHEMA_VERSION`. */
+const UPGRADEABLE_OPS_SCHEMA_VERSIONS = new Set<number>([1]);
+
+/**
+ * Picks a non-existing sibling backup path (`ops.sqlite.pre-v<N>.bak`, then `ops.sqlite.pre-v<N>-2.bak`,
+ * ...) so an earlier backup is never overwritten or deleted.
+ */
+function resolvePreUpgradeBackupPath(dbPath: string, fromVersion: number): string {
+  const base = `${dbPath}.pre-v${fromVersion}`;
+  let candidate = `${base}.bak`;
+  for (let n = 2; fs.existsSync(candidate); n += 1) {
+    candidate = `${base}-${n}.bak`;
+  }
+  return candidate;
+}
+
+/**
+ * Creates a consistent pre-upgrade snapshot via SQLite `VACUUM INTO` outside any transaction.
+ * Wraps errors in a plain `Error` (without a SQLite `code`) so `openCheckedConnection` aborts the
+ * open/upgrade rather than treating a backup failure as database damage.
+ */
+function backupOpsBeforeUpgrade(db: Database.Database, fromVersion: number): string {
+  const backupPath = resolvePreUpgradeBackupPath(db.name, fromVersion);
+  try {
+    db.prepare('VACUUM INTO ?').run(backupPath);
+    return backupPath;
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `Failed to create pre-upgrade backup of recovery record ${db.name} (schema v${fromVersion}) at ${backupPath}: ${detail}. Upgrade was aborted and the database was not modified.`,
+      { cause: err },
+    );
+  }
+}
+
 /** Creates or upgrades the schema in `ops.sqlite`; refuses versions this build does not understand. */
 function prepareOpsSchema(db: Database.Database): void {
+  const initialVersion = Number(db.pragma('user_version', { simple: true }));
+  if (
+    !db.memory &&
+    initialVersion > 0 &&
+    initialVersion < OPS_SCHEMA_VERSION &&
+    UPGRADEABLE_OPS_SCHEMA_VERSIONS.has(initialVersion)
+  ) {
+    backupOpsBeforeUpgrade(db, initialVersion);
+  }
+
   db.transaction(() => {
     const version = Number(db.pragma('user_version', { simple: true }));
     if (version === OPS_SCHEMA_VERSION) return;
