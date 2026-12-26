@@ -105,6 +105,14 @@ describe('update release configuration', () => {
     }
   });
 
+  it('keeps macOS bundle files owner-writable before signing for Squirrel install', () => {
+    const sign = read('scripts/macos/sign-app.sh');
+    const chmod = sign.indexOf('chmod -R u+w "$app"');
+    expect(chmod).toBeGreaterThan(-1);
+    expect(chmod).toBeLessThan(sign.indexOf('xattr -cr "$app"'));
+    expect(chmod).toBeLessThan(sign.indexOf('codesign --force'));
+  });
+
   it('leads the README with the screenshot, then latest-release downloads', () => {
     const readme = read('README.md');
     const latest = 'https://github.com/andszwabe/teka/releases/latest/download/';

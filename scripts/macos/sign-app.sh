@@ -70,6 +70,10 @@ if [ "$updates" = 1 ]; then
   : >"$marker"
 fi
 
+# Squirrel's installer removes quarantine attributes from every bundled file; a
+# read-only resource (relocatable Perl ships 0555 change-shebang) fails with
+# EACCES and aborts the update. Keep owner-writable modes before signing.
+chmod -R u+w "$app"
 xattr -cr "$app"
 
 work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/teka-sign.XXXXXX")
