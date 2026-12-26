@@ -15,13 +15,14 @@ These links always download the latest published release.
 **Linux:** make the file executable (`chmod +x TEKA-x86_64.AppImage`) and run it. The AppImage can update itself in place
 from **Settings → Updates**, and never does so without your confirmation.
 
-**macOS:** open the `.dmg` and drag **TEKA.app** into **Applications**. The build is not notarised (it is ad-hoc signed),
-so on macOS Sequoia (15) and later the first launch needs these steps:
+**macOS:** open the `.dmg` and drag **TEKA.app** into **Applications**. Builds are signed with the project's own
+release certificate, not notarised by Apple, so on macOS Sequoia (15) and later the first launch may need these steps:
 
-1. Launch TEKA once, then dismiss the unverified developer dialog.
+1. Launch TEKA once (or right-click the app and choose **Open**), then dismiss the unverified developer dialog.
 2. Open **System Settings → Privacy & Security**, scroll to **Security**, click **Open Anyway** next to TEKA and confirm.
 
-Updates on macOS are manual: **Settings → Updates** checks for a newer release and opens the Releases page.
+Release builds can update themselves in place from **Settings → Updates** (when enabled for that release). A downloaded
+update is installed when you restart or quit TEKA; if an update fails, Settings offers **Open Releases page**.
 
 # What is TEKA
 
@@ -44,7 +45,7 @@ npm ci               # install dependencies and build better-sqlite3 for Node an
 npm run dev          # run in development mode
 npm run build        # production bundles
 npm run pack:linux   # Linux packages in release/
-npm run pack:mac     # macOS .dmg in release/ (on macOS)
+npm run pack:mac     # macOS .dmg and .zip in release/ (on macOS)
 ```
 
 Tests:
@@ -57,7 +58,9 @@ npm run build && npm run verify:visual   # drives the built app in Electron; nee
 ```
 
 Tests generate synthetic images at run time. An optional real-data test (`tests/import/real-delivery.test.ts`) runs only
-when `TEKA_DELIVERIES_ROOT` points at your own delivery folder; it prints counts only, never filenames.
+when `TEKA_DELIVERIES_ROOT` points at your own delivery folder; it prints counts only, never filenames. On macOS
+(`arm64`), `node scripts/verify-update-mac.mjs` runs an optional real self-update check with temporary self-signed
+certificates and no trusted signing identity (intended for a macOS runner; outside CI it requires `--allow-user-state`).
 
 ## Repository layout
 
