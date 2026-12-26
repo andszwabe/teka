@@ -514,6 +514,8 @@ only after a clean `npm ci`, the full gate and a package build pass — a warm c
   404 and server-down negatives). On version tags, the Linux workflow uploads the AppImage then `latest-linux.yml`
   last to a **draft** GitHub Release and never publishes it automatically; the macOS workflow attaches its arm64 dmg
   to the same draft. Published releases are refused by Linux packaging.
+- Both asset names, `TEKA-x86_64.AppImage` and `TEKA-arm64.dmg`, are intentionally stable so the README's
+  `/releases/latest/download/...` links always fetch the newest published build.
 
 ---
 ## Open questions

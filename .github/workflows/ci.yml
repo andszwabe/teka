@@ -21,7 +21,7 @@ jobs:
         run: |
           bad=$(git ls-files \
             | grep -iE '\.(jpg|jpeg|png|tif|tiff|webp|gif|bmp|psd|avif|heic|heif|cr2|cr3|nef|dng|arw|raf|orf|rw2|pef|nrw|srw|mov|mp4)$' \
-            | grep -Ev '^packaging/icon\.png$' || true)
+            | grep -Ev '^(packaging/icon\.png|docs/assets/teka-screenshot\.png)$' || true)
           if [ -n "$bad" ]; then
             echo "ERROR: tracked media files outside allow-list:"
             printf '%s\n' "$bad"

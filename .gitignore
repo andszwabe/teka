@@ -44,10 +44,11 @@ logs/
 tmp/
 
 # No committed image or media files: tests generate synthetic images at run time.
-# Only the app icon is allowed (see CI media allow-list).
+# Only the app icon and the README screenshot are allowed (see CI media allow-list).
 *.[jJ][pP][gG]
 *.[jJ][pP][eE][gG]
 *.[pP][nN][gG]
+!docs/assets/teka-screenshot.png
 *.[tT][iI][fF]
 *.[tT][iI][fF][fF]
 *.[wW][eE][bB][pP]

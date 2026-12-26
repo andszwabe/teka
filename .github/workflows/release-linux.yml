@@ -126,7 +126,7 @@ jobs:
           TEKA ${VERSION}
 
           - Linux (x86_64): \`TEKA-x86_64.AppImage\` (supports in-app self-update via \`latest-linux.yml\`).
-          - macOS (arm64): \`TEKA-${VERSION}-arm64.dmg\` when attached (unsigned / ad-hoc signed; download updates manually from Releases).
+          - macOS (arm64): \`TEKA-arm64.dmg\` when attached (unsigned / ad-hoc signed; download updates manually from Releases).
           EOF
             )
             gh release create "$TAG" --draft --title "TEKA ${VERSION}" --notes "$NOTES"

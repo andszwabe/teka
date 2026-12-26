@@ -17,6 +17,37 @@ describe('update release configuration', () => {
     expect(scripts['pack:mac']).toContain('--publish never');
   });
 
+  it('keeps the macOS dmg name fixed', () => {
+    expect(read('electron-builder.yml')).toMatch(
+      /^dmg:\r?\n(?:[ \t]+.*\r?\n)*?[ \t]+artifactName: TEKA-arm64\.dmg\r?$/m,
+    );
+    const mac = read('.github/workflows/release-macos.yml');
+    expect(mac).toContain('release/TEKA-arm64.dmg');
+    expect(mac).not.toMatch(/TEKA-\$\{VERSION\}-arm64\.dmg/);
+    const linux = read('.github/workflows/release-linux.yml');
+    expect(linux).toContain('TEKA-arm64.dmg');
+    expect(linux).not.toContain('${VERSION}-arm64.dmg');
+  });
+
+  it('builds the macOS dmg for arm64 only', () => {
+    // The mac block runs from `mac:` to the next top-level key.
+    const mac = read('electron-builder.yml').match(/^mac:\r?\n(?:(?:[ \t].*)?\r?\n)+/m)?.[0] ?? '';
+    expect(mac).toMatch(/- target: dmg\s+arch:\s+- arm64/);
+    expect(mac).not.toMatch(/\b(?:x64|universal)\b/);
+  });
+
+  it('leads the README with the screenshot, then latest-release downloads', () => {
+    const readme = read('README.md');
+    const latest = 'https://github.com/andszwabe/teka/releases/latest/download/';
+    expect(readme).toContain(`(${latest}TEKA-arm64.dmg)`);
+    expect(readme).toContain(`(${latest}TEKA-x86_64.AppImage)`);
+    expect(readme).toMatch(/^<img src="docs\/assets\/teka-screenshot\.png"/);
+    const releases = readme.search(/^# Releases\r?$/m);
+    const about = readme.search(/^# What is TEKA\r?$/m);
+    expect(releases).toBeGreaterThan(0);
+    expect(about).toBeGreaterThan(releases);
+  });
+
   it('runs the real self-update e2e before uploading a draft release', () => {
     const linux = read('.github/workflows/release-linux.yml');
     const mac = read('.github/workflows/release-macos.yml');

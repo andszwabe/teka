@@ -1,55 +1,60 @@
-# TEKA
+<img src="docs/assets/teka-screenshot.png" alt="TEKA app screenshot" width="100%">
 
-A metadata-first, local desktop app for artists who document photographs of their works and exhibitions.
+# Releases
 
-TEKA works directly on plain folders and files. It reads photo metadata and writes it back non-destructively: embedded
-IPTC Core, IPTC Extension and XMP metadata in finished masters and web files. Image pixels are never changed, camera
-RAW files other than DNG are never written to, and no `.xmp` sidecars are created for finished images. The files are all yours, all the
-time: there is no proprietary library, and the SQLite index is a disposable cache kept outside your archive.
+These links always download the latest published release.
 
-> **Pre-release, testing stage.** TEKA is not ready for real work. File naming, metadata layout and the index format can
-> change without migration. Try it only on **copies** of your photographs.
+| Platform | Download |
+| :--- | :--- |
+| macOS (Apple Silicon) | **[Download TEKA-arm64.dmg](https://github.com/andszwabe/teka/releases/latest/download/TEKA-arm64.dmg)** |
+| Linux (x86_64 AppImage) | **[Download TEKA-x86_64.AppImage](https://github.com/andszwabe/teka/releases/latest/download/TEKA-x86_64.AppImage)** |
 
-## Install
+**Linux:** make the file executable (`chmod +x TEKA-x86_64.AppImage`) and run it. The AppImage can update itself in place
+from **Settings → Updates**, and never does so without your confirmation.
 
-Builds are produced by the release workflows — download the latest published **Release** on the
-[Releases](https://github.com/andszwabe/teka/releases) page, or (if no release is published yet) the workflow artifacts on
-the [Actions](https://github.com/andszwabe/teka/actions) page:
+**macOS:** open the `.dmg` and drag **TEKA.app** into **Applications**. The build is not notarised (it is ad-hoc signed),
+so on macOS Sequoia (15) and later the first launch needs these steps:
 
-- **Linux:** `TEKA-x86_64.AppImage` (x64). Make it executable (`chmod +x TEKA-x86_64.AppImage`) and run it.
-  The AppImage can update itself in place from **Settings → Updates** (or from the update banner after the startup
-  check): check, download, then confirm the restart. TEKA never installs an update without confirmation.
-- **macOS:** `.dmg` for Apple Silicon (arm64). The macOS build is not notarised, so automatic installation is not
-  possible; **Settings → Updates** checks for a newer release and opens its Releases page so you can download it.
+1. Launch TEKA once, then dismiss the unverified developer dialog.
+2. Open **System Settings → Privacy & Security**, scroll to **Security**, click **Open Anyway** next to TEKA and confirm.
 
-The macOS build is not notarised; it is ad-hoc signed. On macOS Sequoia (15) and later:
+Updates on macOS are manual: **Settings → Updates** checks for a newer release and opens the Releases page.
 
-1. Open the `.dmg` and drag **TEKA.app** into **Applications**.
-2. Launch TEKA once, then dismiss the unverified developer dialog.
-3. Open **System Settings → Privacy & Security**, scroll to **Security**, click **Open Anyway** next to TEKA and confirm.
+# What is TEKA
 
-## How to run the app
+TEKA is a local desktop app for artists to organise and describe photographs of their artworks and exhibitions, and to
+prepare them for publishing. It works directly on plain folders and files, with no proprietary library: the files are all
+yours, all the time.
 
-Prerequisites: Node.js 24 (see `.nvmrc`), npm, and Perl 5 (the system `perl` is used in development).
+TEKA reads standard IPTC and XMP metadata and writes it into finished image files without changing their pixels. It
+creates no `.xmp` sidecars for finished images and never writes to camera RAW files other than DNG.
+
+> **Still in testing:** file naming and metadata layout can change without migration. Try it only on **copies** of your
+> photographs.
+
+## Development
+
+Prerequisites: Node.js 24 (see `.nvmrc`), npm and Perl 5 (development uses the system `perl`).
 
 ```bash
-npm ci               # installs dependencies and builds better-sqlite3 for both Node and Electron
+npm ci               # install dependencies and build better-sqlite3 for Node and Electron
 npm run dev          # run in development mode
 npm run build        # production bundles
-npm run pack:linux   # Linux AppImage in release/
+npm run pack:linux   # Linux packages in release/
 npm run pack:mac     # macOS .dmg in release/ (on macOS)
 ```
 
-## How to run the tests
+Tests:
 
 ```bash
 npm run typecheck
 npm run lint
 npm test
-npm run build && npm run verify:visual   # drives the built app (needs a display, or xvfb on Linux)
+npm run build && npm run verify:visual   # drives the built app in Electron; needs a display, or xvfb on Linux
 ```
 
-Tests generate synthetic images at run time. An optional real-data test runs only when `TEKA_DELIVERIES_ROOT` points at your own delivery folder (`tests/import/real-delivery.test.ts`); it prints counts only, never filenames.
+Tests generate synthetic images at run time. An optional real-data test (`tests/import/real-delivery.test.ts`) runs only
+when `TEKA_DELIVERIES_ROOT` points at your own delivery folder; it prints counts only, never filenames.
 
 ## Repository layout
 
@@ -61,10 +66,10 @@ Tests generate synthetic images at run time. An optional real-data test runs onl
 | `src/renderer/` | React user interface |
 | `native/macos/` | macOS N-API addon for cloud-only files and coordinated writes |
 | `tests/`, `scripts/` | Tests and verification tools |
-| `docs/` | Design documents; start at [`docs/00_INDEX.md`](docs/00_INDEX.md) |
+| `docs/` | Design documents |
 
-Design decisions and their reasons are in [`docs/DECISIONS.md`](docs/DECISIONS.md). To contribute, read
-[`CONTRIBUTING.md`](CONTRIBUTING.md).
+To contribute, read [`CONTRIBUTING.md`](CONTRIBUTING.md). Start with the [documentation index](docs/00_INDEX.md); design
+decisions and their reasons are in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
 ## Licence
 
