@@ -110,7 +110,10 @@ function createUpdateService(): UpdateService {
     appDir: process.env.APPDIR,
     execPath: process.execPath,
     currentVersion: app.getVersion(),
-    updaterFactory: createAppImageUpdater,
+    updaterFactory: async () =>
+      process.platform === 'darwin'
+        ? (await import('./mac-updater')).createMacUpdater()
+        : createAppImageUpdater(),
     fetch: (url, init) => fetch(url, init),
     sendState: (state) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
@@ -122,8 +125,13 @@ function createUpdateService(): UpdateService {
       isQuitting = quitting;
     },
     releaseInstanceLock: () => app.releaseSingleInstanceLock(),
-    // app.relaunch() would point into the AppImage mount, which goes away with this process.
     relaunch: (execPath) => {
+      if (process.platform === 'darwin') {
+        app.relaunch();
+        return;
+      }
+      // app.relaunch() would point into the AppImage mount, which goes away with this process.
+      if (!execPath) return;
       const child = spawn(execPath, [], { detached: true, stdio: 'ignore' });
       child.on('error', (err) => console.warn('[TEKA] Could not restart:', err));
       child.unref();

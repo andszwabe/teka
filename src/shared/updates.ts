@@ -20,6 +20,8 @@ export interface UpdateState {
   percent?: number;
   error?: string;
   checkedAt?: string;
+  /** A downloaded update is also installed by an ordinary quit (macOS). */
+  installsOnQuit?: boolean;
 }
 
 export type UpdateInstallResult =
@@ -47,6 +49,7 @@ export function updateReducer(state: UpdateState, action: UpdateAction): UpdateS
   const base = {
     currentVersion: state.currentVersion,
     mode: state.mode,
+    ...(state.installsOnQuit ? { installsOnQuit: true } : {}),
     ...(state.checkedAt ? { checkedAt: state.checkedAt } : {}),
   };
   const version = state.version ? { version: state.version } : {};

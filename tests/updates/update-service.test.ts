@@ -166,7 +166,7 @@ describe('startup check', () => {
 });
 
 describe('check and download', () => {
-  it('uses the release check on macOS and never downloads', async () => {
+  it('uses the release check on macOS without the update marker and never downloads',async () => {
     const service = makeService(fakeUpdater(), {
       platform: 'darwin',
       arch: 'arm64',
@@ -298,6 +298,89 @@ describe('install', () => {
     );
     expect(await service.install()).toEqual({ ok: true });
     expect(fs.readFileSync(`${renamed}${BACKUP_SUFFIX}`, 'utf8')).toBe('old');
+  });
+});
+
+describe('macOS in-place install', () => {
+  function macPatch(): Partial<UpdateServiceDeps> {
+    const contents = path.join(dir, 'TEKA.app', 'Contents');
+    fs.mkdirSync(path.join(contents, 'MacOS'), { recursive: true });
+    fs.mkdirSync(path.join(contents, 'Resources'), { recursive: true });
+    fs.writeFileSync(path.join(contents, 'Resources', 'mac-updates-enabled'), '');
+    return {
+      platform: 'darwin',
+      arch: 'arm64',
+      appImage: undefined,
+      appDir: undefined,
+      execPath: path.join(contents, 'MacOS', 'TEKA'),
+      relaunch: (execPath) => {
+        steps.push(`relaunch:${execPath ?? 'self'}`);
+      },
+    };
+  }
+
+  it('hands over without any AppImage file work, once', async () => {
+    const service = await readyService(undefined, macPatch());
+    expect(service.getState()).toMatchObject({ mode: 'in-place', installsOnQuit: true });
+    const [first, second] = await Promise.all([service.install(), service.install()]);
+    expect(first).toEqual({ ok: true });
+    expect(second).toEqual({ ok: false, reason: 'busy' });
+    expect(steps).toEqual(['close', 'quitting:true', 'releaseLock', 'quitAndInstall']);
+    await expect(service.calls.run(() => 1)).rejects.toThrow('restarting');
+  });
+
+  it('is never ready when the native download fails late', async () => {
+    let fail = (): void => undefined;
+    const downloadUpdate = vi.fn(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          fail = () => reject(new Error('bad signature'));
+        }),
+    );
+    const service = makeService(fakeUpdater({ downloadUpdate }), macPatch());
+    await service.check();
+    const download = service.download();
+    await vi.waitFor(() => expect(downloadUpdate).toHaveBeenCalled());
+    expect(await service.install()).toEqual({ ok: false, reason: 'not-ready' });
+    fail();
+    expect((await download).phase).toBe('error');
+    expect(states.some((s) => s.phase === 'ready')).toBe(false);
+  });
+
+  it('relaunches once when Squirrel fails after the hand-over', async () => {
+    let lateError: ((error: Error) => void) | undefined;
+    const service = await readyService(
+      fakeUpdater({
+        quitAndInstall: (_onFileRenamed, onError) => {
+          lateError = onError;
+        },
+      }),
+      macPatch(),
+    );
+    expect(await service.install()).toEqual({ ok: true });
+    steps = [];
+    lateError?.(new Error('ShipIt failed'));
+    lateError?.(new Error('again'));
+    expect(steps).toEqual(['quitting:false', 'relaunch:self', 'exit']);
+    expect(service.getState()).toMatchObject({
+      phase: 'error',
+      error: "Couldn't install the update.",
+    });
+    await expect(service.calls.run(() => 1)).resolves.toBe(1);
+    expect(await service.install()).toEqual({ ok: false, reason: 'busy' });
+  });
+
+  it('reports a hand-over that throws and relaunches', async () => {
+    const service = await readyService(
+      fakeUpdater({
+        quitAndInstall: () => {
+          throw new Error('nope');
+        },
+      }),
+      macPatch(),
+    );
+    expect(await service.install()).toEqual({ ok: false, reason: 'error' });
+    expect(steps.slice(-3)).toEqual(['quitting:false', 'relaunch:self', 'exit']);
   });
 });
 

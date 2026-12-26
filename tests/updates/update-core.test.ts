@@ -1,4 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   checkLatestRelease,
   pickReleaseForPlatform,
@@ -117,6 +120,85 @@ describe('update mode', () => {
       expect(resolveUpdateMode({ platform, isPackaged, appImage, appDir, execPath })).toBe(mode);
     },
   );
+});
+
+describe('macOS update mode', () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'teka-mode-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  function bundle(parent = root, marker = true): string {
+    const contents = path.join(parent, 'TEKA.app', 'Contents');
+    fs.mkdirSync(path.join(contents, 'MacOS'), { recursive: true });
+    fs.mkdirSync(path.join(contents, 'Resources'), { recursive: true });
+    if (marker) fs.writeFileSync(path.join(contents, 'Resources', 'mac-updates-enabled'), '');
+    return path.join(contents, 'MacOS', 'TEKA');
+  }
+
+  const mode = (execPath: string | undefined, arch = 'arm64', isPackaged = true): string =>
+    resolveUpdateMode({ platform: 'darwin', arch, isPackaged, execPath });
+
+  it('updates in place for a marked, writable arm64 bundle', () => {
+    expect(mode(bundle())).toBe('in-place');
+  });
+
+  it('falls back to the download page otherwise', () => {
+    const marked = bundle();
+    expect(mode(marked, 'x64')).toBe('download-page');
+    expect(mode(undefined)).toBe('download-page');
+    expect(mode(path.join(root, 'TEKA.app', 'TEKA'))).toBe('download-page');
+    expect(mode(bundle(path.join(root, 'unmarked'), false))).toBe('download-page');
+    expect(mode(bundle(path.join(root, 'AppTranslocation', 'id')))).toBe('download-page');
+    expect(mode('/Volumes/TEKA/TEKA.app/Contents/MacOS/TEKA')).toBe('download-page');
+    expect(mode(marked, 'arm64', false)).toBe('unsupported');
+  });
+
+  // chmod does not stop root, so writability is exercised only for ordinary users.
+  it.skipIf(process.getuid?.() === 0).each([
+    ['bundle', 'TEKA.app'],
+    ['parent folder', '.'],
+  ])('needs a writable %s', (_label, locked) => {
+    const execPath = bundle();
+    fs.chmodSync(path.join(root, locked), 0o555);
+    try {
+      expect(mode(execPath)).toBe('download-page');
+    } finally {
+      fs.chmodSync(path.join(root, locked), 0o755);
+    }
+  });
+});
+
+describe('installsOnQuit', () => {
+  it('survives every action', () => {
+    let state: UpdateState = {
+      currentVersion: '0.1.0',
+      mode: 'in-place',
+      phase: 'idle',
+      installsOnQuit: true,
+    };
+    const actions: Parameters<typeof updateReducer>[1][] = [
+      { type: 'start-check' },
+      { type: 'check-abandoned' },
+      { type: 'up-to-date', checkedAt: 'now' },
+      { type: 'available', version: '0.2.0', checkedAt: 'now' },
+      { type: 'download-start' },
+      { type: 'download-progress', percent: 1 },
+      { type: 'download-done' },
+      { type: 'install-start' },
+      { type: 'install-refused', message: 'no' },
+      { type: 'error', message: 'no' },
+    ];
+    for (const action of actions) {
+      state = updateReducer(state, action);
+      expect(state.installsOnQuit, action.type).toBe(true);
+    }
+  });
 });
 
 describe('release check', () => {

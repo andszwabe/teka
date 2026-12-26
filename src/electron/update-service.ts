@@ -2,6 +2,7 @@
  * Owner of the update state. Electron and the updater arrive as injected dependencies, so the
  * check, download and install order can be driven without a window or an AppImage.
  */
+import { accessSync, constants, existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { checkLatestRelease, type ReleaseFetch } from '../core/updates/release-check';
@@ -18,8 +19,14 @@ export interface AppImageAdapter {
   /** The newer version, or null when this one is current. */
   checkForUpdates(): Promise<{ version: string } | null>;
   downloadUpdate(onProgress: (percent: number) => void): Promise<void>;
-  /** Replaces the AppImage, starts it and quits. Throws when the replacement fails. */
-  quitAndInstall(onFileRenamed: (newPath: string) => void): void;
+  /**
+   * Replaces the app, starts it and quits. Throws when the replacement fails; macOS can also
+   * report a failure later through `onError`.
+   */
+  quitAndInstall(
+    onFileRenamed: (newPath: string) => void,
+    onError?: (error: Error) => void,
+  ): void;
 }
 
 export const BACKUP_SUFFIX = '.teka-backup';
@@ -123,15 +130,35 @@ export interface UpdateServiceDeps {
   closeArchive: () => Promise<void>;
   setQuitting: (quitting: boolean) => void;
   releaseInstanceLock: () => void;
-  relaunch: (execPath: string) => void;
+  /** macOS relaunches its own bundle and passes no path. */
+  relaunch: (execPath?: string) => void;
   exit: () => void;
   files?: typeof updateFiles;
   idleWaitMs?: number;
   now?: () => Date;
 }
 
+/**
+ * Squirrel replaces the bundle where it lies, so it must be a signed release (the marker) in a
+ * writable place: not a translocated copy and not a mounted disk image.
+ */
+function canReplaceMacBundle(execPath: string): boolean {
+  const bundle = path.resolve(execPath, '../../..');
+  if (path.dirname(execPath) !== path.join(bundle, 'Contents', 'MacOS')) return false;
+  if (bundle.includes('/AppTranslocation/') || bundle.startsWith('/Volumes/')) return false;
+  if (!existsSync(path.join(bundle, 'Contents', 'Resources', 'mac-updates-enabled'))) return false;
+  try {
+    accessSync(bundle, constants.W_OK);
+    accessSync(path.dirname(bundle), constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function resolveUpdateMode(options: {
   platform: NodeJS.Platform;
+  arch?: string;
   isPackaged: boolean;
   appImage?: string;
   appDir?: string;
@@ -147,7 +174,11 @@ export function resolveUpdateMode(options: {
   ) {
     return 'in-place';
   }
-  if (options.platform === 'darwin') return 'download-page';
+  if (options.platform === 'darwin') {
+    return options.arch === 'arm64' && options.execPath && canReplaceMacBundle(options.execPath)
+      ? 'in-place'
+      : 'download-page';
+  }
   return 'unsupported';
 }
 
@@ -162,10 +193,12 @@ export class UpdateService {
 
   constructor(private readonly deps: UpdateServiceDeps) {
     this.files = deps.files ?? updateFiles;
+    const mode = resolveUpdateMode(deps);
     this.state = {
       currentVersion: deps.currentVersion,
-      mode: resolveUpdateMode(deps),
+      mode,
       phase: 'idle',
+      ...(mode === 'in-place' && deps.platform === 'darwin' ? { installsOnQuit: true } : {}),
     };
   }
 
@@ -212,14 +245,15 @@ export class UpdateService {
 
   async install(): Promise<UpdateInstallResult> {
     if (this.installing) return { ok: false, reason: 'busy' };
-    const { appImage } = this.deps;
-    if (this.state.mode !== 'in-place' || this.state.phase !== 'ready' || !appImage) {
+    const { appImage, platform } = this.deps;
+    const mac = platform === 'darwin';
+    if (this.state.mode !== 'in-place' || this.state.phase !== 'ready' || (!mac && !appImage)) {
       return { ok: false, reason: 'not-ready' };
     }
     this.installing = true;
     let result: UpdateInstallResult | undefined;
     try {
-      result = await this.runInstall(appImage);
+      result = mac ? await this.runMacInstall() : await this.runInstall(appImage as string);
       return result;
     } finally {
       // After a successful hand-over the process is on its way out: no second install.
@@ -227,11 +261,12 @@ export class UpdateService {
     }
   }
 
-  /** Call once the app has started properly: the previous version is no longer needed. */
+  /** Linux only. Call once the app has started properly: the previous version is not needed. */
   async cleanupBackup(): Promise<void> {
-    if (this.state.mode !== 'in-place' || !this.deps.appImage) return;
+    const { platform, appImage } = this.deps;
+    if (platform !== 'linux' || this.state.mode !== 'in-place' || !appImage) return;
     try {
-      await this.files.removeBackup(this.deps.appImage);
+      await this.files.removeBackup(appImage);
     } catch {
       // A leftover backup is harmless; the next start tries again.
     }
@@ -317,6 +352,44 @@ export class UpdateService {
       await this.files.move(backupPath, `${renamed}${BACKUP_SUFFIX}`).catch(() => undefined);
     }
     return { ok: true };
+  }
+
+  /** Squirrel keeps the previous bundle safe itself: no backup or restore here. */
+  private async runMacInstall(): Promise<UpdateInstallResult> {
+    if (!(await this.calls.waitForIdle(this.deps.idleWaitMs ?? IDLE_WAIT_MS))) {
+      return this.refuse('busy', BUSY);
+    }
+    this.calls.setBlocked(true);
+    this.dispatch({ type: 'install-start' });
+
+    let updater: AppImageAdapter;
+    try {
+      updater = await this.loadUpdater();
+    } catch {
+      this.calls.setBlocked(false);
+      return this.refuse('error', INSTALL_FAILED);
+    }
+
+    let failed = false;
+    // The archive is closed by now, so the only safe way on is a fresh process.
+    const fail = (): void => {
+      if (failed) return;
+      failed = true;
+      this.dispatch({ type: 'error', message: INSTALL_FAILED });
+      this.deps.setQuitting(false);
+      this.calls.setBlocked(false);
+      this.deps.relaunch();
+      this.deps.exit();
+    };
+    try {
+      await this.deps.closeArchive();
+      this.deps.setQuitting(true);
+      this.deps.releaseInstanceLock();
+      updater.quitAndInstall(() => undefined, fail);
+    } catch {
+      fail();
+    }
+    return failed ? { ok: false, reason: 'error' } : { ok: true };
   }
 
   /** The archive is already closed here, so the only safe way on is a fresh process. */
