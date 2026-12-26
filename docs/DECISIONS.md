@@ -517,6 +517,64 @@ only after a clean `npm ci`, the full gate and a package build pass — a warm c
 - Both asset names, `TEKA-x86_64.AppImage` and `TEKA-arm64.dmg`, are intentionally stable so the README's
   `/releases/latest/download/...` links always fetch the newest published build.
 
+## D-151 · macOS in-app updates use project-signed Squirrel with two pinned certificates
+
+Supersedes the unsigned/manual macOS behaviour in D-150. Linux AppImage updates in D-150 are unchanged.
+
+- **Signing model (no Apple Developer ID):** `electron-builder.yml` leaves `mac.identity: null` and
+  `mac.hardenedRuntime: false`, and builds `arm64` `.dmg` and `.zip` with fixed names (`TEKA-arm64.dmg`,
+  `TEKA-arm64.zip`). Release signing runs post-build via `scripts/macos/sign-app.sh` using self-signed 20-year
+  RSA-3072 code-signing certificates generated outside the repository with `scripts/macos/new-signing-cert.sh A|B <outdir>`
+  (password via `MAC_P12_PASSWORD`, output files mode `600`). There is no Apple fee and no notarisation.
+- **Dual-pinned designated requirement:** `packaging/macos-signing.json` pins uppercase SHA-1 fingerprints for an
+  `active` and a `spare` certificate (`A` and `B`, kept distinct). `scripts/macos/sign-app.sh` embeds a designated
+  requirement of `identifier "io.github.andszwabe.teka" and (certificate leaf = H"<active>" or certificate leaf = H"<spare>")`
+  and verifies both signature and embedded pins. Only the `active` certificate is used in CI; the `spare` stays offline.
+- **Certificate custody and rotation:** GitHub environment `macos-signing` holds `MAC_SIGN_P12_BASE64` and
+  `MAC_SIGN_P12_PASSWORD`. Losing both certificates and their backups requires users to reinstall. To rotate, generate
+  `C`, update `packaging/macos-signing.json` to `active=B`, `spare=C`, replace the environment secrets with `B`, and
+  ship a release signed by `B` — existing clients pinning `(A, B)` accept it and move onto `(B, C)`.
+- **Security trade-off:** compromised GitHub Actions environment secrets could sign an update accepted by installed
+  clients; replacing the active certificate via the rotation above is the incident response.
+- **First install and migration:** because builds are not Apple-notarised, the first launch on macOS Sequoia (15) and
+  later still needs **Open Anyway** (via right-click → **Open** or **System Settings → Privacy & Security**). Existing
+  ad-hoc signed `v0.2.0` users need one manual install of the first project-signed build before automatic updates apply.
+- **Runtime gate and Squirrel behaviour:** `Contents/Resources/mac-updates-enabled` is written only when the manual
+  workflow input `enable_mac_updates` is `true`. In `src/electron/update-service.ts`, `resolveUpdateMode` enables
+  `in-place` mode on macOS only for packaged `arm64` builds carrying that marker where the `.app` bundle and its parent
+  directory are writable and the path is not under `/AppTranslocation/` or `/Volumes/`; otherwise it falls back to
+  `download-page`. `src/electron/mac-updater.ts` configures `MacUpdater` with `autoDownload=false`,
+  `autoInstallOnAppQuit=true`, `allowPrerelease=false`, `allowDowngrade=false`, and `disableDifferentialDownload=true`.
+  `downloadUpdate` resolves only after Electron's native `autoUpdater` emits `update-downloaded` (proof that
+  Squirrel.Mac validated the signature). Normal quit installs a downloaded update; **Restart to update** installs
+  immediately; errors expose **Open Releases page**.
+- **Release pipeline:** `.github/workflows/release-macos.yml` is manual (`workflow_dispatch`) and split into three
+  jobs:
+  1. `build-test` (no secrets): checks tag/version match, runs `typecheck`, `lint`, `test`, builds the unsigned
+     `TEKA-arm64.zip`, runs CDP visual smoke (`scripts/verify-visual.mjs`) and `scripts/verify-update-mac.mjs` (real
+     Squirrel self-update e2e with throwaway self-signed certs on a loopback feed covering A→A restart install, A→B
+     spare quit install, unknown-cert rejection, tampered-app rejection and wrong-SHA-512 rejection).
+  2. `sign` (`environment: macos-signing`, gated on `refs/tags/v*` in `andszwabe/teka`): no `npm ci`, no build and
+     never launches the app; imports the cert into a temporary keychain, runs `sign-app.sh`, packages `.dmg`/`.zip`,
+     writes `latest-mac.yml`, and deletes the keychain and `.p12`.
+  3. `upload-draft` (the only job with `contents: write`, same tag/repo guard): uploads `TEKA-arm64.dmg`,
+     `TEKA-arm64.zip`, and `latest-mac.yml` last to the draft release; never publishes.
+- **Linux and publish gate:** `.github/workflows/release-linux.yml` is unchanged apart from updated release notes.
+  `.github/workflows/publish-release.yml` (manual, `andszwabe/teka` only) confirms the release is a draft and verifies
+  all five assets (`TEKA-x86_64.AppImage`, `latest-linux.yml`, `TEKA-arm64.dmg`, `TEKA-arm64.zip`, `latest-mac.yml`),
+  non-empty `.dmg`, version, size and SHA-512 before running `gh release edit --draft=false --latest`.
+
+## D-152 · Snapshot `ops.sqlite` before schema upgrades
+
+- Before upgrading an existing `ops.sqlite` (D-148) from a supported older `user_version`, `src/core/db/ops-db.ts`
+  takes a consistent sibling snapshot outside any transaction using SQLite `VACUUM INTO`.
+- Backup naming is `ops.sqlite.pre-v<N>.bak` (then `ops.sqlite.pre-v<N>-2.bak`, `-3`, …), where `<N>` is the source
+  schema version. Existing backups are never overwritten or deleted.
+- If creating the snapshot fails, open/upgrade aborts with a plain error (leaving the database unmodified) rather
+  than treating the failure as database corruption.
+- Fresh databases (no existing schema to upgrade) skip the backup. The disposable `index.sqlite` is excluded from
+  this rule because it can be rebuilt from embedded file metadata.
+
 ---
 ## Open questions
 
