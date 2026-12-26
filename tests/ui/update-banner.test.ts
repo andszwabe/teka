@@ -90,4 +90,38 @@ describe('UpdateBanner', () => {
     await view.click('update-banner-later');
     expect(view.query('update-banner')).toBeNull();
   });
+
+  it('uses quit-to-install copy on macOS ready state and preserves Restart to update', async () => {
+    const { bridge, onOpenSettings, view } = await render(
+      updateState({ phase: 'ready', version: '0.2.0', installsOnQuit: true }),
+    );
+    expect(view.text('update-banner')).toContain(
+      'TEKA 0.2.0 will be installed when you quit TEKA.',
+    );
+    expect(view.text('update-banner-action')).toBe('Restart to update');
+    await view.click('update-banner-action');
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+
+    await act(async () =>
+      bridge.push(updateState({ phase: 'ready', version: undefined, installsOnQuit: true })),
+    );
+    expect(view.text('update-banner')).toContain(
+      'A TEKA update will be installed when you quit TEKA.',
+    );
+
+    await act(async () => bridge.push(updateState({ phase: 'ready', version: '0.2.0' })));
+    expect(view.text('update-banner')).toContain('TEKA 0.2.0 is ready to install.');
+  });
+
+  it('shows Open Releases page directly on macOS error without Settings detour', async () => {
+    const { bridge, onOpenSettings, view } = await render(
+      updateState({ phase: 'error', error: 'Signature check failed.', installsOnQuit: true }),
+    );
+    expect(view.query('update-banner')).not.toBeNull();
+    expect(view.text('update-banner')).toContain('The update failed.');
+    expect(view.text('update-banner-action')).toBe('Open Releases page');
+    await view.click('update-banner-action');
+    expect(bridge.api.openReleasesPage).toHaveBeenCalledTimes(1);
+    expect(onOpenSettings).not.toHaveBeenCalled();
+  });
 });

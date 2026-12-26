@@ -159,4 +159,47 @@ describe('UpdateControls', () => {
     expect(view.query('update-check-on-startup')).not.toBeNull();
     expect(view.query('update-version')).toBeNull();
   });
+
+  it('uses quit-to-install copy on macOS ready state', async () => {
+    const { bridge, view } = await render(
+      updateState({ phase: 'ready', version: '0.2.0', installsOnQuit: true }),
+    );
+    expect(view.text('update-status')).toBe('Version 0.2.0 will be installed when you quit TEKA.');
+    await act(async () =>
+      bridge.push(updateState({ phase: 'ready', version: undefined, installsOnQuit: true })),
+    );
+    expect(view.text('update-status')).toBe('A new version will be installed when you quit TEKA.');
+  });
+
+  it('shows the quit hint before download only when installsOnQuit is set', async () => {
+    const hint = 'After downloading, the update installs when you restart or quit TEKA.';
+    const { bridge, view } = await render(updateState({ phase: 'available', version: '0.2.0' }));
+    expect(view.container.textContent).not.toContain(hint);
+    await act(async () =>
+      bridge.push(updateState({ phase: 'available', version: '0.2.0', installsOnQuit: true })),
+    );
+    expect(view.container.textContent).toContain(hint);
+    await act(async () =>
+      bridge.push(updateState({ phase: 'downloading', percent: 50, installsOnQuit: true })),
+    );
+    expect(view.container.textContent).not.toContain(hint);
+  });
+
+  it('offers Open Releases page on error only when installsOnQuit is set', async () => {
+    const { bridge, view } = await render(
+      updateState({ phase: 'error', error: 'Signature check failed.' }),
+    );
+    expect(view.text('update-error')).toBe('Signature check failed.');
+    expect(view.query('update-open-releases')).toBeNull();
+
+    await act(async () =>
+      bridge.push(
+        updateState({ phase: 'error', error: 'Signature check failed.', installsOnQuit: true }),
+      ),
+    );
+    expect(view.text('update-error')).toBe('Signature check failed.');
+    expect(view.text('update-open-releases')).toBe('Open Releases page');
+    await view.click('update-open-releases');
+    expect(bridge.api.openReleasesPage).toHaveBeenCalledTimes(1);
+  });
 });
