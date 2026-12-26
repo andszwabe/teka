@@ -68,7 +68,9 @@ function describeStatus(state: UpdateState): string {
     case 'downloading':
       return `Downloading update… ${Math.round(state.percent ?? 0)}%`;
     case 'ready':
-      return `${version} is ready to install.`;
+      return state.installsOnQuit
+        ? `${version} will be installed when you quit TEKA.`
+        : `${version} is ready to install.`;
     case 'installing':
       return 'Installing update…';
     case 'error':
@@ -195,7 +197,7 @@ export const UpdateControls: React.FC<UpdateControlsProps> = ({
                   Restart to update
                 </button>
               )}
-              {state.mode === 'download-page' && (
+              {(state.mode === 'download-page' || (state.installsOnQuit && phase === 'error')) && (
                 <button
                   type="button"
                   data-testid="update-open-releases"
@@ -209,6 +211,12 @@ export const UpdateControls: React.FC<UpdateControlsProps> = ({
                 </button>
               )}
             </div>
+          )}
+
+          {inPlace && state.installsOnQuit && phase === 'available' && (
+            <p className="text-[11px] m-0" style={{ color: 'var(--text-secondary)' }}>
+              After downloading, the update installs when you restart or quit TEKA.
+            </p>
           )}
 
           {inPlace && phase === 'ready' && importActive && (

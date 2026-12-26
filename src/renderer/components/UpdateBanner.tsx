@@ -22,7 +22,9 @@ function bannerMessage(state: UpdateState): string | null {
     case 'downloading':
       return `Downloading ${version}… ${Math.round(state.percent ?? 0)}%`;
     case 'ready':
-      return `${version} is ready to install.`;
+      return state.installsOnQuit
+        ? `${version} will be installed when you quit TEKA.`
+        : `${version} is ready to install.`;
     default:
       return null;
   }
@@ -39,11 +41,14 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
 
   if (!state || hidden || dismissed) return null;
   const failedDownload = startedDownload && state.phase === 'error';
-  const message = bannerMessage(state) ?? (failedDownload ? 'The update download failed.' : null);
+  const macError = Boolean(state.mode === 'in-place' && state.installsOnQuit && state.phase === 'error');
+  const message =
+    bannerMessage(state) ??
+    (macError ? 'The update failed.' : failedDownload ? 'The update download failed.' : null);
   if (!message) return null;
 
   let action: { label: string; run: () => void; disabled?: boolean } | null = null;
-  if (state.mode === 'download-page') {
+  if (state.mode === 'download-page' || macError) {
     action = {
       label: 'Open Releases page',
       run: () => void getUpdateBridge()?.openReleasesPage?.().catch(() => undefined),
