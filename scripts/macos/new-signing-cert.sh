@@ -36,7 +36,11 @@ if "$openssl_bin" version 2>/dev/null | grep -q 'OpenSSL 3'; then
 fi
 
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
-outdir=$(realpath -m -- "$2")
+if outdir=$(realpath -m -- "$2" 2>/dev/null); then
+  :
+else
+  outdir=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$2")
+fi
 case "$outdir/" in
   "$repo"/*) die 'output directory must be outside the repository' ;;
 esac
