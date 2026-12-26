@@ -576,6 +576,14 @@ Supersedes the unsigned/manual macOS behaviour in D-150. Linux AppImage updates 
   this rule because it can be rebuilt from embedded file metadata.
 
 ---
+## D-153 · Use an isolated Intel runner for macOS signing by default
+
+- Root cause of the repeated `v0.2.1` release failures: GitHub never assigned a hosted arm64 runner to the isolated `sign` job (`runner_id=0`); the job was cancelled after 15 minutes with annotation "The job was not acquired by Runner of type hosted even after multiple attempts" while `build-test` had succeeded. Re-running the workflow rejoined the same queue and produced another failed-run email.
+- `.github/workflows/release-macos.yml` now accepts a constrained `sign_runner` dispatch choice (`macos-15-intel` default, `macos-15` fallback). `sign` runs on `${{ inputs.sign_runner || 'macos-15-intel' }}`; `build-test` remains on `macos-15` arm64 because it compiles and launches the arm64 app. The signing job still runs no `npm ci`, build or app launch, and keeps `environment: macos-signing` with `contents: read`.
+- Before signing, the signing job verifies the main executable is a thin `arm64` binary with `lipo -archs`; after signing, `sign-app.sh` verifies every architecture with `codesign --verify --deep --strict --all-architectures`. Signing an arm64 app on an Intel runner is supported by `codesign`; the app is never executed there.
+- Fallback procedure: if GitHub reports the runner was not acquired, do not repeatedly re-run the same failed job; wait or dispatch once on the same tag with `sign_runner=macos-15`. Intel runner images are announced to retire in 2027; revisit the runner choice before then.
+- Verification: architecture tests guard the input options/default, runner expression, runner separation, secret isolation, `lipo` arm64 check, and all-architecture signature verification. A real arm64 Squirrel update using an Intel-signed app remains the acceptance test on the next release before publishing.
+
 ## Open questions
 
 - Where profile and app preference data live, and exactly what they include.

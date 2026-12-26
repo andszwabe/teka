@@ -55,10 +55,14 @@ describe('update release configuration', () => {
     expect(on).toMatch(/type: boolean/);
     expect(on).toMatch(/default: false/);
     expect(on).not.toMatch(/\b(?:push|pull_request|schedule):/);
+    expect(on).toMatch(
+      /sign_runner:\n(?: {8}.*\n)*? {8}type: choice\n(?: {8}.*\n)*? {8}default: macos-15-intel\n {8}options:\n {10}- macos-15-intel\n {10}- macos-15\n/,
+    );
   });
 
   it('tests the macOS build without secrets and uploads an unsigned zip', () => {
     const build = job(read('.github/workflows/release-macos.yml'), 'build-test');
+    expect(build).toContain('runs-on: macos-15');
     expect(build).toContain('npm run typecheck && npm run lint && npm test');
     expect(build).toContain('node scripts/verify-visual.mjs');
     expect(build).toContain('node scripts/verify-update-mac.mjs');
@@ -70,12 +74,14 @@ describe('update release configuration', () => {
   it('signs in an isolated job that always removes the keychain', () => {
     const workflow = read('.github/workflows/release-macos.yml');
     const sign = job(workflow, 'sign');
+    expect(sign).toContain("runs-on: ${{ inputs.sign_runner || 'macos-15-intel' }}");
     expect(sign).toContain('environment: macos-signing');
     expect(sign).toContain('contents: read');
     expect(sign).not.toMatch(/contents: write|npm |npx |electron-builder|verify-/);
     for (const script of ['ci-keychain.sh', 'sign-app.sh', 'package.sh', 'write-latest-mac.mjs']) {
       expect(sign).toContain(`scripts/macos/${script}`);
     }
+    expect(sign).toMatch(/lipo -archs[^\n]*\n\s*if \[ "\$ARCHS" != "arm64" \]/);
     expect(sign).toMatch(/if: always\(\)[\s\S]*security delete-keychain/);
     expect(workflow.match(/\$\{\{ secrets\./g)).toHaveLength(2);
     expect(sign.match(/\$\{\{ secrets\./g)).toHaveLength(2);
@@ -111,6 +117,16 @@ describe('update release configuration', () => {
     expect(chmod).toBeGreaterThan(-1);
     expect(chmod).toBeLessThan(sign.indexOf('xattr -cr "$app"'));
     expect(chmod).toBeLessThan(sign.indexOf('codesign --force'));
+  });
+
+  it('verifies every architecture after signing the macOS app', () => {
+    const sign = read('scripts/macos/sign-app.sh');
+    expect(sign).toContain(
+      'codesign --verify --deep --strict --all-architectures "$app" || die \'signature verification failed\'',
+    );
+    expect(sign).toContain(
+      'codesign --verify --strict --all-architectures -R "=$requirement" "$app"',
+    );
   });
 
   it('leads the README with the screenshot, then latest-release downloads', () => {

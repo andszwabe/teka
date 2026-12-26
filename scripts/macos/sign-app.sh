@@ -152,8 +152,8 @@ requirement="identifier \"$APP_ID\" and $leaf"
 # A leading "=" makes codesign read the value as requirement text, not a file path.
 sign -i "$APP_ID" --requirements "=designated => $requirement" "$app"
 
-codesign --verify --deep --strict "$app" || die 'signature verification failed'
-codesign --verify --strict -R "=$requirement" "$app" ||
+codesign --verify --deep --strict --all-architectures "$app" || die 'signature verification failed'
+codesign --verify --strict --all-architectures -R "=$requirement" "$app" ||
   die 'app does not satisfy the expected requirement'
 
 # -R above proves the signer; this proves the pins that were actually embedded.

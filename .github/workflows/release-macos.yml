@@ -10,6 +10,14 @@ on:
         type: boolean
         required: false
         default: false
+      sign_runner:
+        description: "macOS runner for the isolated signing job (Intel avoids the arm64 queue)"
+        type: choice
+        required: false
+        default: macos-15-intel
+        options:
+          - macos-15-intel
+          - macos-15
 
 permissions:
   contents: read
@@ -91,7 +99,7 @@ jobs:
   sign:
     needs: build-test
     if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka'
-    runs-on: macos-15
+    runs-on: ${{ inputs.sign_runner || 'macos-15-intel' }}
     environment: macos-signing
     permissions:
       contents: read
@@ -122,6 +130,13 @@ jobs:
             echo "ERROR: app version '${BUILT}' does not match package.json version '${VERSION}'" >&2
             exit 1
           fi
+          EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")
+          ARCHS=$(lipo -archs "$APP/Contents/MacOS/$EXECUTABLE")
+          if [ "$ARCHS" != "arm64" ]; then
+            echo "ERROR: app executable architecture '${ARCHS}' is not arm64" >&2
+            exit 1
+          fi
+          echo "Verified arm64 executable: $EXECUTABLE"
 
       - name: Read pinned certificate fingerprints
         id: pins
