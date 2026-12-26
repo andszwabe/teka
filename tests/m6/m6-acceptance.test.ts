@@ -134,10 +134,8 @@ describe('Milestone 6 Acceptance Criteria — macOS Addon, Packaging & CI', () =
     const mac = fs.readFileSync(macReleasePath, 'utf8');
     expect(mac).toContain('macos');
     expect(mac).toContain('native/macos');
-    expect(mac).toContain('codesign -s -');
-    expect(mac).toContain('notarytool');
-    expect(mac).toContain('stapler');
-    expect(mac).toContain('spctl --assess');
+    expect(mac).toContain('scripts/macos/sign-app.sh');
+    expect(mac).toContain('scripts/macos/package.sh');
     // macOS builds are manual-only: a runner that bills 10x minutes must never start on push.
     expect(mac).toMatch(/^on:\s*\n\s+workflow_dispatch:/m);
 

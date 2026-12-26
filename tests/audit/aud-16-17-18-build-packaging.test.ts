@@ -22,8 +22,8 @@ describe('AUD-16, AUD-17, AUD-18: Packaging hygiene, macOS CI signing order, and
       path.join(REPO_ROOT, '.github', 'workflows', 'release-macos.yml'),
       'utf8',
     );
-    const signIdx = rel.indexOf('codesign');
-    const dmgCreateIdx = rel.indexOf('hdiutil create');
+    const signIdx = rel.indexOf('scripts/macos/sign-app.sh');
+    const dmgCreateIdx = rel.indexOf('scripts/macos/package.sh');
     expect(signIdx).toBeGreaterThan(-1);
     expect(dmgCreateIdx).toBeGreaterThan(signIdx);
     expect(rel).toContain('verify-visual.mjs');

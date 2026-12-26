@@ -49,10 +49,10 @@ extraResources:
 mac:
   icon: packaging/icon.png
   category: public.app-category.photography
-  hardenedRuntime: true
-  gatekeeperAssess: false
-  entitlements: packaging/entitlements.mac.plist
-  entitlementsInherit: packaging/entitlements.mac.plist
+  # Release signing happens in CI with scripts/macos/sign-app.sh, not in electron-builder.
+  identity: null
+  hardenedRuntime: false
+  artifactName: TEKA-arm64.${ext}
   extraResources:
     - from: native/macos/build/Release
       to: native
@@ -64,6 +64,9 @@ mac:
         - "**/*"
   target:
     - target: dmg
+      arch:
+        - arm64
+    - target: zip
       arch:
         - arm64
 dmg:

@@ -1,16 +1,26 @@
-name: Release .dmg (macOS, manual)
+name: Release .dmg and .zip (macOS, manual)
 
-# Manual only: arm64 only, unsigned / ad-hoc signed build when Apple Developer secrets are absent.
-# This workflow must never trigger on push.
+# Manual only: a runner that bills 10x minutes must never start on push.
+# arm64 only, signed with the project certificate (not Apple-notarised).
 on:
   workflow_dispatch:
+    inputs:
+      enable_mac_updates:
+        description: "Enable in-app updates in this macOS build (adds the mac-updates-enabled marker before signing)"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
 
 jobs:
-  build-macos:
+  # Runs repository and dependency code, so it gets no secrets.
+  build-test:
     runs-on: macos-15
+    timeout-minutes: 90
+    permissions:
+      contents: read
     env:
       SHARP_IGNORE_GLOBAL_LIBVIPS: "1"
     steps:
@@ -54,72 +64,142 @@ jobs:
       - name: Run typecheck, lint, and tests on macOS
         run: npm run typecheck && npm run lint && npm test
 
-      - name: Build unpacked macOS TEKA.app (arm64, matching compiled native addon)
+      - name: Build unsigned macOS TEKA.app zip (arm64)
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npm run build && npx electron-builder --mac dir --arm64 --config electron-builder.yml --publish never
-
-      - name: Sign TEKA.app (Developer ID or ad-hoc), package .dmg, and notarize when secrets present
-        env:
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
         run: |
-          APP_PATH=$(find release -maxdepth 3 -name "TEKA.app" | head -n 1)
-          test -d "$APP_PATH"
-          DMG_STAGE=$(mktemp -d)
-          DMG_PATH="release/TEKA-arm64.dmg"
-
-          if [ -n "$APPLE_SIGNING_IDENTITY" ] && [ -n "$APPLE_ID" ] && [ -n "$APPLE_TEAM_ID" ] && [ -n "$APPLE_APP_SPECIFIC_PASSWORD" ]; then
-            echo "Running full Developer ID signing before .dmg creation..."
-            codesign --deep --force --options runtime --timestamp \
-              --entitlements packaging/entitlements.mac.plist \
-              --sign "$APPLE_SIGNING_IDENTITY" "$APP_PATH"
-          else
-            echo "No Apple Developer ID secrets present; applying ad-hoc signature before .dmg creation..."
-            codesign -s - --deep --force "$APP_PATH"
-          fi
-
-          cp -R "$APP_PATH" "$DMG_STAGE/TEKA.app"
-          ln -s /Applications "$DMG_STAGE/Applications"
-          hdiutil create -volname "TEKA" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH"
-          rm -rf "$DMG_STAGE"
-
-          if [ -n "$APPLE_SIGNING_IDENTITY" ] && [ -n "$APPLE_ID" ] && [ -n "$APPLE_TEAM_ID" ] && [ -n "$APPLE_APP_SPECIFIC_PASSWORD" ]; then
-            codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$DMG_PATH"
-            xcrun notarytool submit "$DMG_PATH" \
-              --apple-id "$APPLE_ID" \
-              --team-id "$APPLE_TEAM_ID" \
-              --password "$APPLE_APP_SPECIFIC_PASSWORD" \
-              --wait
-            xcrun stapler staple "$DMG_PATH"
-            spctl --assess --type execute --verbose=4 "$APP_PATH"
-          fi
+          set -euo pipefail
+          npm run build
+          npx electron-builder --mac zip --arm64 --config electron-builder.yml --publish never
+          test -f release/TEKA-arm64.zip
 
       - name: Run headless CDP visual smoke test on macOS
         run: node scripts/verify-visual.mjs
 
+      - name: Verify macOS self-update e2e
+        run: node scripts/verify-update-mac.mjs
+
+      # A zip keeps symlinks and executable bits, which a bare artifact upload would lose.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: teka-macos-dmg
-          path: release/*.dmg
+          name: teka-macos-unsigned-zip
+          path: release/TEKA-arm64.zip
+          retention-days: 3
+          if-no-files-found: error
 
-  publish-release:
-    name: Attach macOS arm64 .dmg to GitHub Release
-    needs: build-macos
-    if: startsWith(github.ref, 'refs/tags/v')
+  # Holds the signing certificate: no dependency install, no build, never launches the app.
+  sign:
+    needs: build-test
+    if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka'
+    runs-on: macos-15
+    environment: macos-signing
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: ".nvmrc"
+
+      - name: Download unsigned app
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: teka-macos-unsigned-zip
+          path: ${{ runner.temp }}/unsigned-zip
+
+      - name: Extract and validate TEKA.app
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/unsigned-app"
+          ditto -x -k "$RUNNER_TEMP/unsigned-zip/TEKA-arm64.zip" "$RUNNER_TEMP/unsigned-app"
+          APP="$RUNNER_TEMP/unsigned-app/TEKA.app"
+          test -d "$APP/Contents"
+          test ! -L "$APP"
+          VERSION=$(node -p "require('./package.json').version")
+          BUILT=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")
+          if [ "$BUILT" != "$VERSION" ]; then
+            echo "ERROR: app version '${BUILT}' does not match package.json version '${VERSION}'" >&2
+            exit 1
+          fi
+
+      - name: Read pinned certificate fingerprints
+        id: pins
+        run: |
+          python3 -I - >>"$GITHUB_OUTPUT" <<'PY'
+          import json, re, sys
+
+          with open("packaging/macos-signing.json", encoding="utf-8") as handle:
+              data = json.load(handle)
+          active, spare = data.get("active"), data.get("spare")
+          for value in (active, spare):
+              if not isinstance(value, str) or not re.fullmatch(r"[0-9A-F]{40}", value):
+                  sys.exit("macos-signing.json: active and spare must be uppercase SHA-1 hex")
+          if active == spare:
+              sys.exit("macos-signing.json: active and spare must differ")
+          print(f"pins={active},{spare}")
+          PY
+
+      - name: Import signing certificate into a temporary keychain
+        env:
+          MAC_SIGN_P12_BASE64: ${{ secrets.MAC_SIGN_P12_BASE64 }}
+          MAC_SIGN_P12_PASSWORD: ${{ secrets.MAC_SIGN_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          P12="$RUNNER_TEMP/teka-signing.p12"
+          printf '%s' "$MAC_SIGN_P12_BASE64" | base64 -D >"$P12"
+          chmod 600 "$P12"
+          scripts/macos/ci-keychain.sh "$P12" "$RUNNER_TEMP/teka-signing.keychain-db" "$MAC_SIGN_P12_PASSWORD"
+          rm -f "$P12"
+
+      - name: Sign, package, and write latest-mac.yml
+        env:
+          TEKA_MAC_UPDATES_ENABLED: ${{ inputs.enable_mac_updates && '1' || '0' }}
+          PINS: ${{ steps.pins.outputs.pins }}
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/unsigned-app/TEKA.app"
+          OUT="$RUNNER_TEMP/signed"
+          KEYCHAIN="$RUNNER_TEMP/teka-signing.keychain-db"
+          VERSION=$(node -p "require('./package.json').version")
+          scripts/macos/sign-app.sh "$APP" "$PINS" "$KEYCHAIN"
+          scripts/macos/package.sh "$APP" "$OUT"
+          node scripts/macos/write-latest-mac.mjs "$VERSION" "$OUT/TEKA-arm64.zip" "$OUT/latest-mac.yml"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: teka-macos-signed
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/signed/TEKA-arm64.dmg
+            ${{ runner.temp }}/signed/TEKA-arm64.zip
+            ${{ runner.temp }}/signed/latest-mac.yml
+
+      - name: Delete temporary keychain and certificate file
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/teka-signing.p12"
+          if [ -e "$RUNNER_TEMP/teka-signing.keychain-db" ]; then
+            security delete-keychain "$RUNNER_TEMP/teka-signing.keychain-db"
+          fi
+
+  upload-draft:
+    name: Upload macOS assets to draft GitHub Release
+    needs: sign
+    if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
     steps:
-      - name: Download built macOS arm64 .dmg
+      - name: Download signed macOS assets
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: teka-macos-dmg
+          name: teka-macos-signed
           path: release
 
-      - name: Create draft release if absent and upload macOS .dmg
+      - name: Create draft release if absent and upload macOS assets
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -128,16 +208,24 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
           DMG_PATH="release/TEKA-arm64.dmg"
-          test -f "$DMG_PATH"
+          ZIP_PATH="release/TEKA-arm64.zip"
+          LATEST_YML="release/latest-mac.yml"
+          test -s "$DMG_PATH"
+          test -s "$ZIP_PATH"
+          test -s "$LATEST_YML"
 
           if VIEW_OUT=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>&1); then
-            echo "Using existing release ${TAG} (isDraft=${VIEW_OUT})"
+            if [ "$VIEW_OUT" != "true" ]; then
+              echo "ERROR: release '${TAG}' already exists and is published; refusing to replace it." >&2
+              exit 1
+            fi
+            echo "Using existing draft release ${TAG}"
           elif printf '%s' "$VIEW_OUT" | grep -qiE "release not found|not found"; then
             NOTES=$(cat <<EOF
           TEKA ${VERSION}
 
           - Linux (x86_64): \`TEKA-x86_64.AppImage\` (supports in-app self-update via \`latest-linux.yml\`).
-          - macOS (arm64): \`TEKA-arm64.dmg\` (unsigned / ad-hoc signed; download updates manually from Releases).
+          - macOS (arm64): \`TEKA-arm64.dmg\` when attached (signed with the project certificate, not Apple-notarised; in-app updates via \`latest-mac.yml\` when enabled; the first install may need Open Anyway: right-click the app, or use System Settings > Privacy & Security).
           EOF
             )
             gh release create "$TAG" --draft --title "TEKA ${VERSION}" --notes "$NOTES"
@@ -146,7 +234,10 @@ jobs:
             exit 1
           fi
 
+          # latest-mac.yml goes last so clients never see metadata before the binary.
           gh release upload "$TAG" "$DMG_PATH" --clobber
+          gh release upload "$TAG" "$ZIP_PATH" --clobber
+          gh release upload "$TAG" "$LATEST_YML" --clobber
 
           RELEASE_URL=$(gh release view "$TAG" --json url --jq .url)
-          echo "Release updated (not published automatically): ${RELEASE_URL}"
+          echo "Draft release ready (not published automatically): ${RELEASE_URL}"

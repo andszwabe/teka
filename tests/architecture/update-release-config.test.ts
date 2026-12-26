@@ -29,11 +29,80 @@ describe('update release configuration', () => {
     expect(linux).not.toContain('${VERSION}-arm64.dmg');
   });
 
-  it('builds the macOS dmg for arm64 only', () => {
+  it('builds unsigned macOS dmg and zip for arm64 only, with fixed names', () => {
     // The mac block runs from `mac:` to the next top-level key.
     const mac = read('electron-builder.yml').match(/^mac:\r?\n(?:(?:[ \t].*)?\r?\n)+/m)?.[0] ?? '';
     expect(mac).toMatch(/- target: dmg\s+arch:\s+- arm64/);
+    expect(mac).toMatch(/- target: zip\s+arch:\s+- arm64/);
     expect(mac).not.toMatch(/\b(?:x64|universal)\b/);
+    expect(mac).toMatch(/^ {2}identity: null\r?$/m);
+    expect(mac).toMatch(/^ {2}hardenedRuntime: false\r?$/m);
+    expect(mac).toMatch(/^ {2}artifactName: TEKA-arm64\.\$\{ext\}\r?$/m);
+    expect(mac).not.toMatch(/entitlements|gatekeeperAssess/);
+    const scripts = JSON.parse(read('package.json')).scripts;
+    expect(scripts['pack:mac']).toContain('--mac zip dmg');
+    expect(scripts['verify:update-mac']).toBe('node scripts/verify-update-mac.mjs');
+  });
+
+  // A job runs from its two-space key to the next one.
+  const job = (workflow: string, name: string) =>
+    workflow.match(new RegExp(`^  ${name}:\\n(?:(?: {4}.*)?\\n)+`, 'm'))?.[0] ?? '';
+
+  it('runs the macOS release only by hand, with updates off by default', () => {
+    const mac = read('.github/workflows/release-macos.yml');
+    const on = mac.match(/^on:\n(?:(?:[ \t].*)?\n)+/m)?.[0] ?? '';
+    expect(on).toMatch(/^on:\n {2}workflow_dispatch:\n {4}inputs:\n {6}enable_mac_updates:/);
+    expect(on).toMatch(/type: boolean/);
+    expect(on).toMatch(/default: false/);
+    expect(on).not.toMatch(/\b(?:push|pull_request|schedule):/);
+  });
+
+  it('tests the macOS build without secrets and uploads an unsigned zip', () => {
+    const build = job(read('.github/workflows/release-macos.yml'), 'build-test');
+    expect(build).toContain('npm run typecheck && npm run lint && npm test');
+    expect(build).toContain('node scripts/verify-visual.mjs');
+    expect(build).toContain('node scripts/verify-update-mac.mjs');
+    expect(build).toContain('name: teka-macos-unsigned-zip');
+    expect(build).toContain('path: release/TEKA-arm64.zip');
+    expect(build).not.toMatch(/secrets\.|environment:|contents: write/);
+  });
+
+  it('signs in an isolated job that always removes the keychain', () => {
+    const workflow = read('.github/workflows/release-macos.yml');
+    const sign = job(workflow, 'sign');
+    expect(sign).toContain('environment: macos-signing');
+    expect(sign).toContain('contents: read');
+    expect(sign).not.toMatch(/contents: write|npm |npx |electron-builder|verify-/);
+    for (const script of ['ci-keychain.sh', 'sign-app.sh', 'package.sh', 'write-latest-mac.mjs']) {
+      expect(sign).toContain(`scripts/macos/${script}`);
+    }
+    expect(sign).toMatch(/if: always\(\)[\s\S]*security delete-keychain/);
+    expect(workflow.match(/\$\{\{ secrets\./g)).toHaveLength(2);
+    expect(sign.match(/\$\{\{ secrets\./g)).toHaveLength(2);
+  });
+
+  it('uploads macOS binaries before metadata, to a draft only', () => {
+    const upload = job(read('.github/workflows/release-macos.yml'), 'upload-draft');
+    const at = (name: string) => upload.indexOf(`gh release upload "$TAG" "$${name}" --clobber`);
+    expect(at('DMG_PATH')).toBeGreaterThan(-1);
+    expect(at('ZIP_PATH')).toBeGreaterThan(at('DMG_PATH'));
+    expect(at('LATEST_YML')).toBeGreaterThan(at('ZIP_PATH'));
+    expect(upload).toContain('if [ "$VIEW_OUT" != "true" ]; then');
+    expect(upload).not.toContain('--draft=false');
+  });
+
+  it('publishes only a draft whose five assets match the update metadata', () => {
+    const publish = read('.github/workflows/publish-release.yml');
+    expect(publish).toMatch(/^on:\n {2}workflow_dispatch:\n {4}inputs:\n {6}tag:/m);
+    expect(publish).toContain(
+      'ASSETS=(TEKA-x86_64.AppImage latest-linux.yml TEKA-arm64.dmg TEKA-arm64.zip latest-mac.yml)',
+    );
+    expect(publish).not.toContain('gh release upload');
+    const edit = publish.indexOf('gh release edit "$TAG" --draft=false --latest');
+    for (const check of ['"$IS_DRAFT" != "true"', 'top.version !== version', "createHash('sha512')"]) {
+      expect(publish.indexOf(check)).toBeGreaterThan(-1);
+      expect(publish.indexOf(check)).toBeLessThan(edit);
+    }
   });
 
   it('leads the README with the screenshot, then latest-release downloads', () => {
