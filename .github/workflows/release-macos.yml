@@ -32,14 +32,14 @@ jobs:
 
   build_test_2:
     needs: build_test_1
-    if: always() && needs.build_test_1.result == 'cancelled'
+    if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' }}
     uses: ./.github/workflows/build-test-mac.yml
     with:
       runner: macos-15
 
   build_test_3:
     needs: [build_test_1, build_test_2]
-    if: always() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled'
+    if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' }}
     uses: ./.github/workflows/build-test-mac.yml
     with:
       runner: macos-26
@@ -47,7 +47,7 @@ jobs:
   # Holds the signing certificate: no dependency install, no build, never launches the app.
   sign:
     needs: [build_test_1, build_test_2, build_test_3]
-    if: always() && startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' && (needs.build_test_1.result == 'success' || needs.build_test_2.result == 'success' || needs.build_test_3.result == 'success')
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' && (needs.build_test_1.result == 'success' || needs.build_test_2.result == 'success' || needs.build_test_3.result == 'success') }}
     runs-on: ${{ inputs.sign_runner || 'macos-26-intel' }}
     environment: macos-signing
     permissions:
@@ -152,7 +152,7 @@ jobs:
   upload-draft:
     name: Upload macOS assets to draft GitHub Release
     needs: sign
-    if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka'
+    if: ${{ !cancelled() && needs.sign.result == 'success' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' }}
     runs-on: ubuntu-22.04
     permissions:
       contents: write

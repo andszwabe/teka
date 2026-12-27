@@ -85,11 +85,11 @@ describe('update release configuration', () => {
     }
     expect(first).toMatch(/with:\n {6}runner: macos-26\b/);
     expect(second).toContain('needs: build_test_1');
-    expect(second).toContain("if: always() && needs.build_test_1.result == 'cancelled'");
+    expect(second).toContain("if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' }}");
     expect(second).toMatch(/with:\n {6}runner: macos-15\b/);
     expect(third).toContain('needs: [build_test_1, build_test_2]');
     expect(third).toContain(
-      "if: always() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled'",
+      "if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' }}",
     );
     expect(third).toMatch(/with:\n {6}runner: macos-26\b/);
     expect(workflow).not.toContain('continue-on-error');
@@ -100,7 +100,7 @@ describe('update release configuration', () => {
     const sign = job(workflow, 'sign');
     expect(sign).toContain('needs: [build_test_1, build_test_2, build_test_3]');
     expect(sign).toContain(
-      "if: always() && startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' && (needs.build_test_1.result == 'success' || needs.build_test_2.result == 'success' || needs.build_test_3.result == 'success')",
+      "if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' && (needs.build_test_1.result == 'success' || needs.build_test_2.result == 'success' || needs.build_test_3.result == 'success') }}",
     );
     expect(sign).toContain("runs-on: ${{ inputs.sign_runner || 'macos-26-intel' }}");
     expect(sign).toContain('environment: macos-signing');
@@ -121,6 +121,10 @@ describe('update release configuration', () => {
     expect(at('DMG_PATH')).toBeGreaterThan(-1);
     expect(at('ZIP_PATH')).toBeGreaterThan(at('DMG_PATH'));
     expect(at('LATEST_YML')).toBeGreaterThan(at('ZIP_PATH'));
+    expect(upload).toContain('needs: sign');
+    expect(upload).toContain(
+      "if: ${{ !cancelled() && needs.sign.result == 'success' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' }}",
+    );
     expect(upload).toContain('if [ "$VIEW_OUT" != "true" ]; then');
     expect(upload).not.toContain('--draft=false');
   });
