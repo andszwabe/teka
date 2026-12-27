@@ -25,9 +25,11 @@ function describeNotice(state: UpdateState, onOpenSettings: () => void): Notice 
     case 'available':
       return button(version ? `Update to v${version}` : 'Update available', () => {
         const bridge = getUpdateBridge();
-        const request: (() => Promise<unknown>) | undefined =
-          state.mode === 'download-page' ? bridge?.openReleasesPage : bridge?.downloadUpdate;
-        void request?.().catch(() => undefined);
+        const request: Promise<unknown> | undefined =
+          state.mode === 'download-page'
+            ? bridge?.openReleasesPage?.(state.downloadUrl)
+            : bridge?.downloadUpdate?.();
+        void request?.catch(() => undefined);
       });
     case 'downloading': {
       const announcement = version ? `Downloading v${version}…` : 'Downloading update…';

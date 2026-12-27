@@ -368,7 +368,8 @@ export interface TekaApi {
   checkForUpdates(): Promise<UpdateState>;
   downloadUpdate(): Promise<UpdateState>;
   installUpdate(): Promise<UpdateInstallResult>;
-  openReleasesPage(): Promise<void>;
+  /** Opens `url` if it is a TEKA release address, the Releases page without one. */
+  openReleasesPage(url?: string): Promise<void>;
   onUpdateState(listener: (state: UpdateState) => void): () => void;
 }
 

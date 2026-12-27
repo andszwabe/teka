@@ -106,6 +106,15 @@ describe('UpdateControls', () => {
     expect(bridge.api.openReleasesPage).toHaveBeenCalledTimes(1);
   });
 
+  it('opens the offered release file in download-page mode', async () => {
+    const downloadUrl = 'https://github.com/andszwabe/teka/releases/download/v0.2.0/TEKA.dmg';
+    const { bridge, view } = await render(
+      updateState({ mode: 'download-page', phase: 'available', version: '0.2.0', downloadUrl }),
+    );
+    await view.click('update-open-releases');
+    expect(bridge.api.openReleasesPage).toHaveBeenCalledExactlyOnceWith(downloadUrl);
+  });
+
   it('downloads an available update', async () => {
     const { bridge, view } = await render(updateState({ phase: 'available', version: '0.2.0' }));
     await view.click('update-download');

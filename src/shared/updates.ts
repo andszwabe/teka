@@ -17,6 +17,8 @@ export interface UpdateState {
   mode: UpdateMode;
   phase: UpdatePhase;
   version?: string;
+  /** Download-page builds only: the offered release's disk image, or its page. */
+  downloadUrl?: string;
   percent?: number;
   error?: string;
   checkedAt?: string;
@@ -32,7 +34,7 @@ export type UpdateAction =
   | { type: 'start-check' }
   | { type: 'check-abandoned' }
   | { type: 'up-to-date'; checkedAt: string }
-  | { type: 'available'; version: string; checkedAt: string }
+  | { type: 'available'; version: string; checkedAt: string; downloadUrl?: string }
   | { type: 'download-start' }
   | { type: 'download-progress'; percent: number }
   | { type: 'download-done' }
@@ -49,6 +51,12 @@ export const TEKA_REPO = 'andszwabe/teka';
 export const RELEASES_URL = `https://github.com/${TEKA_REPO}/releases`;
 export const RELEASES_API_URL = `https://api.github.com/repos/${TEKA_REPO}/releases?per_page=100`;
 
+/** True only for an address below TEKA's Releases page, after `..` segments are resolved. */
+export function isReleaseUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || !URL.canParse(value)) return false;
+  return new URL(value).href.startsWith(`${RELEASES_URL}/`);
+}
+
 export function updateReducer(state: UpdateState, action: UpdateAction): UpdateState {
   const base = {
     currentVersion: state.currentVersion,
@@ -56,7 +64,10 @@ export function updateReducer(state: UpdateState, action: UpdateAction): UpdateS
     ...(state.installsOnQuit ? { installsOnQuit: true } : {}),
     ...(state.checkedAt ? { checkedAt: state.checkedAt } : {}),
   };
-  const version = state.version ? { version: state.version } : {};
+  const offer = {
+    ...(state.version ? { version: state.version } : {}),
+    ...(state.downloadUrl ? { downloadUrl: state.downloadUrl } : {}),
+  };
   switch (action.type) {
     case 'start-check':
       return { ...base, phase: 'checking' };
@@ -65,9 +76,15 @@ export function updateReducer(state: UpdateState, action: UpdateAction): UpdateS
     case 'up-to-date':
       return { ...base, phase: 'up-to-date', checkedAt: action.checkedAt };
     case 'available':
-      return { ...base, phase: 'available', version: action.version, checkedAt: action.checkedAt };
+      return {
+        ...base,
+        phase: 'available',
+        version: action.version,
+        checkedAt: action.checkedAt,
+        ...(action.downloadUrl ? { downloadUrl: action.downloadUrl } : {}),
+      };
     case 'download-start':
-      return { ...base, ...version, phase: 'downloading', percent: 0 };
+      return { ...base, ...offer, phase: 'downloading', percent: 0 };
     case 'download-progress': {
       if (state.phase !== 'downloading') return state;
       const percent = Number.isFinite(action.percent)
@@ -76,10 +93,10 @@ export function updateReducer(state: UpdateState, action: UpdateAction): UpdateS
       return { ...state, percent };
     }
     case 'download-done':
-      return { ...base, ...version, phase: 'ready' };
+      return { ...base, ...offer, phase: 'ready' };
     case 'download-abandoned':
       if (state.phase !== 'downloading') return state;
-      return { ...base, ...version, phase: 'available' };
+      return { ...base, ...offer, phase: 'available' };
     case 'install-on-quit': {
       if (state.phase !== 'ready') return state;
       const next = { ...state };
@@ -87,11 +104,11 @@ export function updateReducer(state: UpdateState, action: UpdateAction): UpdateS
       return action.enabled ? { ...next, installsOnQuit: true } : next;
     }
     case 'install-start':
-      return { ...base, ...version, phase: 'installing' };
+      return { ...base, ...offer, phase: 'installing' };
     case 'install-refused':
-      return { ...base, ...version, phase: 'ready', error: action.message };
+      return { ...base, ...offer, phase: 'ready', error: action.message };
     case 'error':
-      return { ...base, ...version, phase: 'error', error: action.message };
+      return { ...base, ...offer, phase: 'error', error: action.message };
   }
 }
 

@@ -74,8 +74,17 @@ describe('UpdateNotice', () => {
     );
     expect(view.text('update-notice-action')).toBe('Update to v0.2.3');
     await view.click('update-notice-action');
-    expect(bridge.api.openReleasesPage).toHaveBeenCalledTimes(1);
+    expect(bridge.api.openReleasesPage).toHaveBeenCalledExactlyOnceWith(undefined);
     expect(bridge.api.downloadUpdate).not.toHaveBeenCalled();
+  });
+
+  it('opens the offered release file in download-page mode', async () => {
+    const downloadUrl = 'https://github.com/andszwabe/teka/releases/download/v0.2.3/TEKA.dmg';
+    const { bridge, view } = await render(
+      updateState({ mode: 'download-page', phase: 'available', version: '0.2.3', downloadUrl }),
+    );
+    await view.click('update-notice-action');
+    expect(bridge.api.openReleasesPage).toHaveBeenCalledExactlyOnceWith(downloadUrl);
   });
 
   it('shows download progress as text, announcing no percentages', async () => {

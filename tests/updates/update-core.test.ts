@@ -117,6 +117,22 @@ describe('update reducer', () => {
     });
   });
 
+  it('keeps the download address with the offer and drops it on the next check', () => {
+    const downloadUrl = `${RELEASES_URL}/tag/v0.2.0`;
+    const action = { type: 'available', version: '0.2.0', checkedAt: at, downloadUrl } as const;
+    const available = updateReducer(idle, action);
+    expect(available.downloadUrl).toBe(downloadUrl);
+    const failed = updateReducer(available, { type: 'error', message: 'no' });
+    expect(failed.downloadUrl).toBe(downloadUrl);
+    for (const next of [
+      { type: 'start-check' },
+      { type: 'up-to-date', checkedAt: at },
+      { type: 'available', version: '0.3.0', checkedAt: at },
+    ] as const) {
+      expect('downloadUrl' in updateReducer(available, next)).toBe(false);
+    }
+  });
+
   it('returns to available, without an error, when a download is abandoned', () => {
     const available = updateReducer(idle, { type: 'available', version: '0.2.0', checkedAt: at });
     const downloading = updateReducer(available, { type: 'download-start' });
@@ -284,6 +300,21 @@ describe('release check', () => {
     await expect(lookup(linuxOnly, 'linux')).resolves.toMatchObject({ version: '0.3.0' });
     await expect(lookup(linuxOnly, 'mac')).resolves.toMatchObject({ version: '0.2.0' });
     await expect(lookup(linuxOnly, 'page')).resolves.toMatchObject({ version: '0.2.0' });
+  });
+
+  it.each<[keyof typeof TARGETS, string, keyof typeof TARGETS]>([
+    ['linux', 'withdrawn-latest-linux.yml', 'mac'],
+    ['mac', 'withdrawn-latest-mac.yml', 'linux'],
+    ['page', 'withdrawn-latest-mac.yml', 'linux'],
+  ])('skips a release withdrawn for %s, even with its files (%s)', async (target, marker, other) => {
+    const files = [...linuxFiles('0.3.0'), ...macFiles('0.3.0')];
+    const older = release('0.2.0');
+    const withdrawn = [release('0.3.0', [...files, marker]), older];
+    await expect(lookup(withdrawn, target)).resolves.toMatchObject({ version: '0.2.0' });
+    await expect(lookup(withdrawn, other)).resolves.toMatchObject({ version: '0.3.0' });
+    // Restoring the release removes the marker.
+    const restored = [release('0.3.0', files), older];
+    await expect(lookup(restored, target)).resolves.toMatchObject({ version: '0.3.0' });
   });
 
   it('takes the highest version from a list in any order', async () => {

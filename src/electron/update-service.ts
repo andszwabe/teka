@@ -486,9 +486,14 @@ export class UpdateService {
     try {
       const release = await this.findUpdate();
       const checkedAt = (this.deps.now?.() ?? new Date()).toISOString();
+      // Only a download-page build sends the user anywhere.
+      const downloadUrl =
+        this.state.mode === 'download-page'
+          ? (release?.downloadUrl ?? release?.htmlUrl)
+          : undefined;
       this.dispatch(
         release
-          ? { type: 'available', version: release.version, checkedAt }
+          ? { type: 'available', version: release.version, checkedAt, downloadUrl }
           : { type: 'up-to-date', checkedAt },
       );
     } catch {
@@ -499,7 +504,11 @@ export class UpdateService {
     return this.getState();
   }
 
-  private async findUpdate(): Promise<{ version: string } | null> {
+  private async findUpdate(): Promise<{
+    version: string;
+    downloadUrl?: string;
+    htmlUrl?: string;
+  } | null> {
     const { mode } = this.state;
     if (mode === 'in-place' && !this.deps.useGitHubReleaseLookup) {
       return (await this.loadUpdater()).checkForUpdates();

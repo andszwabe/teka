@@ -109,10 +109,31 @@ describe('update IPC', () => {
     await expect(window.teka.installUpdate()).resolves.toEqual({ ok: false, reason: 'not-ready' });
   });
 
-  it('opens only the fixed releases page, whatever the renderer sends', async () => {
+  it('opens the releases page without an address, and a release address as given', async () => {
     register();
-    await electronMock.ipcRenderer.invoke('teka:openReleasesPage', 'file:///etc/passwd');
-    expect(electronMock.shell.openExternal).toHaveBeenCalledExactlyOnceWith(RELEASES_URL);
+    electronMock.shell.openExternal.mockClear();
+    await window.teka.openReleasesPage();
+    const dmg = `${RELEASES_URL}/download/v0.2.0/TEKA-0.2.0-arm64.dmg`;
+    await window.teka.openReleasesPage(dmg);
+    expect(electronMock.shell.openExternal.mock.calls).toEqual([[RELEASES_URL], [dmg]]);
+  });
+
+  it.each([
+    'file:///etc/passwd',
+    'https://example.com/andszwabe/teka/releases/tag/v0.2.0',
+    'https://github.com.example.com/andszwabe/teka/releases/tag/v0.2.0',
+    `${RELEASES_URL.replace('https:', 'http:')}/tag/v0.2.0`,
+    `${RELEASES_URL}-other/tag/v0.2.0`,
+    `${RELEASES_URL}/../../other`,
+    `${RELEASES_URL}/%2e%2e/%2e%2e/other`,
+    'not a url',
+    null,
+    { href: `${RELEASES_URL}/tag/v0.2.0` },
+  ])('opens nothing for %j', async (url) => {
+    register();
+    electronMock.shell.openExternal.mockClear();
+    await electronMock.ipcRenderer.invoke('teka:openReleasesPage', url);
+    expect(electronMock.shell.openExternal).not.toHaveBeenCalled();
   });
 
   it('counts other calls in flight, but not update calls', async () => {

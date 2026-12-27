@@ -67,7 +67,10 @@ function stableVersion(release: Record<string, unknown>): string | null {
   return parseVersion(tag.slice(1)) ? tag.slice(1) : null;
 }
 
-/** The candidate for this computer, or null when the release lacks a file it needs. */
+/**
+ * The candidate for this computer, or null when the release lacks a file it needs or was
+ * withdrawn for this platform.
+ */
 function toCandidate(
   release: Record<string, unknown>,
   version: string,
@@ -78,6 +81,10 @@ function toCandidate(
   );
   const has = (matches: (name: string) => boolean): boolean =>
     assets.some((asset) => matches(asset.name));
+
+  // A withdrawn release is offered in no mode, even while its files are still attached.
+  const os = platform === 'darwin' ? 'mac' : platform;
+  if (has((name) => name === `withdrawn-latest-${os}.yml`)) return null;
 
   let downloadUrl: string | undefined;
   let inPlace = false;

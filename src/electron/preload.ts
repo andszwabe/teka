@@ -332,7 +332,7 @@ const api: TekaApi = {
   checkForUpdates: () => ipcRenderer.invoke('teka:checkForUpdates'),
   downloadUpdate: () => ipcRenderer.invoke('teka:downloadUpdate'),
   installUpdate: () => ipcRenderer.invoke('teka:installUpdate'),
-  openReleasesPage: () => ipcRenderer.invoke('teka:openReleasesPage'),
+  openReleasesPage: (url?: string) => ipcRenderer.invoke('teka:openReleasesPage', url),
   onUpdateState: (listener: (state: UpdateState) => void) => {
     const wrapped = (_event: Electron.IpcRendererEvent, state: UpdateState) => listener(state);
     ipcRenderer.on('teka:updateState', wrapped);

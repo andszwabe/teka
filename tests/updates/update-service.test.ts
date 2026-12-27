@@ -241,6 +241,33 @@ describe('check and download', () => {
     expect(await service.install()).toEqual({ ok: false, reason: 'not-ready' });
   });
 
+  const page = `${RELEASES_URL}/tag/v0.2.0`;
+  const dmg = `${RELEASES_URL}/download/v0.2.0/TEKA-0.2.0-arm64.dmg`;
+
+  it.each<[string, string | undefined, string | undefined, string | undefined]>([
+    ['the disk image', dmg, page, dmg],
+    ['else the release page', undefined, page, page],
+    ['else nothing', undefined, undefined, undefined],
+  ])('offers %s to a download-page build', async (_label, asset, html, expected) => {
+    const service = makeService(fakeUpdater(), {
+      platform: 'darwin',
+      arch: 'arm64',
+      appImage: undefined,
+      fetch: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => [
+          {
+            tag_name: 'v0.2.0',
+            html_url: html,
+            assets: [{ name: 'TEKA-0.2.0-arm64.dmg', browser_download_url: asset }],
+          },
+        ],
+      }),
+    });
+    expect((await service.check()).downloadUrl).toBe(expected);
+  });
+
   it('reports progress and ends ready without installing', async () => {
     const updater = fakeUpdater();
     const service = await readyService(updater);
@@ -292,6 +319,7 @@ describe('release-list lookup', () => {
     const service = lookup(updater);
     expect(await service.check()).toMatchObject({ phase: 'available', version: '0.2.0' });
     expect(calls).toEqual([`${RELEASES_URL}/download/v0.2.0/`, 'check']);
+    expect(service.getState().downloadUrl).toBeUndefined();
     expect((await service.download()).phase).toBe('ready');
   });
 

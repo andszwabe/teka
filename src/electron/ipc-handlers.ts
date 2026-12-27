@@ -58,7 +58,7 @@ import {
 import { normalizePosixLocale } from '../shared/date-format';
 import { normalizeFirstRunArchiveDefaults } from '../shared/profile';
 import type { VaultLanguages } from '../shared/title-languages';
-import { RELEASES_URL } from '../shared/updates';
+import { isReleaseUrl, RELEASES_URL } from '../shared/updates';
 import type { CallTracker, UpdateService } from './update-service';
 import type {
   AddVaultInput,
@@ -474,14 +474,17 @@ export function registerIpcHandlers(
     fn: (event: Electron.IpcMainInvokeEvent, ...args: TArgs) => Promise<TResult> | TResult,
   ): void => registerSafe(updateService?.calls, channel, fn);
 
-  // Update channels take no arguments and stay outside the in-flight count: install waits for
-  // everything else to finish.
+  // Update channels stay outside the in-flight count: install waits for everything else to
+  // finish. Only openReleasesPage takes an argument, and only a release address.
   if (updateService) {
     registerSafe(undefined, 'teka:getUpdateState', () => updateService.getState());
     registerSafe(undefined, 'teka:checkForUpdates', () => updateService.check({ manual: true }));
     registerSafe(undefined, 'teka:downloadUpdate', () => updateService.download());
     registerSafe(undefined, 'teka:installUpdate', () => updateService.install());
-    registerSafe(undefined, 'teka:openReleasesPage', () => shell.openExternal(RELEASES_URL));
+    registerSafe(undefined, 'teka:openReleasesPage', (_event, url?: unknown) => {
+      if (url === undefined) return shell.openExternal(RELEASES_URL);
+      return isReleaseUrl(url) ? shell.openExternal(url) : undefined;
+    });
   }
 
   const attachSystemLocale = (settings: AppSettings): AppSettings => {

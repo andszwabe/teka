@@ -211,9 +211,13 @@ export const UpdateControls: React.FC<UpdateControlsProps> = ({
                 <button
                   type="button"
                   data-testid="update-open-releases"
-                  onClick={() =>
-                    run(getUpdateBridge()?.openReleasesPage, "Couldn't open the Releases page.")
-                  }
+                  onClick={() => {
+                    const open = getUpdateBridge()?.openReleasesPage;
+                    run(
+                      open && (() => open(state.downloadUrl)),
+                      "Couldn't open the Releases page.",
+                    );
+                  }}
                   className={buttonClass}
                   style={buttonStyle}
                 >
