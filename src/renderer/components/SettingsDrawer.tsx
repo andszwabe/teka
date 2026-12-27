@@ -1736,6 +1736,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             onCheckOnStartupChange={(enabled) =>
               setSettings({ ...settings, checkForUpdatesOnStartup: enabled })
             }
+            installUpdatesAutomatically={settings.installUpdatesAutomatically ?? false}
+            onInstallUpdatesAutomaticallyChange={(enabled) =>
+              setSettings({ ...settings, installUpdatesAutomatically: enabled })
+            }
             importActive={importActive}
           />
 

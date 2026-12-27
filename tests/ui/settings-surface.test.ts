@@ -832,8 +832,8 @@ describe('SettingsDrawer surface & defaults', () => {
 
     const inputs = extractOpeningTags(html, 'input');
     const checkboxes = inputs.filter((tag) => getAttr(tag, 'type') === 'checkbox');
-    // Including "Check for updates on startup".
-    expect(checkboxes).toHaveLength(2 + CONFIGURABLE_REQUIRED_FIELDS.length + 2);
+    // Including "Install updates automatically" and "Check for updates on startup".
+    expect(checkboxes).toHaveLength(3 + CONFIGURABLE_REQUIRED_FIELDS.length + 2);
     for (const tag of checkboxes) {
       const title = getAttr(tag, 'title');
       expect(title, `Expected non-empty title on checkbox ${tag}`).toBeTruthy();
@@ -2054,6 +2054,59 @@ describe('SettingsDrawer surface & defaults', () => {
         'Alfred Schmela',
       ]);
       expect(galleryInput!.value).toBe('');
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      cleanup();
+    }
+  });
+
+  it('marks Settings unsaved when automatic updates are toggled and saves the choice', async () => {
+    const saveAppSettings = vi.fn(async (s: AppSettings) => s);
+    const { container, cleanup } = installDomHarness({
+      saveUserProfile: async (u: UserProfile) => u,
+      saveArtistProfile: async (p: ArtistProfile) => p,
+      saveAppSettings,
+      saveVaultLanguages: async (l: VaultLanguages) => l,
+    });
+    const root = createRoot(container as unknown as Element);
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(settingsDrawerMod.SettingsDrawer, {
+            onClose: () => {},
+            onSettingsSaved: () => {},
+            onUserProfileSaved: () => {},
+            vaultState: makeVaultState(),
+            onAddVault: () => {},
+            onSwitchVault: () => {},
+            onUpdateVault: async () => {},
+            onRemoveVault: async () => {},
+            initialData: makeInitialData({
+              saveFeedback: { status: 'saved', message: 'Saved' },
+            }),
+          }),
+        );
+      });
+      const status = container.querySelector('[data-testid="settings-save-status"]')!;
+      const box = container.querySelector('[data-testid="update-auto-install"]')!;
+      expect(status.getAttribute('data-save-status')).toBe('saved');
+      expect(box.checked).toBe(false);
+
+      box.checked = true;
+      await act(async () => {
+        box.click();
+      });
+      expect(status.getAttribute('data-save-status')).toBe('idle');
+      expect(saveAppSettings).not.toHaveBeenCalled();
+
+      const form = container.querySelector('[data-testid="settings-modal"]')!;
+      await act(async () => {
+        form.dispatchEvent(new FakeEvent('submit', { bubbles: true, cancelable: true }));
+      });
+      expect(saveAppSettings).toHaveBeenCalledTimes(1);
+      expect(saveAppSettings.mock.calls[0][0].installUpdatesAutomatically).toBe(true);
     } finally {
       await act(async () => {
         root.unmount();

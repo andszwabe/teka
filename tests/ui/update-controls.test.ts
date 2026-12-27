@@ -8,6 +8,8 @@ interface Module {
   UpdateControls: React.FC<{
     checkOnStartup: boolean;
     onCheckOnStartupChange: (enabled: boolean) => void;
+    installUpdatesAutomatically: boolean;
+    onInstallUpdatesAutomaticallyChange: (enabled: boolean) => void;
     importActive?: boolean;
   }>;
 }
@@ -30,19 +32,29 @@ afterEach(async () => {
   view = null;
 });
 
-async function render(state: UpdateState, importActive = false) {
+async function render(
+  state: UpdateState,
+  importActive = false,
+  settings: { checkOnStartup?: boolean; auto?: boolean } = {},
+) {
   const bridge = createUpdateBridge(state);
   const onChange = vi.fn();
+  const onAutoChange = vi.fn();
   view = await mount(
     React.createElement(UpdateControls, {
-      checkOnStartup: true,
+      checkOnStartup: settings.checkOnStartup ?? true,
       onCheckOnStartupChange: onChange,
+      installUpdatesAutomatically: settings.auto ?? false,
+      onInstallUpdatesAutomaticallyChange: onAutoChange,
       importActive,
     }),
     bridge.api,
   );
-  return { bridge, onChange, view };
+  return { bridge, onChange, onAutoChange, view };
 }
+
+const AUTO_HELPER =
+  'Checks every start, downloads in the background, and installs when you quit TEKA.';
 
 describe('UpdateControls', () => {
   it('shows the current version and the phase', async () => {
@@ -141,6 +153,53 @@ describe('UpdateControls', () => {
     expect(onChange).toHaveBeenCalledWith(false);
   });
 
+  it.each([false, true])('reports the automatic-update checkbox (bound to %s)', async (auto) => {
+    const { onAutoChange, view } = await render(updateState(), false, { auto });
+    const box = view.query('update-auto-install')!;
+    expect(box.checked).toBe(auto);
+    expect(view.container.textContent).toContain(AUTO_HELPER);
+    box.checked = !auto;
+    await view.click(box);
+    expect(onAutoChange).toHaveBeenCalledWith(!auto);
+  });
+
+  it.each(['download-page', 'unsupported'] as const)(
+    'hides automatic updates in %s mode and leaves the startup checkbox usable',
+    async (mode) => {
+      const { view } = await render(updateState({ mode }), false, {
+        auto: true,
+        checkOnStartup: false,
+      });
+      expect(view.query('update-auto-install')).toBeNull();
+      expect(view.container.textContent).not.toContain(AUTO_HELPER);
+      const startup = view.query('update-check-on-startup')!;
+      expect(startup.hasAttribute('disabled')).toBe(false);
+      expect(startup.checked).toBe(false);
+    },
+  );
+
+  it('locks the startup checkbox on while updates are automatic', async () => {
+    const { onChange, view } = await render(updateState(), false, {
+      auto: true,
+      checkOnStartup: false,
+    });
+    const box = view.query('update-check-on-startup')!;
+    expect(box.hasAttribute('disabled')).toBe(true);
+    expect(box.checked).toBe(true);
+    await view.click(box);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('shows the stored startup choice when updates are not automatic', async () => {
+    const { onChange, view } = await render(updateState(), false, { checkOnStartup: false });
+    const box = view.query('update-check-on-startup')!;
+    expect(box.hasAttribute('disabled')).toBe(false);
+    expect(box.checked).toBe(false);
+    box.checked = true;
+    await view.click(box);
+    expect(onChange).toHaveBeenCalledWith(true);
+  });
+
   it('unsubscribes on unmount', async () => {
     const { bridge, view: mounted } = await render(updateState());
     expect(bridge.listeners.size).toBe(1);
@@ -154,9 +213,13 @@ describe('UpdateControls', () => {
       React.createElement(UpdateControls, {
         checkOnStartup: true,
         onCheckOnStartupChange: () => {},
+        installUpdatesAutomatically: false,
+        onInstallUpdatesAutomaticallyChange: () => {},
       }),
     );
     expect(view.query('update-check-on-startup')).not.toBeNull();
+    expect(view.query('update-auto-install')).not.toBeNull();
+    expect(view.container.textContent).toContain(AUTO_HELPER);
     expect(view.query('update-version')).toBeNull();
   });
 

@@ -14,6 +14,9 @@ const REFUSAL_MESSAGES: Record<RefusalReason, string> = {
 const STARTUP_TOOLTIP =
   'Look for a newer version of TEKA when the app starts. Save the settings to apply.';
 
+const AUTO_INSTALL_TOOLTIP =
+  'Check for a new stable version every time TEKA starts, download it, and install it when you quit TEKA. Save the settings to apply.';
+
 export const IMPORT_RESTART_NOTE = 'Finish or close Import before restarting.';
 
 export function getUpdateBridge(): Partial<TekaApi> | undefined {
@@ -84,12 +87,16 @@ const buttonStyle = { borderColor: 'var(--border-hairline)', color: 'var(--text-
 interface UpdateControlsProps {
   checkOnStartup: boolean;
   onCheckOnStartupChange: (enabled: boolean) => void;
+  installUpdatesAutomatically: boolean;
+  onInstallUpdatesAutomaticallyChange: (enabled: boolean) => void;
   importActive?: boolean;
 }
 
 export const UpdateControls: React.FC<UpdateControlsProps> = ({
   checkOnStartup,
   onCheckOnStartupChange,
+  installUpdatesAutomatically,
+  onInstallUpdatesAutomaticallyChange,
   importActive = false,
 }) => {
   const [state, refresh] = useUpdateState();
@@ -130,6 +137,9 @@ export const UpdateControls: React.FC<UpdateControlsProps> = ({
   const checkBlocked =
     phase === 'checking' || phase === 'downloading' || phase === 'installing' || phase === 'ready';
   const errorText = state?.error ?? requestError;
+  const canInstallAutomatically = state === null || inPlace;
+  // Automatic updates force the startup check; the stored startup choice is left as it was.
+  const startupForced = canInstallAutomatically && installUpdatesAutomatically;
 
   return (
     <section
@@ -253,13 +263,37 @@ export const UpdateControls: React.FC<UpdateControlsProps> = ({
         </>
       )}
 
+      {canInstallAutomatically && (
+        <div className="flex flex-col gap-1">
+          <label
+            className="flex items-center gap-2 text-[12px] cursor-pointer"
+            title={AUTO_INSTALL_TOOLTIP}
+          >
+            <input
+              type="checkbox"
+              title={AUTO_INSTALL_TOOLTIP}
+              data-testid="update-auto-install"
+              checked={installUpdatesAutomatically}
+              onChange={(e) => onInstallUpdatesAutomaticallyChange(e.target.checked)}
+            />
+            <span>Install updates automatically</span>
+          </label>
+          <p className="text-[11px] m-0" style={{ color: 'var(--text-secondary)' }}>
+            Checks every start, downloads in the background, and installs when you quit TEKA.
+          </p>
+        </div>
+      )}
+
       <label className="flex items-center gap-2 text-[12px] cursor-pointer" title={STARTUP_TOOLTIP}>
         <input
           type="checkbox"
           title={STARTUP_TOOLTIP}
           data-testid="update-check-on-startup"
-          checked={checkOnStartup}
-          onChange={(e) => onCheckOnStartupChange(e.target.checked)}
+          disabled={startupForced}
+          checked={startupForced || checkOnStartup}
+          onChange={(e) => {
+            if (!startupForced) onCheckOnStartupChange(e.target.checked);
+          }}
         />
         <span>Check for updates on startup</span>
       </label>
