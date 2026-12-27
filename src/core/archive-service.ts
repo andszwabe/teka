@@ -432,6 +432,7 @@ const DEFAULT_APP_SETTINGS: AppSettings = {
   exportPacks: DEFAULT_EXPORT_PACKS,
   requiredFields: [...DEFAULT_REQUIRED_FIELDS],
   checkForUpdatesOnStartup: true,
+  installUpdatesAutomatically: false,
 };
 
 /**
@@ -1655,6 +1656,7 @@ export class ArchiveService {
       gridColumns: clampGridColumns(merged.gridColumns),
       interfaceScale: normalizeInterfaceScale(merged.interfaceScale),
       checkForUpdatesOnStartup: merged.checkForUpdatesOnStartup !== false,
+      installUpdatesAutomatically: merged.installUpdatesAutomatically === true,
     };
   }
 
@@ -1675,6 +1677,7 @@ export class ArchiveService {
       exportPacks: packs,
       requiredFields: normalizeRequiredFields(settings.requiredFields),
       checkForUpdatesOnStartup: settings.checkForUpdatesOnStartup !== false,
+      installUpdatesAutomatically: settings.installUpdatesAutomatically === true,
     };
     this.writePreferences({ appSettings: normalized });
     this.vocabulary.setDefaults({

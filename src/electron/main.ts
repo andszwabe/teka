@@ -145,8 +145,12 @@ function scheduleUpdateStartup(win: BrowserWindow, updateService: UpdateService)
   win.webContents.once('did-finish-load', () => {
     void updateService.cleanupBackup();
     setTimeout(() => {
-      const { checkForUpdatesOnStartup } = archiveService.getAppSettings();
-      void updateService.runStartupCheck(checkForUpdatesOnStartup !== false);
+      const { checkForUpdatesOnStartup, installUpdatesAutomatically } =
+        archiveService.getAppSettings();
+      void updateService.runStartup({
+        check: checkForUpdatesOnStartup !== false,
+        auto: installUpdatesAutomatically === true,
+      });
     }, STARTUP_UPDATE_CHECK_DELAY_MS);
   });
 }

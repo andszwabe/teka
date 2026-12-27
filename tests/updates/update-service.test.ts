@@ -109,24 +109,76 @@ function holdCall(service: UpdateService): () => Promise<void> {
   };
 }
 
-describe('startup check', () => {
+describe('startup', () => {
+  const failing = async (): Promise<never> => {
+    throw new Error('sha512 mismatch');
+  };
+
   it.each([
     ['disabled', false, {}],
     ['unpackaged', true, { isPackaged: false }],
     ['unsupported', true, { appImage: undefined }],
   ])('does nothing when %s', async (_label, enabled, patch) => {
     const updater = fakeUpdater();
-    await makeService(updater, patch).runStartupCheck(enabled);
+    await makeService(updater, patch).runStartup({ check: enabled, auto: enabled });
     expect(updater.checkForUpdates).not.toHaveBeenCalled();
+    expect(updater.downloadUpdate).not.toHaveBeenCalled();
     expect(states).toEqual([]);
   });
 
-  it('checks without downloading when enabled and packaged', async () => {
+  it('checks without downloading when only the check is on', async () => {
     const updater = fakeUpdater();
     const service = makeService(updater);
-    await service.runStartupCheck(true);
+    await service.runStartup({ check: true, auto: false });
     expect(service.getState()).toMatchObject({ phase: 'available', version: '0.2.0' });
     expect(updater.downloadUpdate).not.toHaveBeenCalled();
+  });
+
+  it('checks and downloads when automatic, even with the check off', async () => {
+    const updater = fakeUpdater();
+    const service = makeService(updater);
+    await service.runStartup({ check: false, auto: true });
+    expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
+    expect(updater.downloadUpdate).toHaveBeenCalledTimes(1);
+    expect(service.getState().phase).toBe('ready');
+    expect(updater.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it('returns to available silently on a failed download, and the next start retries', async () => {
+    const downloadUpdate = vi
+      .fn<AppImageAdapter['downloadUpdate']>(async () => undefined)
+      .mockImplementationOnce(failing);
+    const updater = fakeUpdater({ downloadUpdate });
+    const first = makeService(updater);
+    await first.runStartup({ check: true, auto: true });
+    expect(first.getState()).toMatchObject({ phase: 'available', version: '0.2.0' });
+    expect(states.some((s) => s.phase === 'error' || s.error)).toBe(false);
+
+    const next = makeService(updater);
+    await next.runStartup({ check: true, auto: true });
+    expect(next.getState().phase).toBe('ready');
+    expect(downloadUpdate).toHaveBeenCalledTimes(2);
+  });
+
+  it('still reports a manual download that fails after an automatic one', async () => {
+    const service = makeService(fakeUpdater({ downloadUpdate: failing }));
+    await service.runStartup({ check: true, auto: true });
+    await service.check();
+    expect(await service.download()).toMatchObject({
+      phase: 'error',
+      error: "Couldn't download the update.",
+    });
+  });
+
+  it('downloads an available update once the setting is turned on, only once', async () => {
+    const updater = fakeUpdater();
+    const service = makeService(updater);
+    await service.check();
+    expect((await service.settingsChanged(false)).phase).toBe('available');
+    expect(updater.downloadUpdate).not.toHaveBeenCalled();
+    await Promise.all([service.settingsChanged(true), service.settingsChanged(true)]);
+    expect(service.getState().phase).toBe('ready');
+    expect(updater.downloadUpdate).toHaveBeenCalledTimes(1);
   });
 
   it('stays silent on failure, while a manual check says so', async () => {
@@ -137,7 +189,7 @@ describe('startup check', () => {
         },
       }),
     );
-    await service.runStartupCheck(true);
+    await service.runStartup({ check: true, auto: true });
     expect(service.getState()).toMatchObject({ phase: 'idle' });
     expect(service.getState().error).toBeUndefined();
     await service.check();
@@ -156,7 +208,7 @@ describe('startup check', () => {
         }),
     );
     const service = makeService(fakeUpdater({ checkForUpdates }));
-    const startup = service.runStartupCheck(true);
+    const startup = service.runStartup({ check: true, auto: true });
     const manual = service.check();
     await vi.waitFor(() => expect(checkForUpdates).toHaveBeenCalledTimes(1));
     fail();

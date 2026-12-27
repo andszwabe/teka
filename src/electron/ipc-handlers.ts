@@ -1332,7 +1332,10 @@ export function registerIpcHandlers(
   handleSafe('teka:saveAppSettings', async (_e, settings: AppSettings) => {
     const persisted: AppSettings = { ...settings };
     delete persisted.systemLocale;
-    return attachSystemLocale(archiveService.saveAppSettings(persisted));
+    const saved = archiveService.saveAppSettings(persisted);
+    // Not awaited: a save must not wait for a download.
+    void updateService?.settingsChanged(persisted.installUpdatesAutomatically === true);
+    return attachSystemLocale(saved);
   });
   handleSafe('teka:scanIncomingFolder', async (_e, inputFolder: string) =>
     archiveService.scanIncomingFolder(

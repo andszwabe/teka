@@ -64,6 +64,7 @@ function register(): { service: UpdateService; finishSummary: () => void } {
   electronMock.handlers.clear();
   let finishSummary = (): void => undefined;
   const archive = {
+    saveAppSettings: (settings: unknown) => settings,
     getSummary: () => new Promise((resolve) => (finishSummary = () => resolve({}))),
   } as unknown as ArchiveService;
   const service = new UpdateService({
@@ -124,6 +125,21 @@ describe('update IPC', () => {
     service.calls.setBlocked(true);
     await expect(window.teka.getSummary()).rejects.toThrow('restarting');
     await expect(window.teka.getUpdateState()).resolves.toMatchObject({ phase: 'idle' });
+  });
+
+  it('tells the service about automatic installation when settings are saved', async () => {
+    const { service } = register();
+    const changed = vi
+      .spyOn(service, 'settingsChanged')
+      // Never settles: the save must answer without waiting for a download.
+      .mockImplementation(() => new Promise<UpdateState>(() => undefined));
+    const save = (patch: Record<string, unknown>) =>
+      electronMock.ipcRenderer.invoke('teka:saveAppSettings', patch);
+
+    await save({ installUpdatesAutomatically: true });
+    await save({ installUpdatesAutomatically: false });
+    await save({});
+    expect(changed.mock.calls).toEqual([[true], [false], [false]]);
   });
 
   it('subscribes to state events and unsubscribes', () => {

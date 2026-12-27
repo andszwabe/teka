@@ -223,13 +223,23 @@ export class UpdateService {
     return this.pendingCheck;
   }
 
-  async runStartupCheck(enabled: boolean): Promise<void> {
-    if (!enabled || !this.deps.isPackaged || this.state.phase !== 'idle') return;
+  /** `auto` checks even when `check` is off: there is nothing to download without it. */
+  async runStartup({ check, auto }: { check: boolean; auto: boolean }): Promise<void> {
+    if (!this.deps.isPackaged || this.state.phase !== 'idle' || (!check && !auto)) return;
     await this.check({ manual: false });
+    if (auto) await this.download({ automatic: true });
   }
 
-  async download(): Promise<UpdateState> {
-    if (this.state.mode !== 'in-place' || this.state.phase !== 'available') return this.getState();
+  /** Turning the setting off leaves a running download and a ready update as they are. */
+  async settingsChanged(auto: boolean): Promise<UpdateState> {
+    return auto ? this.download({ automatic: true }) : this.getState();
+  }
+
+  /** A download nobody asked for (`automatic: true`) fails silently. */
+  async download(options: { automatic?: boolean } = {}): Promise<UpdateState> {
+    if (this.state.mode !== 'in-place' || this.state.phase !== 'available' || this.installing) {
+      return this.getState();
+    }
     this.dispatch({ type: 'download-start' });
     try {
       const updater = await this.loadUpdater();
@@ -238,7 +248,11 @@ export class UpdateService {
       );
       this.dispatch({ type: 'download-done' });
     } catch {
-      this.dispatch({ type: 'error', message: DOWNLOAD_FAILED });
+      this.dispatch(
+        options.automatic
+          ? { type: 'download-abandoned' }
+          : { type: 'error', message: DOWNLOAD_FAILED },
+      );
     }
     return this.getState();
   }

@@ -579,6 +579,8 @@ export interface AppSettings {
   interfaceScale?: number;
   /** Look for a newer TEKA once after launch (packaged builds only; default `true`). */
   checkForUpdatesOnStartup?: boolean;
+  /** Download a newer TEKA without asking, where it can update in place (default `false`). */
+  installUpdatesAutomatically?: boolean;
 }
 
 /**

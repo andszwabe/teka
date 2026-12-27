@@ -36,6 +36,8 @@ export type UpdateAction =
   | { type: 'download-start' }
   | { type: 'download-progress'; percent: number }
   | { type: 'download-done' }
+  /** A download nobody asked for failed: the update is offered again, without an error. */
+  | { type: 'download-abandoned' }
   | { type: 'install-start' }
   /** An install that was turned down before anything changed: the update stays ready. */
   | { type: 'install-refused'; message: string }
@@ -73,6 +75,9 @@ export function updateReducer(state: UpdateState, action: UpdateAction): UpdateS
     }
     case 'download-done':
       return { ...base, ...version, phase: 'ready' };
+    case 'download-abandoned':
+      if (state.phase !== 'downloading') return state;
+      return { ...base, ...version, phase: 'available' };
     case 'install-start':
       return { ...base, ...version, phase: 'installing' };
     case 'install-refused':

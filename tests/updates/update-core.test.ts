@@ -89,6 +89,17 @@ describe('update reducer', () => {
     });
   });
 
+  it('returns to available, without an error, when a download is abandoned', () => {
+    const available = updateReducer(idle, { type: 'available', version: '0.2.0', checkedAt: at });
+    const downloading = updateReducer(available, { type: 'download-start' });
+    expect(updateReducer(downloading, { type: 'download-abandoned' })).toEqual(available);
+
+    const ready = updateReducer(downloading, { type: 'download-done' });
+    for (const state of [idle, available, ready]) {
+      expect(updateReducer(state, { type: 'download-abandoned' })).toBe(state);
+    }
+  });
+
   it('ignores progress outside a download and names the busy phases', () => {
     expect(updateReducer(idle, { type: 'download-progress', percent: 5 })).toBe(idle);
     expect(['checking', 'downloading', 'installing'].every((p) => isUpdatePhaseBusy(p as never))).toBe(
