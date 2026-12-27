@@ -62,6 +62,8 @@ export interface TopBarProps {
   onToggleTheme: () => void;
   loading: boolean;
   onOpenSettings?: () => void;
+  /** Quiet update control shown between search and the utility actions (Browse only). */
+  updateNotice?: React.ReactNode;
   shortcutsDisabled?: boolean;
 }
 
@@ -234,6 +236,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleTheme,
   loading,
   onOpenSettings,
+  updateNotice,
   shortcutsDisabled = false,
 }) => {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -411,6 +414,8 @@ export const TopBar: React.FC<TopBarProps> = ({
               )}
             </div>
           )}
+
+          {updateNotice}
         </div>
 
         {/* Utility Actions */}

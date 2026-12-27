@@ -1920,6 +1920,11 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
       >
       <TopBar
         stage={stage}
+        updateNotice={
+          stage === 'browse' && !needsFirstRunIdentity ? (
+            <UpdateNotice onOpenSettings={handleOpenSettings} />
+          ) : undefined
+        }
         onStageChange={handleStageChange}
         shortcutsDisabled={isModalOrGateOpen}
         viewMode={viewMode}
@@ -2098,9 +2103,6 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
         {stage === 'browse' && (
           <>
             <LeftSidebar
-              updateNotice={
-                <UpdateNotice onOpenSettings={handleOpenSettings} hidden={needsFirstRunIdentity} />
-              }
               summary={summary}
               viewMode={viewMode}
               onViewModeChange={(mode) => {

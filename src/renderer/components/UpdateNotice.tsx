@@ -48,7 +48,7 @@ function describeNotice(state: UpdateState, onOpenSettings: () => void): Notice 
   }
 }
 
-/** Quiet update line for the sidebar footer. */
+/** Quiet update line for the top bar. */
 export const UpdateNotice: React.FC<UpdateNoticeProps> = ({ onOpenSettings, hidden = false }) => {
   const [state] = useUpdateState();
   if (!state || hidden) return null;
@@ -59,7 +59,7 @@ export const UpdateNotice: React.FC<UpdateNoticeProps> = ({ onOpenSettings, hidd
     <div
       data-testid="update-notice"
       data-phase={state.phase}
-      className="px-3 pt-2.5 flex flex-col items-start text-[11px]"
+      className="flex items-center text-[11px]"
       style={{ color: 'var(--text-secondary)' }}
     >
       {notice.run ? (
@@ -73,7 +73,7 @@ export const UpdateNotice: React.FC<UpdateNoticeProps> = ({ onOpenSettings, hidd
           {notice.label}
         </button>
       ) : (
-        <span data-testid="update-notice-text" className="py-1 tabular-nums" aria-hidden="true">
+        <span data-testid="update-notice-text" className="px-2 py-1 tabular-nums" aria-hidden="true">
           {notice.label}
         </span>
       )}

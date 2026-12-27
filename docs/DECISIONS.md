@@ -636,8 +636,8 @@ Supersedes the unsigned/manual macOS behaviour in D-150. Linux AppImage updates 
 
 Extends D-150 and D-151. The manual update flow and release/runner decisions are unchanged.
 
-- **Quiet sidebar notice:** the full-width `UpdateBanner` is removed. `UpdateNotice` sits in the left sidebar directly
-  above the Vault switcher, left-aligned, content-width, and is shown only in Browse. State map:
+- **Quiet top-bar notice:** the full-width `UpdateBanner` is removed. `UpdateNotice` sits in the top bar between
+  the search field and the utility actions (left-aligned, content-width), shown only in Browse. State map:
   - `available`: `Update to vX.Y.Z` (click downloads in place, or opens Releases in `download-page` mode).
   - `downloading`: plain text `Downloading vX.Y.Z… N%` (no button).
   - `ready` with `installsOnQuit`: `Update will install on restart` (opens Settings; never installs from the notice).

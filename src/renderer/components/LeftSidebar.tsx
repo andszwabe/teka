@@ -36,8 +36,6 @@ interface LeftSidebarProps {
   userRole: UserRole;
   onSwitchVault: (vaultId: string) => void;
   onAddVault: () => void;
-  /** Shown in the footer, directly above the Vault switcher. */
-  updateNotice?: React.ReactNode;
 }
 
 const PRIMARY_TABS: Array<{ id: 'artworks' | 'events' | 'venues' | 'people'; label: string }> = [
@@ -90,7 +88,6 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   userRole,
   onSwitchVault,
   onAddVault,
-  updateNotice,
 }) => {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [vaultPopoverOpen, setVaultPopoverOpen] = useState(false);
@@ -638,8 +635,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
 
       {/* Bottom-left Obsidian-style Vault Switcher */}
       <div className="border-t shrink-0" style={{ borderColor: 'var(--border-hairline)' }}>
-        {updateNotice}
-        {/* The popover anchors here, so it opens over the notice and stays next to its trigger. */}
+        {/* The popover anchors here, so it opens above its trigger. */}
         <div ref={switcherRef} className="relative">
           {vaultPopoverOpen && (
             <div
