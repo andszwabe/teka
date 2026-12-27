@@ -8,7 +8,6 @@ import {
   countUndecidedCards,
   createDefaultBatchDefaults,
   createInitialCardDraft,
-  defaultShotNoteForCard,
   findFirstUncommittedCardIndex,
   firstDescribeCardIndex,
   isClassifyComplete,
@@ -312,36 +311,24 @@ export function countResumableWizardShots(
   };
 }
 
-/** Creates the fresh draft for a split card and updates the source card's default shot note if unedited. */
+/** Creates the fresh draft for a split card without modifying the source card's draft. */
 export function createSplitCardDrafts(
   prevDrafts: Readonly<Record<string, CardDraft>>,
-  prevCards: readonly IngestCard[],
+  _prevCards: readonly IngestCard[],
   nextCards: readonly IngestCard[],
-  sourceCardId: string,
+  _sourceCardId: string,
   newCardId: string,
   defaults: BatchIngestDefaults,
 ): { fresh: CardDraft; nextDrafts: Record<string, CardDraft> } {
   const splitCard = nextCards.find((card) => card.cardId === newCardId);
   const fresh = createInitialCardDraft(defaults, splitCard);
-  const nextDrafts: Record<string, CardDraft> = {
-    ...prevDrafts,
-    [newCardId]: fresh,
+  return {
+    fresh,
+    nextDrafts: {
+      ...prevDrafts,
+      [newCardId]: fresh,
+    },
   };
-  const prevParentCard = prevCards.find((card) => card.cardId === sourceCardId);
-  const updatedParentCard = nextCards.find((card) => card.cardId === sourceCardId);
-  const prevParentDraft = prevDrafts[sourceCardId];
-  if (
-    prevParentDraft &&
-    prevParentCard &&
-    updatedParentCard &&
-    prevParentDraft.shotNote === defaultShotNoteForCard(prevParentCard)
-  ) {
-    const updatedNote = defaultShotNoteForCard(updatedParentCard);
-    if (updatedNote !== prevParentDraft.shotNote) {
-      nextDrafts[sourceCardId] = { ...prevParentDraft, shotNote: updatedNote };
-    }
-  }
-  return { fresh, nextDrafts };
 }
 
 export interface ImportCommitButtonProps {
@@ -846,26 +833,9 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
     const sessionId = sessionIdRef.current;
     const root = importsRootRef.current;
     const name = fsPath.split(/[\\/]/).pop() ?? fsPath;
-    const prevCard = cardsRef.current.find((card) => card.cardId === cardId);
     const nextCards = swapCardMaster(cardsRef.current, cardId, fsPath);
     cardsRef.current = nextCards;
     setCards(nextCards);
-    const updatedCard = nextCards.find((card) => card.cardId === cardId);
-    setDrafts((prev) => {
-      const prevDraft = prev[cardId];
-      if (
-        !prevDraft ||
-        !prevCard ||
-        !updatedCard ||
-        prevDraft.shotNote !== defaultShotNoteForCard(prevCard)
-      ) {
-        return prev;
-      }
-      const updatedNote = defaultShotNoteForCard(updatedCard);
-      return updatedNote === prevDraft.shotNote
-        ? prev
-        : updateCardDraft(prev, cardId, { shotNote: updatedNote });
-    });
     setMasterNotice(`${name} is archived as the master.`);
     if (!sessionId || !root) return;
     void trackWrite(

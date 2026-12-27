@@ -1,5 +1,4 @@
 import { deriveEventComposition } from './event-participants';
-import { cardPrimaryFileName } from './ingest-cards';
 import { personNames } from './person-names';
 import { resolveCopyrightTemplate } from './credit';
 import type { WorkDraft } from './work-draft';
@@ -75,7 +74,7 @@ export interface CardDraft {
   shotVariant: string;
   /** Optional filename-level variant label (deduplicated against shotVariant & tiers in filenames). */
   imageVariant: string;
-  /** Free-text shot note pre-filled from incoming primary filename; decoupled from PreservedFileName, never renames. */
+  /** Free-text shot note (starts empty); decoupled from PreservedFileName, never renames. */
   shotNote: string;
   viewKind: string;
   visibleArtworkInvNos: string[];
@@ -252,14 +251,13 @@ export function applySourceDetectedHints(
   return { defaults: next, yearHint, gpsCityApplied };
 }
 
-export function defaultShotNoteForCard(card?: IngestCard | null): string {
-  if (!card) return '';
-  return cardPrimaryFileName(card).trim();
+export function defaultShotNoteForCard(_card?: IngestCard | null): string {
+  return '';
 }
 
 export function createInitialCardDraft(
   defaults: BatchIngestDefaults,
-  card?: IngestCard,
+  _card?: IngestCard,
 ): CardDraft {
   const defaultBranch: CardCaptureBranch =
     defaults.captureType === 'studio' ? 'studio' : 'exhibition';
@@ -296,7 +294,7 @@ export function createInitialCardDraft(
     artworkTypes: defaultTypes,
     shotVariant: 'wall',
     imageVariant: '',
-    shotNote: defaultShotNoteForCard(card),
+    shotNote: '',
     viewKind: 'Installation view',
     visibleArtworkInvNos: [],
     createdWorks: [],
