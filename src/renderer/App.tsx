@@ -35,7 +35,11 @@ import type {
 import type {
   CompleteFirstRunIdentityInput,
   CompleteFirstRunIdentityResult,
+  CreateVaultInput,
+  CreateVaultResult,
   NavigationCommitOptions,
+  SaveVaultNameInput,
+  SaveVaultNameResult,
 } from '../shared/ipc';
 import { clampGridColumns, GRID_COLUMNS_DEFAULT, gridColumnsForZoom } from '../shared/grid-density';
 import {
@@ -58,6 +62,7 @@ import {
 } from './components/DetailsPanel';
 import { EmptyState } from './components/EmptyState';
 import { FirstRunIdentityGate } from './components/FirstRunIdentityGate';
+import { Onboarding } from './components/Onboarding';
 import { DEFAULT_USER_DISPLAY_NAME, type VaultIdentityStatus } from '../shared/profile';
 import { EventsView } from './components/EventsView';
 import { SelectionDock } from './components/SelectionDock';
@@ -658,7 +663,22 @@ export function resolveActiveVaultRawPath(
   return matched ? matched.path : summary.archiveRootNfc;
 }
 
+/**
+ * `checking` paints a blank page until TEKA knows whether there is a vault, so a new person never sees
+ * the app flash by before the questions.
+ */
+export type StartupPhase = 'checking' | 'onboarding' | 'app';
+
+/** Only somebody without a single vault is new; a listed vault that is offline still opens the app. */
+export function resolveStartupPhase(
+  lastArchivePath: string | null,
+  vaultState: VaultState,
+): StartupPhase {
+  return !lastArchivePath && vaultState.vaults.length === 0 ? 'onboarding' : 'app';
+}
+
 export interface AppInitialState {
+  startup?: StartupPhase;
   summary?: ArchiveSummary | null;
   vaultState?: VaultState;
   userProfile?: UserProfile;
@@ -679,6 +699,9 @@ export interface AppProps {
 
 export const App: React.FC<AppProps> = ({ initialState } = {}) => {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [startup, setStartup] = useState<StartupPhase>(
+    initialState ? (initialState.startup ?? 'app') : 'checking',
+  );
   const [summary, setSummary] = useState<ArchiveSummary | null>(initialState?.summary ?? null);
   const [folderTree, setFolderTree] = useState<FolderNode[]>([]);
   const [stacks, setStacks] = useState<ImageStack[]>(() => initialState?.stacks ?? []);
@@ -959,6 +982,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
   }, []);
 
   const isModalOrGateOpen =
+    startup !== 'app' ||
     showExportModal ||
     showSettings ||
     needsFirstRunIdentity ||
@@ -1249,8 +1273,13 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
     async (
       nextSummary: ArchiveSummary,
       nextVaultState: VaultState,
-      options?: { showHistoryClearedNotice?: boolean; identityStatus?: VaultIdentityStatus },
+      options?: {
+        showHistoryClearedNotice?: boolean;
+        notice?: string;
+        identityStatus?: VaultIdentityStatus;
+      },
     ) => {
+      setStartup('app');
       const epoch = ++navEpochRef.current;
       resetMetadataHistoryState();
       resetVaultRenderCaches();
@@ -1278,7 +1307,10 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
       navLocationRef.current = initial;
       setNavLocation(initial);
       setNavStatus({ canBack: false, canForward: false });
-      setHistoryNotice(options?.showHistoryClearedNotice ? VAULT_SWITCH_HISTORY_NOTICE : null);
+      setHistoryNotice(
+        options?.notice ??
+          (options?.showHistoryClearedNotice ? VAULT_SWITCH_HISTORY_NOTICE : null),
+      );
 
       const [tree, works, evs, vens, ppl] = await Promise.all([
         window.teka.getFolderTree(),
@@ -1331,6 +1363,50 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
       } finally {
         setLoading(false);
       }
+    },
+    [applyOpenedVault],
+  );
+
+  /** A refusal goes back to the questions; once the vault exists, any trouble belongs to the app. */
+  const handleCreateVault = useCallback(
+    async (input: CreateVaultInput): Promise<CreateVaultResult> => {
+      setErrorMessage(null);
+      const res = await window.teka.createVault(input);
+      if (res.ok) {
+        try {
+          await applyOpenedVault(res.summary, res.state, { identityStatus: res.identityStatus });
+        } catch (err) {
+          setErrorMessage(err instanceof Error ? err.message : 'Failed to open vault');
+        }
+      }
+      return res;
+    },
+    [applyOpenedVault],
+  );
+
+  const handleSaveVaultName = useCallback(
+    async (input: SaveVaultNameInput): Promise<SaveVaultNameResult> => {
+      const res = await window.teka.saveVaultName(input);
+      if (!res.ok) return res;
+      if (res.folder !== 'renamed') {
+        setVaultState(res.state);
+        if (res.identityStatus) {
+          setVaultIdentityStatus(res.identityStatus);
+          setUserProfile(res.identityStatus.profile);
+        }
+        return res;
+      }
+      // Every open view was read from the old path.
+      setShowSettings(false);
+      try {
+        await applyOpenedVault(res.summary, res.state, {
+          identityStatus: res.identityStatus,
+          notice: `The vault folder is now ${res.vault.path}. Undo history was cleared.`,
+        });
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : 'Failed to open vault');
+      }
+      return res;
     },
     [applyOpenedVault],
   );
@@ -1408,14 +1484,21 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
   );
 
   useEffect(() => {
-    void window.teka.getLastArchivePath().then((lastPath) => {
-      if (!lastPath) return;
+    const settleStartup = (phase: StartupPhase) =>
+      setStartup((prev) => (prev === 'checking' ? phase : prev));
+    void (async () => {
+      const lastPath = await window.teka.getLastArchivePath();
+      if (!lastPath) {
+        settleStartup(resolveStartupPhase(lastPath, await window.teka.getVaultState()));
+        return;
+      }
+      settleStartup('app');
       // getLastArchivePath returns the RAW picked path; the summary carries the NFC form.
       const lastPathNfc = lastPath.normalize('NFC');
       if (openedPathRef.current === lastPathNfc) return;
       openedPathRef.current = lastPathNfc;
       void openVaultAtPath(lastPath, false, { announceHistoryCleared: false });
-    });
+    })().catch(() => settleStartup('app'));
   }, [openVaultAtPath]);
 
   useEffect(() => {
@@ -1906,6 +1989,20 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
       },
     }));
   };
+
+  if (startup === 'checking') return <div className="h-screen w-screen bg-white" />;
+  if (startup === 'onboarding') {
+    return (
+      <Onboarding
+        onOpenExisting={handlePickAndAddVault}
+        onOpenPath={(vaultPath) => openVaultAtPath(vaultPath)}
+        onPickParentFolder={() => window.teka.pickVaultParentFolder()}
+        onCreate={handleCreateVault}
+        busy={loading}
+        openError={errorMessage}
+      />
+    );
+  }
 
   return (
     <MetadataHistoryContext.Provider value={metadataHistoryContextValue}>
@@ -2595,6 +2692,8 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
           onAddVault={() => void handlePickAndAddVault()}
           onSwitchVault={(id) => void handleSwitchVault(id)}
           onUpdateVault={handleUpdateVault}
+          vaultNameParts={vaultIdentityStatus?.nameParts}
+          onSaveVaultName={handleSaveVaultName}
           onRemoveVault={handleRemoveVault}
         />
       )}

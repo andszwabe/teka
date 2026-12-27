@@ -9,9 +9,11 @@ import type { ArtistProfile, UserProfile, UserRole } from './types';
 export const VAULT_PROFILE_SCHEMA_VERSION = 2;
 /** D-141: the top-bar label starts as the app name and is editable at any time. */
 export const DEFAULT_USER_DISPLAY_NAME = 'TEKA';
-export const ALLOWED_PROFILE_ROLES: readonly UserRole[] = ['artist', 'gallerist'] as const;
+export const ALLOWED_PROFILE_ROLES: readonly UserRole[] = ['artist', 'curator', 'gallerist'] as const;
+export const ROLE_REQUIRED_MESSAGE = 'Choose Artist, Curator or Gallerist.';
 export const PROFILE_ROLE_LABELS: Readonly<Record<UserRole, string>> = {
   artist: 'Artist',
+  curator: 'Curator',
   gallerist: 'Gallerist',
 };
 
@@ -42,18 +44,52 @@ export function vaultNameDisplay(name: VaultNameParts): string {
   return [name.firstName, name.secondName, name.surname].filter(Boolean).join(' ');
 }
 
+/**
+ * A real calendar date as `YYYY-MM-DD`, from 1900 up to today (local time). Null for anything else, so
+ * 31 February is refused and never rolled over into March.
+ */
+export function normalizeBirthDate(input: unknown, now: Date = new Date()): string | null {
+  if (typeof input !== 'string') return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input.trim());
+  if (!match) return null;
+  const [year, month, day] = match.slice(1).map(Number);
+  const date = new Date(year, month - 1, day);
+  if (year < 1900 || date.getMonth() !== month - 1 || date.getDate() !== day || date > now) {
+    return null;
+  }
+  return match[0];
+}
+
 export type CreateVaultRefusalCode =
   | 'FIRST_NAME_REQUIRED'
   | 'SURNAME_REQUIRED'
   /** A part has no Latin letters or digits, or the folder name or path is too long. */
   | 'NAME_NOT_USABLE'
   | 'ROLE_REQUIRED'
+  | 'BIRTH_DATE_INVALID'
   | 'LANGUAGE_INVALID'
   | 'PARENT_NOT_FOUND'
   /** The folder is already there; `existingPath` is what the UI offers to open. */
   | 'VAULT_FOLDER_EXISTS'
   /** Creation failed part-way and was undone. */
   | 'CREATE_FAILED';
+
+export type SaveVaultNameRefusalCode =
+  | 'FIRST_NAME_REQUIRED'
+  | 'SURNAME_REQUIRED'
+  | 'NAME_NOT_USABLE'
+  /** No vault is open, or TEKA did not name this one. */
+  | 'VAULT_NOT_NAMED'
+  /** The folder would be renamed and the caller did not agree to that; `folderName` is the new name. */
+  | 'RENAME_NOT_CONFIRMED'
+  /** Something is still writing to the vault, or waits for recovery. */
+  | 'VAULT_BUSY'
+  | 'VAULT_FOLDER_EXISTS'
+  /** The folder could not be renamed; TEKA put it back. */
+  | 'RENAME_FAILED';
+
+/** `kept-hand-named`: somebody renamed the folder outside TEKA, so TEKA leaves its name alone. */
+export type VaultFolderOutcome = 'renamed' | 'unchanged' | 'kept-hand-named';
 
 export interface VaultProfile {
   schemaVersion: number;
@@ -68,6 +104,8 @@ export interface VaultProfile {
   artistProfile: ArtistProfile;
   /** Set when TEKA created the vault folder; absent for a vault opened from an existing folder. */
   nameParts?: VaultNameParts;
+  /** ISO `YYYY-MM-DD`. Stays in the vault profile; never written into an image file. */
+  birthDate?: string;
   initializedAt?: string;
 }
 
@@ -92,14 +130,16 @@ export interface VaultIdentityStatus {
   /** D-143: the vault's title languages, carried alongside the identity for first-run and Settings. */
   mainLanguage?: string;
   secondLanguage?: string | null;
+  /** The name the vault folder was made from; absent for a vault opened from an existing folder. */
+  nameParts?: VaultNameParts;
 }
 
 export function isValidProfileRole(value: unknown): value is UserRole {
-  return value === 'artist' || value === 'gallerist';
+  return (ALLOWED_PROFILE_ROLES as readonly unknown[]).includes(value);
 }
 
 export function normalizeProfileRole(value: unknown): UserRole {
-  return value === 'gallerist' ? 'gallerist' : 'artist';
+  return isValidProfileRole(value) ? value : 'artist';
 }
 
 export function normalizeUserProfile(input?: Partial<UserProfile> | null): UserProfile {
@@ -201,7 +241,7 @@ export function validateFirstRunIdentity(
     typeof input.displayName === 'string' && input.displayName.trim()
       ? input.displayName.trim()
       : DEFAULT_USER_DISPLAY_NAME;
-  if (!isValidProfileRole(input.role)) return { ok: false, error: 'Choose Artist or Gallerist.' };
+  if (!isValidProfileRole(input.role)) return { ok: false, error: ROLE_REQUIRED_MESSAGE };
   const archiveDefaults = normalizeFirstRunArchiveDefaults(input as Record<string, unknown>);
   return {
     ok: true,

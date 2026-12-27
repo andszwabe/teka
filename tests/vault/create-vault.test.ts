@@ -147,7 +147,8 @@ describe('createVault', () => {
     ['SURNAME_REQUIRED', { name: { firstName: 'Marcel', surname: ' ' } }],
     ['NAME_NOT_USABLE', { name: { firstName: 'Marcel', surname: '山田' } }],
     ['NAME_NOT_USABLE', { name: { firstName: 'Marcel', surname: 'B'.repeat(100) } }],
-    ['ROLE_REQUIRED', { role: 'curator' as unknown as UserRole }],
+    ['ROLE_REQUIRED', { role: 'admin' as unknown as UserRole }],
+    ['BIRTH_DATE_INVALID', { birthDate: '1924-02-31' }],
     ['LANGUAGE_INVALID', { mainLanguage: 'not a language' }],
     ['PARENT_NOT_FOUND', { parentFolder: '' }],
   ])('refuses with %s and writes nothing: %j', async (code, patch) => {
@@ -221,6 +222,99 @@ describe('createVault', () => {
     });
   });
 
+  it('stores the date of birth and keeps it through a later save', async () => {
+    const { vault } = await svc.createVault(input({ role: 'curator', birthDate: '1924-01-28' }));
+    expect(readProfile(vault.path)).toMatchObject({ role: 'curator', birthDate: '1924-01-28' });
+    svc.saveUserProfile({ displayName: 'Studio', role: 'curator' });
+    expect(readProfile(vault.path).birthDate).toBe('1924-01-28');
+  });
+
+  describe('changing the name', () => {
+    const newName = { firstName: 'Marcel', secondName: 'Louis', surname: 'Broodthaers' };
+
+    it('asks before renaming the folder, then renames it and follows the name', async () => {
+      const created = await svc.createVault(input({ birthDate: '1924-01-28' }));
+      const oldPath = created.vault.path;
+      const newPath = path.join(parent, 'Marcel-Louis-Broodthaers_teka');
+      fs.writeFileSync(path.join(oldPath, 'notes.txt'), 'mine', 'utf8');
+      const before = readProfile(oldPath);
+
+      await expect(svc.saveVaultName({ name: newName })).rejects.toMatchObject({
+        code: 'RENAME_NOT_CONFIRMED',
+        folderName: 'Marcel-Louis-Broodthaers_teka',
+      });
+      expect(fs.readdirSync(parent)).toEqual(['Marcel-Broodthaers_teka']);
+      expect(readProfile(oldPath)).toEqual(before);
+
+      const saved = await svc.saveVaultName({ name: newName, renameFolder: true });
+      expect(saved.folder).toBe('renamed');
+      expect(fs.readdirSync(parent)).toEqual(['Marcel-Louis-Broodthaers_teka']);
+      expect(fs.readFileSync(path.join(newPath, 'notes.txt'), 'utf8')).toBe('mine');
+      expect(svc.getOpenVaultRoot()).toBe(newPath.normalize('NFC'));
+      expect(svc.getLastArchivePath()).toBe(newPath);
+      expect(saved.state.vaults).toEqual([
+        {
+          id: saved.vault.id,
+          path: newPath,
+          label: 'Marcel-Louis-Broodthaers_teka',
+          artistName: 'Marcel Louis Broodthaers',
+        },
+      ]);
+      expect(saved.state.activeVaultId).toBe(saved.vault.id);
+      expect(readProfile(newPath)).toMatchObject({
+        nameParts: { ...newName, pseudonym: '' },
+        birthDate: '1924-01-28',
+        artistProfile: { artistName: 'Marcel Louis Broodthaers' },
+      });
+    });
+
+    it('leaves a folder renamed by hand alone and still saves the name', async () => {
+      const created = await svc.createVault(input());
+      await svc.closeArchive();
+      const handNamed = path.join(parent, 'my archive');
+      fs.renameSync(created.vault.path, handNamed);
+      await svc.addVault({ path: handNamed, replaceExisting: true });
+
+      const saved = await svc.saveVaultName({ name: newName, renameFolder: true });
+      expect(saved.folder).toBe('kept-hand-named');
+      expect(fs.readdirSync(parent)).toEqual(['my archive']);
+      expect(readProfile(handNamed).nameParts).toMatchObject(newName);
+    });
+
+    it('refuses a taken folder name, an empty name and a vault TEKA did not name', async () => {
+      const created = await svc.createVault(input());
+      const before = readProfile(created.vault.path);
+      fs.mkdirSync(path.join(parent, 'marcel-louis-broodthaers_teka'));
+      await expect(
+        svc.saveVaultName({ name: newName, renameFolder: true }),
+      ).rejects.toMatchObject({ code: 'VAULT_FOLDER_EXISTS' });
+      await expect(
+        svc.saveVaultName({ name: { firstName: 'Marcel' }, renameFolder: true }),
+      ).rejects.toMatchObject({ code: 'SURNAME_REQUIRED' });
+      expect(readProfile(created.vault.path)).toEqual(before);
+
+      const opened = path.join(tmpRoot, 'opened');
+      fs.mkdirSync(opened);
+      await svc.addVault({ path: opened });
+      await expect(svc.saveVaultName({ name: newName })).rejects.toMatchObject({
+        code: 'VAULT_NOT_NAMED',
+      });
+    });
+
+    it('puts the folder back when the vault does not open at its new path', async () => {
+      const created = await svc.createVault(input());
+      const stateBefore = svc.getVaultState();
+      vi.spyOn(svc, 'rescanArchive').mockRejectedValueOnce(new Error('forced scan failure'));
+
+      await expect(
+        svc.saveVaultName({ name: newName, renameFolder: true }),
+      ).rejects.toMatchObject({ code: 'RENAME_FAILED' });
+      expect(fs.readdirSync(parent)).toEqual(['Marcel-Broodthaers_teka']);
+      expect(svc.getOpenVaultRoot()).toBe(created.vault.path.normalize('NFC'));
+      expect(svc.getVaultState()).toEqual(stateBefore);
+    });
+  });
+
   it('answers over IPC with the created vault or a refusal code', async () => {
     registerIpcHandlers(svc, () => null);
     const teka = electronMock.exposed.get('teka') as TekaApi;
@@ -233,6 +327,11 @@ describe('createVault', () => {
       ok: false,
       code: 'VAULT_FOLDER_EXISTS',
       existingPath: vault,
+    });
+    expect(await teka.saveVaultName({ name: { pseudonym: 'Pseudonym' } })).toMatchObject({
+      ok: false,
+      code: 'RENAME_NOT_CONFIRMED',
+      folderName: 'Pseudonym_teka',
     });
     expect(await teka.createVault(undefined as unknown as CreateVaultInput)).toMatchObject({
       ok: false,

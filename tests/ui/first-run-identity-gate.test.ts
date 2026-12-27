@@ -1035,7 +1035,7 @@ describe('FIX-3: First-run identity gate enforcement & Settings lock wiring', ()
 });
 
 interface FirstRunFormValues {
-  role: 'artist' | 'gallerist';
+  role: 'artist' | 'curator' | 'gallerist';
   mainLanguage: string;
   secondLanguage: string;
   artistName: string;
@@ -1656,7 +1656,7 @@ describe('GAP-3: FirstRunIdentityGate archive defaults and represented galleries
 
   it('builds submit payloads via buildFirstRunSubmitPayload, omitting blank defaults and normalizing populated Q3 defaults', () => {
     const blankResult = gateMod.buildFirstRunSubmitPayload({
-      role: 'artist',
+      role: 'curator',
       mainLanguage: 'en',
       secondLanguage: '',
       artistName: '  TEKA  ',
@@ -1675,7 +1675,7 @@ describe('GAP-3: FirstRunIdentityGate archive defaults and represented galleries
       ok: true,
       input: {
         displayName: DEFAULT_USER_DISPLAY_NAME,
-        role: 'artist',
+        role: 'curator',
         mainLanguage: 'en',
         secondLanguage: null,
       },
@@ -1726,6 +1726,57 @@ describe('GAP-3: FirstRunIdentityGate archive defaults and represented galleries
         representedGalleries: ['Galeria Iolas', 'Dwan Gallery'],
       },
     });
+  });
+
+  it('refuses an artist profile without an artist name (artist name is never optional)', () => {
+    const blank = gateMod.buildFirstRunSubmitPayload({
+      role: 'artist',
+      mainLanguage: 'en',
+      secondLanguage: '',
+      artistName: '   ',
+      defaultTypeText: '',
+      mediumParts: [],
+      mediumDraft: '',
+      defaultCity: '',
+      defaultCountry: '',
+      defaultCopyright: '',
+      defaultCreditLine: '',
+      representedGalleries: [],
+      galleryDraft: '',
+    });
+    expect(blank.ok).toBe(false);
+    const placeholder = gateMod.buildFirstRunSubmitPayload({
+      role: 'artist',
+      mainLanguage: 'en',
+      secondLanguage: '',
+      artistName: DEFAULT_USER_DISPLAY_NAME,
+      defaultTypeText: '',
+      mediumParts: [],
+      mediumDraft: '',
+      defaultCity: '',
+      defaultCountry: '',
+      defaultCopyright: '',
+      defaultCreditLine: '',
+      representedGalleries: [],
+      galleryDraft: '',
+    });
+    expect(placeholder.ok).toBe(false);
+    const named = gateMod.buildFirstRunSubmitPayload({
+      role: 'artist',
+      mainLanguage: 'en',
+      secondLanguage: '',
+      artistName: 'Ada Nowak',
+      defaultTypeText: '',
+      mediumParts: [],
+      mediumDraft: '',
+      defaultCity: '',
+      defaultCountry: '',
+      defaultCopyright: '',
+      defaultCreditLine: '',
+      representedGalleries: [],
+      galleryDraft: '',
+    });
+    expect(named.ok).toBe(true);
   });
 
   it('captures interactive form edits (including galleries via button click, Enter key, and × removal) and persists them through ArchiveService.completeFirstRunIdentity', async () => {

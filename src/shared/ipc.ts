@@ -83,6 +83,8 @@ import type {
 import type {
   CreateVaultRefusalCode,
   FirstRunArchiveDefaults,
+  SaveVaultNameRefusalCode,
+  VaultFolderOutcome,
   VaultIdentityStatus,
   VaultNameParts,
 } from './profile';
@@ -105,6 +107,8 @@ export interface CreateVaultInput extends CompleteFirstRunIdentityInput {
   parentFolder: string;
   /** First name and surname, or a pseudonym on its own. */
   name: Partial<VaultNameParts>;
+  /** ISO `YYYY-MM-DD`; saved in the vault profile only. */
+  birthDate?: string;
 }
 
 export type CreateVaultResult =
@@ -114,6 +118,22 @@ export type CreateVaultResult =
       readonly code: CreateVaultRefusalCode;
       readonly error: string;
       readonly existingPath?: string;
+    };
+
+export interface SaveVaultNameInput {
+  name: Partial<VaultNameParts>;
+  /** Agrees to the vault folder being renamed; without it a name that moves the folder is refused. */
+  renameFolder?: boolean;
+  expectedVaultId?: string | null;
+}
+
+export type SaveVaultNameResult =
+  | ({ readonly ok: true; readonly folder: VaultFolderOutcome } & VaultMutationResult)
+  | {
+      readonly ok: false;
+      readonly code: SaveVaultNameRefusalCode;
+      readonly error: string;
+      readonly folderName?: string;
     };
 
 export interface NavigationCommitOptions {
@@ -130,6 +150,8 @@ export interface ProbeImportSourceOptions {
 
 export interface TekaApi {
   pickArchiveFolder(): Promise<string | null>;
+  /** The folder a new vault is created in. */
+  pickVaultParentFolder(): Promise<string | null>;
   pickIncomingFolder(): Promise<string | null>;
   pickIncomingZip(): Promise<string | null>;
   /** One dialog for the import source: a folder or a `.zip`; the app detects which. */
@@ -302,6 +324,7 @@ export interface TekaApi {
   getVaultState(): Promise<VaultState>;
   addVault(input: AddVaultInput): Promise<VaultMutationResult>;
   createVault(input: CreateVaultInput): Promise<CreateVaultResult>;
+  saveVaultName(input: SaveVaultNameInput): Promise<SaveVaultNameResult>;
   switchVault(vaultId: string): Promise<VaultSwitchResult>;
   updateVault(
     vaultId: string,

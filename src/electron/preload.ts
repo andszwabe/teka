@@ -10,6 +10,7 @@ import type {
   NavigationCommitOptions,
   OpenArchiveIpcOptions,
   ProbeImportSourceOptions,
+  SaveVaultNameInput,
   TekaApi,
 } from '../shared/ipc';
 import type { VaultLanguages } from '../shared/title-languages';
@@ -69,6 +70,7 @@ function nextProbeRequestId(): string {
 
 const api: TekaApi = {
   pickArchiveFolder: () => ipcRenderer.invoke('teka:pickArchiveFolder'),
+  pickVaultParentFolder: () => ipcRenderer.invoke('teka:pickVaultParentFolder'),
   pickIncomingFolder: () => ipcRenderer.invoke('teka:pickIncomingFolder'),
   pickIncomingZip: () => ipcRenderer.invoke('teka:pickIncomingZip'),
   pickImportSource: () => ipcRenderer.invoke('teka:pickImportSource'),
@@ -242,6 +244,7 @@ const api: TekaApi = {
   getVaultState: () => ipcRenderer.invoke('teka:getVaultState'),
   addVault: (input: AddVaultInput) => ipcRenderer.invoke('teka:addVault', input),
   createVault: (input: CreateVaultInput) => ipcRenderer.invoke('teka:createVault', input),
+  saveVaultName: (input: SaveVaultNameInput) => ipcRenderer.invoke('teka:saveVaultName', input),
   switchVault: (vaultId: string) => ipcRenderer.invoke('teka:switchVault', vaultId),
   updateVault: (vaultId: string, patch: { label?: string; artistName?: string | null }) =>
     ipcRenderer.invoke('teka:updateVault', vaultId, patch),

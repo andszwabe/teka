@@ -30,7 +30,7 @@ import {
   type RawsDecision,
 } from '../core/import-session/types';
 import { normalizePathNfc } from '../core/naming/unicode';
-import { CreateVaultError } from '../core/profile/vault-profile';
+import { CreateVaultError, SaveVaultNameError } from '../core/profile/vault-profile';
 import type {
   ImportCreateInput,
   ImportRefusalReply,
@@ -53,6 +53,8 @@ import type {
   CreateVaultResult,
   NavigationCommitOptions,
   OpenArchiveIpcOptions,
+  SaveVaultNameInput,
+  SaveVaultNameResult,
 } from '../shared/ipc';
 import {
   formatResumePartialProgress,
@@ -636,6 +638,18 @@ export function registerIpcHandlers(
     }
     return candidatePath;
   };
+
+  handleSafe('teka:pickVaultParentFolder', async () => {
+    const options: Electron.OpenDialogOptions = {
+      title: 'Choose a Folder for the New Vault',
+      properties: ['openDirectory', 'createDirectory'],
+    };
+    const win = getMainWindow();
+    const res = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options);
+    return res.canceled ? null : (res.filePaths[0] ?? null);
+  });
 
   handleSafe('teka:pickArchiveFolder', async () => {
     const win = getMainWindow();
@@ -1304,6 +1318,8 @@ export function registerIpcHandlers(
         ...firstRunIdentityFromIpc(raw),
         parentFolder: typeof raw.parentFolder === 'string' ? raw.parentFolder : '',
         name: normalizeVaultNameParts(raw.name),
+        // Passed on as received: the engine refuses a bad date instead of it being dropped here.
+        ...(raw.birthDate !== undefined ? { birthDate: raw.birthDate as string } : {}),
       });
       return { ok: true, ...created };
     } catch (err) {
@@ -1313,6 +1329,27 @@ export function registerIpcHandlers(
         code: err.code,
         error: err.message,
         ...(err.existingPath ? { existingPath: err.existingPath } : {}),
+      };
+    }
+  });
+  handleSafe('teka:saveVaultName', async (_e, input: SaveVaultNameInput): Promise<SaveVaultNameResult> => {
+    const raw = (isPlainObject(input) ? input : {}) as Record<string, unknown>;
+    try {
+      const saved = await archiveService.saveVaultName({
+        name: normalizeVaultNameParts(raw.name),
+        renameFolder: raw.renameFolder === true,
+        ...(raw.expectedVaultId !== undefined
+          ? { expectedVaultId: requireNullableString(raw.expectedVaultId, 'expectedVaultId') }
+          : {}),
+      });
+      return { ok: true, ...saved };
+    } catch (err) {
+      if (!(err instanceof SaveVaultNameError)) throw err;
+      return {
+        ok: false,
+        code: err.code,
+        error: err.message,
+        ...(err.folderName ? { folderName: err.folderName } : {}),
       };
     }
   });

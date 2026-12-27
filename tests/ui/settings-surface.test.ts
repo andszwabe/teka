@@ -13,6 +13,8 @@ import type {
   ProfileCreditFields,
   ProfileCreditFieldsInput,
 } from '../../src/shared/credit';
+import type { SaveVaultNameInput, SaveVaultNameResult } from '../../src/shared/ipc';
+import type { VaultNameParts } from '../../src/shared/profile';
 import { CONFIGURABLE_REQUIRED_FIELDS } from '../../src/shared/required-fields';
 import type { VaultLanguages } from '../../src/shared/title-languages';
 import type {
@@ -102,7 +104,15 @@ interface SettingsDrawerModule {
     onRemoveVault: (vaultId: string) => Promise<void>;
     initialData?: SettingsDrawerInitialData;
     identityLocked?: boolean;
+    vaultNameParts?: VaultNameParts;
+    onSaveVaultName?: (input: SaveVaultNameInput) => Promise<SaveVaultNameResult>;
   }>;
+  settingsNameProblem: (input: {
+    userProfile: UserProfile;
+    artistName: string;
+    hasVault: boolean;
+    vaultName?: VaultNameParts | null;
+  }) => string | null;
   getRequiredFieldTooltip: (key: string, label: string) => string;
   formatDefaultCopyrightExample: (artistName?: string | null, year?: number) => string;
   normalizeSingleDefaultArtworkType: (raw: string | null | undefined) => string;
@@ -2060,6 +2070,144 @@ describe('SettingsDrawer surface & defaults', () => {
       });
       cleanup();
     }
+  });
+
+  it('never saves an empty display name, artist name or vault name', () => {
+    const { settingsNameProblem } = settingsDrawerMod;
+    const artist: UserProfile = { displayName: 'TEKA', role: 'artist' };
+    const ok = { userProfile: artist, artistName: 'Marcel Broodthaers', hasVault: true };
+    expect(settingsNameProblem(ok)).toBeNull();
+    expect(settingsNameProblem({ ...ok, artistName: ' ' })).toMatch(/artist name/);
+    expect(
+      settingsNameProblem({ ...ok, userProfile: { ...artist, displayName: ' ' } }),
+    ).toMatch(/display name/);
+    expect(
+      settingsNameProblem({
+        ...ok,
+        vaultName: { firstName: 'Marcel', secondName: '', surname: ' ', pseudonym: '' },
+      }),
+    ).toMatch(/surname/);
+    // Their vaults can hold several artists.
+    expect(
+      settingsNameProblem({
+        ...ok,
+        artistName: '',
+        userProfile: { displayName: 'TEKA', role: 'curator' },
+      }),
+    ).toBeNull();
+  });
+
+  describe('changing the name of the vault', () => {
+    const vaultNameParts: VaultNameParts = {
+      firstName: 'Marcel',
+      secondName: '',
+      surname: 'Broodthaers',
+      pseudonym: '',
+    };
+
+    /** Opens Settings on a vault at `vaultPath`, types another first name and presses Save. */
+    async function saveOtherFirstName(
+      vaultPath: string,
+      check: (page: {
+        container: FakeElement;
+        saveUserProfile: ReturnType<typeof vi.fn>;
+        onSaveVaultName: ReturnType<typeof vi.fn>;
+      }) => Promise<void>,
+    ): Promise<void> {
+      const saveUserProfile = vi.fn(async (u: UserProfile) => u);
+      const onSaveVaultName = vi.fn(
+        async (_input: SaveVaultNameInput) => ({ ok: true }) as unknown as SaveVaultNameResult,
+      );
+      const { doc, container, cleanup } = installDomHarness({
+        saveUserProfile,
+        saveArtistProfile: async (p: ArtistProfile) => p,
+        saveAppSettings: async (s: AppSettings) => s,
+        saveVaultLanguages: async (l: VaultLanguages) => l,
+      });
+      const root = createRoot(container as unknown as Element);
+      const base = makeVaultState();
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(settingsDrawerMod.SettingsDrawer, {
+              onClose: () => {},
+              onSettingsSaved: () => {},
+              vaultState: { ...base, vaults: [{ ...base.vaults[0], path: vaultPath }] },
+              onAddVault: () => {},
+              onSwitchVault: () => {},
+              onUpdateVault: async () => {},
+              onRemoveVault: async () => {},
+              initialData: makeInitialData(),
+              vaultNameParts,
+              onSaveVaultName,
+            }),
+          );
+        });
+        const input = container.querySelector('[data-testid="settings-vault-name-firstName"]')!;
+        await act(async () => {
+          doc.activeElement = input;
+          input.dispatchEvent(new FakeEvent('focusin', { bubbles: true }));
+          Object.getOwnPropertyDescriptor(FakeElement.prototype, 'value')?.set?.call(input, 'Maria');
+          input.dispatchEvent(new FakeEvent('input', { bubbles: true }));
+          input.dispatchEvent(new FakeEvent('keyup', { bubbles: true }));
+        });
+        await act(async () => {
+          container
+            .querySelector('[data-testid="settings-modal"]')!
+            .dispatchEvent(new FakeEvent('submit', { bubbles: true, cancelable: true }));
+        });
+        await check({ container, saveUserProfile, onSaveVaultName });
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+        cleanup();
+      }
+    }
+
+    it('warns first, saves nothing on Cancel and renames the folder on Confirm', async () => {
+      await saveOtherFirstName('/vaults/Marcel-Broodthaers_teka', async (page) => {
+        const dialog = () => page.container.querySelector('[data-testid="rename-vault-dialog"]');
+        expect(dialog()!.textContent).toContain('This will rename your vault folder');
+        expect(dialog()!.textContent).toContain('may break links to it');
+        expect(dialog()!.textContent).toContain('/vaults/Marcel-Broodthaers_teka');
+        expect(dialog()!.textContent).toContain('Maria-Broodthaers_teka');
+
+        await act(async () => {
+          page.container.querySelector('[data-testid="rename-vault-cancel"]')!.click();
+        });
+        expect(dialog()).toBeNull();
+        expect(page.saveUserProfile).not.toHaveBeenCalled();
+        expect(page.onSaveVaultName).not.toHaveBeenCalled();
+
+        await act(async () => {
+          page.container
+            .querySelector('[data-testid="settings-modal"]')!
+            .dispatchEvent(new FakeEvent('submit', { bubbles: true, cancelable: true }));
+        });
+        await act(async () => {
+          page.container.querySelector('[data-testid="rename-vault-confirm"]')!.click();
+        });
+        expect(page.saveUserProfile).toHaveBeenCalledTimes(1);
+        expect(page.onSaveVaultName).toHaveBeenCalledWith({
+          name: { ...vaultNameParts, firstName: 'Maria' },
+          renameFolder: true,
+          expectedVaultId: 'vault-1',
+        });
+      });
+    });
+
+    it('says that a folder renamed by hand stays as it is, and saves only the name', async () => {
+      await saveOtherFirstName('/vaults/my archive', async (page) => {
+        expect(page.container.querySelector('[data-testid="rename-vault-dialog"]')).toBeNull();
+        expect(
+          page.container.querySelector('[data-testid="settings-vault-name-note"]')!.textContent,
+        ).toContain('renamed by hand');
+        expect(page.onSaveVaultName).toHaveBeenCalledWith(
+          expect.objectContaining({ renameFolder: false }),
+        );
+      });
+    });
   });
 
   it('marks Settings unsaved when automatic updates are toggled and saves the choice', async () => {

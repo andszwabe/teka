@@ -241,9 +241,9 @@ describe('P5-2: Vault-scoped profile and first-run identity', () => {
       expect(() =>
         svc.completeFirstRunIdentity({
           displayName: 'Ada Nowak',
-          role: 'curator' as unknown as UserRole,
+          role: 'admin' as unknown as UserRole,
         }),
-      ).toThrow(/Artist or Gallerist/i);
+      ).toThrow(/Artist, Curator or Gallerist/i);
       expect(fs.existsSync(vaultProfilePath(emptyVault))).toBe(false);
 
       const completed = svc.completeFirstRunIdentity({
@@ -293,7 +293,7 @@ describe('P5-2: Vault-scoped profile and first-run identity', () => {
     fs.writeFileSync(
       path.join(configDir, 'preferences.json'),
       JSON.stringify({
-        userProfile: { displayName: '  Katarzyna Kobro  ', role: 'curator' },
+        userProfile: { displayName: '  Katarzyna Kobro  ', role: 'archivist' },
       }),
       'utf8',
     );
@@ -406,16 +406,20 @@ describe('P5-2: Role validation and FirstRunIdentityGate SSR', () => {
     await server?.close();
   });
 
-  it('enforces Artist and Gallerist as the exact allowed roles', () => {
-    expect(ALLOWED_PROFILE_ROLES).toEqual(['artist', 'gallerist']);
-    expect(PROFILE_ROLE_LABELS).toEqual({ artist: 'Artist', gallerist: 'Gallerist' });
+  it('enforces Artist, Curator and Gallerist as the exact allowed roles', () => {
+    expect(ALLOWED_PROFILE_ROLES).toEqual(['artist', 'curator', 'gallerist']);
+    expect(PROFILE_ROLE_LABELS).toEqual({
+      artist: 'Artist',
+      curator: 'Curator',
+      gallerist: 'Gallerist',
+    });
     expect(validateFirstRunIdentity({ displayName: '', role: 'artist' })).toEqual({
       ok: true,
       profile: { displayName: 'TEKA', role: 'artist' },
     });
     expect(validateFirstRunIdentity({ displayName: 'Katarzyna', role: 'admin' })).toEqual({
       ok: false,
-      error: 'Choose Artist or Gallerist.',
+      error: 'Choose Artist, Curator or Gallerist.',
     });
     expect(validateFirstRunIdentity({ displayName: '  Katarzyna  ', role: 'gallerist' })).toEqual({
       ok: true,
@@ -423,7 +427,7 @@ describe('P5-2: Role validation and FirstRunIdentityGate SSR', () => {
     });
   });
 
-  it('renders FirstRunIdentityGate with Artist/Gallerist buttons only, and Continue to Browse', () => {
+  it('renders FirstRunIdentityGate with Artist/Curator/Gallerist buttons only, and Continue to Browse', () => {
     const html = renderToStaticMarkup(
       React.createElement(gateMod.FirstRunIdentityGate, {
         vaultLabel: 'Studio Archive',
@@ -446,6 +450,7 @@ describe('P5-2: Role validation and FirstRunIdentityGate SSR', () => {
     const roleButtons = html.match(/data-testid="first-run-role-[^"]+"/g) ?? [];
     expect(roleButtons).toEqual([
       'data-testid="first-run-role-artist"',
+      'data-testid="first-run-role-curator"',
       'data-testid="first-run-role-gallerist"',
     ]);
   });

@@ -6,7 +6,21 @@ import {
   DEFAULT_REQUIRED_FIELDS,
   normalizeRequiredFields,
 } from '../../shared/required-fields';
-import { normalizeRepresentedGalleries, PROFILE_ROLE_LABELS } from '../../shared/profile';
+import {
+  ALLOWED_PROFILE_ROLES,
+  normalizeRepresentedGalleries,
+  normalizeVaultNameParts,
+  PROFILE_ROLE_LABELS,
+  vaultNameDisplay,
+  type VaultFolderOutcome,
+  type VaultNameParts,
+} from '../../shared/profile';
+import type { SaveVaultNameInput, SaveVaultNameResult } from '../../shared/ipc';
+import {
+  buildVaultFolderName,
+  isVaultFolderNamedAfter,
+  vaultNameProblem,
+} from '../../shared/vault-folder-name';
 import type {
   AppSettings,
   ArtistProfile,
@@ -59,8 +73,10 @@ const ALL_DESTINATIONS: RoutingDestination[] = ['website', 'instagram', 'press',
 export const SETTINGS_FIELD_TOOLTIPS = {
   displayName: 'Name shown in TEKA for your profile. Stored locally; never written into artwork files.',
   role: 'Choose whether this profile manages one artist archive or several artists as a gallery.',
-  roleLocked: 'Account type (Artist or Gallerist) is chosen at first-run setup and is read-only in Settings.',
+  vaultName: 'The person this vault belongs to. The vault folder is named after them, so changing the name renames the folder.',
+  roleLocked: 'Account type (Artist, Curator or Gallerist) is chosen at first-run setup and is read-only in Settings.',
   roleArtist: 'An artist vault holds your own works and profile defaults.',
+  roleCurator: 'A curator profile keeps an archive of works by one or more artists.',
   roleGallerist: 'A gallerist profile can hold vaults for several artists and switch between them.',
   mainLanguage:
     'Language of artwork titles and file names. Changing it does not rename anything by itself; names change on the next save.',
@@ -323,6 +339,45 @@ export function isIdentityLocked(
   return vaultCount > 0;
 }
 
+/** The names Settings never saves empty; null when they are all there. */
+export function settingsNameProblem(input: {
+  userProfile: UserProfile;
+  artistName: string;
+  hasVault: boolean;
+  /** Only for a vault TEKA named after somebody. */
+  vaultName?: VaultNameParts | null;
+}): string | null {
+  if (!input.userProfile.displayName.trim()) return 'Enter a display name.';
+  if (input.vaultName) {
+    const problem = vaultNameProblem(normalizeVaultNameParts(input.vaultName));
+    if (problem) return problem.message;
+  }
+  // A curator or gallerist vault can hold several artists, so only an artist's own vault needs one.
+  if (input.hasVault && input.userProfile.role === 'artist' && !input.artistName.trim()) {
+    return 'Enter an artist name.';
+  }
+  return null;
+}
+
+/**
+ * What saving a changed name does to the vault folder, or null when the name is the same. The engine
+ * decides again when it saves; this is for telling the user first.
+ */
+export function planVaultNameChange(
+  saved: VaultNameParts | undefined,
+  draft: VaultNameParts | null,
+  vaultPath: string,
+): { folder: VaultFolderOutcome; folderName: string } | null {
+  if (!saved || !draft) return null;
+  const next = normalizeVaultNameParts(draft);
+  const keys = ['firstName', 'secondName', 'surname', 'pseudonym'] as const;
+  if (keys.every((key) => next[key] === saved[key])) return null;
+  const folderName = buildVaultFolderName(next) ?? '';
+  if (!isVaultFolderNamedAfter(vaultPath, saved)) return { folder: 'kept-hand-named', folderName };
+  const moves = !isVaultFolderNamedAfter(vaultPath, next);
+  return { folder: moves ? 'renamed' : 'unchanged', folderName };
+}
+
 export interface PersistSettingsFormInput {
   userProfile: UserProfile;
   identityLocked: boolean;
@@ -448,6 +503,9 @@ interface SettingsDrawerProps {
   onRescan?: () => void | Promise<void>;
   /** An Import is open, so restarting to update is held back. */
   importActive?: boolean;
+  /** The name TEKA made the active vault's folder from; absent for a vault opened from a folder. */
+  vaultNameParts?: VaultNameParts;
+  onSaveVaultName?: (input: SaveVaultNameInput) => Promise<SaveVaultNameResult>;
 }
 
 export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
@@ -465,6 +523,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   identityLocked: identityLockedProp,
   onRescan,
   importActive,
+  vaultNameParts,
+  onSaveVaultName,
 }) => {
   const initialProfile = initialData ? normalizeArtistProfileForDrawer(initialData.profile) : null;
   const initialSingleTypes = initialProfile?.defaultTypes ?? null;
@@ -501,6 +561,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const [vaultDrafts, setVaultDraftsState] = useState<
     Record<string, { label: string; artistName: string }>
   >({});
+  const [nameDraft, setNameDraftState] = useState<VaultNameParts | null>(vaultNameParts ?? null);
+  useEffect(() => setNameDraftState(vaultNameParts ?? null), [vaultNameParts]);
+  /** Set while the user is asked whether the vault folder may be renamed to this. */
+  const [confirmFolderName, setConfirmFolderName] = useState<string | null>(null);
   const [galleryDraft, setGalleryDraftState] = useState<string>('');
   const [loadedVaultId, setLoadedVaultId] = useState<string | null>(
     initialData ? (vaultState.activeVaultId ?? null) : null,
@@ -535,6 +599,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const setMainLanguage = withDirty(setMainLanguageState);
   const setSecondLanguage = withDirty(setSecondLanguageState);
   const setGalleryDraft = withDirty(setGalleryDraftState);
+  const setNameDraft = withDirty(setNameDraftState);
 
   const activeVaultPath =
     vaultState.vaults.find((v) => v.id === vaultState.activeVaultId)?.path ??
@@ -556,8 +621,12 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   // N-21: the modal closes on Esc — capture-phase listener on window.
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
-    return attachModalEscapeListener(window, handleDismiss);
-  }, [handleDismiss]);
+    // While the rename question is open, Esc answers that question with "no" and Settings stays.
+    return attachModalEscapeListener(
+      window,
+      confirmFolderName ? () => setConfirmFolderName(null) : handleDismiss,
+    );
+  }, [handleDismiss, confirmFolderName]);
 
   const isReady = Boolean(userProfile && profile && settings);
   useEffect(() => {
@@ -655,8 +724,49 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     setGalleryDraftState('');
   };
 
+  const nameChange = planVaultNameChange(vaultNameParts, nameDraft, activeVaultPath);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const problem =
+      settingsNameProblem({
+        userProfile,
+        artistName: profile.artistName,
+        hasVault: vaultState.vaults.length > 0,
+        vaultName: nameDraft,
+      }) ??
+      (nameChange?.folder === 'renamed' && importActive
+        ? 'Finish or close the import first: changing the name renames the vault folder.'
+        : null);
+    if (problem) {
+      setSaveFeedback(transitionSaveFeedback('error', problem));
+      return;
+    }
+    if (nameChange?.folder === 'renamed') {
+      setConfirmFolderName(nameChange.folderName);
+      return;
+    }
+    await save(false);
+  };
+
+  /** Runs last: a renamed folder reopens the vault, and everything else must be on disk by then. */
+  const saveVaultName = async (renameFolder: boolean) => {
+    if (!nameChange || !nameDraft || !vaultNameParts || !onSaveVaultName) return;
+    const res = await onSaveVaultName({
+      name: nameDraft,
+      renameFolder,
+      expectedVaultId: loadedVaultId,
+    });
+    if (!res.ok) throw new Error(`${res.error} The other settings were saved.`);
+    // The engine moved these along with the name; a later save must not bring the old one back.
+    const oldName = vaultNameDisplay(vaultNameParts);
+    const newName = vaultNameDisplay(normalizeVaultNameParts(nameDraft));
+    const follow = (value: string) => (value.trim() === oldName ? newName : value);
+    setProfileState((prev) => prev && { ...prev, artistName: follow(prev.artistName) });
+    setUserProfileState((prev) => prev && { ...prev, displayName: follow(prev.displayName) });
+  };
+
+  const save = async (renameFolder: boolean) => {
     setSaveFeedback(transitionSaveFeedback('start'));
     try {
       const saved = await persistSettingsForm({
@@ -707,6 +817,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         );
       }
       onSettingsSaved(saved.settings);
+      await saveVaultName(renameFolder);
       setSaveFeedback(transitionSaveFeedback('success'));
     } catch (err) {
       setSaveFeedback(
@@ -726,6 +837,71 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
       onMouseDown={backdropDismiss.onMouseDown}
       onClick={backdropDismiss.onClick}
     >
+      {confirmFolderName && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-6"
+          style={{ backgroundColor: 'rgba(20, 20, 20, 0.5)' }}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="rename-vault-title"
+            aria-describedby="rename-vault-warning"
+            data-testid="rename-vault-dialog"
+            className="w-full max-w-md border p-6 flex flex-col gap-4"
+            style={{ backgroundColor: 'var(--surface-panel)', borderColor: 'var(--border-strong)' }}
+          >
+            <h2 id="rename-vault-title" className="font-editorial text-[20px] font-normal m-0">
+              Rename the vault folder?
+            </h2>
+            <p
+              id="rename-vault-warning"
+              className="text-[12px] m-0 leading-relaxed"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              This will rename your vault folder and may break links to it: shortcuts, shared links and
+              other programs that use the old path will no longer find it. Undo history for this vault
+              is cleared. The files inside do not change.
+            </p>
+            <div
+              data-testid="rename-vault-paths"
+              className="text-[11px] font-mono break-all p-2 border"
+              style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+            >
+              <div>{activeVaultPath}</div>
+              <div style={{ color: 'var(--text-primary)' }}>→ {confirmFolderName}</div>
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                autoFocus
+                data-testid="rename-vault-cancel"
+                onClick={() => setConfirmFolderName(null)}
+                className="h-8 px-3 text-[12px] border cursor-pointer"
+                style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="rename-vault-confirm"
+                onClick={() => {
+                  setConfirmFolderName(null);
+                  void save(true);
+                }}
+                className="h-8 px-4 text-[12px] font-medium border cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--accent-bg)',
+                  color: 'var(--accent-fg)',
+                  borderColor: 'var(--accent-bg)',
+                }}
+              >
+                Rename Folder
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <form
         ref={dialogRef}
         role="dialog"
@@ -810,11 +986,46 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 data-testid="profile-display-name"
                 value={userProfile.displayName}
                 onChange={(e) => setUserProfile({ ...userProfile, displayName: e.target.value })}
+                aria-required="true"
                 placeholder="TEKA"
                 title={SETTINGS_FIELD_TOOLTIPS.displayName}
                 className={inputClass}
               />
             </label>
+            {nameDraft && vaultNameParts && (
+              <div
+                data-testid="settings-vault-name"
+                className="flex flex-col gap-1 text-[11px]"
+                title={SETTINGS_FIELD_TOOLTIPS.vaultName}
+              >
+                <div className="flex gap-2">
+                  {(vaultNameParts.pseudonym
+                    ? ([['pseudonym', 'Pseudonym']] as const)
+                    : ([
+                        ['firstName', 'First Name'],
+                        ['secondName', 'Second Name (optional)'],
+                        ['surname', 'Surname'],
+                      ] as const)
+                  ).map(([key, label]) => (
+                    <label key={key} className="flex-1 min-w-0 flex flex-col gap-1">
+                      <span style={{ color: 'var(--text-muted)' }}>{label}</span>
+                      <input
+                        data-testid={`settings-vault-name-${key}`}
+                        aria-required={key !== 'secondName'}
+                        value={nameDraft[key]}
+                        onChange={(e) => setNameDraft({ ...nameDraft, [key]: e.target.value })}
+                        className={inputClass}
+                      />
+                    </label>
+                  ))}
+                </div>
+                <span data-testid="settings-vault-name-note" style={{ color: 'var(--text-muted)' }}>
+                  {nameChange?.folder === 'kept-hand-named'
+                    ? 'This vault folder was renamed by hand, so TEKA leaves the folder as it is and changes only the name.'
+                    : 'The vault folder is named after this name. Changing it renames the folder; TEKA asks first.'}
+                </span>
+              </div>
+            )}
             {identityLocked ? (
               <>
                 <label className="flex flex-col gap-1 text-[11px]" title={SETTINGS_FIELD_TOOLTIPS.roleLocked}>
@@ -841,8 +1052,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             ) : (
               <div className="flex flex-col gap-1.5 text-[11px]" title={SETTINGS_FIELD_TOOLTIPS.role}>
                 <span style={{ color: 'var(--text-muted)' }}>Role</span>
-                <div className="grid grid-cols-2 gap-1">
-                  {(['artist', 'gallerist'] as const).map((r) => {
+                <div className="grid grid-cols-3 gap-1">
+                  {ALLOWED_PROFILE_ROLES.map((r) => {
                     const active = userProfile.role === r;
                     return (
                       <button
@@ -853,7 +1064,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                         title={
                           r === 'artist'
                             ? SETTINGS_FIELD_TOOLTIPS.roleArtist
-                            : SETTINGS_FIELD_TOOLTIPS.roleGallerist
+                            : r === 'curator'
+                              ? SETTINGS_FIELD_TOOLTIPS.roleCurator
+                              : SETTINGS_FIELD_TOOLTIPS.roleGallerist
                         }
                         className="h-8 text-[12px] border cursor-pointer capitalize transition-colors"
                         style={{
@@ -863,7 +1076,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                           fontWeight: active ? 500 : 400,
                         }}
                       >
-                        {r === 'artist' ? 'Artist' : 'Gallerist'}
+                        {PROFILE_ROLE_LABELS[r]}
                       </button>
                     );
                   })}
@@ -1108,6 +1321,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             <label className="flex flex-col gap-1 text-[11px]" title={SETTINGS_FIELD_TOOLTIPS.artistName}>
               <span style={{ color: 'var(--text-muted)' }}>Artist Name</span>
               <input
+                data-testid="settings-artist-name"
+                aria-required={userProfile.role === 'artist'}
                 value={profile.artistName}
                 onChange={(e) => setProfile({ ...profile, artistName: e.target.value })}
                 title={SETTINGS_FIELD_TOOLTIPS.artistName}

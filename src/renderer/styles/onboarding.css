@@ -1,0 +1,200 @@
+/*
+ * The first questions TEKA asks: one white page, one question, its fields. Always white, whatever the
+ * app theme, so the colours live here and not in tokens.css.
+ */
+.onboarding {
+  --ink: #14213d;
+  --ink-soft: #66718a;
+  --alert: #8c2323;
+
+  color-scheme: light;
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  background: #ffffff;
+  color: var(--ink);
+  caret-color: var(--ink);
+}
+
+/* The question always starts at the same height, so nothing moves between one question and the next. */
+.onboarding__page {
+  width: min(720px, 100%);
+  margin: 0 auto;
+  padding: 24vh 32px 64px;
+}
+
+.onboarding__question {
+  margin: 0;
+  outline: 0;
+  font-size: clamp(32px, 4.4vw, 46px);
+  font-weight: 400;
+  line-height: 1.18;
+  letter-spacing: -0.012em;
+  text-wrap: balance;
+}
+
+/* Laid out from the start, so typing never rewraps a line or pushes the fields down. */
+.onboarding__untyped {
+  opacity: 0;
+}
+
+.onboarding__answer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 44px;
+  transition: opacity 420ms ease-out;
+}
+
+.onboarding__answer[data-shown='false'] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.onboarding__field {
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 26px;
+  line-height: 1.4;
+}
+
+.onboarding__field::placeholder {
+  color: var(--ink-soft);
+  opacity: 1;
+  transition: opacity 160ms ease-out;
+}
+
+/* No box to light up: the caret and a paler prompt say which field is active. */
+.onboarding__field:focus::placeholder {
+  opacity: 0.7;
+}
+
+.onboarding__field[data-empty='true'] {
+  color: var(--ink-soft);
+}
+
+.onboarding__field::-webkit-calendar-picker-indicator {
+  display: none;
+}
+
+.onboarding__field::-webkit-datetime-edit-fields-wrapper {
+  padding: 0;
+}
+
+.onboarding__field::-webkit-datetime-edit-day-field:focus,
+.onboarding__field::-webkit-datetime-edit-month-field:focus,
+.onboarding__field::-webkit-datetime-edit-year-field:focus {
+  background: #e9edf5;
+  color: var(--ink);
+}
+
+.onboarding button {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+  transition: color 160ms ease-out;
+}
+
+.onboarding button:hover,
+.onboarding button:focus-visible,
+.onboarding button[aria-pressed='true'] {
+  color: var(--ink);
+}
+
+.onboarding button:focus {
+  outline: 0;
+}
+
+.onboarding button:focus-visible {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.3em;
+}
+
+.onboarding button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.onboarding .onboarding__choice {
+  font-family: var(--font-serif);
+  font-size: 26px;
+  line-height: 1.4;
+}
+
+.onboarding .onboarding__next {
+  margin-top: 28px;
+  color: var(--ink);
+}
+
+.onboarding .onboarding__switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.onboarding__track {
+  width: 28px;
+  height: 16px;
+  padding: 2px;
+  border-radius: 16px;
+  background: #8a94a9;
+  transition: background-color 160ms ease-out;
+}
+
+.onboarding__track::after {
+  content: '';
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 160ms ease-out;
+}
+
+[aria-checked='true'] > .onboarding__track {
+  background: var(--ink);
+}
+
+[aria-checked='true'] > .onboarding__track::after {
+  transform: translateX(12px);
+}
+
+.onboarding__path {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 15px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.onboarding__path strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.onboarding__error {
+  margin: 8px 0 0;
+  color: var(--alert);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .onboarding *,
+  .onboarding *::after,
+  .onboarding *::placeholder {
+    transition: none;
+  }
+}

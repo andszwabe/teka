@@ -509,7 +509,8 @@ export interface TextSnippetResult {
   isBinaryDocument: boolean;
 }
 
-export type UserRole = 'artist' | 'gallerist';
+/** Artist, Curator (keeps an archive) or Gallerist (works in or owns a gallery). */
+export type UserRole = 'artist' | 'curator' | 'gallerist';
 
 export interface UserProfile {
   displayName: string;

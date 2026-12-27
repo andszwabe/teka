@@ -642,7 +642,7 @@ describe('REL-3: batch save refusals and completeFirstRunIdentity IPC', () => {
     });
     expect(badRoleRes).toEqual({
       ok: false,
-      error: 'Choose Artist or Gallerist.',
+      error: 'Choose Artist, Curator or Gallerist.',
     });
     expect(fs.existsSync(profileJsonPath)).toBe(false);
 
@@ -650,10 +650,10 @@ describe('REL-3: batch save refusals and completeFirstRunIdentity IPC', () => {
     //    and leaves the fresh vault uninitialized.
     await expect(
       appMod.submitFirstRunIdentity(
-        { displayName: 'Katarzyna Kobro', role: 'curator' as unknown as UserRole },
+        { displayName: 'Katarzyna Kobro', role: 'admin' as unknown as UserRole },
         (input) => window.teka.completeFirstRunIdentity(input),
       ),
-    ).rejects.toThrow(/^Choose Artist or Gallerist\.$/);
+    ).rejects.toThrow(/^Choose Artist, Curator or Gallerist\.$/);
     expect(fs.existsSync(profileJsonPath)).toBe(false);
 
     // 5. First valid submission via submitFirstRunIdentity -> IPC persists .teka/profile.json.

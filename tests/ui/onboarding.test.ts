@@ -1,0 +1,294 @@
+import path from 'node:path';
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createServer, type ViteDevServer } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CreateVaultInput, CreateVaultResult } from '../../src/shared/ipc';
+import type { VaultState } from '../../src/shared/types';
+import { createFakeDom } from '../fixtures/fake-dom';
+
+const REPO_ROOT = path.resolve(__dirname, '..', '..');
+
+interface OnboardingProps {
+  onOpenExisting: () => Promise<void> | void;
+  onOpenPath: (vaultPath: string) => Promise<void> | void;
+  onPickParentFolder: () => Promise<string | null>;
+  onCreate: (input: CreateVaultInput) => Promise<CreateVaultResult>;
+  busy?: boolean;
+  openError?: string | null;
+}
+
+interface AppModule {
+  App: React.FC<{
+    initialState?: { startup?: 'checking' | 'onboarding' | 'app'; vaultState?: VaultState };
+  }>;
+  resolveStartupPhase: (lastArchivePath: string | null, vaultState: VaultState) => string;
+}
+
+const NO_VAULTS: VaultState = { vaults: [], activeVaultId: null };
+
+describe('onboarding', () => {
+  let server: ViteDevServer;
+  let Onboarding: React.FC<OnboardingProps>;
+  let appMod: AppModule;
+  let dom: ReturnType<typeof createFakeDom>;
+  let root: Root | null = null;
+
+  const created = { ok: true } as unknown as CreateVaultResult;
+  const makeProps = (patch: Partial<OnboardingProps> = {}) => ({
+    onOpenExisting: vi.fn(),
+    onOpenPath: vi.fn(),
+    onPickParentFolder: vi.fn(async (): Promise<string | null> => '/home/me/Archive'),
+    onCreate: vi.fn(async (_input: CreateVaultInput): Promise<CreateVaultResult> => created),
+    ...patch,
+  });
+
+  beforeAll(async () => {
+    server = await createServer({
+      root: REPO_ROOT,
+      server: { middlewareMode: true },
+      appType: 'custom',
+      logLevel: 'silent',
+    });
+    Onboarding = (
+      (await server.ssrLoadModule('/src/renderer/components/Onboarding.tsx')) as {
+        Onboarding: React.FC<OnboardingProps>;
+      }
+    ).Onboarding;
+    appMod = (await server.ssrLoadModule('/src/renderer/App.tsx')) as unknown as AppModule;
+  });
+
+  afterAll(async () => {
+    await server?.close();
+  });
+
+  beforeEach(() => {
+    dom = createFakeDom();
+  });
+
+  afterEach(async () => {
+    await act(async () => root?.unmount());
+    root = null;
+    dom.cleanup();
+  });
+
+  const find = (testId: string) => dom.container.querySelector(`[data-testid="${testId}"]`);
+  const step = () => find('onboarding')?.getAttribute('data-step');
+
+  async function open(props: OnboardingProps): Promise<void> {
+    await act(async () => {
+      root = createRoot(dom.container as unknown as Element);
+      root.render(React.createElement(Onboarding, props));
+    });
+  }
+
+  async function click(testId: string): Promise<void> {
+    const el = find(testId);
+    expect(el, testId).not.toBeNull();
+    await act(async () => el!.click());
+  }
+
+  async function type(testId: string, value: string): Promise<void> {
+    const el = find(testId);
+    expect(el, testId).not.toBeNull();
+    await act(async () => {
+      el!.focus();
+      Object.getOwnPropertyDescriptor(dom.FakeElement.prototype, 'value')?.set?.call(el, value);
+      el!.dispatchEvent(new dom.FakeEvent('input', { bubbles: true }));
+      el!.dispatchEvent(new dom.FakeEvent('keyup', { bubbles: true }));
+    });
+  }
+
+  async function answerUpToFolder(): Promise<void> {
+    await click('onboarding-new-user');
+    await type('onboarding-first-name', 'Marcel');
+    await type('onboarding-surname', 'Broodthaers');
+    await click('onboarding-next');
+    await type('onboarding-birth-date', '1924-01-28');
+    await click('onboarding-next');
+    await click('onboarding-role-curator');
+  }
+
+  it('is for somebody without any vault, and shows none of the app', () => {
+    const listed: VaultState = {
+      vaults: [{ id: 'v1', path: '/offline/vault', label: 'Vault', artistName: null }],
+      activeVaultId: 'v1',
+    };
+    expect(appMod.resolveStartupPhase(null, NO_VAULTS)).toBe('onboarding');
+    expect(appMod.resolveStartupPhase('/vault', NO_VAULTS)).toBe('app');
+    expect(appMod.resolveStartupPhase(null, listed)).toBe('app');
+
+    (dom.win as unknown as { teka: object }).teka = {};
+    const html = renderToStaticMarkup(
+      React.createElement(appMod.App, {
+        initialState: { startup: 'onboarding', vaultState: NO_VAULTS },
+      }),
+    );
+    expect(html).toContain('data-testid="onboarding"');
+    expect(html).not.toContain('data-testid="topbar-shell"');
+    expect(html).not.toContain('data-testid="view-tab-artworks"');
+  });
+
+  it('opens an existing vault from the greeting', async () => {
+    const props = makeProps();
+    await open(props);
+    expect(step()).toBe('greeting');
+    await click('onboarding-open-existing');
+    expect(props.onOpenExisting).toHaveBeenCalledTimes(1);
+    expect(props.onCreate).not.toHaveBeenCalled();
+  });
+
+  it('needs a first name and a surname, but no second name', async () => {
+    await open(makeProps());
+    await click('onboarding-new-user');
+
+    await type('onboarding-surname', 'Broodthaers');
+    await click('onboarding-next');
+    expect(step()).toBe('name');
+    expect(find('onboarding-error')!.textContent).toContain('first name');
+
+    await type('onboarding-first-name', 'Marcel');
+    await type('onboarding-surname', '   ');
+    await click('onboarding-next');
+    expect(step()).toBe('name');
+    expect(find('onboarding-error')!.textContent).toContain('surname');
+
+    await type('onboarding-surname', 'Broodthaers');
+    await click('onboarding-next');
+    expect(step()).toBe('birth-date');
+  });
+
+  it('needs a real date of birth', async () => {
+    await open(makeProps());
+    await click('onboarding-new-user');
+    await type('onboarding-first-name', 'Marcel');
+    await type('onboarding-surname', 'Broodthaers');
+    await click('onboarding-next');
+
+    await click('onboarding-next');
+    expect(step()).toBe('birth-date');
+    await type('onboarding-birth-date', '2999-01-01');
+    await click('onboarding-next');
+    expect(step()).toBe('birth-date');
+    await type('onboarding-birth-date', '1924-01-28');
+    await click('onboarding-next');
+    expect(step()).toBe('role');
+  });
+
+  it('asks only for the pseudonym when the switch is on, and names the folder after it', async () => {
+    const onCreate = vi.fn(async (_input: CreateVaultInput): Promise<CreateVaultResult> => created);
+    await open(makeProps({ onCreate }));
+    await click('onboarding-new-user');
+    await click('onboarding-pseudonym-switch');
+    expect(find('onboarding-first-name')).toBeNull();
+    expect(find('onboarding-second-name')).toBeNull();
+    expect(find('onboarding-surname')!.getAttribute('aria-label')).toBe('Pseudonym');
+
+    await click('onboarding-next');
+    expect(find('onboarding-error')!.textContent).toContain('pseudonym');
+
+    await type('onboarding-surname', 'Pseudonym');
+    await click('onboarding-next');
+    await type('onboarding-birth-date', '1924-01-28');
+    await click('onboarding-next');
+    await click('onboarding-role-artist');
+    expect(find('onboarding-vault-path')!.textContent).toContain('Pseudonym_teka');
+
+    await click('onboarding-pick-folder');
+    await click('onboarding-next');
+    expect(onCreate.mock.calls[0][0].name).toEqual({
+      firstName: '',
+      secondName: '',
+      surname: '',
+      pseudonym: 'Pseudonym',
+    });
+  });
+
+  it('offers Artist, Curator and Gallerist', async () => {
+    await open(makeProps());
+    await click('onboarding-new-user');
+    await type('onboarding-first-name', 'Marcel');
+    await type('onboarding-surname', 'Broodthaers');
+    await click('onboarding-next');
+    await type('onboarding-birth-date', '1924-01-28');
+    await click('onboarding-next');
+    const labels = dom.container.querySelectorAll('button').map((button) => button.textContent);
+    expect(labels).toEqual(['Artist', 'Curator', 'Gallerist']);
+  });
+
+  it('creates the vault in the chosen folder, only after one is chosen', async () => {
+    const props = makeProps();
+    await open(props);
+    await answerUpToFolder();
+    expect(step()).toBe('folder');
+    expect(find('onboarding-next')).toBeNull();
+
+    await click('onboarding-pick-folder');
+    expect(find('onboarding-vault-path')!.textContent).toBe(
+      '/home/me/Archive/Marcel-Broodthaers_teka',
+    );
+    await click('onboarding-next');
+    expect(props.onCreate).toHaveBeenCalledExactlyOnceWith({
+      parentFolder: '/home/me/Archive',
+      name: { firstName: 'Marcel', secondName: '', surname: 'Broodthaers', pseudonym: '' },
+      birthDate: '1924-01-28',
+      role: 'curator',
+    });
+  });
+
+  it('explains a refusal and offers to open the folder that is already there', async () => {
+    const existingPath = '/home/me/Archive/Marcel-Broodthaers_teka';
+    const props = makeProps({
+      onCreate: async () => ({
+        ok: false,
+        code: 'VAULT_FOLDER_EXISTS',
+        error: 'A folder with this name already exists.',
+        existingPath,
+      }),
+    });
+    await open(props);
+    await answerUpToFolder();
+    await click('onboarding-pick-folder');
+    await click('onboarding-next');
+    expect(find('onboarding-error')!.textContent).toContain('already exists');
+    await click('onboarding-open-existing-folder');
+    expect(props.onOpenPath).toHaveBeenCalledWith(existingPath);
+  });
+
+  it('goes back one question with Escape and keeps the answers', async () => {
+    await open(makeProps());
+    await answerUpToFolder();
+    const escape = () =>
+      act(async () => {
+        dom.win.dispatchEvent(new dom.FakeEvent('keydown', { key: 'Escape', cancelable: true }));
+      });
+    await escape();
+    await escape();
+    await escape();
+    expect(step()).toBe('name');
+    expect(find('onboarding-surname')!.value).toBe('Broodthaers');
+  });
+
+  it('types the question in, and shows it at once when motion is reduced or a key is pressed', async () => {
+    const win = dom.win as unknown as { matchMedia?: (query: string) => { matches: boolean } };
+    const shown = () =>
+      dom.container.querySelector('form')!.querySelectorAll('div')[0].getAttribute('data-shown');
+
+    win.matchMedia = () => ({ matches: false });
+    await open(makeProps());
+    // The whole question is in the page from the start, for the layout and for screen readers.
+    const heading = dom.container.querySelector('h1')!;
+    expect(heading.textContent).toBe(heading.getAttribute('aria-label'));
+    expect(shown()).toBe('false');
+    await act(async () => {
+      dom.win.dispatchEvent(new dom.FakeEvent('keydown', { key: 'a', cancelable: true }));
+    });
+    expect(shown()).toBe('true');
+
+    await act(async () => root?.unmount());
+    win.matchMedia = () => ({ matches: true });
+    await open(makeProps());
+    expect(shown()).toBe('true');
+  });
+});

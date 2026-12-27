@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { normalizePathNfc } from '../naming/unicode';
 import {
-  DEFAULT_MAIN_LANGUAGE, DEFAULT_USER_DISPLAY_NAME, VAULT_PROFILE_SCHEMA_VERSION, normalizeProfileRole,
-  normalizeRepresentedGalleries, normalizeUserProfile, normalizeVaultLanguages, normalizeVaultNameParts,
-  type CreateVaultRefusalCode, type VaultIdentityStatus, type VaultProfile,
+  DEFAULT_MAIN_LANGUAGE, DEFAULT_USER_DISPLAY_NAME, VAULT_PROFILE_SCHEMA_VERSION, isValidProfileRole, normalizeBirthDate,
+  normalizeProfileRole, normalizeRepresentedGalleries, normalizeUserProfile, normalizeVaultLanguages, normalizeVaultNameParts,
+  type CreateVaultRefusalCode, type SaveVaultNameRefusalCode, type VaultIdentityStatus, type VaultProfile,
 } from '../../shared/profile';
 import { requireLanguageTag } from '../../shared/title-languages';
 import type { ArtistProfile, UserProfile } from '../../shared/types';
@@ -24,6 +24,23 @@ export class CreateVaultError extends Error {
     this.name = 'CreateVaultError';
     this.code = code;
     this.existingPath = details.existingPath;
+  }
+}
+
+export class SaveVaultNameError extends Error {
+  readonly code: SaveVaultNameRefusalCode;
+  /** For `RENAME_NOT_CONFIRMED`: the name the folder would get. */
+  readonly folderName?: string;
+
+  constructor(
+    code: SaveVaultNameRefusalCode,
+    message: string,
+    details: { folderName?: string; cause?: unknown } = {},
+  ) {
+    super(message, { cause: details.cause });
+    this.name = 'SaveVaultNameError';
+    this.code = code;
+    this.folderName = details.folderName;
   }
 }
 
@@ -67,6 +84,7 @@ export function readVaultProfile(vaultRoot: string, fallbackArtist: ArtistProfil
   try {
     const parsed = JSON.parse(fs.readFileSync(vaultProfilePath(vaultRoot), 'utf8')) as Record<string, unknown>;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const birthDate = normalizeBirthDate(parsed.birthDate);
     return {
       schemaVersion: typeof parsed.schemaVersion === 'number' ? parsed.schemaVersion : VAULT_PROFILE_SCHEMA_VERSION,
       displayName: typeof parsed.displayName === 'string' ? parsed.displayName.trim() : '',
@@ -74,6 +92,7 @@ export function readVaultProfile(vaultRoot: string, fallbackArtist: ArtistProfil
       ...normalizeVaultLanguages(parsed),
       artistProfile: pickArtistProfileFields(parsed.artistProfile as Partial<ArtistProfile> | undefined, fallbackArtist),
       ...(parsed.nameParts ? { nameParts: normalizeVaultNameParts(parsed.nameParts) } : {}),
+      ...(birthDate ? { birthDate } : {}),
       ...(typeof parsed.initializedAt === 'string' ? { initializedAt: parsed.initializedAt } : {}),
     };
   } catch {
@@ -90,6 +109,7 @@ export function writeVaultProfile(vaultRoot: string, profile: VaultProfile, fall
     profile.secondLanguage === null || profile.secondLanguage === undefined
       ? null
       : requireLanguageTag(profile.secondLanguage, 'secondLanguage');
+  const birthDate = normalizeBirthDate(profile.birthDate);
   const payload: VaultProfile = {
     schemaVersion: VAULT_PROFILE_SCHEMA_VERSION,
     displayName: typeof profile.displayName === 'string' ? profile.displayName.trim() : '',
@@ -98,6 +118,7 @@ export function writeVaultProfile(vaultRoot: string, profile: VaultProfile, fall
     secondLanguage,
     artistProfile: pickArtistProfileFields(profile.artistProfile, fallbackArtist),
     ...(profile.nameParts ? { nameParts: normalizeVaultNameParts(profile.nameParts) } : {}),
+    ...(birthDate ? { birthDate } : {}),
     initializedAt: profile.initializedAt ?? new Date().toISOString(),
   };
   const tmp = path.join(path.dirname(target), `.profile-tmp-${process.pid}-${crypto.randomUUID()}`);
@@ -116,7 +137,7 @@ export function migrateLegacyProfileToVaultOnce(
   const hasUser = Boolean(
     legacy.userProfile &&
       ((typeof legacy.userProfile.displayName === 'string' && legacy.userProfile.displayName.trim().length > 0) ||
-        legacy.userProfile.role === 'artist' || legacy.userProfile.role === 'gallerist'),
+        isValidProfileRole(legacy.userProfile.role)),
   );
   const hasArtist = Boolean(legacy.artistProfile && Object.keys(legacy.artistProfile).length > 0);
   if (!hasUser && !hasArtist) return { profile: null, migrated: false };
@@ -168,5 +189,6 @@ export function computeVaultIdentityStatus(
         },
     mainLanguage: existing?.mainLanguage ?? DEFAULT_MAIN_LANGUAGE,
     secondLanguage: existing?.secondLanguage ?? null,
+    ...(existing?.nameParts ? { nameParts: existing.nameParts } : {}),
   };
 }

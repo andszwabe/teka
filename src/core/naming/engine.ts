@@ -8,15 +8,9 @@ import {
 import { TIER_TOKEN_IN_STEM_RE, tierToken, type NamingTier } from './tiers';
 import { toNfc } from './unicode';
 import { canonicalNameKey } from '../../shared/name-key';
-import type { VaultNameParts } from '../../shared/profile';
 import { DEFAULT_UNTITLED_WORD } from '../../shared/vocabularies';
 
-export const MAX_FILENAME_CHARS = 100;
-export const MAX_PATH_CHARS = 244;
-
-const WINDOWS_RESERVED_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
-// eslint-disable-next-line no-control-regex
-const FORBIDDEN_FILENAME_CHARS_RE = /[<>:"/\\|?*\x00-\x1f#%&{}+]/;
+export { buildVaultFolderName } from '../../shared/vault-folder-name';
 
 /**
  * The ASCII filename stem: `canonicalNameKey` first, so the suggestion index, the duplicate check and the file on
@@ -30,34 +24,12 @@ export function sanitizeSlugAscii(input: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
-/**
- * The same ASCII fold as `sanitizeSlugAscii`, keeping the capitals as typed: `Łukasz Żak` → `Lukasz-Zak`.
- * Only the vault folder uses it, because that name is a person's name.
- */
-function sanitizeNameAscii(input: string): string {
-  let out = '';
-  for (const ch of toNfc(input)) {
-    const slug = sanitizeSlugAscii(ch);
-    if (!slug) out += /\p{M}/u.test(ch) ? '' : '-';
-    else out += ch === ch.toLowerCase() ? slug : slug.charAt(0).toUpperCase() + slug.slice(1);
-  }
-  return out.replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '');
-}
+export const MAX_FILENAME_CHARS = 100;
+export const MAX_PATH_CHARS = 244;
 
-const VAULT_FOLDER_SUFFIX = '_teka';
-
-/**
- * `First-Second-Surname_teka`, or `Pseudonym_teka` when there is a pseudonym. Null when a part has no
- * letters a folder name can carry: the caller refuses, because dropping the part would misname the person.
- */
-export function buildVaultFolderName(name: VaultNameParts): string | null {
-  const parts = name.pseudonym
-    ? [name.pseudonym]
-    : [name.firstName, name.secondName, name.surname].filter((part) => part !== '');
-  const slugs = parts.map(sanitizeNameAscii);
-  if (slugs.length === 0 || slugs.includes('')) return null;
-  return `${slugs.join('-')}${VAULT_FOLDER_SUFFIX}`;
-}
+const WINDOWS_RESERVED_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
+// eslint-disable-next-line no-control-regex
+const FORBIDDEN_FILENAME_CHARS_RE = /[<>:"/\\|?*\x00-\x1f#%&{}+]/;
 
 export function yearToTwoDigitPrefix(year: string | number): string {
   const digits = String(year).replace(/\D/g, '');

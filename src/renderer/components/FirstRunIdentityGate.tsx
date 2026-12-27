@@ -15,6 +15,7 @@ import {
   DEFAULT_USER_DISPLAY_NAME,
   PROFILE_ROLE_LABELS,
   isDefaultUserDisplayName,
+  normalizeProfileRole,
   normalizeRepresentedGalleries,
   validateFirstRunIdentity,
 } from '../../shared/profile';
@@ -64,6 +65,10 @@ export function buildFirstRunSubmitPayload(
   };
 
   const cleanArtist = values.artistName.normalize('NFC').trim();
+  // An artist name is never optional (owner, session 6, note 6.1).
+  if (values.role === 'artist' && (!cleanArtist || isDefaultUserDisplayName(cleanArtist))) {
+    return { ok: false, error: 'Enter your artist name.' };
+  }
   if (cleanArtist && !isDefaultUserDisplayName(cleanArtist)) {
     input.artistName = cleanArtist;
   }
@@ -132,7 +137,7 @@ export const FirstRunIdentityGate: React.FC<FirstRunIdentityGateProps> = ({
   initialSecondLanguage,
   onComplete,
 }) => {
-  const [role, setRole] = useState<UserRole>(initialProfile?.role === 'gallerist' ? 'gallerist' : 'artist');
+  const [role, setRole] = useState<UserRole>(normalizeProfileRole(initialProfile?.role));
   const [mainLanguage, setMainLanguage] = useState<string>(
     normalizeMainLanguage(initialMainLanguage ?? DEFAULT_MAIN_LANGUAGE),
   );
@@ -290,7 +295,7 @@ export const FirstRunIdentityGate: React.FC<FirstRunIdentityGateProps> = ({
         </p>
         <div className="flex flex-col gap-1.5 text-[11px]">
           <span style={{ color: 'var(--text-muted)' }}>Role</span>
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-3 gap-1.5">
             {ALLOWED_PROFILE_ROLES.map((r) => {
               const active = role === r;
               return (
