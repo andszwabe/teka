@@ -46,6 +46,10 @@ export interface ZoomableImageViewerProps {
   imageTestId?: string;
   testId?: string;
   className?: string;
+  onPrevShot?: () => void;
+  onNextShot?: () => void;
+  prevShotDisabled?: boolean;
+  nextShotDisabled?: boolean;
 }
 
 export function incomingPreviewUrl(
@@ -281,11 +285,16 @@ export const ZoomableImageViewer: React.FC<ZoomableImageViewerProps> = ({
   imageTestId,
   testId = 'zoomable-image-viewer',
   className = '',
+  onPrevShot,
+  onNextShot,
+  prevShotDisabled = false,
+  nextShotDisabled = false,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [zoomState, setZoomState] = useState<ZoomState>(INITIAL_ZOOM_STATE);
   const [measuredNaturalSize, setMeasuredNaturalSize] = useState<Size2D | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [hovered, setHovered] = useState(false);
   const dragRef = useRef<DragOrigin | null>(null);
 
   const propNaturalSize: Size2D | null =
@@ -489,6 +498,27 @@ export const ZoomableImageViewer: React.FC<ZoomableImageViewerProps> = ({
     : isZoomed
       ? 'cursor-grab'
       : 'cursor-zoom-in';
+  const showShotArrows = Boolean(onPrevShot || onNextShot);
+  const isPrevDisabled = prevShotDisabled || !onPrevShot;
+  const isNextDisabled = nextShotDisabled || !onNextShot;
+  const arrowButtonClass = (disabled: boolean) => {
+    if (dragging) {
+      return 'opacity-0 pointer-events-none cursor-default';
+    }
+    if (disabled) {
+      return 'opacity-0 pointer-events-none group-hover:opacity-35 cursor-default';
+    }
+    return 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto cursor-pointer';
+  };
+  const handleShotArrowClick = (
+    e: React.MouseEvent<HTMLButtonElement>,
+    handler: (() => void) | undefined,
+    disabled: boolean,
+  ) => {
+    e.stopPropagation();
+    if (disabled || !handler || dragging || dragRef.current) return;
+    handler();
+  };
 
   return (
     <div
@@ -496,12 +526,15 @@ export const ZoomableImageViewer: React.FC<ZoomableImageViewerProps> = ({
       data-testid={testId}
       data-zoomed={isZoomed ? 'true' : 'false'}
       data-zoom-scale={zoomState.scale.toFixed(3)}
+      data-hovered={hovered ? 'true' : 'false'}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
       onDoubleClick={handleDoubleClick}
-      className={`relative w-full h-full overflow-hidden select-none flex items-center justify-center ${cursorClass} ${className}`}
+      className={`group relative w-full h-full overflow-hidden select-none flex items-center justify-center ${cursorClass} ${className}`}
     >
       <div
         data-testid="zoomable-image-stage"
@@ -529,6 +562,47 @@ export const ZoomableImageViewer: React.FC<ZoomableImageViewerProps> = ({
           className="w-full h-full object-contain pointer-events-none select-none"
         />
       </div>
+
+      {showShotArrows && (
+        <>
+          <button
+            type="button"
+            data-testid="viewer-prev-shot"
+            aria-label="Previous shot"
+            data-visible={hovered && !dragging ? 'true' : 'false'}
+            disabled={isPrevDisabled}
+            onPointerDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onClick={(e) => handleShotArrowClick(e, onPrevShot, isPrevDisabled)}
+            className={`absolute left-3 top-1/2 -translate-y-1/2 z-10 h-9 w-9 flex items-center justify-center border text-[18px] leading-none transition-opacity ${arrowButtonClass(isPrevDisabled)}`}
+            style={{
+              backgroundColor: 'var(--surface-panel)',
+              borderColor: 'var(--border-hairline)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            <span aria-hidden="true">‹</span>
+          </button>
+          <button
+            type="button"
+            data-testid="viewer-next-shot"
+            aria-label="Next shot"
+            data-visible={hovered && !dragging ? 'true' : 'false'}
+            disabled={isNextDisabled}
+            onPointerDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onClick={(e) => handleShotArrowClick(e, onNextShot, isNextDisabled)}
+            className={`absolute right-3 top-1/2 -translate-y-1/2 z-10 h-9 w-9 flex items-center justify-center border text-[18px] leading-none transition-opacity ${arrowButtonClass(isNextDisabled)}`}
+            style={{
+              backgroundColor: 'var(--surface-panel)',
+              borderColor: 'var(--border-hairline)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            <span aria-hidden="true">›</span>
+          </button>
+        </>
+      )}
 
       <div
         data-testid="zoom-controls"
