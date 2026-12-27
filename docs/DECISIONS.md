@@ -494,6 +494,9 @@ only after a clean `npm ci`, the full gate and a package build pass — a warm c
 
 ## D-150 · In-app updates: Linux AppImage updates in place, unsigned macOS opens Releases
 
+> Feed lookup and download-page behaviour are superseded by D-161: the releases list is searched per operating system
+> (not `releases/latest`), and download-page mode opens the chosen DMG.
+
 - `electron-updater` 6.8.11 is pinned and loaded only from `src/electron/appimage-updater.ts`. It uses the GitHub
   release feed in `andszwabe/teka` (`electron-builder.yml` publish config), `allowPrerelease=false`,
   `allowDowngrade=false`, `autoDownload=false`, `autoInstallOnAppQuit=false`, and differential download disabled.
@@ -516,6 +519,9 @@ only after a clean `npm ci`, the full gate and a package build pass — a warm c
   packaging. Asset names now include the version (D-157).
 
 ## D-151 · macOS in-app updates use project-signed Squirrel with two pinned certificates
+
+> The release pipeline, feed selection, `enable_mac_updates` default and publish gate described here are superseded by
+> D-161. The signing and runtime model still stands.
 
 Supersedes the unsigned/manual macOS behaviour in D-150. Linux AppImage updates in D-150 are unchanged.
 
@@ -605,6 +611,10 @@ Supersedes the unsigned/manual macOS behaviour in D-150. Linux AppImage updates 
 
 ## D-156 · Explicit upload guard and cancellation-safe retries
 
+> The `!cancelled()` retry-condition wording below is superseded by D-161: downstream retry, sign and upload jobs use
+> `always()`, so a queue-capacity cancellation does not skip them. A manually cancelled run may therefore still evaluate
+> the retry conditions. Real failures never retry.
+
 - Review found an implicit `success()` on `upload-draft` would skip the draft upload when fallback build attempts were skipped (skips propagate through the needs graph); fixed with explicit `if: ${{ !cancelled() && needs.sign.result == 'success' && ... }}` and a test.
 - Replaced `always()` with `!cancelled()` on `build_test_2`, `build_test_3` and `sign` so manually cancelling a run cannot start a retry or sign from an earlier success; job-level queue timeouts still count as `cancelled` (a hung 90-minute build could trigger one retry; safe, just slower).
 
@@ -692,19 +702,74 @@ medium risk mostly in release workflows and two-feed selection.
 
 ## D-161 · Release-only builds, immutable tags, and runner capacity policy
 
-- **Owner rule (2026-12-27):** build or package only for release testing or production, never per slice or push. Batch
-  changes into a version.
+### Releases
+
+- **Owner rule (2026-12-27):** build or package only on the owner's call, for a real release (testing or production),
+  never per slice or push. There is no separate unsigned test build, updates-off marker or test channel. The owner's
+  Linux checks use a local `npm run pack:linux`; every tester install and every update test is a real signed release.
+- **Batching and cadence:** one release is in progress at a time, and not every fix is released. Start at about one or
+  two a week. Test updates in sequence, N → N+1: the first update is started by hand, later ones install
+  automatically. The automatic-update setting stays off by default; turn it on for test devices after the manual update
+  works.
 - **Immutable tags:** a version is tagged once. The repository tag ruleset `Protect release tags` on `v*` is active with
   deletion, update, and non-fast-forward rules, so a tag cannot be moved or deleted.
-- **Order:** the Linux release passes first, then the macOS release is dispatched once.
-- **Retries:** only a capacity cancellation retries. Downstream macOS retry, sign, and upload jobs use `always()` so a
-  zero-step capacity cancellation does not skip them. The third macOS attempt waits 60 minutes. If all three are
-  cancelled the run fails with `No Mac capacity; code not at fault; dispatch again on the same tag.`
-- **Publish gate:** publishing requires a successful Linux release run on the tag's exact commit and a macOS release
-  run on that commit whose `sign` and upload jobs both succeeded (a cancelled first attempt can leave the run conclusion
-  as failure even when a later attempt signed and uploaded).
-- **Failures:** after capacity cancellations, dispatch the same tag later. A real code failure is batched with other
-  fixes into the next patch. A late cosmetic fix waits; an urgent fix takes the next patch.
+
+### Platform releases
+
+- There is one version sequence. A release is for `both`, `linux` or `mac`; an operating system may skip versions.
+- Only a `both` release is marked GitHub "latest"; platform-only releases publish with `--latest=false`. The README
+  download links point at "latest", so they lead to the newest `both` release, not necessarily the newest version.
+- Installed clients from before the per-OS lookup still use GitHub "latest", so **the first release containing the
+  per-OS lookup must be `both`** (planned: `v0.2.5` for both, then `v0.2.6` as a Linux-only test).
+- Platform-only releases are signed and have updates on: Mac `enable_mac_updates` defaults to true, and the publish gate
+  rejects a Mac zip without `Contents/Resources/mac-updates-enabled`.
+
+### Release flow
+
+- A tag push starts nothing. Dispatch on the tag:
+  - `release-linux.yml --ref vX.Y.Z -f platforms=both|linux`
+  - `release-macos.yml --ref vX.Y.Z -f platforms=mac`
+- Linux `platforms=both` dispatches the Mac release once, only if no Mac run exists for that tag, and the Mac run
+  publishes. Linux-only and Mac-only releases publish automatically.
+- There is one Mac run per tag. If it failed or was capacity-cancelled, re-run it, or dispatch the Mac release with
+  `platforms=both`.
+- **Publish gate:** only the selected platforms are checked. Their build or sign and upload jobs must have succeeded in
+  a run for this tag (`head_branch`) on its exact commit; jobs are checked, not the whole-run conclusion, because the
+  dispatching run may still be running and a cancelled first attempt can leave a failed run. The draft must hold
+  the chosen platforms' release files and none of the other platform's, with matching versions and checksums and, for
+  Mac, the updates marker.
+- **Capacity retries:** only a capacity cancellation retries. Downstream macOS retry, sign, and upload jobs use
+  `always()` so a zero-step capacity cancellation does not skip them. The third macOS attempt waits 60 minutes. If all
+  three are cancelled the run fails with `No Mac capacity; code not at fault; dispatch again on the same tag.` If the
+  sign job gets no Intel machine, dispatch again on the same tag with `sign_runner: macos-15-intel`.
+- **Failures:** after a capacity miss, use the same tag later. A real code failure takes the next patch, batched with
+  other fixes. A late cosmetic fix waits; an urgent fix takes the next patch.
+
+### Per-OS update lookup
+
+- TEKA reads the GitHub releases list and takes the highest newer stable release that has files for the platform: Linux
+  `latest-linux.yml` and AppImage; Mac in-place `latest-mac.yml` and zip; Mac download-page the DMG.
+- In-place updates then read a generic feed URL for that release, and the manifest version must match the tag. There is
+  no fallback to GitHub "latest". A failed check is silent at startup and reported when started by hand. Anonymous
+  GitHub API use is limited to about 60 requests per hour.
+- Download-page mode opens the chosen DMG, or the release page. The tests' and e2e scripts' generic feed is unchanged.
+
+### Withdrawal and recovery
+
+- Do not flip GitHub "latest" or pre-release flags between a good and a bad version. Run `withdraw-release.yml` with
+  tag, platform, action and reason. It renames `latest-linux.yml` / `latest-mac.yml` to `withdrawn-latest-…` and appends
+  a "Do not install" line to the release notes; `restore` reverses it. Tags and binaries are not touched.
+- The app ignores a release carrying its platform's withdrawn marker in every mode, download-page included, so older
+  installations are offered the previous good release.
+- A withdrawn `both` release may keep the GitHub "latest" badge, and so the README links, until the next `both` release.
+- An installation already updated stays on the bad version until a higher fix (no downgrade). An update already
+  downloading or downloaded may still install.
+- If the bad app will not launch: on Linux use the `.teka-backup` copy; on Mac reinstall the previous or fixed DMG. An
+  older TEKA refuses a newer database; do not restore a pre-upgrade backup blindly.
+- The standard remedy is to fix forward in the next version.
+
+### Runner capacity
+
 - **Switch triggers:** if capacity delays 2 of 5 consecutive releases by more than 24 h, or blocks an urgent fix for
   more than 24 h, try hosted third-party Mac CI first; buy a Mac mini only if the provider fails or costs more than about
   $30 a month three times. GitHub larger runners are rejected; using a collaborator's personal MacBook is rejected.

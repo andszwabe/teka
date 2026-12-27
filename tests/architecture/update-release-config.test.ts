@@ -252,8 +252,36 @@ describe('update release configuration', () => {
     expect(read('AGENTS.md')).toMatch(/Release-only builds:[\s\S]*`vX\.Y\.Z`\s+are\s+immutable/);
     const decisions = read('docs/DECISIONS.md');
     expect(decisions).toContain('## D-161 · Release-only builds, immutable tags');
-    expect(decisions).toMatch(/only for release testing or production/);
+    expect(decisions).toMatch(/only on the owner's call, for a real release \(testing or production\)/);
     expect(decisions).toMatch(/ruleset `Protect release tags` on `v\*` is active[\s\S]*cannot be moved or deleted/);
+  });
+
+  it('documents platform releases, per-OS lookup and withdrawal', () => {
+    const agents = read('AGENTS.md');
+    const d161 = read('docs/DECISIONS.md').match(/^## D-161 [\s\S]*?(?=^## D-162 )/m)?.[0] ?? '';
+    for (const text of [agents, d161]) {
+      expect(text).toContain('platforms=both|linux');
+      expect(text).toContain('platforms=mac');
+      expect(text).toContain('withdraw-release.yml');
+      expect(text).toContain('--latest=false');
+      expect(text).toContain('npm run pack:linux');
+      expect(text).toMatch(/no\s+(?:separate\s+unsigned\s+test\s+build|test-build\s+concept)/);
+    }
+    expect(d161).toContain('### Per-OS update lookup');
+    expect(d161).toMatch(/first release containing the\s+per-OS lookup must be `both`/);
+  });
+
+  it('writes draft notes only for the platforms a release includes', () => {
+    for (const file of ['release-linux.yml', 'release-macos.yml']) {
+      const workflow = read(`.github/workflows/${file}`);
+      const upload = job(workflow, file === 'release-linux.yml' ? 'publish-release' : 'upload-draft');
+      expect(upload).toContain('PLATFORMS: ${{ inputs.platforms }}');
+      // The other platform's bullet is added for `both` only.
+      const other = file === 'release-linux.yml' ? '- macOS (arm64)' : '- Linux (x86_64)';
+      expect(upload).toMatch(
+        new RegExp(`if \\[ "\\$PLATFORMS" = "both" \\]; then\\n.*${other.replace(/[()]/g, '\\$&')}.*\\n +fi\\n`),
+      );
+    }
   });
 
   it('disables the sandbox through the environment so the e2e relaunch inherits it', () => {

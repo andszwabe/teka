@@ -39,10 +39,18 @@ decision and a communicated migration plan.
 - **Versioning:** TEKA versions are `n.n.NN`. "Cut the next sub-version" means increase the last number by one: 0.2.2 → 0.2.3;
   0.2.9 → 0.2.10. The capitals mark which number changes, not two digits: never write 0.2.03 (semver forbids leading zeros
   and the updater rejects it). Change the first or second number only when the owner explicitly asks.
-- **Release-only builds:** build or package only when cutting a version for testing or production, never per slice or
-  push; batch changes. macOS runners are capacity-limited: one macOS release build per version. Release tags `vX.Y.Z` are
-  immutable — never move or delete one; fix a failure in the next patch — and are released only via the existing
-  workflows (D-161).
+- **Release-only builds:** (D-161) release only on the owner's call; there is no test-build concept, updates-off build or
+  test channel. A quick Linux check is `npm run pack:linux` (no tag, no release); anything a tester installs, and any
+  update test, is a real signed release. Never build per slice or push; batch, keep one release in progress, and release
+  when it is worth a tester's time, with local checks in between.
+  - One version sequence; a release is `linux`, `mac` or `both`, and an OS may skip versions. Only `both` gets GitHub's
+    "latest" badge and the README download links; platform-only releases publish with `--latest=false`.
+  - Tags `vX.Y.Z` are immutable (ruleset `Protect release tags`): never move or delete one. A tag push starts nothing;
+    dispatch `release-linux.yml --ref vX.Y.Z -f platforms=both|linux` or
+    `release-macos.yml --ref vX.Y.Z -f platforms=mac`. Linux `both` starts the Mac run, which publishes; Linux-only and
+    Mac-only publish themselves.
+  - Withdraw a bad release per platform with `withdraw-release.yml` (manifest rename), then fix forward in the next
+    version; no auto-downgrade. A capacity miss reruns the same tag; a real code failure takes the next patch.
 - **Pre-1.0 freedom; 1.0.0 stability switch (D-162):** below `1.0.0`, change anything — including schema, storage,
   architecture, or a ground-up rebuild — whenever it materially improves the future foundation; pre-1.0 test versions are
   not a compatibility contract. At `1.0.0` or higher, stability for existing users comes first: compatible upgrades,

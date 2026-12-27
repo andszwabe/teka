@@ -196,6 +196,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          PLATFORMS: ${{ inputs.platforms }}
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
@@ -216,13 +217,11 @@ jobs:
             fi
             echo "Using existing draft release ${TAG}"
           elif printf '%s' "$VIEW_OUT" | grep -qiE "release not found|not found"; then
-            NOTES=$(cat <<EOF
-          TEKA ${VERSION}
-
-          - Linux (x86_64): \`${APPIMAGE_NAME}\` (supports in-app self-update via \`latest-linux.yml\`).
-          - macOS (arm64): \`${DMG_NAME}\` when attached (signed with the project certificate, not Apple-notarised; in-app updates via \`latest-mac.yml\` when enabled; the first install may need Open Anyway: right-click the app, or use System Settings > Privacy & Security).
-          EOF
-            )
+            NOTES="TEKA ${VERSION}"$'\n'
+            if [ "$PLATFORMS" = "both" ]; then
+              NOTES+=$'\n'"- Linux (x86_64): \`${APPIMAGE_NAME}\` (supports in-app self-update via \`latest-linux.yml\`)."
+            fi
+            NOTES+=$'\n'"- macOS (arm64): \`${DMG_NAME}\` (signed with the project certificate, not Apple-notarised; in-app updates via \`latest-mac.yml\` when enabled; the first install may need Open Anyway: right-click the app, or use System Settings > Privacy & Security)."
             gh release create "$TAG" --draft --title "TEKA ${VERSION}" --notes "$NOTES"
           else
             echo "ERROR: failed to query release '${TAG}': ${VIEW_OUT}" >&2
@@ -235,7 +234,7 @@ jobs:
           gh release upload "$TAG" "$LATEST_YML" --clobber
 
           RELEASE_URL=$(gh release view "$TAG" --json url --jq .url)
-          echo "Draft release ready (not published automatically): ${RELEASE_URL}"
+          echo "Draft release ready:${RELEASE_URL}"
 
   dispatch-publish:
     name: Dispatch the publish workflow
