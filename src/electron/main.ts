@@ -6,6 +6,7 @@ import { setAppVersion } from '../core/app-version';
 import { registerIpcHandlers } from './ipc-handlers';
 import { registerThumbProtocolHandler, registerThumbSchemePrivilege } from './protocol';
 import { createAppImageUpdater } from './appimage-updater';
+import { usesGitHubFeed } from './update-feed';
 import { UpdateService } from './update-service';
 
 registerThumbSchemePrivilege();
@@ -117,6 +118,8 @@ function createUpdateService(): UpdateService {
         ? (await import('./mac-updater')).createMacUpdater()
         : createAppImageUpdater(),
     fetch: (url, init) => fetch(url, init),
+    useGitHubReleaseLookup:
+      app.isPackaged && usesGitHubFeed(path.join(process.resourcesPath, 'app-update.yml')),
     sendState: (state) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('teka:updateState', state);

@@ -1,15 +1,26 @@
-/** Release lookup for builds that cannot update themselves in place (unsigned macOS). */
+/**
+ * Release lookup: the newest published stable release that has files for this computer. GitHub's
+ * single "latest" release may hold files for another operating system only.
+ */
 import {
+  compareVersions,
   isNewerVersion,
-  LATEST_RELEASE_API_URL,
   parseVersion,
+  RELEASES_API_URL,
   RELEASES_URL,
+  type UpdateMode,
 } from '../../shared/updates';
+
+/** How this build gets an update: it installs it itself, or sends the user to a download. */
+export type ReleaseCheckMode = Exclude<UpdateMode, 'unsupported'>;
 
 export interface ReleaseCandidate {
   version: string;
   downloadUrl?: string;
   htmlUrl?: string;
+  /** In-place updates only: the release, and the generic feed electron-updater reads from it. */
+  tag?: string;
+  feedUrl?: string;
 }
 
 export interface ReleaseResponse {
@@ -23,6 +34,14 @@ export type ReleaseFetch = (
   init: { headers: Record<string, string>; signal?: AbortSignal },
 ) => Promise<ReleaseResponse>;
 
+interface PlatformTarget {
+  arch: string;
+  platform: NodeJS.Platform;
+  mode: ReleaseCheckMode;
+}
+
+type Asset = Record<string, unknown> & { name: string };
+
 const REQUEST_TIMEOUT_MS = 15_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -33,53 +52,73 @@ function releaseUrl(value: unknown): string | undefined {
   return typeof value === 'string' && value.startsWith(`${RELEASES_URL}/`) ? value : undefined;
 }
 
-function isDmgFor(name: string, arch: string): boolean {
-  if (!name.endsWith('.dmg')) return false;
+function isMacAssetFor(name: string, extension: '.dmg' | '.zip', arch: string): boolean {
+  if (!name.endsWith(extension)) return false;
   if (name.includes('universal')) return true;
-  // electron-builder leaves the x64 dmg without an architecture suffix.
+  // electron-builder leaves the x64 file without an architecture suffix.
   return arch === 'arm64' ? name.includes('arm64') : !name.includes('arm64');
 }
 
-/**
- * Reads a GitHub `releases/latest` answer. Null for drafts, prereleases, tags other than
- * `vX.Y.Z`, and (on macOS) releases without a disk image for this architecture.
- */
-export function pickReleaseForPlatform(
-  json: unknown,
-  arch: string,
-  platform: NodeJS.Platform,
+/** The version of a published stable release tagged `vX.Y.Z`, else null. */
+function stableVersion(release: Record<string, unknown>): string | null {
+  if (release.draft === true || release.prerelease === true) return null;
+  const tag = release.tag_name;
+  if (typeof tag !== 'string' || !tag.startsWith('v')) return null;
+  return parseVersion(tag.slice(1)) ? tag.slice(1) : null;
+}
+
+/** The candidate for this computer, or null when the release lacks a file it needs. */
+function toCandidate(
+  release: Record<string, unknown>,
+  version: string,
+  { arch, platform, mode }: PlatformTarget,
 ): ReleaseCandidate | null {
-  if (!isRecord(json) || json.draft === true || json.prerelease === true) return null;
-  const tag = json.tag_name;
-  if (typeof tag !== 'string' || !tag.startsWith('v') || !parseVersion(tag.slice(1))) return null;
+  const assets = (Array.isArray(release.assets) ? release.assets : []).filter(
+    (asset): asset is Asset => isRecord(asset) && typeof asset.name === 'string',
+  );
+  const has = (matches: (name: string) => boolean): boolean =>
+    assets.some((asset) => matches(asset.name));
 
   let downloadUrl: string | undefined;
-  if (platform === 'darwin') {
-    const assets = Array.isArray(json.assets) ? json.assets : [];
-    const dmg = assets.find(
-      (asset): asset is Record<string, unknown> =>
-        isRecord(asset) && typeof asset.name === 'string' && isDmgFor(asset.name, arch),
-    );
+  let inPlace = false;
+  if (platform === 'linux') {
+    inPlace = true;
+    if (!has((name) => name === 'latest-linux.yml')) return null;
+    if (!has((name) => name.endsWith('x86_64.AppImage'))) return null;
+  } else if (platform === 'darwin' && mode === 'in-place') {
+    inPlace = true;
+    if (!has((name) => name === 'latest-mac.yml')) return null;
+    if (!has((name) => isMacAssetFor(name, '.zip', arch))) return null;
+  } else if (platform === 'darwin') {
+    const dmg = assets.find((asset) => isMacAssetFor(asset.name, '.dmg', arch));
     if (!dmg) return null;
     downloadUrl = releaseUrl(dmg.browser_download_url);
+  } else {
+    return null;
   }
 
-  const htmlUrl = releaseUrl(json.html_url);
+  const tag = `v${version}`;
+  const htmlUrl = releaseUrl(release.html_url);
   return {
-    version: tag.slice(1),
+    version,
     ...(downloadUrl ? { downloadUrl } : {}),
     ...(htmlUrl ? { htmlUrl } : {}),
+    ...(inPlace ? { tag, feedUrl: `${RELEASES_URL}/download/${tag}/` } : {}),
   };
 }
 
-/** A newer release for this machine, or null. Network, HTTP and JSON failures throw. */
+/**
+ * The highest newer version with files for this computer, or null. The list may come in any
+ * order. Network, HTTP and JSON failures throw.
+ */
 export async function checkLatestRelease(options: {
   fetch: ReleaseFetch;
   currentVersion: string;
   arch: string;
   platform: NodeJS.Platform;
+  mode?: ReleaseCheckMode;
 }): Promise<ReleaseCandidate | null> {
-  const response = await options.fetch(LATEST_RELEASE_API_URL, {
+  const response = await options.fetch(RELEASES_API_URL, {
     headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'TEKA' },
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
@@ -87,9 +126,17 @@ export async function checkLatestRelease(options: {
     throw new Error(`Release check failed with HTTP ${response.status}`);
   }
   const json = await response.json();
-  if (!isRecord(json)) {
+  if (!Array.isArray(json)) {
     throw new Error('Release check returned an unexpected answer');
   }
-  const release = pickReleaseForPlatform(json, options.arch, options.platform);
-  return release && isNewerVersion(release.version, options.currentVersion) ? release : null;
+  const { arch, platform, mode = 'download-page' } = options;
+  let newest: ReleaseCandidate | null = null;
+  for (const release of json) {
+    if (!isRecord(release)) continue;
+    const version = stableVersion(release);
+    if (!version || !isNewerVersion(version, options.currentVersion)) continue;
+    if (newest && compareVersions(version, newest.version) <= 0) continue;
+    newest = toCandidate(release, version, { arch, platform, mode }) ?? newest;
+  }
+  return newest;
 }

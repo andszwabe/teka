@@ -23,6 +23,7 @@ export interface MacUpdaterLike extends Emitter {
   allowPrerelease: boolean;
   allowDowngrade: boolean;
   disableDifferentialDownload: boolean;
+  setFeedURL(options: { provider: 'generic'; url: string }): void;
   checkForUpdates(): Promise<{
     isUpdateAvailable: boolean;
     updateInfo: { version: string };
@@ -53,6 +54,9 @@ export function createMacAdapter(
   nativeUpdater.on('error', ignore);
 
   return {
+    setFeedUrl(feedUrl) {
+      updater.setFeedURL({ provider: 'generic', url: feedUrl });
+    },
     async checkForUpdates() {
       const result = await updater.checkForUpdates();
       if (!result) throw new Error('The updater is not active in this build');

@@ -13,6 +13,9 @@ export async function createAppImageUpdater(): Promise<AppImageAdapter> {
   updater.disableDifferentialDownload = true;
 
   return {
+    setFeedUrl(feedUrl) {
+      updater.setFeedURL({ provider: 'generic', url: feedUrl });
+    },
     async checkForUpdates() {
       const result = await updater.checkForUpdates();
       if (!result) throw new Error('The updater is not active in this build');

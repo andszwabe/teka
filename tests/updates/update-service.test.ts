@@ -8,7 +8,7 @@ import {
   type AppImageAdapter,
   type UpdateServiceDeps,
 } from '../../src/electron/update-service';
-import type { UpdateState } from '../../src/shared/updates';
+import { RELEASES_API_URL, RELEASES_URL, type UpdateState } from '../../src/shared/updates';
 
 let dir: string;
 let appImage: string;
@@ -29,6 +29,7 @@ afterEach(() => {
 
 function fakeUpdater(patch: Partial<AppImageAdapter> = {}): AppImageAdapter {
   return {
+    setFeedUrl: vi.fn(),
     checkForUpdates: vi.fn(async () => ({ version: '0.2.0' })),
     downloadUpdate: vi.fn(async (onProgress: (percent: number) => void) => {
       onProgress(50);
@@ -70,6 +71,8 @@ function makeService(
     fetch: async () => {
       throw new Error('offline');
     },
+    // The feed the build was made with; the release-list lookup is tested on its own.
+    useGitHubReleaseLookup: false,
     sendState: (state) => states.push(state),
     closeArchive: async () => {
       steps.push('close');
@@ -229,7 +232,7 @@ describe('check and download', () => {
       fetch: async () => ({
         ok: true,
         status: 200,
-        json: async () => ({ tag_name: 'v0.2.0', assets: [{ name: 'TEKA-0.2.0-arm64.dmg' }] }),
+        json: async () => [{ tag_name: 'v0.2.0', assets: [{ name: 'TEKA-0.2.0-arm64.dmg' }] }],
       }),
     });
     await service.check();
@@ -258,6 +261,108 @@ describe('check and download', () => {
       phase: 'error',
       error: "Couldn't download the update.",
     });
+  });
+});
+
+describe('release-list lookup', () => {
+  const linuxRelease = (tag: string) => ({
+    tag_name: tag,
+    assets: [{ name: 'latest-linux.yml' }, { name: 'TEKA-x86_64.AppImage' }],
+  });
+  const listing = (releases: unknown) =>
+    vi.fn<UpdateServiceDeps['fetch']>(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => releases,
+    }));
+  const lookup = (
+    updater: AppImageAdapter,
+    fetch: UpdateServiceDeps['fetch'] = listing([linuxRelease('v0.2.0')]),
+  ): UpdateService => makeService(updater, { useGitHubReleaseLookup: true, fetch });
+
+  it('points the updater at the chosen release before asking it', async () => {
+    const calls: string[] = [];
+    const updater = fakeUpdater({
+      setFeedUrl: (url) => calls.push(url),
+      checkForUpdates: async () => {
+        calls.push('check');
+        return { version: '0.2.0' };
+      },
+    });
+    const service = lookup(updater);
+    expect(await service.check()).toMatchObject({ phase: 'available', version: '0.2.0' });
+    expect(calls).toEqual([`${RELEASES_URL}/download/v0.2.0/`, 'check']);
+    expect((await service.download()).phase).toBe('ready');
+  });
+
+  it('is up to date, without loading the updater, when no release fits', async () => {
+    const updaterFactory = vi.fn(async () => fakeUpdater());
+    const service = makeService(undefined, {
+      useGitHubReleaseLookup: true,
+      updaterFactory,
+      fetch: listing([{ tag_name: 'v0.2.0', assets: [{ name: 'latest-mac.yml' }] }]),
+    });
+    expect((await service.check()).phase).toBe('up-to-date');
+    expect(updaterFactory).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, { version: string } | null]>([
+    ['another version', { version: '0.3.0' }],
+    ['no version', null],
+  ])('refuses an updater that answers with %s', async (_label, answer) => {
+    const updater = fakeUpdater({ checkForUpdates: vi.fn(async () => answer) });
+    const service = lookup(updater);
+    await service.runStartup({ check: true, auto: true });
+    expect(service.getState()).toMatchObject({ phase: 'idle' });
+    expect(service.getState().error).toBeUndefined();
+    expect(updater.downloadUpdate).not.toHaveBeenCalled();
+    expect(await service.check()).toMatchObject({
+      phase: 'error',
+      error: "Couldn't check for updates.",
+    });
+    expect(states.some((s) => s.phase === 'available')).toBe(false);
+  });
+
+  it('fails silently at startup and aloud by hand when the lookup fails', async () => {
+    const updater = fakeUpdater();
+    const service = lookup(updater, async () => ({ ok: false, status: 403, json: async () => [] }));
+    await service.runStartup({ check: true, auto: true });
+    expect(service.getState()).toMatchObject({ phase: 'idle' });
+    expect(service.getState().error).toBeUndefined();
+    expect((await service.check()).phase).toBe('error');
+    expect(updater.checkForUpdates).not.toHaveBeenCalled();
+  });
+
+  it("leaves a local build's check to its own feed", async () => {
+    const updater = fakeUpdater();
+    const fetch = listing([]);
+    const service = makeService(updater, { useGitHubReleaseLookup: false, fetch });
+    expect(await service.check()).toMatchObject({ phase: 'available', version: '0.2.0' });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(updater.setFeedUrl).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('asks the release list for the download page (%s)', async (flag) => {
+    const updaterFactory = vi.fn(async () => fakeUpdater());
+    const fetch = listing([
+      linuxRelease('v0.3.0'),
+      { tag_name: 'v0.2.0', assets: [{ name: 'TEKA-0.2.0-arm64.dmg' }] },
+    ]);
+    const service = makeService(undefined, {
+      platform: 'darwin',
+      arch: 'arm64',
+      appImage: undefined,
+      useGitHubReleaseLookup: flag,
+      updaterFactory,
+      fetch,
+    });
+    expect(await service.check()).toMatchObject({
+      mode: 'download-page',
+      phase: 'available',
+      version: '0.2.0',
+    });
+    expect(fetch).toHaveBeenCalledWith(RELEASES_API_URL, expect.anything());
+    expect(updaterFactory).not.toHaveBeenCalled();
   });
 });
 

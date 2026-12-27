@@ -17,6 +17,7 @@ function setup(timeoutMs = 1000) {
     })),
     downloadUpdate: vi.fn((): Promise<unknown> => Promise.resolve([])),
     quitAndInstall: vi.fn(),
+    setFeedURL: vi.fn(),
   }) satisfies MacUpdaterLike;
   const adapter = createMacAdapter(updater, native, { timeoutMs });
   const listeners = (): number[] => [
@@ -40,6 +41,13 @@ describe('mac updater adapter', () => {
       disableDifferentialDownload: true,
     });
     await expect(adapter.checkForUpdates()).resolves.toEqual({ version: '0.2.0' });
+  });
+
+  it('reads one release through a generic feed', () => {
+    const { updater, adapter } = setup();
+    const url = 'https://example.invalid/releases/download/v0.2.0/';
+    adapter.setFeedUrl(url);
+    expect(updater.setFeedURL).toHaveBeenCalledExactlyOnceWith({ provider: 'generic', url });
   });
 
   it('resolves only on the native update-downloaded event', async () => {

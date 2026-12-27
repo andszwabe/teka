@@ -47,7 +47,7 @@ export type UpdateAction =
 
 export const TEKA_REPO = 'andszwabe/teka';
 export const RELEASES_URL = `https://github.com/${TEKA_REPO}/releases`;
-export const LATEST_RELEASE_API_URL = `https://api.github.com/repos/${TEKA_REPO}/releases/latest`;
+export const RELEASES_API_URL = `https://api.github.com/repos/${TEKA_REPO}/releases?per_page=100`;
 
 export function updateReducer(state: UpdateState, action: UpdateAction): UpdateState {
   const base = {

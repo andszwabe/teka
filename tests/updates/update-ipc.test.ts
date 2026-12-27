@@ -79,6 +79,7 @@ function register(): { service: UpdateService; finishSummary: () => void } {
     fetch: async () => {
       throw new Error('unused');
     },
+    useGitHubReleaseLookup: false,
     sendState: () => undefined,
     closeArchive: async () => undefined,
     setQuitting: () => undefined,

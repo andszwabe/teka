@@ -19,6 +19,8 @@ import {
 export interface AppImageAdapter {
   /** The newer version, or null when this one is current. */
   checkForUpdates(): Promise<{ version: string } | null>;
+  /** Points the next check and download at the files of one release. */
+  setFeedUrl(feedUrl: string): void;
   /** The verified file, or null where the platform keeps it to itself (macOS). */
   downloadUpdate(onProgress: (percent: number) => void): Promise<string | null>;
   /**
@@ -202,6 +204,11 @@ export interface UpdateServiceDeps {
   currentVersion: string;
   updaterFactory: () => Promise<AppImageAdapter>;
   fetch: ReleaseFetch;
+  /**
+   * True for builds with a GitHub feed: the release for this computer is picked from the release
+   * list. False leaves in-place checks to the feed the build was made with (local verifiers).
+   */
+  useGitHubReleaseLookup: boolean;
   sendState: (state: UpdateState) => void;
   closeArchive: () => Promise<void>;
   setQuitting: (quitting: boolean) => void;
@@ -477,15 +484,7 @@ export class UpdateService {
   private async runCheck(): Promise<UpdateState> {
     this.dispatch({ type: 'start-check' });
     try {
-      const release =
-        this.state.mode === 'in-place'
-          ? await (await this.loadUpdater()).checkForUpdates()
-          : await checkLatestRelease({
-              fetch: this.deps.fetch,
-              currentVersion: this.deps.currentVersion,
-              arch: this.deps.arch,
-              platform: this.deps.platform,
-            });
+      const release = await this.findUpdate();
       const checkedAt = (this.deps.now?.() ?? new Date()).toISOString();
       this.dispatch(
         release
@@ -498,6 +497,30 @@ export class UpdateService {
       );
     }
     return this.getState();
+  }
+
+  private async findUpdate(): Promise<{ version: string } | null> {
+    const { mode } = this.state;
+    if (mode === 'in-place' && !this.deps.useGitHubReleaseLookup) {
+      return (await this.loadUpdater()).checkForUpdates();
+    }
+    const candidate = await checkLatestRelease({
+      fetch: this.deps.fetch,
+      currentVersion: this.deps.currentVersion,
+      arch: this.deps.arch,
+      platform: this.deps.platform,
+      mode: mode === 'in-place' ? 'in-place' : 'download-page',
+    });
+    if (!candidate || mode !== 'in-place') return candidate;
+    if (!candidate.feedUrl) throw new Error('The release has no update feed');
+    const updater = await this.loadUpdater();
+    updater.setFeedUrl(candidate.feedUrl);
+    const offered = await updater.checkForUpdates();
+    // The release's manifest must agree with its tag: never offer a different version.
+    if (offered?.version !== candidate.version) {
+      throw new Error('The update feed does not match the release');
+    }
+    return offered;
   }
 
   private refuse(reason: 'busy' | 'not-writable' | 'error', message: string): UpdateInstallResult {

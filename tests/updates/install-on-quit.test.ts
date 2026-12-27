@@ -48,6 +48,7 @@ const listing = (): string[] => fs.readdirSync(dir).sort();
 
 function fakeUpdater(patch: Partial<AppImageAdapter> = {}): AppImageAdapter {
   return {
+    setFeedUrl: vi.fn(),
     checkForUpdates: vi.fn(async () => ({ version: '0.2.0' })),
     downloadUpdate: vi.fn(async () => download),
     quitAndInstall: vi.fn(() => {
@@ -75,6 +76,7 @@ function makeService(
     fetch: async () => {
       throw new Error('offline');
     },
+    useGitHubReleaseLookup: false,
     sendState: (state) => states.push(state),
     closeArchive: async () => {
       steps.push('close');
