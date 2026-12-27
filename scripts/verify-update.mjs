@@ -12,6 +12,11 @@
 //      (a) wrong sha512 in latest-linux.yml,
 //      (b) HTTP 404 feed,
 //      (c) server stopped after check before download.
+//   5. Runs the automatic update on a fresh copy: "Install updates automatically" is ticked and
+//      saved in Settings, the next start downloads by itself (no clicks), and an ordinary window
+//      close installs without relaunching. The old versioned path must become a symlink to the
+//      new file, and a start through that symlink must run the new version with APPIMAGE set to
+//      the real file, then clear the leftover staged and backup files.
 //
 // Usage:
 //   node scripts/verify-update.mjs --new <newAppImage> --latest-yml <latest-linux.yml>
@@ -680,7 +685,8 @@ function createScenarioEnv(tmpRoot, name, oldSourcePath, oldVersion) {
   };
 }
 
-async function launchAppImage(env, display, activePids) {
+/** `presetAppImage: false` leaves APPIMAGE to the AppImage runtime, as a real user start does. */
+async function launchAppImage(env, display, activePids, { presetAppImage = true } = {}) {
   const cdpPort = await getFreePort();
   const childEnv = { ...process.env };
   delete childEnv.WAYLAND_DISPLAY;
@@ -690,12 +696,15 @@ async function launchAppImage(env, display, activePids) {
   childEnv.XDG_CONFIG_HOME = env.configDir;
   childEnv.XDG_CACHE_HOME = env.cacheDir;
   childEnv.XDG_DATA_HOME = env.dataDir;
-  childEnv.APPIMAGE = env.appImagePath;
+  if (presetAppImage) childEnv.APPIMAGE = env.appImagePath;
+  else delete childEnv.APPIMAGE;
   childEnv.TEKA_INITIAL_ARCHIVE = env.vaultDir;
   childEnv.SHARP_IGNORE_GLOBAL_LIBVIPS = '1';
 
   const output = [];
   const logStream = fs.createWriteStream(env.logPath, { flags: 'a' });
+  // Output can still drain after `exit`; a late write must not crash the verifier.
+  logStream.on('error', () => {});
   const proc = spawn(
     env.appImagePath,
     [
@@ -891,6 +900,289 @@ async function triggerManualCheck(cdp) {
   }
 }
 
+// --- Automatic update on quit -----------------------------------------------------------------
+
+/**
+ * Quits the way a user does: the window is closed, which ends the app through `before-quit`.
+ * No signal is sent, so an install-on-quit cannot be cut short.
+ */
+async function quitByClosingWindow(session, activePids, label) {
+  await evalValue(session.cdp, 'setTimeout(() => window.close(), 100); true');
+  let timer;
+  const result = await Promise.race([
+    session.exited,
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve(null), 60000);
+    }),
+  ]);
+  clearTimeout(timer);
+  if (!result) {
+    throw new Error(
+      `${label}: TEKA (pid=${session.proc.pid}) did not exit within 60s of closing its window.`,
+    );
+  }
+  activePids.delete(session.proc.pid);
+  session.cdp.close();
+  if (result.code !== 0) {
+    throw new Error(
+      `${label}: TEKA did not quit cleanly (code=${result.code}, signal=${result.signal}).`,
+    );
+  }
+}
+
+/** Ticks "Install updates automatically" and saves, both through the Settings UI. */
+async function enableAutoInstall(cdp) {
+  const isChecked = () =>
+    evalValue(
+      cdp,
+      `Boolean(document.querySelector('[data-testid="update-auto-install"]')?.checked)`,
+    );
+  if (await isChecked()) {
+    throw new Error('update-auto-install is already ticked in a fresh profile.');
+  }
+  await clickTestId(cdp, 'update-auto-install');
+  if (!(await isChecked())) throw new Error('Clicking update-auto-install did not tick it.');
+  await clickTestId(cdp, 'settings-save-btn');
+  const deadline = Date.now() + 20000;
+  let status = '';
+  while (Date.now() < deadline) {
+    status = await evalValue(
+      cdp,
+      `document.querySelector('[data-testid="settings-save-status"]')?.getAttribute('data-save-status') || ''`,
+    );
+    if (status === 'saved') return;
+    await sleep(250);
+  }
+  throw new Error(`Settings were not saved (save status "${status}").`);
+}
+
+/** Records clicks on the manual update controls, to show that the automatic flow needed none. */
+function watchManualUpdateClicks(cdp) {
+  return evalValue(
+    cdp,
+    `(() => {
+      window.__manualUpdateClicks = [];
+      document.addEventListener('click', (event) => {
+        const id = event.target.closest?.('[data-testid]')?.getAttribute('data-testid') || '';
+        if (/^update-(check|download|restart|restart-confirm|notice-action)$/.test(id)) {
+          window.__manualUpdateClicks.push(id);
+        }
+      }, true);
+      return true;
+    })()`,
+  );
+}
+
+/** Waits on the sidebar notice alone: nothing is opened or clicked. */
+async function waitForReadyNotice(cdp, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  let last = '';
+  while (Date.now() < deadline) {
+    const text = await evalValue(
+      cdp,
+      `(document.querySelector('[data-testid="update-notice-action"], [data-testid="update-notice-text"]')?.textContent || '').trim()`,
+    );
+    if (text !== last) {
+      last = text;
+      console.log(`  [notice] ${text || '(none)'}`);
+    }
+    if (text === 'Update will install on restart') return;
+    if (text === 'Update failed') break;
+    await sleep(300);
+  }
+  throw new Error(
+    `The sidebar notice never showed "Update will install on restart" (last: "${last || '(none)'}").`,
+  );
+}
+
+function readProcessEnv(pid, name) {
+  const entry = fs
+    .readFileSync(`/proc/${pid}/environ`, 'utf8')
+    .split('\0')
+    .find((line) => line.startsWith(`${name}=`));
+  return entry ? entry.slice(name.length + 1) : null;
+}
+
+/** Fails if the app starts again by itself after a quit, or does not go away completely. */
+async function assertNoRelaunch(appImagePaths, familyPids, activePids) {
+  const alive = () => appImagePaths.flatMap((p) => findProcessesWithAppImage(p));
+  const fresh = () => alive().filter((m) => !familyPids.has(m.pid));
+  await sleep(5000);
+  let strays = fresh();
+  if (strays.length > 0) {
+    // A short-lived helper of the quitting app is not a relaunch; a process that stays is.
+    await sleep(3000);
+    const earlier = new Set(strays.map((m) => m.pid));
+    strays = fresh().filter((m) => earlier.has(m.pid));
+  }
+  if (strays.length > 0) {
+    for (const m of strays) activePids.add(m.pid);
+    throw new Error(
+      `TEKA relaunched after an ordinary quit (pids ${strays.map((m) => m.pid).join(', ')}).`,
+    );
+  }
+  const deadline = Date.now() + 10000;
+  while (alive().length > 0 && Date.now() < deadline) await sleep(250);
+  const remaining = alive();
+  if (remaining.length > 0) {
+    throw new Error(`TEKA is still running: pids ${remaining.map((m) => m.pid).join(', ')}`);
+  }
+}
+
+function assertSymlinkTo(linkPath, targetPath) {
+  const stat = fs.lstatSync(linkPath, { throwIfNoEntry: false });
+  if (!stat) throw new Error(`The old path is gone: ${linkPath}`);
+  if (!stat.isSymbolicLink()) throw new Error(`The old path is not a symlink: ${linkPath}`);
+  const resolved = fs.realpathSync(linkPath);
+  if (resolved !== fs.realpathSync(targetPath)) {
+    throw new Error(`${linkPath} resolves to ${resolved}, expected ${targetPath}`);
+  }
+}
+
+async function runAutoInstallScenario(ctx) {
+  const { opts, newMeta, newDigest, oldDigest, activePids, activeServers } = ctx;
+  const scenario = createScenarioEnv(
+    ctx.tmpRoot,
+    'auto-on-quit',
+    ctx.oldSourcePath,
+    opts.oldVersion,
+  );
+  const oldPath = scenario.appImagePath;
+  const newName = appImageName(newMeta.version);
+  const newPath = path.join(scenario.appDir, newName);
+  const preferencesPath = path.join(scenario.configDir, 'teka', 'preferences.json');
+  const readPreferences = () => JSON.parse(fs.readFileSync(preferencesPath, 'utf8'));
+  const vaultBefore = snapshotDirectory(scenario.vaultDir);
+  // No feed while the setting is being saved: otherwise a slow run could find the update at
+  // startup, and saving would download it and install it on this first quit.
+  const feed = await startFeedServer({
+    port: opts.port,
+    ymlContent: ctx.validServedYml,
+    binaryPath: opts.newAppImage,
+    mode: '404',
+  });
+  activeServers.add(feed);
+
+  const launch = () =>
+    launchAppImage(scenario, ctx.display, activePids, { presetAppImage: false });
+  const family = (session) =>
+    new Set([session.proc.pid, ...findProcessesWithAppImage(oldPath).map((m) => m.pid)]);
+  const assertVersion = async (session, version) => {
+    const state = await readUpdateState(session.cdp);
+    if (state.versionText !== `Current version: ${version}`) {
+      throw new Error(`Expected version ${version}, got "${state.versionText}"`);
+    }
+  };
+
+  let session = null;
+  try {
+    console.log('Scenario 5/5: automatic update, installed on quit');
+    session = await launch();
+    await openSettingsAndLocateUpdater(session.cdp);
+    await assertVersion(session, opts.oldVersion);
+    await enableAutoInstall(session.cdp);
+    let familyPids = family(session);
+    await quitByClosingWindow(session, activePids, 'quit after enabling');
+    await assertNoRelaunch([oldPath], familyPids, activePids);
+    if (readPreferences().appSettings?.installUpdatesAutomatically !== true) {
+      throw new Error('installUpdatesAutomatically was not saved to preferences.json.');
+    }
+
+    feed.setMode('ok');
+    session = await launch();
+    await watchManualUpdateClicks(session.cdp);
+    // Startup delay (10 s) plus the download.
+    await waitForReadyNotice(session.cdp, 180000);
+    const clicks = await evalValue(session.cdp, 'window.__manualUpdateClicks');
+    if (clicks.length > 0) {
+      throw new Error(`Manual update controls were clicked: ${clicks.join(', ')}`);
+    }
+    await openSettingsAndLocateUpdater(session.cdp);
+    const ready = await readUpdateState(session.cdp);
+    if (ready.statusPhase !== 'ready' || !ready.statusText.includes('will be installed when you quit')) {
+      throw new Error(`Settings do not report install on quit: ${JSON.stringify(ready)}`);
+    }
+    if (!fs.existsSync(`${oldPath}.teka-staged`)) {
+      throw new Error(`No staged copy beside the app: ${oldPath}.teka-staged`);
+    }
+    if ((await fileDigest(oldPath)).sha512 !== oldDigest.sha512) {
+      throw new Error('The app was replaced before it quit.');
+    }
+
+    familyPids = family(session);
+    await quitByClosingWindow(session, activePids, 'installing quit');
+    await assertNoRelaunch([oldPath, newPath], familyPids, activePids);
+
+    assertSymlinkTo(oldPath, newPath);
+    const installed = fs.lstatSync(newPath, { throwIfNoEntry: false });
+    if (!installed?.isFile() || (installed.mode & 0o111) === 0 || installed.size === 0) {
+      throw new Error(
+        `The new AppImage is missing, empty or not an executable regular file: ${newPath}`,
+      );
+    }
+    const digest = await fileDigest(newPath);
+    if (digest.size !== newDigest.size || digest.sha512 !== newDigest.sha512) {
+      throw new Error(`Installed bytes differ from the served AppImage: ${JSON.stringify(digest)}`);
+    }
+    // The backup waits beside the new file until that version has started once.
+    const allowed = new Set([path.basename(oldPath), newName, `${newName}.teka-backup`]);
+    const unexpected = fs.readdirSync(scenario.appDir).filter((entry) => !allowed.has(entry));
+    if (unexpected.length > 0) {
+      throw new Error(`Leftover files after install on quit: ${unexpected.join(', ')}`);
+    }
+    assertSnapshotEqual(vaultBefore, snapshotDirectory(scenario.vaultDir), 'auto-on-quit');
+
+    // The new build has its own release feed: keep the last start off the network.
+    const preferences = readPreferences();
+    preferences.appSettings.installUpdatesAutomatically = false;
+    preferences.appSettings.checkForUpdatesOnStartup = false;
+    fs.writeFileSync(preferencesPath, JSON.stringify(preferences, null, 2), 'utf8');
+
+    session = await launch(); // still through the old path, now a symlink
+    await openSettingsAndLocateUpdater(session.cdp);
+    await assertVersion(session, newMeta.version);
+    const appImageEnv = readProcessEnv(session.proc.pid, 'APPIMAGE');
+    console.log(`  started through ${oldPath}; APPIMAGE=${appImageEnv}`);
+    if (!appImageEnv || !fs.existsSync(appImageEnv)) {
+      throw new Error(`The running app has no usable APPIMAGE: ${appImageEnv}`);
+    }
+    if (fs.lstatSync(appImageEnv).isSymbolicLink()) {
+      throw new Error(
+        `APPIMAGE is the symlink ${appImageEnv}, not the real file. Update staging refuses a symlink, so later automatic updates would never install.`,
+      );
+    }
+    if (fs.realpathSync(appImageEnv) !== fs.realpathSync(newPath)) {
+      throw new Error(`APPIMAGE points to ${appImageEnv}, expected ${newPath}`);
+    }
+
+    const expected = [path.basename(oldPath), newName].sort().join(', ');
+    const listing = () => fs.readdirSync(scenario.appDir).sort().join(', ');
+    const cleanupDeadline = Date.now() + 15000;
+    while (listing() !== expected && Date.now() < cleanupDeadline) await sleep(250);
+    if (listing() !== expected) {
+      throw new Error(`Staged or backup files remain after the next start: ${listing()}`);
+    }
+
+    // APPIMAGE now names the new file, so that is what identifies the processes.
+    familyPids = new Set([
+      session.proc.pid,
+      ...findProcessesWithAppImage(newPath).map((m) => m.pid),
+    ]);
+    await quitByClosingWindow(session, activePids, 'final quit');
+    await assertNoRelaunch([oldPath, newPath], familyPids, activePids);
+    assertSymlinkTo(oldPath, newPath);
+    assertSnapshotEqual(vaultBefore, snapshotDirectory(scenario.vaultDir), 'auto-on-quit');
+    console.log(
+      `PASS automatic update on quit (${opts.oldVersion} -> ${newMeta.version}, no clicks, no relaunch, symlink kept, leftovers cleaned, vault unchanged)`,
+    );
+  } finally {
+    await stopAppSession(session, oldPath, activePids);
+    await stopAppSession(null, newPath, activePids);
+    await feed.close();
+    activeServers.delete(feed);
+  }
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const tmpRoot = fs.mkdtempSync(path.join('/tmp', 'teka-verify-update-'));
@@ -994,7 +1286,7 @@ async function main() {
       let session = null;
       let relaunchedPids = [];
       try {
-        console.log('Scenario 1/4: positive self-update');
+        console.log('Scenario 1/5:positive self-update');
         session = await launchAppImage(scenario, xvfb.display, activePids);
         await openSettingsAndLocateUpdater(session.cdp);
 
@@ -1165,7 +1457,7 @@ async function main() {
 
       let session = null;
       try {
-        console.log('Scenario 2/4: negative (wrong sha512)');
+        console.log('Scenario 2/5:negative (wrong sha512)');
         session = await launchAppImage(scenario, xvfb.display, activePids);
         await openSettingsAndLocateUpdater(session.cdp);
         await triggerManualCheck(session.cdp);
@@ -1209,7 +1501,7 @@ async function main() {
 
       let session = null;
       try {
-        console.log('Scenario 3/4: negative (feed 404)');
+        console.log('Scenario 3/5:negative (feed 404)');
         session = await launchAppImage(scenario, xvfb.display, activePids);
         await openSettingsAndLocateUpdater(session.cdp);
         await triggerManualCheck(session.cdp);
@@ -1244,7 +1536,7 @@ async function main() {
 
       let session = null;
       try {
-        console.log('Scenario 4/4: negative (server down after check)');
+        console.log('Scenario 4/5:negative (server down after check)');
         session = await launchAppImage(scenario, xvfb.display, activePids);
         await openSettingsAndLocateUpdater(session.cdp);
         await triggerManualCheck(session.cdp);
@@ -1277,7 +1569,20 @@ async function main() {
       }
     }
 
-    console.log('SUMMARY: 4/4 self-update e2e scenarios PASSED.');
+    await runAutoInstallScenario({
+      tmpRoot,
+      opts,
+      newMeta,
+      newDigest,
+      oldDigest,
+      oldSourcePath,
+      validServedYml,
+      display: xvfb.display,
+      activePids,
+      activeServers,
+    });
+
+    console.log('SUMMARY: 5/5 self-update e2e scenarios PASSED.');
   } catch (err) {
     exitCode = 1;
     console.error('verify:update FAILED:', err instanceof Error ? err.message : err);

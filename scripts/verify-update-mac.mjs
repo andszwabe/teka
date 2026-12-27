@@ -9,6 +9,8 @@
 //   3. A -> X (unknown)  rejected; old app intact.
 //   4. A -> tampered     rejected although the feed hash matches; old app intact.
 //   5. wrong sha512      rejected by electron-updater; old app intact.
+//   6. A -> A automatic  "Install updates automatically" is ticked and saved in Settings, the next
+//                        start downloads by itself (no clicks), an ordinary quit installs.
 //
 // Usage (macOS arm64, GUI session, `npm ci` done):
 //   node scripts/verify-update-mac.mjs [--old-version 0.1.99] [--port <n>] [--keep]
@@ -41,7 +43,7 @@ const macScripts = path.join(rootDir, 'scripts', 'macos');
 const APP_ID = 'io.github.andszwabe.teka';
 const DISPLAY_NAME = 'Marcel Broodthaers';
 const VAULT_LABEL = 'Example Gallery';
-const OVERALL_TIMEOUT_MS = 30 * 60_000;
+const OVERALL_TIMEOUT_MS = 35 * 60_000;
 
 const USAGE = [
   'Usage: node scripts/verify-update-mac.mjs [--old-version <x.y.z>] [--port <n>] [--keep]',
@@ -208,11 +210,12 @@ function startFeed({ port, ymlPath, zipPath }) {
   const zipName = path.basename(zipPath);
   return new Promise((resolve, reject) => {
     const served = { yml: 0, zip: 0 };
+    let available = true;
     const server = http.createServer((req, res) => {
       const { pathname } = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
       const file =
         pathname === '/latest-mac.yml' ? ymlPath : pathname === `/${zipName}` ? zipPath : null;
-      if (!file) {
+      if (!file || !available) {
         res.writeHead(404);
         res.end('Not Found');
         return;
@@ -235,6 +238,9 @@ function startFeed({ port, ymlPath, zipPath }) {
     server.listen(port, '127.0.0.1', () => {
       const feed = {
         served,
+        setAvailable: (value) => {
+          available = value;
+        },
         close: () =>
           new Promise((done) => {
             activeServers.delete(feed);
@@ -787,6 +793,96 @@ async function quitScenario(ctx, scenario) {
   await verifyInstalled(ctx, scenario, ctx.identities.B);
 }
 
+/** Ticks "Install updates automatically" and saves, both through the Settings UI. */
+async function enableAutoInstall(cdp) {
+  const isChecked = () =>
+    evalValue(
+      cdp,
+      `Boolean(document.querySelector('[data-testid="update-auto-install"]')?.checked)`,
+    );
+  if (await isChecked()) {
+    throw new Error('update-auto-install is already ticked in a fresh profile.');
+  }
+  await clickTestId(cdp, 'update-auto-install');
+  if (!(await isChecked())) throw new Error('Clicking update-auto-install did not tick it.');
+  await clickTestId(cdp, 'settings-save-btn');
+  await waitFor('Settings to be saved', 20_000, () =>
+    evalValue(
+      cdp,
+      `document.querySelector('[data-testid="settings-save-status"]')?.getAttribute('data-save-status') === 'saved'`,
+    ),
+  );
+}
+
+/** Records clicks on the manual update controls, to show that the automatic flow needed none. */
+function watchManualUpdateClicks(cdp) {
+  return evalValue(
+    cdp,
+    `(() => {
+      window.__manualUpdateClicks = [];
+      document.addEventListener('click', (event) => {
+        const id = event.target.closest?.('[data-testid]')?.getAttribute('data-testid') || '';
+        if (/^update-(check|download|restart|restart-confirm|notice-action)$/.test(id)) {
+          window.__manualUpdateClicks.push(id);
+        }
+      }, true);
+      return true;
+    })()`,
+  );
+}
+
+async function autoScenario(ctx, scenario, feed) {
+  // No feed while the setting is being saved: otherwise a slow run could find the update at
+  // startup, and saving would download it for Squirrel to install on this first quit.
+  feed.setAvailable(false);
+  let session = await launchApp(scenario);
+  await openUpdateSettings(session.cdp);
+  const initial = await readUpdateState(session.cdp);
+  if (!initial.version.endsWith(ctx.oldVersion)) {
+    throw new Error(`Expected version ${ctx.oldVersion}, got "${initial.version}"`);
+  }
+  await enableAutoInstall(session.cdp);
+  await quitApp(session, scenario.appPath);
+  if ((await bundleVersion(scenario.appPath)) !== ctx.oldVersion) {
+    throw new Error('The app changed although no update was offered.');
+  }
+
+  feed.setAvailable(true);
+  session = await launchApp(scenario);
+  await watchManualUpdateClicks(session.cdp);
+  let printed = '';
+  let failed = false;
+  // Startup delay (10 s), download and Squirrel's validation.
+  await waitFor('the "Update will install on restart" notice', 240_000, async () => {
+    const text = await evalValue(
+      session.cdp,
+      `(document.querySelector('[data-testid="update-notice-action"], [data-testid="update-notice-text"]')?.textContent || '').trim()`,
+    );
+    if (text !== printed) {
+      printed = text;
+      console.log(`  notice: ${text || '(none)'}`);
+    }
+    failed = text === 'Update failed';
+    return failed || text === 'Update will install on restart';
+  });
+  if (failed) throw new Error('The sidebar notice shows "Update failed".');
+  const clicks = await evalValue(session.cdp, 'window.__manualUpdateClicks');
+  if (clicks.length > 0) throw new Error(`Manual update controls were clicked: ${clicks.join(', ')}`);
+  await openUpdateSettings(session.cdp);
+  const ready = await readUpdateState(session.cdp);
+  if (ready.phase !== 'ready' || !ready.status.includes('when you quit')) {
+    throw new Error(`Settings do not report install on quit: ${JSON.stringify(ready)}`);
+  }
+  if (feed.served.zip < 1) throw new Error('The update was reported ready without a download.');
+
+  await quitApp(session, scenario.appPath);
+  await waitForInstall(ctx, scenario);
+  await sleep(5000);
+  const relaunched = (await mainProcesses(scenario.appPath)).length > 0;
+  console.log(`  Squirrel relaunched the app after an ordinary quit: ${relaunched ? 'yes' : 'no'}`);
+  await verifyInstalled(ctx, scenario, ctx.identities.A);
+}
+
 async function rejectionScenario(ctx, scenario, feed) {
   const before = snapshotTree(scenario.appPath);
   const session = await startUpdate(ctx, scenario);
@@ -996,6 +1092,7 @@ async function main() {
       ['A-to-X', 'A -> X unknown signer rejected', feeds.x, rejectionScenario],
       ['tampered', 'A -> tampered bundle rejected', feeds.tampered, rejectionScenario],
       ['bad-sha512', 'wrong sha512 rejected', feeds.badHash, rejectionScenario],
+      ['auto', 'A -> A automatic download, install on quit', feeds.a, autoScenario],
     ];
     for (const [id, title, files, body] of scenarios) {
       console.log(`Scenario: ${title}`);

@@ -240,4 +240,16 @@ describe('update release configuration', () => {
     expect(script).toContain('sha512');
     expect(script).toContain('snapshotDirectory');
   });
+
+  it('keeps the automatic update-on-quit scenario in both e2e scripts', () => {
+    for (const file of ['scripts/verify-update.mjs', 'scripts/verify-update-mac.mjs']) {
+      const script = read(file);
+      expect(script).toContain('update-auto-install');
+      expect(script).toContain('settings-save-btn');
+      expect(script).toContain('Update will install on restart');
+    }
+    expect(read('scripts/verify-update.mjs')).toContain('await runAutoInstallScenario(');
+    expect(read('scripts/verify-update.mjs')).toContain('isSymbolicLink()');
+    expect(read('scripts/verify-update-mac.mjs')).toContain('feeds.a, autoScenario]');
+  });
 });
