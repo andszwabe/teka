@@ -1,6 +1,7 @@
 name: Publish draft release (manual)
 
-# Verifies a draft release built by the Linux and macOS workflows, then publishes it.
+# Verifies a draft release built by the Linux and/or macOS workflows, then publishes it.
+# Only a release for both platforms becomes GitHub's "latest".
 on:
   workflow_dispatch:
     inputs:
@@ -8,6 +9,15 @@ on:
         description: "Tag of the draft release to publish, for example v1.2.3"
         type: string
         required: true
+      platforms:
+        description: "Platforms whose files the draft holds"
+        type: choice
+        required: true
+        default: both
+        options:
+          - both
+          - linux
+          - mac
 
 permissions:
   contents: read
@@ -23,6 +33,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: ${{ inputs.tag }}
+      PLATFORMS: ${{ inputs.platforms }}
     steps:
       - name: Verify assets and publish
         run: |
@@ -31,37 +42,58 @@ jobs:
             echo "ERROR: tag must look like v1.2.3 (stable releases only; no pre-release suffix)" >&2
             exit 1
           fi
+          case "$PLATFORMS" in
+            both | linux | mac) ;;
+            *)
+              echo "ERROR: platforms must be both, linux or mac" >&2
+              exit 1
+              ;;
+          esac
 
-          # Both platform releases must have passed on the exact commit this tag names.
+          # Every included platform's release must have passed on the exact commit this tag names.
           if ! TAG_SHA=$(gh api "repos/${GH_REPO}/commits/${TAG}" --jq .sha) || [ -z "$TAG_SHA" ]; then
             echo "ERROR: cannot resolve the commit of tag '${TAG}'" >&2
             exit 1
           fi
-          # Linux release run must have succeeded on the exact commit this tag names.
-          LINUX_RUNS=$(gh api "repos/${GH_REPO}/actions/workflows/release-linux.yml/runs?head_sha=${TAG_SHA}&status=success" \
-            --jq "[.workflow_runs[] | select(.head_branch == \"${TAG}\")] | length")
-          if [ "${LINUX_RUNS:-0}" -lt 1 ]; then
-            echo "ERROR: no successful release-linux.yml run for tag '${TAG}' at commit ${TAG_SHA}" >&2
-            exit 1
+
+          # Jobs are checked, not the run: the run that dispatched this one may still be in
+          # progress, and a cancelled first attempt leaves a failed run whose jobs passed later.
+          if [ "$PLATFORMS" != "mac" ]; then
+            LINUX_OK=0
+            for LINUX_RUN in $(gh api "repos/${GH_REPO}/actions/workflows/release-linux.yml/runs?head_sha=${TAG_SHA}&per_page=100" \
+              --jq ".workflow_runs[] | select(.head_branch == \"${TAG}\") | .id"); do
+              BUILD_OK=$(gh api "repos/${GH_REPO}/actions/runs/${LINUX_RUN}/jobs?per_page=100" \
+                --jq '[.jobs[] | select(.name == "build-linux" and .conclusion == "success")] | length')
+              UPLOAD_OK=$(gh api "repos/${GH_REPO}/actions/runs/${LINUX_RUN}/jobs?per_page=100" \
+                --jq '[.jobs[] | select(.name == "Upload Linux assets to draft GitHub Release" and .conclusion == "success")] | length')
+              if [ "${BUILD_OK:-0}" -ge 1 ] && [ "${UPLOAD_OK:-0}" -ge 1 ]; then
+                LINUX_OK=1
+                break
+              fi
+            done
+            if [ "$LINUX_OK" != "1" ]; then
+              echo "ERROR: no release-linux.yml run for tag '${TAG}' at commit ${TAG_SHA} with successful build and upload jobs" >&2
+              exit 1
+            fi
           fi
 
-          # A cancelled first Mac attempt makes the whole run conclusion failure even
-          # when a later attempt succeeded; require the sign and upload jobs to pass.
-          MAC_OK=0
-          for MAC_RUN in $(gh api "repos/${GH_REPO}/actions/workflows/release-macos.yml/runs?head_sha=${TAG_SHA}&status=completed" \
-            --jq ".workflow_runs[] | select(.head_branch == \"${TAG}\") | .id"); do
-            SIGN_OK=$(gh api "repos/${GH_REPO}/actions/runs/${MAC_RUN}/jobs" \
-              --jq '[.jobs[] | select(.name == "sign" and .conclusion == "success")] | length')
-            UPLOAD_OK=$(gh api "repos/${GH_REPO}/actions/runs/${MAC_RUN}/jobs" \
-              --jq '[.jobs[] | select((.name | startswith("Upload macOS assets")) and .conclusion == "success")] | length')
-            if [ "${SIGN_OK:-0}" -ge 1 ] && [ "${UPLOAD_OK:-0}" -ge 1 ]; then
-              MAC_OK=1
-              break
+          if [ "$PLATFORMS" != "linux" ]; then
+            MAC_OK=0
+            for MAC_RUN in $(gh api "repos/${GH_REPO}/actions/workflows/release-macos.yml/runs?head_sha=${TAG_SHA}&per_page=100" \
+              --jq ".workflow_runs[] | select(.head_branch == \"${TAG}\") | .id"); do
+              SIGN_OK=$(gh api "repos/${GH_REPO}/actions/runs/${MAC_RUN}/jobs?per_page=100" \
+                --jq '[.jobs[] | select(.name == "sign" and .conclusion == "success")] | length')
+              UPLOAD_OK=$(gh api "repos/${GH_REPO}/actions/runs/${MAC_RUN}/jobs?per_page=100" \
+                --jq '[.jobs[] | select((.name | startswith("Upload macOS assets")) and .conclusion == "success")] | length')
+              if [ "${SIGN_OK:-0}" -ge 1 ] && [ "${UPLOAD_OK:-0}" -ge 1 ]; then
+                MAC_OK=1
+                break
+              fi
+            done
+            if [ "$MAC_OK" != "1" ]; then
+              echo "ERROR: no release-macos.yml run for tag '${TAG}' at commit ${TAG_SHA} with successful sign and upload jobs" >&2
+              exit 1
             fi
-          done
-          if [ "$MAC_OK" != "1" ]; then
-            echo "ERROR: no release-macos.yml run for tag '${TAG}' at commit ${TAG_SHA} with successful sign and upload jobs" >&2
-            exit 1
           fi
 
           IS_DRAFT=$(gh release view "$TAG" --json isDraft --jq .isDraft)
@@ -71,8 +103,29 @@ jobs:
           fi
 
           VERSION="${TAG#v}"
-          ASSETS=("TEKA-${VERSION}-x86_64.AppImage" latest-linux.yml "TEKA-${VERSION}-arm64.dmg" "TEKA-${VERSION}-arm64.zip" latest-mac.yml)
+          LINUX_ASSETS=("TEKA-${VERSION}-x86_64.AppImage" latest-linux.yml)
+          MAC_ASSETS=("TEKA-${VERSION}-arm64.dmg" "TEKA-${VERSION}-arm64.zip" latest-mac.yml)
+          case "$PLATFORMS" in
+            linux)
+              ASSETS=("${LINUX_ASSETS[@]}")
+              EXCLUDED=("${MAC_ASSETS[@]}")
+              ;;
+            mac)
+              ASSETS=("${MAC_ASSETS[@]}")
+              EXCLUDED=("${LINUX_ASSETS[@]}")
+              ;;
+            both)
+              ASSETS=("${LINUX_ASSETS[@]}" "${MAC_ASSETS[@]}")
+              EXCLUDED=()
+              ;;
+          esac
           NAMES=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          for asset in "${EXCLUDED[@]}"; do
+            if grep -Fxq "$asset" <<<"$NAMES"; then
+              echo "ERROR: release '${TAG}' holds ${asset}, which platforms=${PLATFORMS} does not include" >&2
+              exit 1
+            fi
+          done
           DIR=$(mktemp -d "$RUNNER_TEMP/release-assets.XXXXXX")
           PATTERNS=()
           for asset in "${ASSETS[@]}"; do
@@ -84,12 +137,12 @@ jobs:
           done
           gh release download "$TAG" --dir "$DIR" "${PATTERNS[@]}"
 
-          node - "$DIR" "${TAG#v}" <<'JS'
+          node - "$DIR" "$VERSION" "$PLATFORMS" <<'JS'
           const fs = require('node:fs');
           const path = require('node:path');
           const { createHash } = require('node:crypto');
 
-          const [dir, version] = process.argv.slice(2);
+          const [dir, version, platforms] = process.argv.slice(2);
           const fail = (message) => {
             console.error(`ERROR: ${message}`);
             process.exit(1);
@@ -99,12 +152,14 @@ jobs:
           const dmg = `TEKA-${version}-arm64.dmg`;
           const appImage = `TEKA-${version}-x86_64.AppImage`;
           const macZip = `TEKA-${version}-arm64.zip`;
-          if (fs.statSync(path.join(dir, dmg)).size === 0) fail('empty dmg');
+          const manifests = [];
+          if (platforms !== 'mac') manifests.push(['latest-linux.yml', appImage]);
+          if (platforms !== 'linux') {
+            if (fs.statSync(path.join(dir, dmg)).size === 0) fail('empty dmg');
+            manifests.push(['latest-mac.yml', macZip]);
+          }
 
-          for (const [yml, asset] of [
-            ['latest-linux.yml', appImage],
-            ['latest-mac.yml', macZip],
-          ]) {
+          for (const [yml, asset] of manifests) {
             const top = {};
             const files = [];
             for (const line of fs.readFileSync(path.join(dir, yml), 'utf8').split(/\r?\n/)) {
@@ -126,5 +181,21 @@ jobs:
           }
           JS
 
-          gh release edit "$TAG" --draft=false --latest
+          # A Mac build without the marker could never update itself again.
+          if [ "$PLATFORMS" != "linux" ]; then
+            python3 -I - "$DIR/TEKA-${VERSION}-arm64.zip" <<'PY'
+          import sys, zipfile
+
+          with zipfile.ZipFile(sys.argv[1]) as bundle:
+              names = bundle.namelist()
+          if "TEKA.app/Contents/Resources/mac-updates-enabled" not in names:
+              sys.exit("ERROR: macOS build does not have in-app updates enabled")
+          PY
+          fi
+
+          if [ "$PLATFORMS" = "both" ]; then
+            gh release edit "$TAG" --draft=false --latest
+          else
+            gh release edit "$TAG" --draft=false --latest=false
+          fi
           echo "Published: $(gh release view "$TAG" --json url --jq .url)"

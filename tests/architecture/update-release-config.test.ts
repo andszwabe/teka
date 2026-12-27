@@ -53,12 +53,21 @@ describe('update release configuration', () => {
   const job = (workflow: string, name: string) =>
     workflow.match(new RegExp(`^  ${name}:\\n(?:(?: {4}.*)?\\n)+`, 'm'))?.[0] ?? '';
 
-  it('runs the macOS release only by hand, with updates off by default', () => {
+  const triggers = (workflow: string) =>
+    workflow.match(/^on:\n(?:(?:[ \t].*)?\n)+/m)?.[0] ?? '';
+  const releaseGuard =
+    "startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka'";
+  const publishEdit = 'gh release edit "$TAG" --draft=false --latest\n';
+
+  it('runs the macOS release only by hand, with updates on by default', () => {
     const mac = read('.github/workflows/release-macos.yml');
     const on = mac.match(/^on:\n(?:(?:[ \t].*)?\n)+/m)?.[0] ?? '';
     expect(on).toMatch(/^on:\n {2}workflow_dispatch:\n {4}inputs:\n {6}enable_mac_updates:/);
     expect(on).toMatch(/type: boolean/);
-    expect(on).toMatch(/default: false/);
+    expect(on).toMatch(/enable_mac_updates:\n(?: {8}.*\n)*? {8}default: true\n/);
+    expect(on).toMatch(
+      /platforms:\n(?: {8}.*\n)*? {8}type: choice\n(?: {8}.*\n)*? {8}default: mac\n {8}options:\n {10}- mac\n {10}- both\n/,
+    );
     expect(on).not.toMatch(/\b(?:push|pull_request|schedule):/);
     expect(on).toMatch(
       /sign_runner:\n(?: {8}.*\n)*? {8}type: choice\n(?: {8}.*\n)*? {8}default: macos-26-intel\n {8}options:\n {10}- macos-26-intel\n {10}- macos-15-intel\n/,
@@ -125,21 +134,93 @@ describe('update release configuration', () => {
     expect(report).toMatch(/^ +exit 1$/m);
   });
 
-  it('publishes only after Linux and macOS releases passed on the tag commit', () => {
+  it('releases Linux only by hand on a version tag, never on a tag push', () => {
+    const linux = read('.github/workflows/release-linux.yml');
+    const on = triggers(linux);
+    expect(on).toMatch(/^on:\n {2}workflow_dispatch:\n {4}inputs:\n {6}platforms:/);
+    expect(on).toMatch(
+      /type: choice\n(?: {8}.*\n)*? {8}default: both\n {8}options:\n {10}- both\n {10}- linux\n/,
+    );
+    expect(on).not.toMatch(/\b(?:push|pull_request|schedule):/);
+    for (const name of ['build-linux', 'publish-release', 'dispatch-next']) {
+      expect(job(linux, name)).toContain(`if: \${{ ${releaseGuard} }}`);
+    }
+    expect(job(linux, 'build-linux')).toContain('if [ "${GITHUB_REF_NAME}" != "$EXPECTED" ]; then');
+    const mac = read('.github/workflows/release-macos.yml');
+    expect(job(mac, 'build_test_1')).toContain(`if: \${{ ${releaseGuard} }}`);
+  });
+
+  it('continues a Linux release with macOS or publishing, never a duplicate macOS run', () => {
+    const next = job(read('.github/workflows/release-linux.yml'), 'dispatch-next');
+    expect(next).toContain('needs: publish-release');
+    expect(next).toContain('runs-on: ubuntu-22.04');
+    expect(next).toMatch(/permissions:\n {6}actions: write\n {6}contents: read\n/);
+    expect(next).toContain('set -euo pipefail');
+    expect(next).not.toMatch(/secrets\.|continue-on-error|\|\| true/);
+    const query = next.indexOf('workflows/release-macos.yml/runs?head_sha=${TAG_SHA}');
+    const skip = next.indexOf('if [ "$MAC_RUNS" -gt 0 ]; then');
+    const startMac = next.indexOf(
+      'gh workflow run release-macos.yml --ref "$TAG" -f enable_mac_updates=true -f platforms=both',
+    );
+    expect(query).toBeGreaterThan(-1);
+    expect(next).toContain('select(.head_branch == \\"${TAG}\\")');
+    expect(skip).toBeGreaterThan(query);
+    expect(startMac).toBeGreaterThan(skip);
+    expect(next.slice(skip, startMac)).toMatch(/echo "Skipping: [\s\S]*exit 0/);
+    // Publishing from Linux is for a Linux-only version; for both, the macOS run publishes.
+    expect(next.slice(next.indexOf('linux)\n'))).toContain(
+      'gh workflow run publish-release.yml --ref "$TAG" -f tag="$TAG" -f platforms=linux',
+    );
+    expect(next.match(/gh workflow run/g)).toHaveLength(2);
+  });
+
+  it('dispatches publishing after the macOS upload', () => {
+    const next = job(read('.github/workflows/release-macos.yml'), 'dispatch-publish');
+    expect(next).toContain('needs: upload-draft');
+    expect(next).toContain(
+      `if: \${{ always() && needs.upload-draft.result == 'success' && ${releaseGuard} }}`,
+    );
+    expect(next).toContain('runs-on: ubuntu-22.04');
+    expect(next).toMatch(/permissions:\n {6}actions: write\n {6}contents: read\n/);
+    expect(next).toContain('PLATFORMS: ${{ inputs.platforms }}');
+    expect(next).toContain('set -euo pipefail');
+    expect(next).toContain(
+      'gh workflow run publish-release.yml --ref "$TAG" -f tag="$TAG" -f platforms="$PLATFORMS"',
+    );
+    expect(next).not.toMatch(/secrets\.|\|\| true/);
+  });
+
+  it('grants actions: write only to the dispatch jobs', () => {
+    for (const [file, count] of [
+      ['release-linux.yml', 1],
+      ['release-macos.yml', 1],
+      ['publish-release.yml', 0],
+      ['withdraw-release.yml', 0],
+      ['build-test-mac.yml', 0],
+    ] as const) {
+      expect(read(`.github/workflows/${file}`).match(/actions: write/g) ?? []).toHaveLength(count);
+    }
+  });
+
+  it('publishes only after the chosen platforms passed their jobs on the tag commit', () => {
     const publish = read('.github/workflows/publish-release.yml');
     expect(job(publish, 'publish')).toMatch(
       /permissions:\n {6}contents: write\n {6}actions: read\n/,
     );
     const download = publish.indexOf('gh release download "$TAG"');
-    const edit = publish.indexOf('gh release edit "$TAG" --draft=false --latest');
+    const edit = publish.indexOf(publishEdit);
     expect(download).toBeGreaterThan(-1);
     expect(download).toBeLessThan(edit);
     for (const check of [
       'gh api "repos/${GH_REPO}/commits/${TAG}" --jq .sha',
-      'workflows/release-linux.yml/runs?head_sha=${TAG_SHA}&status=success"',
-      'if [ "${LINUX_RUNS:-0}" -lt 1 ]; then',
-      "ERROR: no successful release-linux.yml run for tag '${TAG}' at commit ${TAG_SHA}",
-      'workflows/release-macos.yml/runs?head_sha=${TAG_SHA}&status=completed"',
+      'if [ "$PLATFORMS" != "mac" ]; then',
+      'workflows/release-linux.yml/runs?head_sha=${TAG_SHA}&per_page=100"',
+      'select(.name == "build-linux" and .conclusion == "success")',
+      'select(.name == "Upload Linux assets to draft GitHub Release" and .conclusion == "success")',
+      'if [ "$LINUX_OK" != "1" ]; then',
+      "ERROR: no release-linux.yml run for tag '${TAG}' at commit ${TAG_SHA} with successful build and upload jobs",
+      'if [ "$PLATFORMS" != "linux" ]; then',
+      'workflows/release-macos.yml/runs?head_sha=${TAG_SHA}&per_page=100"',
       'select(.name == "sign" and .conclusion == "success")',
       'select((.name | startswith("Upload macOS assets")) and .conclusion == "success")',
       'if [ "$MAC_OK" != "1" ]; then',
@@ -148,6 +229,12 @@ describe('update release configuration', () => {
       expect(publish.indexOf(check)).toBeGreaterThan(-1);
       expect(publish.indexOf(check)).toBeLessThan(download);
     }
+    // The dispatching run may still be in progress: never filter runs by status.
+    expect(publish).not.toMatch(/[?&]status=/);
+    // The job name the gate looks for is the one the Linux workflow defines.
+    expect(read('.github/workflows/release-linux.yml')).toContain(
+      'name: Upload Linux assets to draft GitHub Release',
+    );
   });
 
   it('records the pre-1.0 architecture freedom and 1.0.0 stability switch', () => {
@@ -211,11 +298,12 @@ describe('update release configuration', () => {
     expect(upload).not.toContain('--draft=false');
   });
 
-  it('publishes only a draft whose five assets match the update metadata', () => {
+  it('publishes only a draft whose assets match the platform choice and update metadata', () => {
     const publish = read('.github/workflows/publish-release.yml');
     expect(publish).toMatch(/^on:\n {2}workflow_dispatch:\n {4}inputs:\n {6}tag:/m);
+    expect(publish).toContain('LINUX_ASSETS=("TEKA-${VERSION}-x86_64.AppImage" latest-linux.yml)');
     expect(publish).toContain(
-      'ASSETS=("TEKA-${VERSION}-x86_64.AppImage" latest-linux.yml "TEKA-${VERSION}-arm64.dmg" "TEKA-${VERSION}-arm64.zip" latest-mac.yml)',
+      'MAC_ASSETS=("TEKA-${VERSION}-arm64.dmg" "TEKA-${VERSION}-arm64.zip" latest-mac.yml)',
     );
     for (const versioned of [
       'TEKA-${version}-arm64.dmg',
@@ -224,18 +312,85 @@ describe('update release configuration', () => {
     ]) {
       expect(publish).toContain(versioned);
     }
-    expect(publish).not.toContain('gh release upload');
-    const edit = publish.indexOf('gh release edit "$TAG" --draft=false --latest');
-    for (const check of ['"$IS_DRAFT" != "true"', 'top.version !== version', "createHash('sha512')"]) {
+    expect(publish).not.toMatch(/gh release (?:upload|delete)/);
+    const edit = publish.indexOf(publishEdit);
+    for (const check of [
+      '"$IS_DRAFT" != "true"',
+      'which platforms=${PLATFORMS} does not include',
+      'top.version !== version',
+      "createHash('sha512')",
+      '"TEKA.app/Contents/Resources/mac-updates-enabled" not in names',
+      'ERROR: macOS build does not have in-app updates enabled',
+    ]) {
       expect(publish.indexOf(check)).toBeGreaterThan(-1);
       expect(publish.indexOf(check)).toBeLessThan(edit);
     }
+    expect(triggers(publish)).toMatch(
+      /platforms:\n(?: {8}.*\n)*? {8}type: choice\n {8}required: true\n {8}default: both\n {8}options:\n {10}- both\n {10}- linux\n {10}- mac\n/,
+    );
+    expect(publish).toContain('both | linux | mac) ;;');
+    expect(publish).toMatch(
+      /linux\)\n +ASSETS=\("\$\{LINUX_ASSETS\[@\]\}"\)\n +EXCLUDED=\("\$\{MAC_ASSETS\[@\]\}"\)/,
+    );
+    expect(publish).toMatch(
+      /mac\)\n +ASSETS=\("\$\{MAC_ASSETS\[@\]\}"\)\n +EXCLUDED=\("\$\{LINUX_ASSETS\[@\]\}"\)/,
+    );
+    expect(publish).toContain('ASSETS=("${LINUX_ASSETS[@]}" "${MAC_ASSETS[@]}")');
+    expect(publish).toContain('PATTERNS+=(--pattern "$asset")');
+    expect(publish).toContain("if (platforms !== 'mac') manifests.push(['latest-linux.yml'");
+    expect(publish).toContain("manifests.push(['latest-mac.yml', macZip]);");
+  });
+
+  it('marks only a release for both platforms as latest', () => {
+    const publish = read('.github/workflows/publish-release.yml');
+    expect(publish).toMatch(
+      /if \[ "\$PLATFORMS" = "both" \]; then\n +gh release edit "\$TAG" --draft=false --latest\n +else\n +gh release edit "\$TAG" --draft=false --latest=false\n +fi\n/,
+    );
+    expect(publish.match(/gh release edit/g)).toHaveLength(2);
+  });
+
+  it('withdraws and restores by renaming update manifests only', () => {
+    const workflow = read('.github/workflows/withdraw-release.yml');
+    const on = triggers(workflow);
+    expect(on).toMatch(/^on:\n {2}workflow_dispatch:\n {4}inputs:\n {6}tag:/);
+    expect(on).not.toMatch(/\b(?:push|pull_request|schedule):/);
+    expect(on).toMatch(/platform:\n(?: {8}.*\n)*? {8}default: mac\n/);
+    expect(on).toMatch(/action:\n(?: {8}.*\n)*? {8}default: withdraw\n/);
+    expect(on).toMatch(/reason:\n(?: {8}.*\n)*? {8}required: false\n/);
+    expect(workflow).toMatch(/^permissions:\n {2}contents: write\n/m);
+    const withdraw = job(workflow, 'withdraw');
+    expect(withdraw).toContain("if: github.repository == 'andszwabe/teka'");
+    expect(withdraw).toContain('runs-on: ubuntu-22.04');
+    expect(withdraw).toContain('FROM="$manifest" TO="withdrawn-${manifest}"');
+    expect(withdraw).toContain('FROM="withdrawn-${manifest}" TO="$manifest"');
+    expect(withdraw).toContain('MANIFESTS=(latest-linux.yml latest-mac.yml)');
+    const rename = withdraw.indexOf(
+      'gh api --method PATCH "repos/${GH_REPO}/releases/assets/${IDS[$i]}" -f name="${TARGETS[$i]}"',
+    );
+    for (const check of [
+      'if ! [[ "$TAG" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then',
+      'if [ "$IS_DRAFT" != "false" ]; then',
+      'nothing was changed',
+    ]) {
+      expect(withdraw.indexOf(check)).toBeGreaterThan(-1);
+      expect(withdraw.indexOf(check)).toBeLessThan(rename);
+    }
+    expect(withdraw).toContain('LINE="Do not install: withdrawn on ${LABEL}: ${REASON:-');
+    expect(withdraw).toContain('LINE="Restored on ${LABEL}: ${REASON:-');
+    expect(withdraw).toContain(`printf '%s\\n\\n%s\\n' "$BODY" "$LINE"`);
+    expect(withdraw).toContain('gh release edit "$TAG" --notes-file "$NOTES_FILE"');
+    // Inputs reach the script through the environment only; nothing is deleted, uploaded or retagged.
+    expect(withdraw.slice(withdraw.indexOf('run: |'))).not.toContain('${{');
+    expect(workflow).not.toMatch(
+      /gh release (?:upload|delete|create)|DELETE|git (?:tag|push)|git\/refs|--latest|--prerelease|--draft/,
+    );
   });
 
   it('accepts only stable vX.Y.Z tags in the publish workflow', () => {
     const publish = read('.github/workflows/publish-release.yml');
     const guard = 'if ! [[ "$TAG" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then';
-    const edit = publish.indexOf('gh release edit "$TAG" --draft=false --latest');
+    const edit = publish.indexOf(publishEdit);
+    expect(edit).toBeGreaterThan(-1);
     expect(publish.indexOf(guard)).toBeGreaterThan(-1);
     expect(publish.indexOf(guard)).toBeLessThan(edit);
     expect(publish).not.toContain('(-[0-9A-Za-z.-]+)?');

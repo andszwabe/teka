@@ -9,7 +9,15 @@ on:
         description: "Enable in-app updates in this macOS build (adds the mac-updates-enabled marker before signing)"
         type: boolean
         required: false
-        default: false
+        default: true
+      platforms:
+        description: "Platforms this version is released for (both also needs the Linux assets on the draft)"
+        type: choice
+        required: false
+        default: mac
+        options:
+          - mac
+          - both
       sign_runner:
         description: "macOS runner for the isolated signing job (Intel avoids the arm64 queue)"
         type: choice
@@ -26,6 +34,7 @@ jobs:
   # Each attempt runs the same arm64 build/test job in a fresh job after a
   # capacity cancellation; real failures never fall through.
   build_test_1:
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' }}
     uses: ./.github/workflows/build-test-mac.yml
     with:
       runner: macos-26
@@ -227,3 +236,22 @@ jobs:
 
           RELEASE_URL=$(gh release view "$TAG" --json url --jq .url)
           echo "Draft release ready (not published automatically): ${RELEASE_URL}"
+
+  dispatch-publish:
+    name: Dispatch the publish workflow
+    needs: upload-draft
+    if: ${{ always() && needs.upload-draft.result == 'success' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' }}
+    runs-on: ubuntu-22.04
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Dispatch publish-release.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          set -euo pipefail
+          gh workflow run publish-release.yml --ref "$TAG" -f tag="$TAG" -f platforms="$PLATFORMS"

@@ -1,17 +1,24 @@
 name: Release AppImage (Linux)
 
-# Runs on a version tag or on demand.
+# Manual only, dispatched on the version tag; a tag push starts nothing.
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
+    inputs:
+      platforms:
+        description: "Platforms this version is released for (both continues with the macOS release)"
+        type: choice
+        required: false
+        default: both
+        options:
+          - both
+          - linux
 
 permissions:
   contents: read
 
 jobs:
   build-linux:
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' }}
     runs-on: ubuntu-22.04
     env:
       SHARP_IGNORE_GLOBAL_LIBVIPS: "1"
@@ -24,7 +31,6 @@ jobs:
           cache: npm
 
       - name: Verify tag matches package.json version
-        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           set -euo pipefail
           EXPECTED="v$(node -p "require('./package.json').version")"
@@ -95,7 +101,7 @@ jobs:
   publish-release:
     name: Upload Linux assets to draft GitHub Release
     needs: build-linux
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' }}
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -147,3 +153,42 @@ jobs:
 
           RELEASE_URL=$(gh release view "$TAG" --json url --jq .url)
           echo "Draft release ready (not published automatically): ${RELEASE_URL}"
+
+  # both: start the macOS release, which publishes. linux: publish now.
+  dispatch-next:
+    name: Dispatch the next release step
+    needs: publish-release
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' }}
+    runs-on: ubuntu-22.04
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Dispatch the macOS release or the publish workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          set -euo pipefail
+          case "$PLATFORMS" in
+            both)
+              # Never start a second (10x billed) macOS run for a tag, whatever the first one did.
+              TAG_SHA=$(gh api "repos/${GH_REPO}/commits/${TAG}" --jq .sha)
+              MAC_RUNS=$(gh api "repos/${GH_REPO}/actions/workflows/release-macos.yml/runs?head_sha=${TAG_SHA}&per_page=100" \
+                --jq "[.workflow_runs[] | select(.head_branch == \"${TAG}\")] | length")
+              if [ "$MAC_RUNS" -gt 0 ]; then
+                echo "Skipping: a release-macos.yml run already exists for tag '${TAG}'. If it failed, re-run it or dispatch it by hand with platforms=both."
+                exit 0
+              fi
+              gh workflow run release-macos.yml --ref "$TAG" -f enable_mac_updates=true -f platforms=both
+              ;;
+            linux)
+              gh workflow run publish-release.yml --ref "$TAG" -f tag="$TAG" -f platforms=linux
+              ;;
+            *)
+              echo "ERROR: unknown platforms '${PLATFORMS}'" >&2
+              exit 1
+              ;;
+          esac

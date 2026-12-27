@@ -1,0 +1,126 @@
+name: Withdraw or restore a release (manual)
+
+# Hides one platform's update manifest of a published release from the updater, or puts it back.
+# Tags and binaries stay. A bad release is fixed forward in the next version.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of the published release, for example v1.2.3"
+        type: string
+        required: true
+      platform:
+        description: "Platform whose update manifest to rename"
+        type: choice
+        required: true
+        default: mac
+        options:
+          - linux
+          - mac
+          - both
+      action:
+        description: "withdraw hides the manifest, restore puts it back"
+        type: choice
+        required: true
+        default: withdraw
+        options:
+          - withdraw
+          - restore
+      reason:
+        description: "Optional reason for the release notes, for example: bad release"
+        type: string
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  withdraw:
+    if: github.repository == 'andszwabe/teka'
+    runs-on: ubuntu-22.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      PLATFORM: ${{ inputs.platform }}
+      ACTION: ${{ inputs.action }}
+      REASON: ${{ inputs.reason }}
+    steps:
+      - name: Rename update manifests and note it on the release
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: tag must look like v1.2.3" >&2
+            exit 1
+          fi
+          case "$PLATFORM" in
+            linux)
+              MANIFESTS=(latest-linux.yml)
+              LABEL="Linux"
+              ;;
+            mac)
+              MANIFESTS=(latest-mac.yml)
+              LABEL="macOS"
+              ;;
+            both)
+              MANIFESTS=(latest-linux.yml latest-mac.yml)
+              LABEL="Linux and macOS"
+              ;;
+            *)
+              echo "ERROR: platform must be linux, mac or both" >&2
+              exit 1
+              ;;
+          esac
+          case "$ACTION" in
+            withdraw | restore) ;;
+            *)
+              echo "ERROR: action must be withdraw or restore" >&2
+              exit 1
+              ;;
+          esac
+
+          if ! IS_DRAFT=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
+            echo "ERROR: cannot read release '${TAG}'" >&2
+            exit 1
+          fi
+          if [ "$IS_DRAFT" != "false" ]; then
+            echo "ERROR: release '${TAG}' is not published" >&2
+            exit 1
+          fi
+
+          # Find every asset before renaming any, so a missing one changes nothing.
+          IDS=()
+          TARGETS=()
+          for manifest in "${MANIFESTS[@]}"; do
+            if [ "$ACTION" = "withdraw" ]; then
+              FROM="$manifest" TO="withdrawn-${manifest}"
+            else
+              FROM="withdrawn-${manifest}" TO="$manifest"
+            fi
+            ID=$(gh api "repos/${GH_REPO}/releases/tags/${TAG}" --jq ".assets[] | select(.name == \"${FROM}\") | .id")
+            if [ -z "$ID" ]; then
+              echo "ERROR: release '${TAG}' has no asset ${FROM}; nothing was changed" >&2
+              exit 1
+            fi
+            IDS+=("$ID")
+            TARGETS+=("$TO")
+          done
+          for i in "${!IDS[@]}"; do
+            gh api --method PATCH "repos/${GH_REPO}/releases/assets/${IDS[$i]}" -f name="${TARGETS[$i]}" >/dev/null
+            echo "Renamed an asset of ${TAG} to ${TARGETS[$i]}"
+          done
+
+          REASON=$(printf '%s' "$REASON" | tr '\r\n' '  ')
+          if [ "$ACTION" = "withdraw" ]; then
+            LINE="Do not install: withdrawn on ${LABEL}: ${REASON:-bad release}"
+          else
+            LINE="Restored on ${LABEL}: ${REASON:-update files are available again}"
+          fi
+          BODY=$(gh release view "$TAG" --json body --jq .body | tr -d '\r')
+          # Only the last line counts: withdraw, restore, withdraw must stay a readable history.
+          if [ "$(tail -n 1 <<<"$BODY")" != "$LINE" ]; then
+            NOTES_FILE=$(mktemp "$RUNNER_TEMP/release-notes.XXXXXX")
+            printf '%s\n\n%s\n' "$BODY" "$LINE" >"$NOTES_FILE"
+            gh release edit "$TAG" --notes-file "$NOTES_FILE"
+          fi
+          echo "${ACTION} done for ${LABEL} on ${TAG}: ${LINE}"
