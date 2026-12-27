@@ -8,7 +8,7 @@ import type {
   SuggestField,
 } from '../../../shared/types';
 import { PHOTO_CREDIT_HELP_TEXT, resolveCredit } from '../../../shared/credit';
-import { typeFirstPerson } from '../../../shared/person-names';
+import { personNames } from '../../../shared/person-names';
 import { resolveCreditArtistName } from '../../../shared/profile';
 import {
   canEditShot,
@@ -38,7 +38,9 @@ import { ARTWORK_SHOT_VARIANTS } from '../../../shared/shot-variants';
 import { DEFAULT_MAIN_LANGUAGE, languageEnglishName } from '../../../shared/title-languages';
 import { resolveTitleSubmission, type TitleCandidate } from '../../../shared/title-matcher';
 import { ArtworkTitleField } from '../ArtworkTitleField';
+import { FieldLabel } from '../FieldLabel';
 import {
+  FieldPill,
   ShotVariantCombobox,
   SmartCombobox,
   type ComboboxOption,
@@ -929,29 +931,52 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                     className={inputClass}
                   />
                 </div>
-                <div className="flex flex-col gap-1">
-                  <span style={{ color: 'var(--text-muted)' }}>Curator</span>
+                <div className="flex flex-col gap-1 col-span-2">
+                  <FieldLabel label="Curator" />
                   <SmartCombobox
-                    mode="single"
-                    value={activeDraft.curator?.[0] ?? ''}
-                    autofilled={Boolean(activeDraft.autofilledFields?.curator)}
+                    mode="chips"
+                    chipCommitPolicy="exact-only"
+                    wrapperTestId="ingest-curator-chips"
+                    inputTestId="ingest-curator-input"
+                    chipTestId="ingest-curator-chip"
+                    listTestId="ingest-curator-suggestions-list"
+                    itemTestId="ingest-curator-suggestion-item"
+                    chips={personNames(activeDraft.curator).map((name) => ({
+                      key: name,
+                      label: name,
+                      value: name,
+                      autofilled: Boolean(activeDraft.autofilledFields?.curator),
+                    }))}
                     options={curatorOptions}
                     loadOptions={(q) => loadUnifiedOptions('curator', q, curatorOptions)}
                     showOnEmptyQuery
-                    onSelectOption={(opt) => {
-                      recordSessionValue('curator', opt.value);
-                      recordSessionValue('person', opt.value);
+                    placeholder="Add curator…"
+                    onAddChip={(val) => {
+                      const next = personNames([...personNames(activeDraft.curator), val]);
+                      recordSessionValue('curator', val);
+                      recordSessionValue('person', val);
+                      patchActiveDraft({ curator: next }, ['curator'], { curator: false });
                     }}
-                    onChange={(val, meta) =>
+                    onRemoveChip={(idx) => {
+                      const current = personNames(activeDraft.curator);
                       patchActiveDraft(
-                        { curator: typeFirstPerson(activeDraft.curator, val) },
+                        { curator: current.filter((_, i) => i !== idx) },
                         ['curator'],
-                        { curator: Boolean(meta?.fromSuggestion) },
-                      )
-                    }
-                    className={inputClass}
+                        { curator: false },
+                      );
+                    }}
                   />
                 </div>
+                {personNames(batchDefaults.exhibitionTextAuthor).length > 0 && (
+                  <div className="flex flex-col gap-1 col-span-2" data-testid="ingest-text-by-chips">
+                    <FieldLabel label="Text by" />
+                    <div className="flex flex-wrap gap-1">
+                      {personNames(batchDefaults.exhibitionTextAuthor).map((name) => (
+                        <FieldPill key={name} label={name} testId="ingest-text-by-chip" />
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </details>
           </div>

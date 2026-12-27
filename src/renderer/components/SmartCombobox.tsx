@@ -573,6 +573,14 @@ interface SmartComboboxProps {
   showOnEmptyQuery?: boolean;
   skipLocalFilter?: boolean;
   emptyMessage?: string;
+  /**
+   * Controls what uncommitted text in `mode="chips"` does on Enter/blur/Tab:
+   * - `free` (default): commits typed text as a chip.
+   * - `exact-only`: only accepts an explicit selection or exact match; anything else clears.
+   * - `free-unless-partial`: commits typed text only when no suggestion partially matches;
+   *   a partial match never auto-accepts and leaves the input empty.
+   */
+  chipCommitPolicy?: 'free' | 'exact-only' | 'free-unless-partial';
   /** Escape left the field through the global blur listener. */
   onCancel?: () => void;
 }
@@ -637,6 +645,7 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
   showOnEmptyQuery = false,
   skipLocalFilter = false,
   emptyMessage,
+  chipCommitPolicy = 'free',
   onCancel,
 }) => {
   const [internalText, setInternalText] = useState('');
@@ -800,6 +809,15 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
     }
     if (mode !== 'chips') return;
     pendingRef.current = false;
+    const rejectUnmatched =
+      chipCommitPolicy === 'exact-only' ||
+      (chipCommitPolicy === 'free-unless-partial' &&
+        (!asyncMatchesCurrentQuery || suggestions.length > 0));
+    if (rejectUnmatched) {
+      setText('');
+      setHighlightedIdx(-1);
+      return;
+    }
     const pending = resolveChipBlurCommit(textValue, chipLabels);
     if (pending) {
       onAddChip?.(pending);
@@ -875,6 +893,14 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
           const exact = findExactOption(clean);
           if (exact) {
             acceptOption(exact);
+          } else if (
+            chipCommitPolicy === 'exact-only' ||
+            (chipCommitPolicy === 'free-unless-partial' &&
+              (!asyncMatchesCurrentQuery || suggestions.length > 0))
+          ) {
+            pendingRef.current = false;
+            setText('');
+            setHighlightedIdx(-1);
           } else {
             pendingRef.current = false;
             onAddChip?.(clean);

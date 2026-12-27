@@ -41,6 +41,7 @@ import { buildDetailsMetadata } from '../../shared/work-draft';
 import {
   ARTWORK_TYPE_SEEDS,
   CURATOR_SEEDS,
+  PERSON_SEEDS,
   VIEW_KIND_SEEDS,
   deduplicateMultiValues,
   formatArtworkTypeLabel,
@@ -83,6 +84,7 @@ import type { DateFormatPreference } from '../../shared/date-format';
 import { LARGE_UNDO_FILE_OPS } from '../../shared/history';
 import { DateField } from './DateField';
 import { DisagreementsNotice, disagreementsForStack } from './DisagreementsNotice';
+import { FieldLabel } from './FieldLabel';
 import {
   ShotVariantCombobox,
   SmartCombobox,
@@ -353,7 +355,7 @@ export interface DetailsSingleDraftSnapshot {
   eventKind: EventKind | null; showKind: ShowKind | null;
   eventParticipants: EventParticipant[]; participantsEdited: boolean;
   venue: string; city: string; country: string; countryCode: string | null;
-  curator: string; photographer: string; credit: string; copyright: string;
+  curator: string[]; exhibitionTextAuthor: string[]; photographer: string; credit: string; copyright: string;
   destinations: RoutingDestination[]; captionExtra: string; shotNote: string; visibleWorks: ArtworkObjectEntry[];
 }
 
@@ -526,7 +528,7 @@ export function buildInitialSingleDraft(
     eventKind: meta.eventKind ?? null, showKind: meta.showKind ?? null,
     eventParticipants: meta.eventParticipants ?? [], participantsEdited: false,
     venue, city: meta.city ?? '', country: meta.country ?? '', countryCode: meta.countryCode ?? null,
-    curator: personNames(meta.curator)[0] ?? '', photographer,
+    curator: personNames(meta.curator), exhibitionTextAuthor: personNames(meta.exhibitionTextAuthor), photographer,
     credit, copyright,
     destinations: meta.destinations, captionExtra: meta.captionExtra ?? '', shotNote: meta.shotNote ?? '', visibleWorks: meta.artworks,
   };
@@ -757,7 +759,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   const [country, setCountry] = useState('');
   const [countryCode, setCountryCode] = useState<string | null>(null);
   const [countryAmbiguous, setCountryAmbiguous] = useState(false);
-  const [curator, setCurator] = useState('');
+  const [curator, setCurator] = useState<string[]>([]);
+  const [exhibitionTextAuthor, setExhibitionTextAuthor] = useState<string[]>([]);
   const [photographer, setPhotographer] = useState('');
   const [credit, setCredit] = useState('');
   const [creditTouched, setCreditTouched] = useState(false);
@@ -851,7 +854,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       setEventParticipants(d.eventParticipants); setParticipantsEdited(d.participantsEdited);
       setVenue(d.venue); setCity(d.city); setCountry(d.country); setCountryCode(d.countryCode);
       setCountryAmbiguous(false);
-      setCurator(d.curator); setPhotographer(d.photographer);
+      setCurator(d.curator); setExhibitionTextAuthor(d.exhibitionTextAuthor); setPhotographer(d.photographer);
       setCredit(d.credit); setCreditTouched(extras.creditTouched); setCopyright(d.copyright);
       setDestinations(d.destinations); setCaptionExtra(d.captionExtra); setShotNote(d.shotNote); setVisibleWorks(d.visibleWorks);
       setAutofilledFields(extras.autofilledFields);
@@ -1093,7 +1096,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     );
   }, [selectedStack]);
 
-  const currentSingleDraftSnapshot: DetailsSingleDraftSnapshot = { assetType, title, titleSecondary, creators, year, heightStr, widthStr, depthStr, mediumParts, artworkTypesList, shotVariant, imageVariant, eventTitle, openingDate, closingDate, eventKind, showKind, eventParticipants, participantsEdited, venue, city, country, countryCode, curator, photographer, credit, copyright, destinations, captionExtra, shotNote, visibleWorks };
+  const currentSingleDraftSnapshot: DetailsSingleDraftSnapshot = { assetType, title, titleSecondary, creators, year, heightStr, widthStr, depthStr, mediumParts, artworkTypesList, shotVariant, imageVariant, eventTitle, openingDate, closingDate, eventKind, showKind, eventParticipants, participantsEdited, venue, city, country, countryCode, curator, exhibitionTextAuthor, photographer, credit, copyright, destinations, captionExtra, shotNote, visibleWorks };
 
   latestDraftFieldsRef.current = {
     draft: currentSingleDraftSnapshot,
@@ -1202,6 +1205,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         country,
         countryCode,
         curator,
+        exhibitionTextAuthor,
         photographer,
         credit,
         copyright,
@@ -1546,6 +1550,16 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         (v) => ({ value: v }),
       ),
     [archiveSuggestions.curators],
+  );
+
+  const textAuthorOptions = useMemo(
+    () =>
+      deduplicateMultiValues([
+        ...(archiveSuggestions.people ?? []),
+        ...(archiveSuggestions.curators ?? []),
+        ...PERSON_SEEDS,
+      ]).map((v) => ({ value: v })),
+    [archiveSuggestions.people, archiveSuggestions.curators],
   );
 
   const toComboboxOptions = (vals: readonly string[]): ComboboxOption[] =>
@@ -2702,27 +2716,66 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   />
                 </div>
                 <div className="flex flex-col gap-1 text-[11px]">
-                  <span style={{ color: 'var(--text-muted)' }}>Curator</span>
+                  <FieldLabel label="Curator" />
                   <SmartCombobox
-                    mode="single"
-                    value={curator}
-                    autofilled={Boolean(autofilledFields.curator)}
+                    mode="chips"
+                    chipCommitPolicy="exact-only"
+                    wrapperTestId="details-curator-chips"
+                    inputTestId="details-curator-input"
+                    chipTestId="details-curator-chip"
+                    chips={curator.map((name) => ({
+                      key: name,
+                      label: name,
+                      value: name,
+                      autofilled: Boolean(autofilledFields.curator),
+                    }))}
                     options={curatorOptions}
                     loadOptions={(q) => loadUnifiedOptions('curator', q, curatorOptions)}
                     showOnEmptyQuery
-                    onSelectOption={(opt) => {
-                      recordSessionValue('curator', opt.value);
-                      recordSessionValue('person', opt.value);
+                    placeholder="Add curator…"
+                    onAddChip={(val) => {
+                      recordSessionValue('curator', val);
+                      recordSessionValue('person', val);
+                      setCurator((prev) => personNames([...prev, val]));
+                      setAutofilledFields((prev) => clearAutofilled(prev, 'curator'));
                     }}
-                    onChange={(val, meta) => {
-                      setCurator(val);
-                      setAutofilledFields((prev) =>
-                        meta?.fromSuggestion
-                          ? markAutofilled(prev, 'curator')
-                          : clearAutofilled(prev, 'curator'),
-                      );
+                    onRemoveChip={(idx) => {
+                      setCurator((prev) => prev.filter((_, i) => i !== idx));
+                      setAutofilledFields((prev) => clearAutofilled(prev, 'curator'));
                     }}
-                    className={inputClass}
+                  />
+                </div>
+                <div className="flex flex-col gap-1 text-[11px] col-span-2">
+                  <FieldLabel label="Text by" />
+                  <SmartCombobox
+                    mode="chips"
+                    chipCommitPolicy="exact-only"
+                    wrapperTestId="details-text-by-chips"
+                    inputTestId="details-text-by-input"
+                    chipTestId="details-text-by-chip"
+                    chips={exhibitionTextAuthor.map((name) => ({
+                      key: name,
+                      label: name,
+                      value: name,
+                    }))}
+                    options={textAuthorOptions}
+                    loadOptions={async (q) =>
+                      mergeArtistSuggestionOptions(
+                        await loadUnifiedOptions('person', q, []),
+                        textAuthorOptions,
+                        q,
+                        12,
+                      )
+                    }
+                    showOnEmptyQuery
+                    placeholder="Add author…"
+                    onAddChip={(val) => {
+                      recordSessionValue('person', val);
+                      setExhibitionTextAuthor((prev) => personNames([...prev, val]));
+                    }}
+                    onRemoveChip={(idx) => {
+                      setExhibitionTextAuthor((prev) => prev.filter((_, i) => i !== idx));
+                    }}
                   />
                 </div>
               </div>
