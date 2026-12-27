@@ -40,6 +40,7 @@ const electronMock = vi.hoisted(() => {
 });
 
 vi.mock('electron', () => ({
+  app: { getSystemLocale: () => 'en-US' },
   ipcMain: electronMock.ipcMain,
   ipcRenderer: electronMock.ipcRenderer,
   contextBridge: electronMock.contextBridge,
