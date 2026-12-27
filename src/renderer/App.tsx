@@ -77,7 +77,7 @@ import {
 import { attachEscapeBlurListener, resolveActiveEditableElement, type EscapeDocumentLike } from './lib/keyboard-focus';
 import { TopBar, hasOpenDialog } from './components/TopBar';
 import { VenuesView } from './components/VenuesView';
-import { UpdateBanner } from './components/UpdateBanner';
+import { UpdateNotice } from './components/UpdateNotice';
 
 const VAULT_SWITCH_HISTORY_NOTICE = 'History cleared for this vault switch.';
 
@@ -2026,12 +2026,6 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
         </div>
       )}
 
-      <UpdateBanner
-        hidden={needsFirstRunIdentity}
-        importActive={stage === 'ingest'}
-        onOpenSettings={handleOpenSettings}
-      />
-
       {!needsFirstRunIdentity && stage === 'browse' && resumableImports.length > 0 && (
         <div className="px-4 pt-2">
           <ResumeBanner
@@ -2104,6 +2098,9 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
         {stage === 'browse' && (
           <>
             <LeftSidebar
+              updateNotice={
+                <UpdateNotice onOpenSettings={handleOpenSettings} hidden={needsFirstRunIdentity} />
+              }
               summary={summary}
               viewMode={viewMode}
               onViewModeChange={(mode) => {

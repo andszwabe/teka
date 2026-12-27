@@ -36,6 +36,8 @@ interface LeftSidebarProps {
   userRole: UserRole;
   onSwitchVault: (vaultId: string) => void;
   onAddVault: () => void;
+  /** Shown in the footer, directly above the Vault switcher. */
+  updateNotice?: React.ReactNode;
 }
 
 const PRIMARY_TABS: Array<{ id: 'artworks' | 'events' | 'venues' | 'people'; label: string }> = [
@@ -88,6 +90,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   userRole,
   onSwitchVault,
   onAddVault,
+  updateNotice,
 }) => {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [vaultPopoverOpen, setVaultPopoverOpen] = useState(false);
@@ -634,136 +637,136 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
       </div>
 
       {/* Bottom-left Obsidian-style Vault Switcher */}
-      <div
-        ref={switcherRef}
-        className="relative border-t shrink-0"
-        style={{ borderColor: 'var(--border-hairline)' }}
-      >
-        {vaultPopoverOpen && (
-          <div
-            data-testid="vault-switcher-popover"
-            role="menu"
-            className="absolute bottom-full left-2 right-2 mb-1.5 z-40 border flex flex-col max-h-72 overflow-hidden"
-            style={{
-              backgroundColor: 'var(--surface-panel)',
-              borderColor: 'var(--border-strong)',
-            }}
-          >
+      <div className="border-t shrink-0" style={{ borderColor: 'var(--border-hairline)' }}>
+        {updateNotice}
+        {/* The popover anchors here, so it opens over the notice and stays next to its trigger. */}
+        <div ref={switcherRef} className="relative">
+          {vaultPopoverOpen && (
             <div
-              className="px-3 py-1.5 border-b text-[10px] uppercase tracking-[0.08em]"
+              data-testid="vault-switcher-popover"
+              role="menu"
+              className="absolute bottom-full left-2 right-2 mb-1.5 z-40 border flex flex-col max-h-72 overflow-hidden"
               style={{
-                borderColor: 'var(--border-hairline)',
-                color: 'var(--text-muted)',
+                backgroundColor: 'var(--surface-panel)',
+                borderColor: 'var(--border-strong)',
               }}
             >
-              Vaults
-            </div>
-            <div className="overflow-y-auto flex-1">
-              {vaultState.vaults.length === 0 ? (
-                <div className="px-3 py-3 text-[12px]" style={{ color: 'var(--text-muted)' }}>
-                  No vaults added yet.
-                </div>
-              ) : (
-                vaultState.vaults.map((vault) => {
-                  const isActive = vault.id === vaultState.activeVaultId;
-                  return (
-                    <button
-                      key={vault.id}
-                      type="button"
-                      role="menuitem"
-                      data-testid="vault-switcher-item"
-                      data-vault-id={vault.id}
-                      onClick={() => {
-                        setVaultPopoverOpen(false);
-                        if (!isActive) onSwitchVault(vault.id);
-                      }}
-                      className="w-full text-left px-3 py-2 border-0 border-b border-l-2 cursor-pointer flex items-center justify-between gap-2 transition-colors"
-                      style={{
-                        borderBottomColor: 'var(--border-hairline)',
-                        borderLeftColor: isActive ? 'var(--text-primary)' : 'transparent',
-                        backgroundColor: isActive ? 'var(--surface-subtle)' : 'transparent',
-                        color: 'var(--text-primary)',
-                      }}
-                    >
-                      <div className="min-w-0 flex flex-col">
-                        <span className={`text-[12px] truncate ${isActive ? 'font-medium' : ''}`}>
-                          {vault.label}
-                        </span>
-                        {userRole === 'gallerist' && vault.artistName && (
-                          <span
-                            className="text-[11px] truncate"
-                            style={{ color: 'var(--text-secondary)' }}
-                          >
-                            {vault.artistName}
-                          </span>
-                        )}
-                      </div>
-                      {isActive && (
-                        <span
-                          className="text-[10px] uppercase tracking-[0.06em] shrink-0"
-                          style={{ color: 'var(--text-muted)' }}
-                        >
-                          Active
-                        </span>
-                      )}
-                    </button>
-                  );
-                })
-              )}
-            </div>
-            <div
-              className="border-t p-1.5"
-              style={{ borderColor: 'var(--border-hairline)', backgroundColor: 'var(--surface-app)' }}
-            >
-              <button
-                type="button"
-                data-testid="vault-switcher-add"
-                onClick={() => {
-                  setVaultPopoverOpen(false);
-                  onAddVault();
-                }}
-                className="w-full h-7 px-2.5 text-left text-[12px] border cursor-pointer"
+              <div
+                className="px-3 py-1.5 border-b text-[10px] uppercase tracking-[0.08em]"
                 style={{
-                  backgroundColor: 'var(--surface-panel)',
                   borderColor: 'var(--border-hairline)',
-                  color: 'var(--text-primary)',
+                  color: 'var(--text-muted)',
                 }}
               >
-                Add vault…
-              </button>
+                Vaults
+              </div>
+              <div className="overflow-y-auto flex-1">
+                {vaultState.vaults.length === 0 ? (
+                  <div className="px-3 py-3 text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                    No vaults added yet.
+                  </div>
+                ) : (
+                  vaultState.vaults.map((vault) => {
+                    const isActive = vault.id === vaultState.activeVaultId;
+                    return (
+                      <button
+                        key={vault.id}
+                        type="button"
+                        role="menuitem"
+                        data-testid="vault-switcher-item"
+                        data-vault-id={vault.id}
+                        onClick={() => {
+                          setVaultPopoverOpen(false);
+                          if (!isActive) onSwitchVault(vault.id);
+                        }}
+                        className="w-full text-left px-3 py-2 border-0 border-b border-l-2 cursor-pointer flex items-center justify-between gap-2 transition-colors"
+                        style={{
+                          borderBottomColor: 'var(--border-hairline)',
+                          borderLeftColor: isActive ? 'var(--text-primary)' : 'transparent',
+                          backgroundColor: isActive ? 'var(--surface-subtle)' : 'transparent',
+                          color: 'var(--text-primary)',
+                        }}
+                      >
+                        <div className="min-w-0 flex flex-col">
+                          <span className={`text-[12px] truncate ${isActive ? 'font-medium' : ''}`}>
+                            {vault.label}
+                          </span>
+                          {userRole === 'gallerist' && vault.artistName && (
+                            <span
+                              className="text-[11px] truncate"
+                              style={{ color: 'var(--text-secondary)' }}
+                            >
+                              {vault.artistName}
+                            </span>
+                          )}
+                        </div>
+                        {isActive && (
+                          <span
+                            className="text-[10px] uppercase tracking-[0.06em] shrink-0"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            Active
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+              <div
+                className="border-t p-1.5"
+                style={{ borderColor: 'var(--border-hairline)', backgroundColor: 'var(--surface-app)' }}
+              >
+                <button
+                  type="button"
+                  data-testid="vault-switcher-add"
+                  onClick={() => {
+                    setVaultPopoverOpen(false);
+                    onAddVault();
+                  }}
+                  className="w-full h-7 px-2.5 text-left text-[12px] border cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--surface-panel)',
+                    borderColor: 'var(--border-hairline)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  Add vault…
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        <button
-          type="button"
-          data-testid="vault-switcher-trigger"
-          aria-expanded={vaultPopoverOpen}
-          aria-haspopup="menu"
-          onClick={() => setVaultPopoverOpen((open) => !open)}
-          className="w-full px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer text-left border-0 bg-transparent hover:bg-[var(--surface-subtle)] transition-colors"
-        >
-          <div className="min-w-0 flex flex-col">
-            <span className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
-              Vault
-            </span>
-            <span
-              data-testid="vault-switcher-label"
-              className="text-[13px] font-medium truncate"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              {activeVault ? activeVault.label : 'No vault'}
-            </span>
-            {userRole === 'gallerist' && activeVault?.artistName && (
-              <span className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
-                {activeVault.artistName}
+          <button
+            type="button"
+            data-testid="vault-switcher-trigger"
+            aria-expanded={vaultPopoverOpen}
+            aria-haspopup="menu"
+            onClick={() => setVaultPopoverOpen((open) => !open)}
+            className="w-full px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer text-left border-0 bg-transparent hover:bg-[var(--surface-subtle)] transition-colors"
+          >
+            <div className="min-w-0 flex flex-col">
+              <span className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
+                Vault
               </span>
-            )}
-          </div>
-          <span className="text-[10px] shrink-0" style={{ color: 'var(--text-muted)' }}>
-            {vaultPopoverOpen ? '▾' : '▴'}
-          </span>
-        </button>
+              <span
+                data-testid="vault-switcher-label"
+                className="text-[13px] font-medium truncate"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                {activeVault ? activeVault.label : 'No vault'}
+              </span>
+              {userRole === 'gallerist' && activeVault?.artistName && (
+                <span className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                  {activeVault.artistName}
+                </span>
+              )}
+            </div>
+            <span className="text-[10px] shrink-0" style={{ color: 'var(--text-muted)' }}>
+              {vaultPopoverOpen ? '▾' : '▴'}
+            </span>
+          </button>
+        </div>
       </div>
     </aside>
   );
