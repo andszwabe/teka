@@ -156,6 +156,18 @@ describe('update release configuration', () => {
     }
   });
 
+  it('accepts only stable vX.Y.Z tags in the publish workflow', () => {
+    const publish = read('.github/workflows/publish-release.yml');
+    const guard = 'if ! [[ "$TAG" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then';
+    const edit = publish.indexOf('gh release edit "$TAG" --draft=false --latest');
+    expect(publish.indexOf(guard)).toBeGreaterThan(-1);
+    expect(publish.indexOf(guard)).toBeLessThan(edit);
+    expect(publish).not.toContain('(-[0-9A-Za-z.-]+)?');
+    expect(publish).toContain(
+      'echo "ERROR: tag must look like v1.2.3 (stable releases only; no pre-release suffix)" >&2',
+    );
+  });
+
   it('keeps macOS bundle files owner-writable before signing for Squirrel install', () => {
     const sign = read('scripts/macos/sign-app.sh');
     const chmod = sign.indexOf('chmod -R u+w "$app"');

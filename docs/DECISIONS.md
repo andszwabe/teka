@@ -622,6 +622,16 @@ Supersedes the unsigned/manual macOS behaviour in D-150. Linux AppImage updates 
   because a versioned asset name changes with every release. Architecture tests lock the versioned names, the
   publish gate and the README links.
 
+## D-158 · Versioning: sub-version is the third number and publishing is stable-only
+
+- TEKA versions are `n.n.NN`. "Cut the next sub-version" means increase the last number by one (`0.2.2` → `0.2.3`;
+  `0.2.9` → `0.2.10`). The capitals mark which number changes, not two digits: never write `0.2.03` (semver forbids
+  leading zeros and the updater rejects it). Change the first or second number only when the owner explicitly asks.
+- `.github/workflows/publish-release.yml` now accepts only stable `vX.Y.Z` tags (`^v[0-9]+\.[0-9]+\.[0-9]+$`) and
+  refuses pre-release suffixes such as `vX.Y.Z-exp.N`, so an experimental pre-release can never be promoted to GitHub
+  `latest` by mistake. Experimental builds will use a future separate workflow.
+- Locked in `tests/architecture/update-release-config.test.ts` and recorded in `AGENTS.md` §2.
+
 ## Open questions
 
 - Where profile and app preference data live, and exactly what they include.

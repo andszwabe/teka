@@ -26,8 +26,8 @@ jobs:
       - name: Verify assets and publish
         run: |
           set -euo pipefail
-          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "ERROR: tag must look like v1.2.3" >&2
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: tag must look like v1.2.3 (stable releases only; no pre-release suffix)" >&2
             exit 1
           fi
 

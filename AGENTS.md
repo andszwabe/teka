@@ -29,6 +29,9 @@ first, before any further schema change.
   a temp file (never `| tail`) and verify **both** exit `0` **and** zero `Errors N` lines — a run that exits `0` while
   printing `Errors N` is not green.
 - **Safe writes:** follow `.agents/rules/`. Never run `exiftool -overwrite_original` inside user archive folders.
+- **Versioning:** TEKA versions are `n.n.NN`. "Cut the next sub-version" means increase the last number by one: 0.2.2 → 0.2.3;
+  0.2.9 → 0.2.10. The capitals mark which number changes, not two digits: never write 0.2.03 (semver forbids leading zeros
+  and the updater rejects it). Change the first or second number only when the owner explicitly asks.
 
 ## 3. Non-Negotiable Principles
 
