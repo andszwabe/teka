@@ -403,6 +403,34 @@ function findProcessesWithAppImage(targetAppImage, excludePids = new Set()) {
   return matches;
 }
 
+function findProcessesWithUserDataDir(userDataDir, excludePids = new Set()) {
+  const needle = `--user-data-dir=${userDataDir}`;
+  const matches = [];
+  let entries;
+  try {
+    entries = fs.readdirSync('/proc');
+  } catch {
+    return matches;
+  }
+  for (const name of entries) {
+    if (!/^\d+$/.test(name)) continue;
+    const pid = Number(name);
+    if (pid === process.pid || excludePids.has(pid)) continue;
+    try {
+      const cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');
+      if (!cmdline.includes(needle)) continue;
+      const statText = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+      const rparen = statText.lastIndexOf(')');
+      const after = statText.slice(rparen + 2).split(' ');
+      const ppid = Number(after[1]);
+      matches.push({ pid, ppid });
+    } catch {
+      // process exited or unreadable
+    }
+  }
+  return matches;
+}
+
 function pickRootProcess(matches) {
   const pidSet = new Set(matches.map((m) => m.pid));
   const roots = matches.filter((m) => !pidSet.has(m.ppid));
@@ -686,7 +714,12 @@ function createScenarioEnv(tmpRoot, name, oldSourcePath, oldVersion) {
 }
 
 /** `presetAppImage: false` leaves APPIMAGE to the AppImage runtime, as a real user start does. */
-async function launchAppImage(env, display, activePids, { presetAppImage = true } = {}) {
+async function launchAppImage(
+  env,
+  display,
+  activePids,
+  { presetAppImage = true, inspectPort } = {},
+) {
   const cdpPort = await getFreePort();
   const childEnv = { ...process.env };
   delete childEnv.WAYLAND_DISPLAY;
@@ -705,19 +738,17 @@ async function launchAppImage(env, display, activePids, { presetAppImage = true 
   const logStream = fs.createWriteStream(env.logPath, { flags: 'a' });
   // Output can still drain after `exit`; a late write must not crash the verifier.
   logStream.on('error', () => {});
-  const proc = spawn(
-    env.appImagePath,
-    [
-      `--remote-debugging-port=${cdpPort}`,
-      `--user-data-dir=${env.userDataDir}`,
-      '--no-sandbox',
-      '--disable-gpu',
-    ],
-    {
-      env: childEnv,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
+  const args = [
+    `--remote-debugging-port=${cdpPort}`,
+    `--user-data-dir=${env.userDataDir}`,
+    '--no-sandbox',
+    '--disable-gpu',
+  ];
+  if (inspectPort) args.unshift(`--inspect=${inspectPort}`);
+  const proc = spawn(env.appImagePath, args, {
+    env: childEnv,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
   activePids.add(proc.pid);
   proc.stdout.on('data', (chunk) => {
     const text = String(chunk);
@@ -995,17 +1026,63 @@ async function waitForReadyNotice(cdp, timeoutMs) {
   );
 }
 
-function readProcessEnv(pid, name) {
-  const entry = fs
-    .readFileSync(`/proc/${pid}/environ`, 'utf8')
-    .split('\0')
-    .find((line) => line.startsWith(`${name}=`));
-  return entry ? entry.slice(name.length + 1) : null;
+/** Electron clears its own /proc/<pid>/environ, so read main-process env via the Node inspector. */
+async function readMainEnv(inspectPort, name) {
+  const deadline = Date.now() + 15000;
+  let target = null;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${inspectPort}/json/list`);
+      const list = await res.json();
+      target = list.find((t) => t.type === 'node' && t.webSocketDebuggerUrl);
+      if (target) break;
+    } catch {
+      // inspector not listening yet
+    }
+    await sleep(200);
+  }
+  if (!target) throw new Error(`The main-process inspector on ${inspectPort} never appeared.`);
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Inspector socket timeout')), 5000);
+      ws.onopen = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      ws.onerror = () => {
+        clearTimeout(timer);
+        reject(new Error('Inspector socket error'));
+      };
+    });
+    const response = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Inspector evaluation timeout')), 5000);
+      ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+        if (msg.id !== 1) return;
+        clearTimeout(timer);
+        resolve(msg);
+      };
+      ws.send(
+        JSON.stringify({
+          id: 1,
+          method: 'Runtime.evaluate',
+          params: {
+            expression: `process.env[${JSON.stringify(name)}] ?? null`,
+            returnByValue: true,
+          },
+        }),
+      );
+    });
+    return response.result?.result?.value ?? null;
+  } finally {
+    ws.close();
+  }
 }
 
 /** Fails if the app starts again by itself after a quit, or does not go away completely. */
-async function assertNoRelaunch(appImagePaths, familyPids, activePids) {
-  const alive = () => appImagePaths.flatMap((p) => findProcessesWithAppImage(p));
+async function assertNoRelaunch(findAlive, familyPids, activePids) {
+  const alive = () => findAlive();
   const fresh = () => alive().filter((m) => !familyPids.has(m.pid));
   await sleep(5000);
   let strays = fresh();
@@ -1063,10 +1140,10 @@ async function runAutoInstallScenario(ctx) {
   });
   activeServers.add(feed);
 
-  const launch = () =>
-    launchAppImage(scenario, ctx.display, activePids, { presetAppImage: false });
-  const family = (session) =>
-    new Set([session.proc.pid, ...findProcessesWithAppImage(oldPath).map((m) => m.pid)]);
+  const launch = (options = {}) =>
+    launchAppImage(scenario, ctx.display, activePids, { presetAppImage: false, ...options });
+  const alive = () => findProcessesWithUserDataDir(scenario.userDataDir);
+  const family = (session) => new Set([session.proc.pid, ...alive().map((m) => m.pid)]);
   const assertVersion = async (session, version) => {
     const state = await readUpdateState(session.cdp);
     if (state.versionText !== `Current version: ${version}`) {
@@ -1083,7 +1160,7 @@ async function runAutoInstallScenario(ctx) {
     await enableAutoInstall(session.cdp);
     let familyPids = family(session);
     await quitByClosingWindow(session, activePids, 'quit after enabling');
-    await assertNoRelaunch([oldPath], familyPids, activePids);
+    await assertNoRelaunch(alive, familyPids, activePids);
     if (readPreferences().appSettings?.installUpdatesAutomatically !== true) {
       throw new Error('installUpdatesAutomatically was not saved to preferences.json.');
     }
@@ -1111,7 +1188,7 @@ async function runAutoInstallScenario(ctx) {
 
     familyPids = family(session);
     await quitByClosingWindow(session, activePids, 'installing quit');
-    await assertNoRelaunch([oldPath, newPath], familyPids, activePids);
+    await assertNoRelaunch(alive, familyPids, activePids);
 
     assertSymlinkTo(oldPath, newPath);
     const installed = fs.lstatSync(newPath, { throwIfNoEntry: false });
@@ -1138,10 +1215,11 @@ async function runAutoInstallScenario(ctx) {
     preferences.appSettings.checkForUpdatesOnStartup = false;
     fs.writeFileSync(preferencesPath, JSON.stringify(preferences, null, 2), 'utf8');
 
-    session = await launch(); // still through the old path, now a symlink
+    const inspectPort = await getFreePort();
+    session = await launch({ inspectPort }); // still through the old path, now a symlink
     await openSettingsAndLocateUpdater(session.cdp);
     await assertVersion(session, newMeta.version);
-    const appImageEnv = readProcessEnv(session.proc.pid, 'APPIMAGE');
+    const appImageEnv = await readMainEnv(inspectPort, 'APPIMAGE');
     console.log(`  started through ${oldPath}; APPIMAGE=${appImageEnv}`);
     if (!appImageEnv || !fs.existsSync(appImageEnv)) {
       throw new Error(`The running app has no usable APPIMAGE: ${appImageEnv}`);
@@ -1164,12 +1242,9 @@ async function runAutoInstallScenario(ctx) {
     }
 
     // APPIMAGE now names the new file, so that is what identifies the processes.
-    familyPids = new Set([
-      session.proc.pid,
-      ...findProcessesWithAppImage(newPath).map((m) => m.pid),
-    ]);
+    familyPids = new Set([session.proc.pid, ...alive().map((m) => m.pid)]);
     await quitByClosingWindow(session, activePids, 'final quit');
-    await assertNoRelaunch([oldPath, newPath], familyPids, activePids);
+    await assertNoRelaunch(alive, familyPids, activePids);
     assertSymlinkTo(oldPath, newPath);
     assertSnapshotEqual(vaultBefore, snapshotDirectory(scenario.vaultDir), 'auto-on-quit');
     console.log(
