@@ -86,16 +86,20 @@ import {
   DEFAULT_USER_DISPLAY_NAME,
   VAULT_PROFILE_SCHEMA_VERSION,
   isDefaultUserDisplayName,
+  isValidProfileRole,
   normalizeRepresentedGalleries,
   normalizeUserProfile,
+  normalizeVaultNameParts,
   resolveCreditArtistName,
   validateFirstRunIdentity,
+  vaultNameDisplay,
   type VaultIdentityStatus,
+  type VaultNameParts,
   type VaultProfile,
 } from '../shared/profile';
-import type { CompleteFirstRunIdentityInput } from '../shared/ipc';
-import { DEFAULT_MAIN_LANGUAGE, type VaultLanguages } from '../shared/title-languages';
-import { computeVaultIdentityStatus, isVaultDirectoryEmpty, migrateLegacyProfileToVaultOnce, readVaultProfile, writeVaultProfile } from './profile/vault-profile';
+import type { CompleteFirstRunIdentityInput, CreateVaultInput } from '../shared/ipc';
+import { DEFAULT_MAIN_LANGUAGE, requireLanguageTag, type VaultLanguages } from '../shared/title-languages';
+import { CreateVaultError, computeVaultIdentityStatus, isVaultDirectoryEmpty, migrateLegacyProfileToVaultOnce, readVaultProfile, writeVaultProfile } from './profile/vault-profile';
 import { deriveEventComposition, matchPeopleSuggestions } from '../shared/event-participants';
 import { clampGridColumns, GRID_COLUMNS_DEFAULT } from '../shared/grid-density';
 import { INTERFACE_SCALE_DEFAULT, normalizeInterfaceScale } from '../shared/interface-scale';
@@ -264,9 +268,11 @@ import {
 } from './metadata/write-verify';
 import {
   buildRenamedFileName,
+  buildVaultFolderName,
   formatDimensionsDisplay,
   normalizeImageVariantForFilename,
   sanitizeSlugAscii,
+  validateDestinationPaths,
 } from './naming/engine';
 import {
   extractBaseStemNfc,
@@ -361,6 +367,26 @@ function normalizeEventFolderPath(value: string): string {
 function makeVaultId(folderPath: string): string {
   const norm = normalizePathNfc(path.resolve(folderPath));
   return `v_${crypto.createHash('sha256').update(norm, 'utf8').digest('hex').slice(0, 12)}`;
+}
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function vaultFolderExists(existingPath: string): CreateVaultError {
+  return new CreateVaultError(
+    'VAULT_FOLDER_EXISTS',
+    `A folder with this name already exists: ${existingPath}`,
+    { existingPath },
+  );
+}
+
+function vaultCreateFailed(cause: unknown): CreateVaultError {
+  return new CreateVaultError(
+    'CREATE_FAILED',
+    `The vault could not be created: ${errorText(cause)}`,
+    { cause },
+  );
 }
 
 function defaultVaultLabel(folderPath: string): string {
@@ -964,6 +990,118 @@ export class ArchiveService {
     return { vault: newVault, state: this.getVaultState(), summary, identityStatus: this.getVaultIdentityStatus() };
   }
 
+  /**
+   * Creates a vault inside `parentFolder`, named after its owner, and opens it. A folder that already
+   * exists is refused, never reused or suffixed; any later failure removes the new folder and puts the
+   * previous vault and preferences back. Throws `CreateVaultError`.
+   */
+  async createVault(input: CreateVaultInput): Promise<VaultMutationResult> {
+    const name = normalizeVaultNameParts(input.name);
+    const target = this.resolveNewVaultPath(input, name);
+    const artistName =
+      input.artistName?.trim() || (input.role === 'artist' ? vaultNameDisplay(name) : '');
+
+    const previousRoot = this.archiveRootRaw;
+    const previousPreferences = {
+      ...this.getVaultState(),
+      lastArchivePath: this.readPreferences().lastArchivePath ?? '',
+    };
+
+    try {
+      // Not recursive: a folder that appeared since the check fails here instead of being adopted.
+      fs.mkdirSync(target);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw vaultFolderExists(target);
+      throw vaultCreateFailed(err);
+    }
+    try {
+      const added = await this.addVault({ path: target, artistName });
+      const identityStatus = this.completeFirstRunIdentity({ ...input, artistName }, name);
+      return { ...added, identityStatus };
+    } catch (err) {
+      await this.undoVaultCreation(target, previousRoot, previousPreferences);
+      throw vaultCreateFailed(err);
+    }
+  }
+
+  /** Every refusal that can be decided before anything is written. */
+  private resolveNewVaultPath(input: CreateVaultInput, name: VaultNameParts): string {
+    if (!name.pseudonym && !name.firstName) {
+      throw new CreateVaultError('FIRST_NAME_REQUIRED', 'Enter a first name.');
+    }
+    if (!name.pseudonym && !name.surname) {
+      throw new CreateVaultError('SURNAME_REQUIRED', 'Enter a surname or a pseudonym.');
+    }
+    if (!isValidProfileRole(input.role)) {
+      throw new CreateVaultError('ROLE_REQUIRED', 'Choose Artist or Gallerist.');
+    }
+    try {
+      if (input.mainLanguage !== undefined) requireLanguageTag(input.mainLanguage, 'mainLanguage');
+      if (input.secondLanguage !== undefined && input.secondLanguage !== null) {
+        requireLanguageTag(input.secondLanguage, 'secondLanguage');
+      }
+    } catch (err) {
+      throw new CreateVaultError('LANGUAGE_INVALID', errorText(err), { cause: err });
+    }
+    const folderName = buildVaultFolderName(name);
+    if (!folderName) {
+      throw new CreateVaultError(
+        'NAME_NOT_USABLE',
+        'The vault folder is named in Latin letters. Write each part of the name in Latin letters.',
+      );
+    }
+
+    let parent: string;
+    let siblings: string[];
+    try {
+      if (!input.parentFolder.trim()) throw new Error('No folder was chosen.');
+      parent = path.resolve(input.parentFolder);
+      siblings = fs.readdirSync(parent);
+    } catch (err) {
+      throw new CreateVaultError(
+        'PARENT_NOT_FOUND',
+        `Cannot open the folder for the new vault: ${errorText(err)}`,
+        { cause: err },
+      );
+    }
+    const target = path.join(parent, folderName);
+    const checked = validateDestinationPaths([target], { rootDir: parent });
+    if (!checked.valid) throw new CreateVaultError('NAME_NOT_USABLE', checked.errors.join(' '));
+    // Compared without case: the two spellings are one folder on macOS.
+    const taken = siblings.find(
+      (entry) => normalizePathNfc(entry).toLowerCase() === folderName.toLowerCase(),
+    );
+    if (taken !== undefined) throw vaultFolderExists(path.join(parent, taken));
+    return target;
+  }
+
+  /** Best effort at every step, so one failure does not stop the rest of the undo. */
+  private async undoVaultCreation(
+    target: string,
+    previousRoot: string | null,
+    preferences: Partial<StoredPreferences>,
+  ): Promise<void> {
+    const attempt = async (step: string, run: () => unknown): Promise<void> => {
+      try {
+        await run();
+      } catch (err) {
+        console.warn(`[TEKA] Undoing vault creation: could not ${step}: ${errorText(err)}`);
+      }
+    };
+    if (this.archiveRootRaw === target) {
+      await attempt('close the new vault', () => this.closeArchive());
+    }
+    await attempt('remove the new folder', () => {
+      // Only what TEKA wrote: a file somebody dropped in meanwhile stays, and so does its folder.
+      const own = isVaultDirectoryEmpty(target) ? target : path.join(target, '.teka');
+      fs.rmSync(own, { recursive: true, force: true });
+    });
+    if (previousRoot && this.archiveRootRaw !== previousRoot) {
+      await attempt('reopen the previous vault', () => this.openArchive(previousRoot));
+    }
+    await attempt('restore preferences', () => this.writePreferences(preferences));
+  }
+
   async switchVault(vaultId: string): Promise<VaultSwitchResult> {
     const currentState = this.getVaultState();
     const target = currentState.vaults.find((v) => v.id === vaultId);
@@ -1058,6 +1196,7 @@ export class ArchiveService {
     userProfile?: UserProfile;
     artistProfile?: ArtistProfile;
     languages?: VaultLanguages;
+    nameParts?: VaultNameParts;
   }): VaultProfile | null {
     if (!this.archiveRootRaw) return null;
     const existing = readVaultProfile(this.archiveRootRaw, DEFAULT_ARTIST_PROFILE);
@@ -1086,7 +1225,7 @@ export class ArchiveService {
       // D-143: every profile save preserves the vault's languages; only Settings changes them.
       mainLanguage: languages.mainLanguage,
       secondLanguage: languages.secondLanguage,
-      artistProfile, initializedAt: existing?.initializedAt,
+      artistProfile, nameParts: patch.nameParts ?? existing?.nameParts, initializedAt: existing?.initializedAt,
     }, DEFAULT_ARTIST_PROFILE);
   }
 
@@ -1094,7 +1233,10 @@ export class ArchiveService {
     return computeVaultIdentityStatus(vaultRootOverride ? path.resolve(vaultRootOverride) : this.archiveRootRaw, this.readGlobalUserProfile(), DEFAULT_ARTIST_PROFILE);
   }
 
-  completeFirstRunIdentity(input: CompleteFirstRunIdentityInput): VaultIdentityStatus {
+  completeFirstRunIdentity(
+    input: CompleteFirstRunIdentityInput,
+    nameParts?: VaultNameParts,
+  ): VaultIdentityStatus {
     const validated = validateFirstRunIdentity(input);
     if (!validated.ok) throw new Error(validated.error);
     if (!this.archiveRootRaw) throw new Error('Open a vault before setting its identity.');
@@ -1142,6 +1284,7 @@ export class ArchiveService {
     this.writeActiveVaultProfile({
       userProfile: validated.profile,
       artistProfile,
+      nameParts,
       // D-143: first run is where the vault's two title languages are chosen.
       ...(input.mainLanguage !== undefined || input.secondLanguage !== undefined
         ? {

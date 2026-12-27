@@ -80,7 +80,12 @@ import type {
   ResumableStageFilter,
   ResumableSummary,
 } from './import-session';
-import type { FirstRunArchiveDefaults, VaultIdentityStatus } from './profile';
+import type {
+  CreateVaultRefusalCode,
+  FirstRunArchiveDefaults,
+  VaultIdentityStatus,
+  VaultNameParts,
+} from './profile';
 import type { VaultLanguages } from './title-languages';
 
 export interface CompleteFirstRunIdentityInput extends FirstRunArchiveDefaults {
@@ -94,6 +99,22 @@ export interface CompleteFirstRunIdentityInput extends FirstRunArchiveDefaults {
 export type CompleteFirstRunIdentityResult =
   | { readonly ok: true; readonly status: VaultIdentityStatus }
   | { readonly ok: false; readonly error: string };
+
+/** Creates `<parentFolder>/<name>_teka` and opens it; TEKA names the folder from the name parts. */
+export interface CreateVaultInput extends CompleteFirstRunIdentityInput {
+  parentFolder: string;
+  /** First name and surname, or a pseudonym on its own. */
+  name: Partial<VaultNameParts>;
+}
+
+export type CreateVaultResult =
+  | ({ readonly ok: true } & VaultMutationResult)
+  | {
+      readonly ok: false;
+      readonly code: CreateVaultRefusalCode;
+      readonly error: string;
+      readonly existingPath?: string;
+    };
 
 export interface NavigationCommitOptions {
   coalesceKey?: string;
@@ -280,6 +301,7 @@ export interface TekaApi {
   ): Promise<CompleteFirstRunIdentityResult>;
   getVaultState(): Promise<VaultState>;
   addVault(input: AddVaultInput): Promise<VaultMutationResult>;
+  createVault(input: CreateVaultInput): Promise<CreateVaultResult>;
   switchVault(vaultId: string): Promise<VaultSwitchResult>;
   updateVault(
     vaultId: string,

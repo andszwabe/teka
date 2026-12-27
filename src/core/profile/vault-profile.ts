@@ -4,11 +4,28 @@ import path from 'node:path';
 import { normalizePathNfc } from '../naming/unicode';
 import {
   DEFAULT_MAIN_LANGUAGE, DEFAULT_USER_DISPLAY_NAME, VAULT_PROFILE_SCHEMA_VERSION, normalizeProfileRole,
-  normalizeRepresentedGalleries, normalizeUserProfile, normalizeVaultLanguages,
-  type VaultIdentityStatus, type VaultProfile,
+  normalizeRepresentedGalleries, normalizeUserProfile, normalizeVaultLanguages, normalizeVaultNameParts,
+  type CreateVaultRefusalCode, type VaultIdentityStatus, type VaultProfile,
 } from '../../shared/profile';
 import { requireLanguageTag } from '../../shared/title-languages';
 import type { ArtistProfile, UserProfile } from '../../shared/types';
+
+export class CreateVaultError extends Error {
+  readonly code: CreateVaultRefusalCode;
+  /** For `VAULT_FOLDER_EXISTS`: the folder already there, as spelled on disk. */
+  readonly existingPath?: string;
+
+  constructor(
+    code: CreateVaultRefusalCode,
+    message: string,
+    details: { existingPath?: string; cause?: unknown } = {},
+  ) {
+    super(message, { cause: details.cause });
+    this.name = 'CreateVaultError';
+    this.code = code;
+    this.existingPath = details.existingPath;
+  }
+}
 
 const IGNORED_EMPTY_ENTRIES = new Set(['.teka', '.ds_store', 'thumbs.db', 'desktop.ini']);
 const ARTIST_KEYS: readonly (keyof ArtistProfile)[] = [
@@ -56,6 +73,7 @@ export function readVaultProfile(vaultRoot: string, fallbackArtist: ArtistProfil
       role: normalizeProfileRole(parsed.role),
       ...normalizeVaultLanguages(parsed),
       artistProfile: pickArtistProfileFields(parsed.artistProfile as Partial<ArtistProfile> | undefined, fallbackArtist),
+      ...(parsed.nameParts ? { nameParts: normalizeVaultNameParts(parsed.nameParts) } : {}),
       ...(typeof parsed.initializedAt === 'string' ? { initializedAt: parsed.initializedAt } : {}),
     };
   } catch {
@@ -79,6 +97,7 @@ export function writeVaultProfile(vaultRoot: string, profile: VaultProfile, fall
     mainLanguage,
     secondLanguage,
     artistProfile: pickArtistProfileFields(profile.artistProfile, fallbackArtist),
+    ...(profile.nameParts ? { nameParts: normalizeVaultNameParts(profile.nameParts) } : {}),
     initializedAt: profile.initializedAt ?? new Date().toISOString(),
   };
   const tmp = path.join(path.dirname(target), `.profile-tmp-${process.pid}-${crypto.randomUUID()}`);

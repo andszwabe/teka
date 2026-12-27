@@ -15,6 +15,46 @@ export const PROFILE_ROLE_LABELS: Readonly<Record<UserRole, string>> = {
   gallerist: 'Gallerist',
 };
 
+/** The person a vault belongs to, as typed (NFC, trimmed). An absent part is `''`. */
+export interface VaultNameParts {
+  firstName: string;
+  secondName: string;
+  surname: string;
+  /** Takes the surname's place; the vault is then known by the pseudonym alone. */
+  pseudonym: string;
+}
+
+export function normalizeVaultNameParts(input: unknown): VaultNameParts {
+  const src = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const clean = (value: unknown): string =>
+    typeof value === 'string' ? value.normalize('NFC').replace(/\s+/g, ' ').trim() : '';
+  return {
+    firstName: clean(src.firstName),
+    secondName: clean(src.secondName),
+    surname: clean(src.surname),
+    pseudonym: clean(src.pseudonym),
+  };
+}
+
+/** The name as people write it: the pseudonym, or first, second and surname. */
+export function vaultNameDisplay(name: VaultNameParts): string {
+  if (name.pseudonym) return name.pseudonym;
+  return [name.firstName, name.secondName, name.surname].filter(Boolean).join(' ');
+}
+
+export type CreateVaultRefusalCode =
+  | 'FIRST_NAME_REQUIRED'
+  | 'SURNAME_REQUIRED'
+  /** A part has no Latin letters or digits, or the folder name or path is too long. */
+  | 'NAME_NOT_USABLE'
+  | 'ROLE_REQUIRED'
+  | 'LANGUAGE_INVALID'
+  | 'PARENT_NOT_FOUND'
+  /** The folder is already there; `existingPath` is what the UI offers to open. */
+  | 'VAULT_FOLDER_EXISTS'
+  /** Creation failed part-way and was undone. */
+  | 'CREATE_FAILED';
+
 export interface VaultProfile {
   schemaVersion: number;
   displayName: string;
@@ -26,6 +66,8 @@ export interface VaultProfile {
   mainLanguage: string;
   secondLanguage: string | null;
   artistProfile: ArtistProfile;
+  /** Set when TEKA created the vault folder; absent for a vault opened from an existing folder. */
+  nameParts?: VaultNameParts;
   initializedAt?: string;
 }
 

@@ -30,6 +30,7 @@ import {
   type RawsDecision,
 } from '../core/import-session/types';
 import { normalizePathNfc } from '../core/naming/unicode';
+import { CreateVaultError } from '../core/profile/vault-profile';
 import type {
   ImportCreateInput,
   ImportRefusalReply,
@@ -48,6 +49,8 @@ import type {
 import type {
   CompleteFirstRunIdentityInput,
   CompleteFirstRunIdentityResult,
+  CreateVaultInput,
+  CreateVaultResult,
   NavigationCommitOptions,
   OpenArchiveIpcOptions,
 } from '../shared/ipc';
@@ -56,7 +59,7 @@ import {
   summarizeResumableShots,
 } from '../shared/import-wizard-rules';
 import { normalizePosixLocale } from '../shared/date-format';
-import { normalizeFirstRunArchiveDefaults } from '../shared/profile';
+import { normalizeFirstRunArchiveDefaults, normalizeVaultNameParts } from '../shared/profile';
 import type { VaultLanguages } from '../shared/title-languages';
 import { isReleaseUrl, RELEASES_URL } from '../shared/updates';
 import type { CallTracker, UpdateService } from './update-service';
@@ -111,6 +114,19 @@ const VALID_NAVIGATION_ASSET_ROLES = new Set<AssetRole | 'all'>([
 
 function isPlainObject(val: unknown): val is Record<string, unknown> {
   return typeof val === 'object' && val !== null && !Array.isArray(val);
+}
+
+/** The identity fields first run and vault creation share, copied one by one from an untrusted payload. */
+function firstRunIdentityFromIpc(raw: Record<string, unknown>): CompleteFirstRunIdentityInput {
+  return {
+    ...(typeof raw.displayName === 'string' ? { displayName: raw.displayName } : {}),
+    role: raw.role as UserRole,
+    ...(raw.mainLanguage !== undefined ? { mainLanguage: raw.mainLanguage as string } : {}),
+    ...(raw.secondLanguage !== undefined
+      ? { secondLanguage: typeof raw.secondLanguage === 'string' ? raw.secondLanguage : null }
+      : {}),
+    ...(normalizeFirstRunArchiveDefaults(raw) ?? {}),
+  };
 }
 
 function requireNullableString(val: unknown, label: string): string | null {
@@ -1266,23 +1282,7 @@ export function registerIpcHandlers(
         ? (input as unknown as Record<string, unknown>)
         : {};
       try {
-        const archiveDefaults = normalizeFirstRunArchiveDefaults(raw);
-        const status = archiveService.completeFirstRunIdentity({
-          ...(typeof raw.displayName === 'string'
-            ? { displayName: raw.displayName }
-            : {}),
-          role: raw.role as UserRole,
-          ...(raw.mainLanguage !== undefined
-            ? { mainLanguage: raw.mainLanguage as string }
-            : {}),
-          ...(raw.secondLanguage !== undefined
-            ? {
-                secondLanguage:
-                  typeof raw.secondLanguage === 'string' ? raw.secondLanguage : null,
-              }
-            : {}),
-          ...(archiveDefaults ?? {}),
-        });
+        const status = archiveService.completeFirstRunIdentity(firstRunIdentityFromIpc(raw));
         return { ok: true, status };
       } catch (err) {
         return {
@@ -1296,6 +1296,25 @@ export function registerIpcHandlers(
   handleSafe('teka:addVault', async (_e, input: AddVaultInput) => {
     requireNonEmptyString(input?.path, 'vault.path');
     return archiveService.addVault(input);
+  });
+  handleSafe('teka:createVault', async (_e, input: CreateVaultInput): Promise<CreateVaultResult> => {
+    const raw = (isPlainObject(input) ? input : {}) as Record<string, unknown>;
+    try {
+      const created = await archiveService.createVault({
+        ...firstRunIdentityFromIpc(raw),
+        parentFolder: typeof raw.parentFolder === 'string' ? raw.parentFolder : '',
+        name: normalizeVaultNameParts(raw.name),
+      });
+      return { ok: true, ...created };
+    } catch (err) {
+      if (!(err instanceof CreateVaultError)) throw err;
+      return {
+        ok: false,
+        code: err.code,
+        error: err.message,
+        ...(err.existingPath ? { existingPath: err.existingPath } : {}),
+      };
+    }
   });
   handleSafe('teka:switchVault', async (_e, vaultId: string) =>
     archiveService.switchVault(requireNonEmptyString(vaultId, 'vaultId')),

@@ -6,6 +6,7 @@ import type {
 } from '../shared/history';
 import type {
   CompleteFirstRunIdentityInput,
+  CreateVaultInput,
   NavigationCommitOptions,
   OpenArchiveIpcOptions,
   ProbeImportSourceOptions,
@@ -240,6 +241,7 @@ const api: TekaApi = {
     ipcRenderer.invoke('teka:completeFirstRunIdentity', input),
   getVaultState: () => ipcRenderer.invoke('teka:getVaultState'),
   addVault: (input: AddVaultInput) => ipcRenderer.invoke('teka:addVault', input),
+  createVault: (input: CreateVaultInput) => ipcRenderer.invoke('teka:createVault', input),
   switchVault: (vaultId: string) => ipcRenderer.invoke('teka:switchVault', vaultId),
   updateVault: (vaultId: string, patch: { label?: string; artistName?: string | null }) =>
     ipcRenderer.invoke('teka:updateVault', vaultId, patch),
