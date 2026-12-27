@@ -148,7 +148,7 @@ describe('Real-world two-resolution JPEG deliveries & format-agnostic stacking',
         expect(derivative.pixelHeight).toBe(3000);
 
         // Verify compact composition & role formatting
-        expect(formatStackComposition(card.files)).toBe('2 files · 4000 px + 48 MP');
+        expect(formatStackComposition(card.files)).toBe('2 files · 4000 px + 8000 × 6000 px');
         expect(formatMeasuredRoleLabel(master)).toBe('master');
         expect(formatMeasuredRoleLabel(derivative)).toBe('web · 4000 px');
         expect(formatPixelDimensions(master.pixelWidth, master.pixelHeight)).toBe('8000 × 6000 px');

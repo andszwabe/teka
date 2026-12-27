@@ -544,6 +544,7 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
           data-testid="classify-exclude"
           aria-pressed={classification === 'exclude'}
           disabled={!activeCard || isArchived}
+          title="Reject will just skip the image, won't import it into your TEKA"
           onClick={() => activeCard && !isArchived && onClassify(activeCard.cardId, 'exclude')}
           className="h-8 px-3 text-[12px] border cursor-pointer disabled:opacity-40 disabled:cursor-default"
           style={{

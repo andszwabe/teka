@@ -219,7 +219,11 @@ export function StepSource({
         >
           Files
         </div>
-        <h3 className="font-editorial text-[22px] font-normal m-0 mt-1">Where is the delivery?</h3>
+        <h3 className="font-editorial text-[22px] font-normal m-0 mt-1">Open the source folder</h3>
+        <p className="text-[12px] m-0 mt-1.5" style={{ color: 'var(--text-secondary)' }}>
+          Open the folder that you got from the photographer. The images can be in subfolders — TEKA
+          will find all images in all folders inside the folder you pick here.
+        </p>
         <p className="text-[12px] m-0 mt-1.5" style={{ color: 'var(--text-secondary)' }}>
           The source is read once and never modified, moved or deleted.
         </p>

@@ -12,17 +12,6 @@ export function getLongEdgePx(
   return Math.max(width, height);
 }
 
-export function formatMegapixelsCompact(
-  width?: number | null,
-  height?: number | null,
-): string | null {
-  if (!width || !height || width <= 0 || height <= 0) return null;
-  const mp = (width * height) / 1_000_000;
-  if (mp >= 10) return `${Math.round(mp)} MP`;
-  if (mp >= 1) return `${mp.toFixed(1).replace(/\.0$/, '')} MP`;
-  return `${Math.max(width, height)} px`;
-}
-
 export function formatPixelDimensions(
   width?: number | null,
   height?: number | null,
@@ -50,9 +39,9 @@ export function formatMeasuredRoleLabel(file: MediaFormatFileLike): string {
 
 /**
  * Formats a compact stack composition summary for cards, e.g.:
- *   "2 files · 92 MP + 4000 px"
- *   "3 files · 48 MP + 4000 px + Uncompressed Raw"
- *   "92 MP" (for a single raster file with dimensions)
+ *   "2 files · 8000 × 6000 px + 4000 px"
+ *   "3 files · 8000 × 6000 px + 4000 px + Uncompressed Raw"
+ *   "8000 × 6000 px" (for a single raster file with dimensions)
  */
 export function formatStackComposition(files: MediaFormatFileLike[]): string | null {
   const mediaFiles = files.filter((f) => f.imageRole !== 'sidecar');
@@ -61,7 +50,7 @@ export function formatStackComposition(files: MediaFormatFileLike[]): string | n
   const parts: string[] = [];
   for (const file of mediaFiles) {
     if (file.imageRole === 'master') {
-      const label = formatMegapixelsCompact(file.pixelWidth, file.pixelHeight);
+      const label = formatPixelDimensions(file.pixelWidth, file.pixelHeight);
       parts.push(label ?? 'master');
     } else if (file.imageRole === 'web') {
       const longEdge = getLongEdgePx(file.pixelWidth, file.pixelHeight);
