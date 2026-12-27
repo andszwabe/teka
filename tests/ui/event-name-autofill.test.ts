@@ -1,10 +1,11 @@
 import path from 'node:path';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { countryForCity, searchCities } from '../../src/core/geo/gazetteer';
-import type { ImportContext } from '../../src/shared/import-context';
+import { emptyImportContext, type ImportContext } from '../../src/shared/import-context';
 import type { EventSummary } from '../../src/shared/types';
 import { matchEventCandidates } from '../../src/shared/title-matcher';
 
@@ -1161,7 +1162,7 @@ describe('StepContext event-name searchable autofill (S4-10)', () => {
     }
   });
 
-  it('8. SmartCombobox keeps default Tab-accepts-first-suggestion behaviour when acceptTabOnlyWhenHighlighted is omitted', async () => {
+  it('8. SmartCombobox leaves a partial suggestion unaccepted on Tab and blur without a highlight', async () => {
     const dom = createMinimalDom(async () => []);
     const root = createRoot(dom.container as unknown as Element);
     const onChange = vi.fn();
@@ -1187,12 +1188,10 @@ describe('StepContext event-name searchable autofill (S4-10)', () => {
       expect(dom.container.querySelectorAll('[data-testid="default-combobox-item"]')).toHaveLength(1);
 
       const tabEv = await dom.pressKey(input, 'Tab');
-      expect(tabEv.defaultPrevented).toBe(true);
-      expect(onSelectOption).toHaveBeenCalledTimes(1);
-      expect(onSelectOption).toHaveBeenCalledWith(
-        expect.objectContaining({ value: 'Winter Light' }),
-      );
-      expect(onChange).toHaveBeenLastCalledWith('Winter Light', { fromSuggestion: true });
+      expect(tabEv.defaultPrevented).toBe(false);
+      await dom.blurInput(input);
+      expect(onSelectOption).not.toHaveBeenCalled();
+      expect(onChange).toHaveBeenLastCalledWith('Winter', { fromSuggestion: false });
     } finally {
       await act(async () => {
         root.unmount();
@@ -1301,5 +1300,117 @@ describe('StepContext event-name searchable autofill (S4-10)', () => {
       });
       dom.restore();
     }
+  });
+});
+
+describe('S6-2: optional labels and commit-on-blur in the import context form', () => {
+  let server: ViteDevServer;
+  let stepContextMod: StepContextModule;
+
+  beforeAll(async () => {
+    server = await createServer({
+      root: REPO_ROOT,
+      server: { middlewareMode: true },
+      appType: 'custom',
+      logLevel: 'silent',
+    });
+    stepContextMod = (await server.ssrLoadModule(
+      '/src/renderer/components/import/StepContext.tsx',
+    )) as unknown as StepContextModule;
+  }, 30_000);
+
+  afterAll(async () => {
+    await server?.close();
+  });
+
+  const props = {
+    branch: 'event' as const,
+    initialName: '',
+    initialContext: null,
+    defaults: DEFAULT_PROFILE,
+    onNext: () => undefined,
+    busy: false,
+    error: null,
+    dateFormat: 'YYYY-MM-DD' as const,
+  };
+
+  // Host galleries exist only for a fair, so that field needs a fair context.
+  const fairContext: ImportContext = { ...emptyImportContext(), eventKind: 'fair' };
+
+  async function draftAfter(
+    testId: string,
+    text: string,
+    leave: 'Enter' | 'blur' | 'Escape',
+    context: ImportContext | null = null,
+  ) {
+    const dom = createMinimalDom(async () => ARCHIVE_EVENTS);
+    const root = createRoot(dom.container as unknown as Element);
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(stepContextMod.StepContext, { ...props, initialContext: context }),
+        );
+      });
+      const find = (id: string) => dom.container.querySelector(`[data-testid="${id}"]`)!;
+      const input = find(testId);
+      await dom.focusAndType(input, text);
+      if (leave !== 'blur') await dom.pressKey(input, leave);
+      await dom.blurInput(input);
+      return {
+        eventName: find('import-title-input').value,
+        venue: find('import-venue-input').value,
+        city: find('import-city-input').value,
+        // Host galleries exist only for a fair, so the field is absent otherwise.
+        hostInput:
+          (dom.container.querySelector('[data-testid="import-host-input"]') as {
+            value?: string;
+          } | null)?.value ?? null,
+        hosts: dom.container.querySelectorAll('[data-testid="import-host-chip"]').length,
+      };
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      dom.restore();
+    }
+  }
+
+  it('leaving a field produces the same draft as Enter', async () => {
+    const cases: Array<[string, string, ImportContext | null]> = [
+      ['import-title-input', 'winter light', null],
+      ['import-host-input', 'Example Gallery', fairContext],
+    ];
+    for (const [testId, text, context] of cases) {
+      expect(await draftAfter(testId, text, 'blur', context)).toEqual(
+        await draftAfter(testId, text, 'Enter', context),
+      );
+    }
+  });
+
+  it('does not auto-accept a partial suggestion on blur', async () => {
+    const draft = await draftAfter('import-title-input', 'Winter', 'blur');
+    expect(draft.eventName).toBe('Winter');
+    expect(draft.venue).toBe('');
+  });
+
+  it('Escape cancels without linking or adding', async () => {
+    expect((await draftAfter('import-title-input', 'winter light', 'Escape')).venue).toBe('');
+    const host = await draftAfter('import-host-input', 'Example Gallery', 'Escape', fairContext);
+    expect(host.hosts).toBe(0);
+    expect(host.hostInput).toBe('');
+  });
+
+  it('marks optional fields, and drops the suffix when settings require the field', () => {
+    const render = (requiredFields: string[]) =>
+      renderToStaticMarkup(
+        React.createElement(stepContextMod.StepContext, {
+          ...props,
+          requiredFields,
+        } as React.ComponentProps<StepContextModule['StepContext']>),
+      );
+    expect(render([])).toContain('>Curator (optional)<');
+    expect(render([])).toContain('>Photographer (optional)<');
+    expect(render(['photographer'])).toContain('>Photographer<');
+    expect(render(['photographer'])).not.toContain('Photographer (optional)');
   });
 });

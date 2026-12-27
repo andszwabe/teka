@@ -684,6 +684,58 @@ describe('Describe artwork title commits to a pill', () => {
     });
   });
 
+  it('6. blur creates the typed work and ignores a partial candidate', async () => {
+    const run = async () => {
+      const dom = createMinimalDom();
+      const created: string[] = [];
+      const accepted: string[] = [];
+      const Harness: React.FC = () => {
+        const [value, setValue] = React.useState('');
+        return React.createElement(titleFieldMod!.ArtworkTitleField, {
+          value,
+          candidates: [
+            {
+              invNo: 'INV-1',
+              title: 'Autumn Study',
+              creator: null,
+              creators: [],
+              year: null,
+              medium: null,
+              heightCm: null,
+              widthCm: null,
+              depthCm: null,
+              dimensionsRaw: null,
+              copyright: null,
+              source: 'archive',
+            } as unknown as TitleCandidate,
+          ],
+          onChange: (next: string) => setValue(next),
+          onAcceptCandidate: (candidate: TitleCandidate) => accepted.push(candidate.title),
+          onCreateWork: (title: string) => created.push(title),
+        });
+      };
+      const root = createRoot(dom.container as unknown as Element);
+      try {
+        await act(async () => {
+          root.render(React.createElement(Harness));
+        });
+        const input = query(dom, 'ingest-title-input')!;
+        await dom.focusOn(input);
+        await dom.typeInto(input, 'Autumn');
+        // Enter on a partial would take the suggestion; blur must not.
+        await dom.blurFrom(input);
+        return { created, accepted };
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+        dom.restore();
+      }
+    };
+
+    expect(await run()).toEqual({ created: ['Autumn'], accepted: [] });
+  });
+
   it('5. blurring the input after typing also commits to a pill', async () => {
     await withTitle(async ({ dom }) => {
       const input = query(dom, 'ingest-title-input');

@@ -31,6 +31,8 @@ export interface ImportFlowEnterClassify {
 
 export interface ImportFlowProps {
   vault: string;
+  /** The Required Fields setting, for the form labels. */
+  requiredFields?: readonly string[];
   /** Hands the wizard the session and its copied `edited/` folder — never a second prep. */
   onEnterClassify: (handoff: ImportFlowEnterClassify) => Promise<void> | void;
   /** The Browse banner's one-shot handoff: resume this session id on mount, then report back. */
@@ -133,6 +135,7 @@ export function ImportFlow({
   initialResumeId,
   onInitialResumeHandled,
   onOpenVault,
+  requiredFields,
 }: ImportFlowProps) {
   const [screen, setScreen] = useState<Screen>('type');
   const [branch, setBranch] = useState<ImportBranchName | null>(null);
@@ -872,6 +875,7 @@ export function ImportFlow({
             onNext={(payload) => void handleContextNext(payload)}
             busy={busy}
             error={error}
+            requiredFields={requiredFields}
           />
         ) : (
           <div className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
