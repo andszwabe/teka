@@ -214,7 +214,7 @@ export function formatTombstoneCaption(meta: DualLayerMetadata): string {
     return toNfc(sentence.trim());
   }
 
-  // Exhibition view tombstone
+  // Exhibition view tombstone; Other uses the same form and has no caption when nothing is known.
   const headerParts: string[] = [];
   if (meta.eventTitle) headerParts.push(meta.eventTitle.trim());
   const year = meta.artworks[0]?.year ?? null;
@@ -223,7 +223,8 @@ export function formatTombstoneCaption(meta: DualLayerMetadata): string {
   }
   const curators = curatorCaption(meta);
   if (curators) headerParts.push(curators);
-  let sentence = headerParts.length > 0 ? `${headerParts.join(', ')}.` : 'Exhibition view.';
+  const untitledCaption = meta.assetType === 'other' ? '' : 'Exhibition view.';
+  let sentence = headerParts.length > 0 ? `${headerParts.join(', ')}.` : untitledCaption;
 
   const visibleTitles = meta.artworks
     .map((a) => a.title.trim())
@@ -460,6 +461,8 @@ export function buildDualLayerWritePlan(
     options.existingRawTags ? parseDualLayerMetadata(options.existingRawTags) : parseDualLayerMetadata({}),
     options.lockPatch,
   );
+  // Other names no works and has no variants; the clearing args below remove what a file still carries.
+  if (meta.assetType === 'other') meta = { ...meta, artworks: [], shotVariant: null };
 
   const documentId =
     meta.documentId ||
@@ -528,8 +531,12 @@ export function buildDualLayerWritePlan(
           'IPTC:Headline': truncateUtf8Bytes(primaryTitle, IIM_HEADLINE_MAX_BYTES),
         }
       : {}),
-    'XMP-dc:Description': caption,
-    'IPTC:Caption-Abstract': truncateUtf8Bytes(caption, IIM_CAPTION_MAX_BYTES),
+    ...(caption
+      ? {
+          'XMP-dc:Description': caption,
+          'IPTC:Caption-Abstract': truncateUtf8Bytes(caption, IIM_CAPTION_MAX_BYTES),
+        }
+      : {}),
   };
 
   if (artworkOrObject.length > 0) {
@@ -765,6 +772,7 @@ export function buildDualLayerWritePlan(
       '-IPTC:Headline=',
     );
   }
+  if (!caption) args.push('-XMP-dc:Description-x-default=', '-IPTC:Caption-Abstract=');
   if (!cleanShotVariant) args.push('-XMP-teka:ShotVariant=');
   if (eventId !== undefined && !isPermanentEventId(eventId)) args.push('-XMP-teka:EventID=');
   if (!meta.eventKind) args.push('-XMP-teka:EventKind=');

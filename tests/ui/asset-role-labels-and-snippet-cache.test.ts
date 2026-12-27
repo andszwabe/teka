@@ -279,6 +279,7 @@ describe('REL-1: canonical asset-role labels and text snippet cache invalidation
       expect(ASSET_ROLE_LABELS).toEqual({
         work_stack: { short: 'Artwork', long: 'Artwork' },
         exhibition_view: { short: 'Event View', long: 'Event View' },
+        other: { short: 'Other', long: 'Other' },
         unclassified_media: { short: 'Unclassified', long: 'Unclassified' },
         accompanying_text: { short: 'Text', long: 'Accompanying Text' },
         sync_conflict: { short: 'Conflict copy', long: 'Conflict copy' },

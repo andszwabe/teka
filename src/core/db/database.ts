@@ -228,6 +228,7 @@ function resolveEffectiveRole(
   if (scannedRole === 'sync_conflict') return 'sync_conflict';
   if (meta) {
     if (meta.assetType === 'view') return 'exhibition_view';
+    if (meta.assetType === 'other') return 'other';
     if (meta.artworks.length > 0) return 'work_stack';
   }
   return scannedRole;
@@ -1410,27 +1411,34 @@ export class CacheDb {
     const stmtWithStat = this.db.prepare(
       `UPDATE files
        SET metadata_json = ?, xmp_doc_id = ?, xmp_instance_id = ?,
+           asset_role = COALESCE(?, asset_role),
            st_size = ?, st_mtime_ms = ?, st_dev = COALESCE(?, st_dev), st_ino = COALESCE(?, st_ino),
            head_tail_hash = COALESCE(?, head_tail_hash)
        WHERE file_id = ?`,
     );
     const stmtNoStat = this.db.prepare(
       `UPDATE files
-       SET metadata_json = ?, xmp_doc_id = ?, xmp_instance_id = ?
+       SET metadata_json = ?, xmp_doc_id = ?, xmp_instance_id = ?,
+           asset_role = COALESCE(?, asset_role)
        WHERE file_id = ?`,
     );
 
     const tx = this.db.transaction(() => {
+      const prevById = new Map(updates.map((u) => [u.fileId, this.getFileById(u.fileId)]));
       const prevMetadataById = new Map<string, string | null>(
-        updates.map((u) => [u.fileId, this.getFileById(u.fileId)?.metadataJson ?? null]),
+        updates.map((u) => [u.fileId, prevById.get(u.fileId)?.metadataJson ?? null]),
       );
       for (const u of updates) {
         const metadataJson = JSON.stringify(u.meta);
+        // The role follows the saved type at once, as a rescan would conclude.
+        const prev = prevById.get(u.fileId);
+        const assetRole = prev ? resolveEffectiveRole(prev.assetRole, u.meta) : null;
         if (u.stat) {
           stmtWithStat.run(
             metadataJson,
             u.meta.documentId,
             u.meta.instanceId,
+            assetRole,
             u.stat.stSize,
             u.stat.stMtimeMs,
             u.stat.stDev ?? null,
@@ -1439,7 +1447,13 @@ export class CacheDb {
             u.fileId,
           );
         } else {
-          stmtNoStat.run(metadataJson, u.meta.documentId, u.meta.instanceId, u.fileId);
+          stmtNoStat.run(
+            metadataJson,
+            u.meta.documentId,
+            u.meta.instanceId,
+            assetRole,
+            u.fileId,
+          );
         }
       }
       this.rebuildDerivedIndexesInTx({
@@ -2042,7 +2056,7 @@ export class CacheDb {
       }
 
       // 2. Artwork derivation & many-to-many artwork_events + file_artworks links
-      if (meta && meta.artworks.length > 0) {
+      if (meta && meta.assetType !== 'other' && meta.artworks.length > 0) {
         const isView = meta.assetType === 'view';
         const shotVariant = normalizeShotVariant(
           isView ? 'view' : 'artwork',

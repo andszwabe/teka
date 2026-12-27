@@ -18,6 +18,7 @@ export const ASSET_ROLE_ORDER: readonly AssetRole[] = [
 export const ASSET_ROLE_LABELS: Readonly<Record<AssetRole, AssetRoleLabelEntry>> = {
   work_stack: { short: 'Artwork', long: 'Artwork' },
   exhibition_view: { short: 'Event View', long: 'Event View' },
+  other: { short: 'Other', long: 'Other' },
   unclassified_media: { short: 'Unclassified', long: 'Unclassified' },
   accompanying_text: { short: 'Text', long: 'Accompanying Text' },
   sync_conflict: { short: 'Conflict copy', long: 'Conflict copy' },

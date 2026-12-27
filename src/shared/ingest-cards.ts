@@ -67,7 +67,7 @@ export function cardFlagWords(card: IngestCard): string[] {
 
 export function cardState(
   card: IngestCard,
-  classification: 'unassigned' | 'artwork' | 'view' | 'exclude',
+  classification: 'unassigned' | 'artwork' | 'view' | 'other' | 'exclude',
 ): CardState {
   if (cardFlagWords(card).length > 0) return 'flagged';
   return classification === 'unassigned' ? 'undecided' : 'decided';

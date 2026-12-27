@@ -48,6 +48,14 @@ export const ARTWORK_VIEW_VARIANT_RE = new RegExp(
  */
 const EXHIBITION_VIEW_RE = /(?:^|_)(install|view|gallery|space|opening|exterior)(?:_\d{2,3})?$/i;
 
+/** The folder inside an event or year folder that holds files classified Other. */
+export const OTHER_FOLDER = 'other';
+
+/**
+ * Matches the name of a file classified Other: `26_quiet-room_other_01`, `26_other_01`
+ */
+const OTHER_NAME_RE = /(?:^|_)other_\d{2,3}$/i;
+
 /**
  * Matches 4-digit year folder name: YYYY
  */
@@ -254,6 +262,21 @@ export function looksLikeArtworkName(stemNfc: string, folderNameNfc: string): bo
     DIMENSIONS_TOKEN_RE.test(stemNfc) ||
     DIMENSIONS_TOKEN_RE.test(folderNameNfc) ||
     ARTWORK_VARIANT_RE.test(stemNfc)
+  );
+}
+
+export function looksLikeOtherName(stemNfc: string): boolean {
+  return OTHER_NAME_RE.test(stemNfc);
+}
+
+/** True for `<year>/other` and `<event>/other`; a folder of that name anywhere else means nothing. */
+export function isOtherFolder(relativeFolderNfc: string): boolean {
+  const segments = relativeFolderNfc.split('/').filter(Boolean);
+  if (segments.pop()?.toLowerCase() !== OTHER_FOLDER) return false;
+  const parent = segments.pop() ?? '';
+  return (
+    YEAR_FOLDER_RE.test(parent) ||
+    (YY_PREFIX_RE.test(parent) && !DIMENSIONS_TOKEN_RE.test(parent))
   );
 }
 

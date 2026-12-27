@@ -486,6 +486,45 @@ describe('The index rebuilds identically from the vault (docs/71 rebuild contrac
     }
   });
 
+  it('when the vault holds Other files, tagged, untagged and changed from another type', async () => {
+    const ctx = setup('other');
+    const { svc, vaultDir, write } = ctx;
+    const eventFolder = '2026/26_example-gallery_quiet-room';
+    const jpeg = (r: number) => makeJpegBuffer(240, 180, { r, g: 140, b: 70 });
+    write(`${eventFolder}/other/26_quiet-room_other_01_web.jpg`, await jpeg(10));
+    write('2026/other/26_other_01_web.jpg', await jpeg(60));
+    write('2026/other/crate.jpg', await jpeg(110));
+    write('2026/loose.jpg', await jpeg(160));
+    write('2026/fog_40x30cm/fog_40x30cm_web_crop.jpg', await jpeg(210));
+    try {
+      await svc.openArchive(vaultDir);
+      const save = (fileName: string, meta: DualLayerMetadata) =>
+        svc.saveStackMetadata(stackOf(svc, fileName).shotKey, meta);
+      await save(
+        '26_quiet-room_other_01_web.jpg',
+        metadata({
+          assetType: 'other',
+          eventTitle: 'Quiet Room',
+          eventYear: '2026',
+          venue: 'Example Gallery',
+        }),
+      );
+      await save('26_other_01_web.jpg', metadata({ assetType: 'other', shotNote: 'The crate' }));
+      // Neither its folder nor its name says Other: only the saved type does.
+      await save('loose.jpg', metadata({ assetType: 'other' }));
+
+      const { before, after } = await deleteIndexAndReopen(ctx);
+      const rows = (table: string): Row[] => [...before.get(table)!.rows.values()];
+      expect(rows('files').filter((row) => row.asset_role === 'other')).toHaveLength(4);
+      expect(rows('artworks').map((row) => row.title)).toEqual(['Fog']);
+      expect(rows('events').map((row) => row.title)).toEqual(['Quiet Room']);
+      expect(rows('file_events')).toHaveLength(1);
+      expectIdentical({ before, after });
+    } finally {
+      await svc.closeArchive();
+    }
+  });
+
   it('when a sync-conflict copy arrived after the original was indexed', async () => {
     const ctx = setup('late-conflict-copy');
     const { svc, vaultDir, write } = ctx;

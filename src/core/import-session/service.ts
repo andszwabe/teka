@@ -466,7 +466,7 @@ export function decideShot(
   importsRoot: string,
   id: string,
   cardId: string,
-  cls: 'artwork' | 'view' | 'reject',
+  cls: 'artwork' | 'view' | 'other' | 'reject',
 ): SessionRecord {
   return mutateSession(importsRoot, id, (record) => {
     if (SHOT_MUTATION_FORBIDDEN_STAGES.has(record.stage)) {

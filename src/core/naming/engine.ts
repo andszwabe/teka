@@ -2,6 +2,7 @@ import path from 'node:path';
 import {
   ARTWORK_VARIANT_RE,
   ARTWORK_VIEW_VARIANT_RE,
+  OTHER_FOLDER,
   extractFileExtensionSuffix,
 } from './patterns';
 import { TIER_TOKEN_IN_STEM_RE, tierToken, type NamingTier } from './tiers';
@@ -149,6 +150,8 @@ export function allocateUntitledSeq(
  *
  * The year is deliberately absent. Year is the parent folder's job (`2025/`), and repeating it inside the artwork
  * folder made every name longer than it needed to be while adding nothing a path did not already say.
+ *
+ * `other` alone is reserved: `<year>/other/` holds the files classified Other, never a work.
  */
 export function buildArtworkBaseStem(params: ArtworkFolderParams): string {
   const titleSlug = params.title.trim()
@@ -161,7 +164,8 @@ export function buildArtworkBaseStem(params: ArtworkFolderParams): string {
   const suffix = dims ? `_${dims}` : '';
   const maxTitleLen = Math.max(8, MAX_FILENAME_CHARS - suffix.length);
   const clampedTitle = titleSlug.slice(0, maxTitleLen).replace(/-+$/, '');
-  return `${clampedTitle}${suffix}`;
+  const stem = `${clampedTitle}${suffix}`;
+  return stem === OTHER_FOLDER ? `${stem}-work` : stem;
 }
 
 export function buildArtworkFolderName(params: ArtworkFolderParams): string {
@@ -311,6 +315,33 @@ export function buildExhibitionFilename(params: ExhibitionFilenameParams): strin
   const maxShowLen = Math.max(8, MAX_FILENAME_CHARS - prefix.length - tail.length);
   const clampedShow = showSlug.slice(0, maxShowLen).replace(/-+$/, '') || 'show';
   return `${prefix}${clampedShow}${tail}`;
+}
+
+export interface OtherFilenameParams {
+  year: string | number;
+  /** The event's title for `<event>/other/`; null for `<year>/other/`. */
+  showTitle: string | null;
+  sequence: number;
+  extension: string;
+  tier: NamingTier;
+}
+
+/** `YY_<show-slug>_other_NN_<tier>.<ext>` in an event, `YY_other_NN_<tier>.<ext>` in a year. */
+export function buildOtherFilename(params: OtherFilenameParams): string {
+  const { year, showTitle, sequence, extension, tier } = params;
+  if (showTitle !== null) {
+    return buildExhibitionFilename({
+      year,
+      showTitle,
+      viewKind: OTHER_FOLDER,
+      sequence,
+      extension,
+      tier,
+    });
+  }
+  const seq = String(Math.max(1, sequence)).padStart(2, '0');
+  const stem = `${yearToTwoDigitPrefix(year)}_${OTHER_FOLDER}_${seq}_${tierToken(tier)}`;
+  return `${stem}${normalizeExtension(extension)}`;
 }
 
 function normalizeExtension(extension: string): string {

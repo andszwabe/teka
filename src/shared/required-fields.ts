@@ -80,6 +80,7 @@ export function getMissingRequiredFieldsForDraft(
   requiredFields: readonly string[] = DEFAULT_REQUIRED_FIELDS,
 ): string[] {
   if (draft.classification === 'exclude' || draft.classification === 'unassigned') return [];
+  if (draft.classification === 'other') return [];
   const req = new Set(requiredFields);
   const missing: string[] = [];
 
@@ -118,6 +119,7 @@ export function getMissingRequiredFieldsForStack(
   requiredFields: readonly string[] = DEFAULT_REQUIRED_FIELDS,
 ): string[] {
   if (stack.assetRole === 'accompanying_text') return [];
+  if (stack.assetRole === 'other' || stack.metadata?.assetType === 'other') return [];
   const req = new Set(requiredFields);
   const missing: string[] = [];
 

@@ -18,6 +18,7 @@ import { normalizeLanguageTagForXmp } from '../../shared/title-languages';
 import { normalizeTitleQuery } from '../../shared/title-matcher';
 import type {
   ArtworkObjectEntry,
+  AssetType,
   DerivedFromRef,
   DualLayerMetadata,
   EventKind,
@@ -309,9 +310,9 @@ export function parseDualLayerMetadata(
 
   // Per-property XMP-teka:* precedence over legacy tokens
   const tekaAssetTypeRaw = asString(raw['XMP-teka:AssetType'])?.toLowerCase() ?? null;
-  let assetType: 'artwork' | 'view';
-  if (tekaAssetTypeRaw === 'view') {
-    assetType = 'view';
+  let assetType: AssetType;
+  if (tekaAssetTypeRaw === 'view' || tekaAssetTypeRaw === 'other') {
+    assetType = tekaAssetTypeRaw;
   } else if (tekaAssetTypeRaw === 'artwork' || tekaAssetTypeRaw === 'detail') {
     assetType = 'artwork';
   } else {
@@ -412,11 +413,13 @@ export function parseDualLayerMetadata(
 
   // Layer 1: IPTC Extension ArtworkOrObject[]
   const rawArtworks = raw['XMP-iptcExt:ArtworkOrObject'];
-  const artworkList = Array.isArray(rawArtworks)
+  const embeddedArtworks = Array.isArray(rawArtworks)
     ? rawArtworks
     : rawArtworks && typeof rawArtworks === 'object'
       ? [rawArtworks]
       : [];
+  // Other names no works, whatever else a program left in the file.
+  const artworkList = assetType === 'other' ? [] : embeddedArtworks;
 
   const artworks: ArtworkObjectEntry[] = artworkList
     .map((item, idx): ArtworkObjectEntry | null => {
@@ -527,11 +530,12 @@ export function parseDualLayerMetadata(
   const effectiveShowKind =
     eventParticipants.length > 0 ? deriveEventComposition(eventParticipants) : showKindFromTags;
 
-  const shotVariant = rawShotVariant
-    ? assetType === 'view'
-      ? rawShotVariant
-      : rawShotVariant.toLowerCase()
-    : null;
+  const shotVariant =
+    rawShotVariant && assetType !== 'other'
+      ? assetType === 'view'
+        ? rawShotVariant
+        : rawShotVariant.toLowerCase()
+      : null;
 
   const preservedFileName = asString(raw['XMP-xmpMM:PreservedFileName']);
 

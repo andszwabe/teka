@@ -321,7 +321,7 @@ function pickLowestOrder(a: number | null | undefined, b: number | null | undefi
 function hasAnyMetadata(parsed: DualLayerMetadata): boolean {
   return (
     parsed.artworks.length > 0 ||
-    parsed.assetType === 'view' ||
+    parsed.assetType !== 'artwork' ||
     Boolean(parsed.shotVariant) ||
     Boolean(parsed.imageVariant) ||
     Boolean(parsed.shotNote) ||
@@ -428,10 +428,9 @@ function extractStackMetadata(files: FileRecord[]): DualLayerMetadata | null {
 
     merged = {
       assetType:
-        merged.assetType === 'view' ||
-        (merged.artworks.length === 0 && parsed.assetType === 'view')
-          ? 'view'
-          : 'artwork',
+        merged.assetType === 'artwork' && merged.artworks.length === 0
+          ? parsed.assetType
+          : merged.assetType,
       shotVariant: merged.shotVariant ?? parsed.shotVariant,
       ...(mergedImageVariant ? { imageVariant: mergedImageVariant } : {}),
       ...(mergedShotNote ? { shotNote: mergedShotNote } : {}),
@@ -488,10 +487,12 @@ function resolveStackAssetRole(
   if (files.some((f) => f.assetRole === 'sync_conflict')) return 'sync_conflict';
   if (metadata) {
     if (metadata.assetType === 'view') return 'exhibition_view';
+    if (metadata.assetType === 'other') return 'other';
     if (metadata.artworks.length > 0) return 'work_stack';
   }
   if (files.some((f) => f.assetRole === 'work_stack')) return 'work_stack';
   if (files.some((f) => f.assetRole === 'exhibition_view')) return 'exhibition_view';
+  if (files.some((f) => f.assetRole === 'other')) return 'other';
   if (files.every((f) => f.assetRole === 'accompanying_text')) return 'accompanying_text';
   return 'unclassified_media';
 }
@@ -529,7 +530,12 @@ export function buildImageStacks(
     );
 
     const parsed = parseWorkInfoFromPath(baseStemNfc, relativeFolderNfc);
-    const metadata = extractStackMetadata(sortedFiles);
+    const embedded = extractStackMetadata(sortedFiles);
+    const assetRole = resolveStackAssetRole(sortedFiles, embedded);
+    // Metadata without a type tag reads as an artwork. Where the path says Other, the shot says so too,
+    // or its next save would write it back as an artwork.
+    const metadata: DualLayerMetadata | null =
+      embedded && assetRole === 'other' ? { ...embedded, assetType: 'other' } : embedded;
     // Indexed files carry the order of `.teka/presentation.json` (null = none), which already
     // accounts for a legacy tag; only records that never went through the index fall back to it.
     const orderedFiles = sortedFiles.filter((f) => f.stackOrder !== undefined);
@@ -538,7 +544,6 @@ export function buildImageStacks(
         ? orderedFiles.reduce<number | null>((min, f) => pickLowestOrder(min, f.stackOrder), null)
         : normalizePositiveOrder(metadata?.stackOrder);
     const filenameSequenceOrder = extractFilenameSequenceOrder(baseStemNfc);
-    const assetRole = resolveStackAssetRole(sortedFiles, metadata);
     const coverFile = resolveShotCoverFile(sortedFiles, shotCovers.get(shotKey));
     const previewFile = coverFile ?? selectPreviewFile(sortedFiles);
 
@@ -550,7 +555,7 @@ export function buildImageStacks(
       displayTitle = baseStemNfc;
     } else if (metadata?.assetType === 'artwork' && metadata.artworks[0]?.title) {
       displayTitle = metadata.artworks[0].title;
-    } else if (metadata?.assetType === 'view' && metadata.eventTitle) {
+    } else if (metadata && metadata.assetType !== 'artwork' && metadata.eventTitle) {
       displayTitle = metadata.eventTitle;
     } else {
       displayTitle = parsed.title ?? baseStemNfc;

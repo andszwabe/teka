@@ -3469,6 +3469,8 @@ export class ArchiveService {
     const variantRenamedSources = new Set<string>();
 
     for (const item of saveItemsByShotKey.values()) {
+      // Other has no variants, so there is none to bring into its file name.
+      if (item.metadata.assetType === 'other') continue;
       const files = shotFilesByKey.get(item.shotKey) ?? [];
       if (files.length === 0) continue;
 
@@ -4459,8 +4461,15 @@ export class ArchiveService {
           }
         }
 
+        const isOther = stack.assetRole === 'other';
+        if (isOther && patch.assignArtwork) {
+          throw new Error(
+            `"${stack.baseName}" is classified as Other, so it cannot be assigned to an artwork. Nothing was saved.`,
+          );
+        }
+
         const defaultArtworks =
-          stack.assetRole === 'exhibition_view'
+          stack.assetRole === 'exhibition_view' || isOther
             ? []
             : [
                 {
@@ -4512,6 +4521,8 @@ export class ArchiveService {
 
         const nextMeta: DualLayerMetadata = {
           ...base,
+          // A file without a type tag reads as an artwork; the path already said it is not one.
+          ...(isOther ? { assetType: 'other' as const } : {}),
           eventTitle: patch.eventTitle !== undefined ? patch.eventTitle : base.eventTitle,
           eventKind: patch.eventKind !== undefined ? patch.eventKind : base.eventKind ?? null,
           showKind:

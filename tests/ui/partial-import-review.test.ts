@@ -137,6 +137,7 @@ function makeSummary(overrides: Partial<PlanSummary> = {}): PlanSummary {
   return {
     artworks: 6,
     views: 0,
+    others: 0,
     rejected: 0,
     willWrite: 12,
     kept: [],

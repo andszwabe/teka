@@ -326,12 +326,14 @@ export function initializeCardDrafts(
 /**
  * A card counts as described when its classification has enough content to survive a resume:
  * `exclude` is always complete; `artwork` needs any identifier/title/dimension/medium/type;
- * `view` is complete from the pre-filled `viewKind`; `unassigned` is never complete.
+ * `view` is complete from the pre-filled `viewKind`; `other` requires nothing; `unassigned` is
+ * never complete.
  */
 export function isCardDraftComplete(draft: CardDraft): boolean {
   if (draft.committedAt) return true;
   switch (draft.classification) {
     case 'exclude':
+    case 'other':
       return true;
     case 'artwork':
       return Boolean(
@@ -400,15 +402,21 @@ export function nextUndecidedCardIndex(
 }
 
 /**
- * Describe order: artworks first, then views, then rejects — so a view can point at works that
+ * Describe order: artworks first, then views, others and rejects — so a view can point at works that
  * already carry a title in this session. Stable within a group; the plan keeps card order.
  */
 export function orderCardsForDescribe(
   cards: readonly IngestCard[],
   drafts: Record<string, CardDraft>,
 ): number[] {
-  const rank = (cls: CardDraft['classification']): number =>
-    cls === 'artwork' ? 0 : cls === 'view' ? 1 : cls === 'exclude' ? 2 : 3;
+  const ranked: readonly CardDraft['classification'][] = [
+    'artwork',
+    'view',
+    'other',
+    'exclude',
+    'unassigned',
+  ];
+  const rank = (cls: CardDraft['classification']): number => ranked.indexOf(cls);
   return cards
     .map((_, idx) => idx)
     .sort((a, b) => {
@@ -420,7 +428,7 @@ export function orderCardsForDescribe(
 
 /**
  * Where the describe pass lands when there is no restored selection: the first card of the same
- * order the rail shows (artworks, then views, then rejects). A card with no preview keeps its
+ * order the rail shows (artworks, views, others, rejects). A card with no preview keeps its
  * place — the preview's own error surface handles a file that cannot be shown.
  */
 export function firstDescribeCardIndex(
@@ -658,7 +666,7 @@ export function sessionArtworksFromDrafts(
   const seen = new Set<string>();
   const creator = defaults.artistName?.trim() || null;
   for (const draft of Object.values(drafts)) {
-    if (draft.classification === 'view') continue;
+    if (draft.classification === 'view' || draft.classification === 'other') continue;
     const invNo = sanitizePersistedInvNo(draft.artworkInvNo);
     const title = draft.workTitle.normalize('NFC').replace(/\s+/g, ' ').trim();
     if (!invNo || !title || seen.has(invNo)) continue;
@@ -784,6 +792,18 @@ export function buildIngestItemDecisions(
         cardId: card.cardId,
         classification: d.classification,
         cardBranch: d.cardBranch,
+      };
+    }
+
+    if (d.classification === 'other') {
+      return {
+        cardId: card.cardId,
+        classification: 'other',
+        cardBranch: defaults.captureType === 'mixed' ? d.cardBranch : undefined,
+        destinations: d.destinations,
+        captionExtra: d.captionExtra.trim() || undefined,
+        ...(cleanShotNote ? { shotNote: cleanShotNote } : {}),
+        ...overrideFields,
       };
     }
 

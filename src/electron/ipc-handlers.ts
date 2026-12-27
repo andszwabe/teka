@@ -103,6 +103,7 @@ const VALID_NAVIGATION_ASSET_ROLES = new Set<AssetRole | 'all'>([
   'all',
   'work_stack',
   'exhibition_view',
+  'other',
   'unclassified_media',
   'accompanying_text',
   'sync_conflict',
@@ -296,8 +297,12 @@ function validateMetadataSaveCommandInput(raw: unknown): MetadataSaveCommandInpu
     if (!isPlainObject(entry.metadata)) {
       throw new Error('Invalid IPC argument: input.items[].metadata must be an object');
     }
-    if (entry.metadata.assetType !== 'artwork' && entry.metadata.assetType !== 'view') {
-      throw new Error('Invalid IPC argument: input.items[].metadata.assetType must be "artwork" or "view"');
+    if (
+      entry.metadata.assetType !== 'artwork' &&
+      entry.metadata.assetType !== 'view' &&
+      entry.metadata.assetType !== 'other'
+    ) {
+      throw new Error('Invalid IPC argument: input.items[].metadata.assetType must be "artwork", "view" or "other"');
     }
     if (!Array.isArray(entry.metadata.artworks) || !entry.metadata.artworks.every((a) => isPlainObject(a))) {
       throw new Error('Invalid IPC argument: input.items[].metadata.artworks must be an array of objects');
@@ -869,7 +874,7 @@ export function registerIpcHandlers(
       importsRoot: string,
       id: string,
       cardId: string,
-      classification: 'artwork' | 'view' | 'reject',
+      classification: 'artwork' | 'view' | 'other' | 'reject',
     ) =>
       importReply(() =>
         decideShot(

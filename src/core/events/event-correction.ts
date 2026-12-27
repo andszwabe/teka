@@ -194,7 +194,8 @@ function withGuessedEvent(
   return {
     ...onDisk,
     // Only installation views are guessed into events; an untagged photo reads as an artwork.
-    assetType: onDisk.artworks.length === 0 ? 'view' : onDisk.assetType,
+    assetType:
+      onDisk.assetType === 'artwork' && onDisk.artworks.length === 0 ? 'view' : onDisk.assetType,
     eventTitle: guessed.title,
     eventYear: onDisk.eventYear?.trim() ? onDisk.eventYear : guessed.year,
     venue: onDisk.venue?.trim() ? onDisk.venue : guessed.venue,

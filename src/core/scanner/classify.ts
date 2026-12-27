@@ -1,8 +1,10 @@
 import type { AssetRole, MediaFamily, ImageRole } from '../../shared/types';
 import {
   isDriveConflictStem,
+  isOtherFolder,
   looksLikeArtworkName,
   looksLikeExhibitionViewName,
+  looksLikeOtherName,
 } from '../naming/patterns';
 
 export const RAW_EXTENSIONS = new Set([
@@ -190,8 +192,17 @@ export function classifyAssetRole(params: {
     return 'unclassified_media';
   }
 
+  if (isOtherFolder(relativeFolderNfc)) {
+    return 'other';
+  }
+
   if (looksLikeArtworkName(baseStemNfc, logicalFolderNameNfc)) {
     return 'work_stack';
+  }
+
+  // Before the view check: a loose file in an event folder is otherwise guessed to be a view.
+  if (looksLikeOtherName(baseStemNfc)) {
+    return 'other';
   }
 
   if (looksLikeExhibitionViewName(baseStemNfc, logicalFolderNameNfc)) {

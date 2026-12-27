@@ -3,6 +3,7 @@ import { parseMediumParts, renderMediumParts, type MediumPart } from './medium-p
 import { personListOrNull, replaceFirstPerson } from './person-names';
 import type {
   ArtworkObjectEntry,
+  AssetType,
   DualLayerMetadata,
   EventKind,
   EventParticipant,
@@ -153,7 +154,7 @@ export function titleChangeRequiresRename(params: {
  * (R-13: one label mutator per fact; R-14: the editor's emptiness must survive the round trip).
  */
 export interface DetailsFormState {
-  assetType: 'artwork' | 'view';
+  assetType: AssetType;
   title: string;
   creators: string[];
   year: string;
@@ -264,11 +265,13 @@ export function buildDetailsMetadata(
             copyright: form.copyright.trim() || null,
           },
         ]
-      : form.visibleWorks;
+      : form.assetType === 'view'
+        ? form.visibleWorks
+        : [];
 
   return {
     assetType: form.assetType,
-    shotVariant: form.shotVariant.trim() || null,
+    shotVariant: form.assetType === 'other' ? null : form.shotVariant.trim() || null,
     ...(resolvedImageVariant !== undefined ? { imageVariant: resolvedImageVariant } : {}),
     ...(resolvedShotNote !== undefined ? { shotNote: resolvedShotNote } : {}),
     artworks: artworksList,

@@ -99,11 +99,13 @@ function stageArg(args: Record<string, unknown>): ImportStage {
   return value as ImportStage;
 }
 
-function classificationArg(args: Record<string, unknown>): 'artwork' | 'view' | 'reject' {
+function classificationArg(
+  args: Record<string, unknown>,
+): 'artwork' | 'view' | 'other' | 'reject' {
   const value = args.cls;
-  if (value !== 'artwork' && value !== 'view' && value !== 'reject') {
+  if (value !== 'artwork' && value !== 'view' && value !== 'other' && value !== 'reject') {
     throw new TypeError(
-      `decideShot: unknown classification "${String(args.cls)}"; expected artwork, view or reject.`,
+      `decideShot: unknown classification "${String(args.cls)}"; expected artwork, view, other or reject.`,
     );
   }
   return value;

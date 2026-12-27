@@ -278,7 +278,7 @@ export function formatCommitButtonLabel(summary: PlanSummary): string {
   if (failedCount === 0 || summary.willWrite <= 0) {
     return 'Commit to archive';
   }
-  const plannedShots = summary.artworks + summary.views;
+  const plannedShots = summary.artworks + summary.views + summary.others;
   if (plannedShots > 0) {
     return `Commit ${plannedShots} ${plannedShots === 1 ? 'shot' : 'shots'} to archive · ${failedCount} left for Resume`;
   }
@@ -298,7 +298,8 @@ export interface PartialCommitCopy {
 /** Explicit post-commit summary when some shots were archived and others remain for Resume. */
 export function formatPartialCommitCopy(result: ImportCommitResult): PartialCommitCopy {
   const archived =
-    result.committedShots ?? result.summary.artworks + result.summary.views;
+    result.committedShots ??
+    result.summary.artworks + result.summary.views + result.summary.others;
   const remaining =
     result.remainingShots ??
     result.failedCards?.length ??

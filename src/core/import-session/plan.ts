@@ -356,7 +356,7 @@ export async function planImport(
     throw new ImportRefusalError(
       'CARD_UNDECIDED',
       `${undecided.length} shot${undecided.length === 1 ? '' : 's'} still need a decision before they can be planned: ${named}${undecided.length > 5 ? ', …' : ''}.`,
-      ['Return to Classify and decide every shot: Artwork, View or Reject.'],
+      ['Return to Classify and decide every shot: Artwork, View, Other or Reject.'],
     );
   }
 
@@ -364,7 +364,7 @@ export async function planImport(
   const withoutArchivable = pendingCards.filter((card) => {
     const classification = record.shots[card.cardId]?.classification;
     return (
-      (classification === 'artwork' || classification === 'view') &&
+      (classification === 'artwork' || classification === 'view' || classification === 'other') &&
       card.files.some((file) => file.mediaFamily === 'raster') &&
       !hasArchivableRaster(card)
     );
@@ -466,6 +466,8 @@ export async function planImport(
     artworks: plannedCards.filter((card) => record.shots[card.cardId]?.classification === 'artwork')
       .length,
     views: plannedCards.filter((card) => record.shots[card.cardId]?.classification === 'view').length,
+    others: plannedCards.filter((card) => record.shots[card.cardId]?.classification === 'other')
+      .length,
     rejected: pendingCards.filter((card) => record.shots[card.cardId]?.classification === 'reject')
       .length,
     willWrite: plan.operations.length,

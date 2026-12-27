@@ -41,7 +41,7 @@ export interface ImportJoinOverride {
 }
 
 export interface ShotDecision {
-  classification: 'artwork' | 'view' | 'reject' | null;
+  classification: 'artwork' | 'view' | 'other' | 'reject' | null;
   /** The file the artist promoted to the master slot; null = the derived winner. */
   masterPickFsPath: string | null;
   /** Files the artist excluded from the archive. */

@@ -2,7 +2,7 @@
  * The index is never migrated: any other version is set aside and rebuilt from the vault's files, so
  * bump this whenever the schema below, or the meaning of a stored value, changes.
  */
-export const SCHEMA_VERSION = 21;
+export const SCHEMA_VERSION = 22;
 
 /**
  * S5B-08 / S6: disposable cross-session draft suggestions, rebuilt from paused session records.

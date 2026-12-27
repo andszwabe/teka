@@ -33,9 +33,16 @@ export interface OutlierFlag {
 export type AssetRole =
   | 'work_stack'
   | 'exhibition_view'
+  | 'other'
   | 'unclassified_media'
   | 'accompanying_text'
   | 'sync_conflict';
+
+/**
+ * What a photo is, as written to `XMP-teka:AssetType`. `other` is neither a photo of a work nor a view of an event:
+ * it names no artworks, has no variants and requires nothing; a note and an event link are optional.
+ */
+export type AssetType = 'artwork' | 'view' | 'other';
 
 export type ViewMode = 'artworks' | 'events' | 'venues' | 'people' | 'folders';
 
@@ -140,7 +147,7 @@ export interface ProvenanceMetadataPayload {
 }
 
 export interface DualLayerMetadata {
-  assetType: 'artwork' | 'view';
+  assetType: AssetType;
   shotVariant: ShotVariant | null;
   imageVariant?: string | null;
   shotNote?: string | null;
@@ -617,7 +624,7 @@ export type IngestBranch = 'exhibition' | 'studio' | 'mixed';
 
 export type CardCaptureBranch = 'exhibition' | 'studio';
 
-export type IngestClassification = 'artwork' | 'view' | 'exclude' | 'unassigned';
+export type IngestClassification = 'artwork' | 'view' | 'other' | 'exclude' | 'unassigned';
 
 export interface IngestSourceSummary {
   sourceKind: 'folder' | 'zip';

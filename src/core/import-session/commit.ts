@@ -51,6 +51,7 @@ export const IMPORT_REPORT_FILE = 'import-report.json';
 const EMPTY_SUMMARY: PlanSummary = {
   artworks: 0,
   views: 0,
+  others: 0,
   rejected: 0,
   willWrite: 0,
   kept: [],

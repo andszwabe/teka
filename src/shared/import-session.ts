@@ -43,7 +43,7 @@ export interface ImportSessionSnapshot {
 
 /** The per-shot part of the record a resumed classify/describe screen hydrates from. */
 export interface ImportShotView {
-  classification: 'artwork' | 'view' | 'reject' | null;
+  classification: 'artwork' | 'view' | 'other' | 'reject' | null;
   masterPickFsPath: string | null;
   excludedFsPaths: string[];
   describe: Record<string, string | string[]>;
@@ -133,6 +133,7 @@ export interface OutlierLine {
 export interface PlanSummary {
   artworks: number;
   views: number;
+  others: number;
   rejected: number;
   willWrite: number;
   kept: KeptLine[];

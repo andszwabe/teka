@@ -22,7 +22,7 @@ import type {
  * is the same draft.
  */
 
-export type SessionClassification = 'artwork' | 'view' | 'reject' | null;
+export type SessionClassification = 'artwork' | 'view' | 'other' | 'reject' | null;
 
 export interface CardDraftSessionSource {
   classification: SessionClassification;
@@ -38,6 +38,8 @@ function toSessionClassification(
       return 'artwork';
     case 'view':
       return 'view';
+    case 'other':
+      return 'other';
     case 'exclude':
       return 'reject';
     default:
@@ -53,6 +55,8 @@ function toDraftClassification(
       return 'artwork';
     case 'view':
       return 'view';
+    case 'other':
+      return 'other';
     case 'reject':
       return 'exclude';
     default:

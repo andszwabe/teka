@@ -56,6 +56,7 @@ import type {
   ArtistProfile,
   ArtworkObjectEntry,
   ArtworkSummary,
+  AssetType,
   BatchMetadataPatch,
   ColorInspectionResult,
   DualLayerMetadata,
@@ -137,11 +138,12 @@ function formatBytes(bytes: number): string {
 function makeDefaultMetadata(stack: ImageStack): DualLayerMetadata {
   if (stack.metadata) return stack.metadata;
   const isView = stack.assetRole === 'exhibition_view';
+  const isOther = stack.assetRole === 'other';
   return {
-    assetType: isView ? 'view' : 'artwork',
-    shotVariant: stack.parsed.shotVariant ?? (isView ? 'install' : 'wall'),
+    assetType: isOther ? 'other' : isView ? 'view' : 'artwork',
+    shotVariant: isOther ? null : (stack.parsed.shotVariant ?? (isView ? 'install' : 'wall')),
     ...(stack.parsed.imageVariant ? { imageVariant: stack.parsed.imageVariant } : {}),
-    artworks: isView
+    artworks: isView || isOther
       ? []
       : [
           {
@@ -339,7 +341,7 @@ interface SavedSingleDraftEntry {
 }
 
 export interface DetailsSingleDraftSnapshot {
-  assetType: 'artwork' | 'view';
+  assetType: AssetType;
   title: string;
   /** D-143: the display-only title in the vault's second language (empty when none is typed). */
   titleSecondary: string;
@@ -516,7 +518,9 @@ export function buildInitialSingleDraft(
     depthStr: firstWork?.depthCm != null ? String(firstWork.depthCm) : '',
     mediumParts: resolveEntryMediumParts(firstWork),
     artworkTypesList: resolveEntryTypes(firstWork),
-    shotVariant: meta.shotVariant ?? (meta.assetType === 'view' ? 'Installation view' : 'wall'),
+    shotVariant:
+      meta.shotVariant ??
+      (meta.assetType === 'view' ? 'Installation view' : meta.assetType === 'other' ? '' : 'wall'),
     imageVariant: meta.imageVariant ?? stack.parsed.imageVariant ?? '',
     eventTitle: meta.eventTitle ?? '', openingDate: meta.openingDate ?? '', closingDate: meta.closingDate ?? '',
     eventKind: meta.eventKind ?? null, showKind: meta.showKind ?? null,
@@ -711,7 +715,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   );
 
   // Single-stack form state
-  const [assetType, setAssetType] = useState<'artwork' | 'view'>('artwork');
+  const [assetType, setAssetType] = useState<AssetType>('artwork');
   const [title, setTitle] = useState('');
   const [titleSecondary, setTitleSecondary] = useState('');
   const [vaultSecondLanguage, setVaultSecondLanguage] = useState<string | null>(null);

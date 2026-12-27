@@ -173,7 +173,7 @@ export interface TekaApi {
     importsRoot: string,
     id: string,
     cardId: string,
-    classification: 'artwork' | 'view' | 'reject',
+    classification: 'artwork' | 'view' | 'other' | 'reject',
   ): Promise<ImportReply<ImportSessionSnapshot>>;
   /** Merge one card's describe draft into the session record. */
   describeImportShot(

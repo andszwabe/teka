@@ -140,7 +140,7 @@ const api: TekaApi = {
     importsRoot: string,
     id: string,
     cardId: string,
-    classification: 'artwork' | 'view' | 'reject',
+    classification: 'artwork' | 'view' | 'other' | 'reject',
   ) => ipcRenderer.invoke('teka:decideImportShot', importsRoot, id, cardId, classification),
   describeImportShot: (
     importsRoot: string,
