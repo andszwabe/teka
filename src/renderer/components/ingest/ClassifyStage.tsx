@@ -287,6 +287,14 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
                 naturalHeight={image.pixelHeight}
                 resetKey={`${activeCardId ?? ''}::${image.rawFsPath}`}
                 imageTestId="classify-photo"
+                onPrevShot={() => {
+                  if (activeCardIdx > 0) onSelect(activeCardIdx - 1);
+                }}
+                prevShotDisabled={activeCardIdx <= 0}
+                onNextShot={() => {
+                  if (activeCardIdx < cards.length - 1) onSelect(activeCardIdx + 1);
+                }}
+                nextShotDisabled={activeCardIdx >= cards.length - 1}
               />
             ) : (
               <span className="text-[12px]" style={{ color: 'var(--text-muted)' }}>

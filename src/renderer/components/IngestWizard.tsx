@@ -1473,6 +1473,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
   const describeOrder = useMemo(() => orderCardsForDescribe(cards, drafts), [cards, drafts]);
   describeOrderRef.current = describeOrder;
   const activeDescribePos = describeOrder.indexOf(activeCardIdx);
+  const prevShotDisabled = activeDescribePos <= 0;
   const nextShotDisabled =
     activeDescribePos < 0 || activeDescribePos >= describeOrder.length - 1;
 
@@ -1855,6 +1856,8 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
             recordSessionValue={recordSessionValue}
             handleAcceptTitleCandidate={handleAcceptTitleCandidate}
             handleCreateOrLinkTitle={handleCreateOrLinkTitle}
+            onPrevShot={() => moveCard(-1)}
+            prevShotDisabled={prevShotDisabled}
             onNextShot={() => moveCard(1)}
             nextShotDisabled={nextShotDisabled}
           />

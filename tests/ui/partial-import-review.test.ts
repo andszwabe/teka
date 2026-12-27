@@ -565,7 +565,8 @@ describe('S4-14: partial-import Review, CardRail archived state, and Resume bann
       )?.[0] ?? '';
     expect(archivedFieldsetTag).not.toBe('');
     expect(isDisabled(archivedFieldsetTag)).toBe(true);
-    expect(isDisabled(buttonTag(archivedInspectorHtml, 'ingest-next-shot'))).toBe(false);
+    expect(archivedInspectorHtml).not.toContain('data-testid="ingest-next-shot"');
+    expect(isDisabled(buttonTag(archivedInspectorHtml, 'viewer-next-shot'))).toBe(false);
 
     const editableInspectorHtml = renderToStaticMarkup(
       React.createElement(

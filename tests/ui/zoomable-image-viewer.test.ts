@@ -90,6 +90,10 @@ interface ZoomableImageViewerModule {
     imageTestId?: string;
     testId?: string;
     className?: string;
+    onPrevShot?: () => void;
+    onNextShot?: () => void;
+    prevShotDisabled?: boolean;
+    nextShotDisabled?: boolean;
   }>;
   incomingPreviewUrl: (rawFsPath: string, size?: 'thumb' | 'large' | 'view') => string;
   isZoomedScale: (scale: number) => boolean;
@@ -852,6 +856,129 @@ describe('S4-07: ZoomableImageViewer, protocol size=view, ClassifyStage, and inc
     expect(html).toContain('data-testid="zoom-out"');
     expect(html).toContain('data-testid="zoom-fit-toggle"');
     expect(html).toContain('data-testid="zoom-in"');
+    expect(html).toContain('data-testid="viewer-prev-shot"');
+    expect(html).toContain('data-testid="viewer-next-shot"');
+    expect(html).toMatch(/<button[^>]*data-testid="viewer-prev-shot"[^>]*disabled/);
+    expect(html).toMatch(/<button[^>]*data-testid="viewer-next-shot"[^>]*disabled/);
+  });
+
+  it('renders hover prev/next arrows with accessible names, disables at ends, and ignores clicks while dragging', async () => {
+    const fitUrl = viewerMod.incomingPreviewUrl('/tmp/shot.tif', 'large');
+    const viewUrl = viewerMod.incomingPreviewUrl('/tmp/shot.tif', 'view');
+
+    const bareHtml = renderToStaticMarkup(
+      React.createElement(viewerMod.ZoomableImageViewer, {
+        fitSrc: fitUrl,
+        viewSrc: viewUrl,
+        alt: 'Shot 1',
+      }),
+    );
+    expect(bareHtml).not.toContain('data-testid="viewer-prev-shot"');
+    expect(bareHtml).not.toContain('data-testid="viewer-next-shot"');
+
+    const navHtml = renderToStaticMarkup(
+      React.createElement(viewerMod.ZoomableImageViewer, {
+        fitSrc: fitUrl,
+        viewSrc: viewUrl,
+        alt: 'Shot 1',
+        onPrevShot: () => {},
+        onNextShot: () => {},
+        prevShotDisabled: true,
+        nextShotDisabled: false,
+      }),
+    );
+    expect(navHtml).toContain('group relative');
+    const prevTag = navHtml.match(/<button[^>]*data-testid="viewer-prev-shot"[^>]*>/)?.[0] ?? '';
+    const nextTag = navHtml.match(/<button[^>]*data-testid="viewer-next-shot"[^>]*>/)?.[0] ?? '';
+    expect(prevTag).toContain('aria-label="Previous shot"');
+    expect(prevTag).toContain('opacity-0');
+    expect(prevTag).toContain('group-hover:opacity-35');
+    expect(prevTag).toMatch(/\sdisabled(?:="")?(?=\s|>)/);
+    expect(nextTag).toContain('aria-label="Next shot"');
+    expect(nextTag).toContain('opacity-0');
+    expect(nextTag).toContain('group-hover:opacity-100');
+    expect(nextTag).toContain('focus-visible:opacity-100');
+    expect(nextTag).not.toMatch(/\sdisabled(?:="")?(?=\s|>)/);
+
+    const env = installMinimalDom(1000, 800);
+    const root = createRoot(env.container as unknown as Element);
+    let prevCalls = 0;
+    let nextCalls = 0;
+    const renderViewer = (overrides: { prevShotDisabled?: boolean; nextShotDisabled?: boolean }) =>
+      React.createElement(viewerMod.ZoomableImageViewer, {
+        fitSrc: fitUrl,
+        viewSrc: viewUrl,
+        alt: 'Shot 1',
+        naturalWidth: 4000,
+        naturalHeight: 3000,
+        onPrevShot: () => {
+          prevCalls += 1;
+        },
+        onNextShot: () => {
+          nextCalls += 1;
+        },
+        prevShotDisabled: overrides.prevShotDisabled ?? false,
+        nextShotDisabled: overrides.nextShotDisabled ?? false,
+      });
+
+    try {
+      await act(async () => {
+        root.render(renderViewer({ prevShotDisabled: false, nextShotDisabled: false }));
+      });
+      const viewerEl = env.container.querySelector('[data-testid="zoomable-image-viewer"]')!;
+      const prevBtn = env.container.querySelector('[data-testid="viewer-prev-shot"]')!;
+      const nextBtn = env.container.querySelector('[data-testid="viewer-next-shot"]')!;
+      expect(viewerEl.getAttribute('data-hovered')).toBe('false');
+      expect(prevBtn.getAttribute('data-visible')).toBe('false');
+      expect(nextBtn.getAttribute('data-visible')).toBe('false');
+
+      await act(async () => {
+        nextBtn.dispatchEvent(makeEvent('click'));
+        prevBtn.dispatchEvent(makeEvent('click'));
+      });
+      expect(nextCalls).toBe(1);
+      expect(prevCalls).toBe(1);
+
+      await act(async () => {
+        root.render(renderViewer({ prevShotDisabled: true, nextShotDisabled: true }));
+      });
+      await act(async () => {
+        nextBtn.dispatchEvent(makeEvent('click'));
+        prevBtn.dispatchEvent(makeEvent('click'));
+      });
+      expect(nextCalls).toBe(1);
+      expect(prevCalls).toBe(1);
+
+      await act(async () => {
+        root.render(renderViewer({ prevShotDisabled: false, nextShotDisabled: false }));
+        viewerEl.dispatchEvent(
+          makeEvent('wheel', { ctrlKey: true, deltaY: -80, clientX: 500, clientY: 400 }),
+        );
+      });
+      await act(async () => {
+        viewerEl.dispatchEvent(
+          makeEvent('pointerdown', { button: 0, pointerId: 1, clientX: 500, clientY: 400 }),
+        );
+      });
+      expect(nextBtn.getAttribute('data-visible')).toBe('false');
+      await act(async () => {
+        nextBtn.dispatchEvent(makeEvent('click'));
+      });
+      expect(nextCalls).toBe(1);
+
+      await act(async () => {
+        viewerEl.dispatchEvent(makeEvent('pointerup', { pointerId: 1, clientX: 500, clientY: 400 }));
+      });
+      await act(async () => {
+        nextBtn.dispatchEvent(makeEvent('click'));
+      });
+      expect(nextCalls).toBe(2);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      env.cleanup();
+    }
   });
 
   it('viewer swaps size=large -> size=view when zoomed, supports pointer-centered pinch, double-click, drag clamping, Esc, and input focus guard', async () => {
@@ -1164,6 +1291,9 @@ describe('S4-07: ZoomableImageViewer, protocol size=view, ClassifyStage, and inc
         expect(previewPane.querySelector('[data-testid="zoom-in"]')).not.toBeNull();
         expect(previewPane.querySelector('[data-testid="zoom-out"]')).not.toBeNull();
         expect(previewPane.querySelector('[data-testid="zoom-fit-toggle"]')).not.toBeNull();
+        expect(previewPane.querySelector('[data-testid="viewer-prev-shot"]')).not.toBeNull();
+        expect(previewPane.querySelector('[data-testid="viewer-next-shot"]')).not.toBeNull();
+        expect(env.container.querySelector('[data-testid="ingest-next-shot"]')).toBeNull();
 
         expect(viewerEl.getAttribute('data-zoomed')).toBe('false');
         expect(stageEl.style.transform).toBe('none');

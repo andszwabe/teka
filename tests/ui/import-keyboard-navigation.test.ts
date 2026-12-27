@@ -292,31 +292,60 @@ describe('Import keyboard flow', () => {
     });
   });
 
-  describe('Next Shot', () => {
-    it('renders an enabled Next Shot button in the import inspector', () => {
-      const html = renderToStaticMarkup(
-        React.createElement(describeStageMod.DescribeStage, makeDescribeStageProps()),
-      );
-      const tag = buttonTag(html, 'ingest-next-shot');
-      expect(tag).toContain('data-testid="ingest-next-shot"');
-      expect(isDisabled(tag)).toBe(false);
-      expect(html).toContain('Next Shot');
+  describe('Hover shot arrows', () => {
+    const previewCard = (cardId: string): IngestCard => ({
+      ...makeCard(cardId),
+      previewFsPath: `/tmp/${cardId}.tif`,
     });
 
-    it('is disabled on the last shot', () => {
+    it('replaces the inspector Next Shot button with viewer prev/next hover arrows', () => {
+      const cards = [previewCard('card-1'), previewCard('card-2')];
       const html = renderToStaticMarkup(
         React.createElement(
           describeStageMod.DescribeStage,
-          makeDescribeStageProps({ nextShotDisabled: true }),
+          makeDescribeStageProps({
+            cards,
+            activeCardIdx: 0,
+            activeCard: cards[0],
+            onPrevShot: () => {},
+            prevShotDisabled: true,
+            nextShotDisabled: false,
+          }),
         ),
       );
-      expect(isDisabled(buttonTag(html, 'ingest-next-shot'))).toBe(true);
+      expect(html).not.toContain('data-testid="ingest-next-shot"');
+      const prevTag = buttonTag(html, 'viewer-prev-shot');
+      const nextTag = buttonTag(html, 'viewer-next-shot');
+      expect(prevTag).toContain('aria-label="Previous shot"');
+      expect(isDisabled(prevTag)).toBe(true);
+      expect(nextTag).toContain('aria-label="Next shot"');
+      expect(isDisabled(nextTag)).toBe(false);
+    });
+
+    it('disables the next arrow on the last shot', () => {
+      const cards = [previewCard('card-1'), previewCard('card-2')];
+      const html = renderToStaticMarkup(
+        React.createElement(
+          describeStageMod.DescribeStage,
+          makeDescribeStageProps({
+            cards,
+            activeCardIdx: 1,
+            activeCard: cards[1],
+            onPrevShot: () => {},
+            prevShotDisabled: false,
+            nextShotDisabled: true,
+          }),
+        ),
+      );
+      expect(isDisabled(buttonTag(html, 'viewer-prev-shot'))).toBe(false);
+      expect(isDisabled(buttonTag(html, 'viewer-next-shot'))).toBe(true);
     });
 
     it('advances through the same order as the arrow keys', () => {
       const order = [0, 2, 1, 3];
       expect(wizardMod.stepShotIndex(order, 0, 1)).toBe(2);
       expect(wizardMod.stepShotIndex(order, 3, 1)).toBe(3);
+      expect(wizardMod.stepShotIndex(order, 2, -1)).toBe(0);
     });
   });
 

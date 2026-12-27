@@ -119,6 +119,8 @@ export interface DescribeStageProps {
   recordSessionValue: (field: SuggestField, val: string) => void;
   handleAcceptTitleCandidate: (candidate: TitleCandidate) => void;
   handleCreateOrLinkTitle: (cleanTitle: string) => void;
+  onPrevShot?: () => void;
+  prevShotDisabled?: boolean;
   onNextShot: () => void;
   nextShotDisabled?: boolean;
 }
@@ -150,6 +152,8 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
   recordSessionValue,
   handleAcceptTitleCandidate,
   handleCreateOrLinkTitle,
+  onPrevShot,
+  prevShotDisabled = false,
   onNextShot,
   nextShotDisabled = false,
 }) => {
@@ -181,6 +185,10 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
               naturalHeight={previewFile?.pixelHeight}
               resetKey={`${activeCard.cardId}::${activeCard.previewFsPath}`}
               imageTestId="describe-photo"
+              onPrevShot={onPrevShot}
+              prevShotDisabled={prevShotDisabled}
+              onNextShot={onNextShot}
+              nextShotDisabled={nextShotDisabled}
             />
           ) : (
             <span className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
@@ -238,16 +246,6 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
           >
             Shot {activeCardIdx + 1} of {cards.length}
           </span>
-          <button
-            type="button"
-            data-testid="ingest-next-shot"
-            disabled={nextShotDisabled}
-            onClick={onNextShot}
-            className="h-7 px-3 text-[11px] border cursor-pointer disabled:opacity-40 disabled:cursor-default"
-            style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
-          >
-            Next Shot
-          </button>
         </div>
 
         {isArchived && (
