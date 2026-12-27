@@ -22,6 +22,8 @@ function classificationBadgeLabel(cls: IngestClassification): string {
       return 'Artwork';
     case 'view':
       return 'View';
+    case 'other':
+      return 'Other';
     case 'exclude':
       return 'Exclude';
     default:

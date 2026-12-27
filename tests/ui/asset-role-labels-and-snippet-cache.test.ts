@@ -272,6 +272,7 @@ describe('REL-1: canonical asset-role labels and text snippet cache invalidation
       expect(ASSET_ROLE_ORDER).toEqual([
         'work_stack',
         'exhibition_view',
+        'other',
         'unclassified_media',
         'accompanying_text',
         'sync_conflict',
@@ -290,6 +291,7 @@ describe('REL-1: canonical asset-role labels and text snippet cache invalidation
       }
       expect(getAssetRoleBadgeLabel('work_stack')).toBeNull();
       expect(getAssetRoleBadgeLabel('exhibition_view')).toBeNull();
+      expect(getAssetRoleBadgeLabel('other')).toBe('Other');
       expect(getAssetRoleBadgeLabel('unclassified_media')).toBe('Unclassified');
       expect(getAssetRoleBadgeLabel('accompanying_text')).toBe('Text');
       expect(getAssetRoleBadgeLabel('sync_conflict')).toBe('Conflict copy');

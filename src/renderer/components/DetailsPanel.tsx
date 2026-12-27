@@ -812,7 +812,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
 
   // The typed artwork title is checked before it can reach a save; an empty field keeps the existing
   // required-field behaviour (untitled is a real state), a typed value must pass Layer 1.
-  const titleValidation: TitleValidation = title.trim() ? validateTitleInput(title) : { ok: true };
+  const titleValidation: TitleValidation =
+    assetType !== 'other' && title.trim() ? validateTitleInput(title) : { ok: true };
   const titleValidationMessage =
     !titleValidation.ok && titleValidation.reason
       ? TITLE_VALIDATION_MESSAGES[titleValidation.reason]
@@ -1197,7 +1198,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         eventTitle,
         openingDate,
         closingDate,
-        eventKind: eventKind ?? 'gallery',
+        eventKind: assetType === 'other' ? eventKind : (eventKind ?? 'gallery'),
         eventParticipants,
         participantsEdited,
         venue,
@@ -2095,11 +2096,13 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
           {canEditSingle ? (
             <form onSubmit={(e) => void handleSaveSingle(e)} className="flex flex-col gap-3">
               {/* Type Toggle */}
-              <div className="grid grid-cols-2 gap-1">
-                {(['artwork', 'view'] as const).map((t) => (
+              <div className="grid grid-cols-3 gap-1">
+                {(['artwork', 'view', 'other'] as const).map((t) => (
                   <button
                     key={t}
                     type="button"
+                    data-testid={`details-type-${t}`}
+                    aria-pressed={assetType === t}
                     onClick={() => {
                       setAssetType(t);
                       if (t === 'artwork') {
@@ -2113,8 +2116,10 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                         } else {
                           setShotVariant('wall');
                         }
-                      } else if (!shotVariant.trim()) {
+                      } else if (t === 'view' && !shotVariant.trim()) {
                         setShotVariant('install');
+                      } else if (t === 'other') {
+                        setShotVariant('');
                       }
                     }}
                     className="h-7 text-[11px] border cursor-pointer"
@@ -2124,7 +2129,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                       borderColor: assetType === t ? 'var(--accent-bg)' : 'var(--border-hairline)',
                     }}
                   >
-                    {t === 'artwork' ? 'Artwork' : 'Event View'}
+                    {t === 'artwork' ? 'Artwork' : t === 'view' ? 'Event View' : 'Other'}
                   </button>
                 ))}
               </div>
@@ -2405,7 +2410,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                     </span>
                   </label>
                 </>
-              ) : (
+              ) : assetType === 'view' ? (
                 <>
                   <div className="flex flex-col gap-1 text-[11px]">
                     <span style={{ color: 'var(--text-muted)' }}>View Kind</span>
@@ -2552,9 +2557,65 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                     })()}
                   </div>
                 </>
+              ) : (
+                <div data-testid="details-other-fields" className="flex flex-col gap-3">
+                  <label className="flex flex-col gap-1 text-[11px]">
+                    <span style={{ color: 'var(--text-muted)' }}>Note (optional)</span>
+                    <input
+                      data-testid="details-shot-note-input"
+                      aria-label="Note"
+                      value={shotNote}
+                      placeholder="Optional note about this shot"
+                      onChange={(e) => setShotNote(e.target.value)}
+                      className={inputClass}
+                    />
+                    <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                      Optional note about this shot — editing never renames the file.
+                    </span>
+                  </label>
+
+                  <div className="flex flex-col gap-1 text-[11px]">
+                    <span style={{ color: 'var(--text-muted)' }}>Event (optional)</span>
+                    <SmartCombobox
+                      mode="single"
+                      inputTestId="details-other-event-input"
+                      value={eventTitle}
+                      autofilled={Boolean(autofilledFields.eventTitle)}
+                      requiredEmpty={false}
+                      options={toComboboxOptions(archiveSuggestions.eventNames)}
+                      onChange={(val, meta) => {
+                        setEventTitle(val);
+                        setAutofilledFields((prev) =>
+                          meta?.fromSuggestion
+                            ? markAutofilled(prev, 'eventTitle')
+                            : clearAutofilled(prev, 'eventTitle'),
+                        );
+                      }}
+                      className={inputClass}
+                    />
+                  </div>
+
+                  {selectedStack?.metadata?.preservedFileName && (
+                    <div
+                      data-testid="details-original-filename"
+                      className="text-[11px] flex flex-col gap-0.5"
+                    >
+                      <span style={{ color: 'var(--text-muted)' }}>Original file</span>
+                      <span
+                        className="font-mono text-[11px] truncate"
+                        title={selectedStack.metadata.preservedFileName}
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        {selectedStack.metadata.preservedFileName}
+                      </span>
+                    </div>
+                  )}
+                </div>
               )}
 
               {/* Shared Event / Credits */}
+              {assetType !== 'other' && (
+              <>
               <div className="flex flex-col gap-1 text-[11px]">
                 <span style={{ color: 'var(--text-muted)' }}>Event</span>
                 <SmartCombobox
@@ -3028,6 +3089,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   );
                 })}
               </div>
+              </>
+              )}
 
               <div className="flex items-center gap-2 pt-1">
                 <SaveButton

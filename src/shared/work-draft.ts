@@ -170,7 +170,7 @@ export interface DetailsFormState {
   eventTitle: string;
   openingDate: string;
   closingDate: string;
-  eventKind: EventKind;
+  eventKind: EventKind | null;
   eventParticipants: EventParticipant[];
   participantsEdited: boolean;
   venue: string;

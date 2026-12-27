@@ -117,6 +117,18 @@ export function stepShotIndex(
   return target ?? currentIdx;
 }
 
+/** Classification shortcut on the Classify pass; `3` (Other) works in every capture type. */
+export function classifyShortcutDecision(
+  key: string,
+  captureType: BatchIngestDefaults['captureType'],
+): IngestClassification | null {
+  if (key === '1') return 'artwork';
+  if (key === '2' && captureType !== 'studio') return 'view';
+  if (key === '3') return 'other';
+  if (key.toLowerCase() === 'x') return 'exclude';
+  return null;
+}
+
 /** The primary button of each wizard pass; Ctrl+Enter clicks exactly this one. */
 export function ingestAdvanceSelector(step: IngestWizardStep): string | null {
   if (step === 'classify') return '[data-testid="ingest-classify-continue-btn"]';
@@ -404,6 +416,7 @@ export const ImportReviewContent: React.FC<ImportReviewContentProps> = ({
         <div data-testid="import-review-counts" className="font-medium">
           {plan.summary.artworks} artwork{plan.summary.artworks === 1 ? '' : 's'} ·{' '}
           {plan.summary.views} view{plan.summary.views === 1 ? '' : 's'} ·{' '}
+          {plan.summary.others} other{plan.summary.others === 1 ? '' : 's'} ·{' '}
           {plan.summary.rejected} rejected
           {alreadyCommitted > 0 ? ` · ${alreadyCommitted} already archived` : ''}
         </div>
@@ -1087,7 +1100,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
   // Ctrl+Enter on the pass's primary button (S5A-4). The import flow above wires its own steps.
   useAdvanceShortcut(renameAsk ? null : ingestAdvanceSelector(step));
 
-  // Keyboard shortcuts: ↑/↓ and J/K/←/→ navigate on both passes. 1/2/X decide on the classify
+  // Keyboard shortcuts: ↑/↓ and J/K/←/→ navigate on both passes. 1/2/3/X decide on the classify
   // pass only — describe edits metadata and never classification. M swaps the archived master
   // there, and ? shows the map on request.
   useEffect(() => {
@@ -1114,24 +1127,18 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
       if (!card) return;
 
       const keyLower = e.key.toLowerCase();
+      const shortcutDecision =
+        step === 'classify' ? classifyShortcutDecision(e.key, batchDefaults.captureType) : null;
       if (e.key === 'ArrowDown' || e.key === 'ArrowRight' || keyLower === 'j') {
         e.preventDefault();
         moveCard(1);
       } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft' || keyLower === 'k') {
         e.preventDefault();
         moveCard(-1);
-      } else if (step === 'classify' && e.key === '1') {
+      } else if (shortcutDecision) {
         if (!canEditShot(draftsRef.current[card.cardId])) return;
         e.preventDefault();
-        decideCard(card.cardId, 'artwork');
-      } else if (step === 'classify' && e.key === '2' && batchDefaults.captureType !== 'studio') {
-        if (!canEditShot(draftsRef.current[card.cardId])) return;
-        e.preventDefault();
-        decideCard(card.cardId, 'view');
-      } else if (step === 'classify' && keyLower === 'x') {
-        if (!canEditShot(draftsRef.current[card.cardId])) return;
-        e.preventDefault();
-        decideCard(card.cardId, 'exclude');
+        decideCard(card.cardId, shortcutDecision);
       } else if (step === 'classify' && keyLower === 'm') {
         if (!canEditShot(draftsRef.current[card.cardId])) return;
         e.preventDefault();
