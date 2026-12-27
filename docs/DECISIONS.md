@@ -694,8 +694,8 @@ medium risk mostly in release workflows and two-feed selection.
 
 - **Owner rule (2026-12-27):** build or package only for release testing or production, never per slice or push. Batch
   changes into a version.
-- **Immutable tags:** a version is tagged once. A repository ruleset on `v*` forbids moving or deleting the tag (Hermes
-  applies this remote setting; it is not part of the repository).
+- **Immutable tags:** a version is tagged once. The repository tag ruleset `Protect release tags` on `v*` is active with
+  deletion, update, and non-fast-forward rules, so a tag cannot be moved or deleted.
 - **Order:** the Linux release passes first, then the macOS release is dispatched once.
 - **Retries:** only a capacity cancellation retries. The third macOS attempt waits 60 minutes. If all three are
   cancelled the run fails with `No Mac capacity; code not at fault; dispatch again on the same tag.`

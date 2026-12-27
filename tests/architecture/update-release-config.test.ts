@@ -152,7 +152,7 @@ describe('update release configuration', () => {
     const decisions = read('docs/DECISIONS.md');
     expect(decisions).toContain('## D-161 · Release-only builds, immutable tags');
     expect(decisions).toMatch(/only for release testing or production/);
-    expect(decisions).toMatch(/ruleset on `v\*` forbids moving or deleting/);
+    expect(decisions).toMatch(/ruleset `Protect release tags` on `v\*` is active[\s\S]*cannot be moved or deleted/);
   });
 
   it('disables the sandbox through the environment so the e2e relaunch inherits it', () => {
