@@ -32,6 +32,7 @@ import {
   parseMultiValueString,
 } from '../../shared/vocabularies';
 import { SettingsDiagnostics } from './SettingsDiagnostics';
+import { useDateFormat } from './DateField';
 import { UpdateControls } from './UpdateControls';
 import { SaveButton } from './SaveButton';
 import { InterfaceScaleControl } from './InterfaceScaleControl';
@@ -40,6 +41,7 @@ import { handleEscapeToBlur, type EscapeDocumentLike } from '../lib/keyboard-foc
 import { SmartCombobox } from './SmartCombobox';
 import {
   DATE_FORMAT_OPTIONS,
+  formatIsoDate,
   normalizeDateFormatPreference,
   setActiveDateFormat,
   setActiveSystemLocale,
@@ -483,6 +485,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     normalizeSecondLanguage(initialData?.secondLanguage),
   );
   const [prefsPath, setPrefsPath] = useState<string>(initialData?.prefsPath ?? '');
+  const systemDateFormat = useDateFormat('system');
   const [activeTab, setActiveTab] = useState<SettingsTabId>(
     initialData?.activeTab ?? DEFAULT_SETTINGS_TAB,
   );
@@ -612,7 +615,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         setSecondLanguageState(null);
       }
       setActiveDateFormat(sett?.dateFormat);
-      if (sett?.systemLocale) setActiveSystemLocale(sett.systemLocale);
+      if (sett?.systemLocale || sett?.systemDate) {
+        setActiveSystemLocale(sett.systemLocale, sett.systemDate?.customFormat);
+      }
       setPrefsPath(pPath);
       setIdentityLocked(
         isIdentityLocked(uProf, vaultCountRef.current, explicitIdentityLockedRef.current),
@@ -695,7 +700,12 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         );
       }
       setActiveDateFormat(saved.settings.dateFormat);
-      if (saved.settings.systemLocale) setActiveSystemLocale(saved.settings.systemLocale);
+      if (saved.settings.systemLocale || saved.settings.systemDate) {
+        setActiveSystemLocale(
+          saved.settings.systemLocale,
+          saved.settings.systemDate?.customFormat,
+        );
+      }
       onSettingsSaved(saved.settings);
       setSaveFeedback(transitionSaveFeedback('success'));
     } catch (err) {
@@ -1419,6 +1429,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   </option>
                 ))}
               </select>
+              <span
+                data-testid="settings-date-format-system"
+                className="tabular-nums"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                System: {formatIsoDate('2026-12-04', systemDateFormat)}
+              </span>
             </label>
             <InterfaceScaleControl
               value={settings.interfaceScale}
@@ -1771,7 +1788,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               written, what was left out and why. Which export came from which camera original is
               recorded in the archived files themselves.
             </p>
-            <SettingsDiagnostics vaultPath={activeVaultPath} />
+            <SettingsDiagnostics vaultPath={activeVaultPath} systemDate={settings?.systemDate} />
           </section>
 
           </div>

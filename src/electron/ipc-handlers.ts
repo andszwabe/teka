@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { app, dialog, ipcMain, shell, type BrowserWindow } from 'electron';
+import { app, dialog, ipcMain, shell, systemPreferences, type BrowserWindow } from 'electron';
 import type { ArchiveService } from '../core/archive-service';
 import { IMPORT_EDITED_DIR, IMPORT_RAW_DIR } from '../shared/import-context';
 import { deriveSessionCards } from '../core/import-session/cards';
@@ -78,6 +78,7 @@ import type {
   PersonFilter,
   SourceProfileChoice,
   SuggestField,
+  SystemDateInputs,
   UserProfile,
   UserRole,
   VenueFilter,
@@ -459,9 +460,29 @@ export function resolveOsDateLocale(
     typeof app?.getSystemLocale === 'function' ? app.getSystemLocale() : '',
 ): string | null {
   if (platform === 'linux') {
-    return normalizePosixLocale(env.LC_TIME || env.LC_ALL || env.LANG);
+    return normalizePosixLocale(env.LC_ALL || env.LC_TIME || env.LANG);
   }
   return normalizePosixLocale(getSystemLocale());
+}
+
+function readMacShortDatePattern(): string | null {
+  if (process.platform !== 'darwin') return null;
+  try {
+    const formats = systemPreferences.getUserDefault('AppleICUDateFormatStrings', 'dictionary');
+    const short: unknown = (formats as Record<string, unknown> | null)?.['1'];
+    return typeof short === 'string' && short ? short : null;
+  } catch {
+    return null;
+  }
+}
+
+function readSystemDateInputs(): SystemDateInputs {
+  const { LC_ALL = '', LC_TIME = '', LANG = '' } = process.env;
+  return {
+    systemLocale: typeof app?.getSystemLocale === 'function' ? app.getSystemLocale() : '',
+    customFormat: readMacShortDatePattern(),
+    env: { LC_ALL, LC_TIME, LANG },
+  };
 }
 
 export function registerIpcHandlers(
@@ -489,7 +510,8 @@ export function registerIpcHandlers(
 
   const attachSystemLocale = (settings: AppSettings): AppSettings => {
     const systemLocale = resolveOsDateLocale();
-    return systemLocale ? { ...settings, systemLocale } : settings;
+    const withInputs = { ...settings, systemDate: readSystemDateInputs() };
+    return systemLocale ? { ...withInputs, systemLocale } : withInputs;
   };
   const sendImportTaskProgress = (id: string, progress: TaskProgress): void => {
     const win = getMainWindow();
@@ -1335,6 +1357,7 @@ export function registerIpcHandlers(
   handleSafe('teka:saveAppSettings', async (_e, settings: AppSettings) => {
     const persisted: AppSettings = { ...settings };
     delete persisted.systemLocale;
+    delete persisted.systemDate;
     const saved = archiveService.saveAppSettings(persisted);
     // Not awaited: a save must not wait for a download.
     void updateService?.settingsChanged(persisted.installUpdatesAutomatically === true);

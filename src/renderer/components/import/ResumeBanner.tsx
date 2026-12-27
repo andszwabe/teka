@@ -3,7 +3,11 @@ import {
   formatResumePartialProgress,
   formatResumeProgress,
 } from '../../../shared/import-wizard-rules';
-import { formatIsoDate, type DateFormatPreference } from '../../../shared/date-format';
+import {
+  formatClockTime,
+  formatIsoDate,
+  type ResolvedDateFormat,
+} from '../../../shared/date-format';
 import { useDateFormat } from '../DateField';
 
 export interface ResumeBannerProps {
@@ -30,17 +34,17 @@ const STAGE_LABELS: Record<ImportStageName, string> = {
   abandoned: 'abandoned',
 };
 
-function formatDate(iso: string, preference: DateFormatPreference): string {
+function formatDate(iso: string, preference: ResolvedDateFormat): string {
   const date = new Date(iso);
   if (!Number.isFinite(date.getTime())) return '—';
   return formatIsoDate(iso, preference) || '—';
 }
 
-function formatTouched(iso: string, preference: DateFormatPreference): string {
+function formatTouched(iso: string, preference: ResolvedDateFormat): string {
   const date = new Date(iso);
   if (!Number.isFinite(date.getTime())) return '—';
-  const datePart = formatIsoDate(iso, preference) || date.toLocaleDateString();
-  return `${datePart}, ${date.toLocaleTimeString()}`;
+  const datePart = formatIsoDate(iso, preference) || '—';
+  return `${datePart}, ${formatClockTime(date)}`;
 }
 
 /**

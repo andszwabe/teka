@@ -14,7 +14,7 @@ import {
   shiftCalendarMonth,
   subscribeDateFormat,
   type DateFormatPreference,
-  type ExplicitDateFormat,
+  type ResolvedDateFormat,
 } from '../../shared/date-format';
 
 let settingsHydration: Promise<void> | null = null;
@@ -27,7 +27,7 @@ export function resetDateFormatHydrationForTests(): void {
 export function useDateFormat(
   override?: DateFormatPreference,
   localeOverride?: string,
-): ExplicitDateFormat {
+): ResolvedDateFormat {
   const getSnapshot = () =>
     resolveDateFormat(
       override ?? getActiveDateFormat(),
@@ -41,7 +41,9 @@ export function useDateFormat(
     settingsHydration = api
       .getAppSettings()
       .then((settings) => {
-        if (settings?.systemLocale) setActiveSystemLocale(settings.systemLocale);
+        if (settings?.systemLocale || settings?.systemDate) {
+          setActiveSystemLocale(settings.systemLocale, settings.systemDate?.customFormat);
+        }
         // A save in Settings may have landed first; it wins over the value read at startup.
         if (getActiveDateFormat() === 'system' && settings?.dateFormat) {
           setActiveDateFormat(settings.dateFormat);
@@ -64,7 +66,7 @@ export interface CommitDateFieldTextResult {
 export function commitDateFieldText(
   rawText: string,
   currentIso: string,
-  preference?: DateFormatPreference | null,
+  preference?: DateFormatPreference | ResolvedDateFormat | null,
   locale?: string | null,
 ): CommitDateFieldTextResult {
   const parsed = parseDateInput(rawText, preference, locale);
