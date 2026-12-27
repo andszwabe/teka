@@ -1,4 +1,12 @@
 import type { DateFormatPreference } from './date-format';
+
+export interface SystemDateInputs {
+  /** `app.getSystemLocale()` as returned. */
+  systemLocale: string;
+  /** macOS custom short date pattern from `AppleICUDateFormatStrings`, when set. */
+  customFormat: string | null;
+  env: { LC_ALL: string; LC_TIME: string; LANG: string };
+}
 import type { EventParticipant } from './event-participants';
 import type { ImportContextFile } from './import-context';
 import type { MediumPart } from './medium-parts';
@@ -575,6 +583,8 @@ export interface AppSettings {
    * Never persisted to disk; stripped by main on `teka:saveAppSettings`.
    */
   systemLocale?: string;
+  /** Runtime-only raw OS inputs behind the date format, attached and stripped like `systemLocale`. */
+  systemDate?: SystemDateInputs;
   /**
    * D-145: size of the app's own text and controls (`0.8 … 1.4`, default `1`). App-level,
    * so it follows the person rather than the archive; grid density is a separate setting.

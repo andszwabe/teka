@@ -1037,7 +1037,9 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
       setVaultState(vs);
     });
     void window.teka.getAppSettings().then((settings) => {
-      if (settings.systemLocale) setActiveSystemLocale(settings.systemLocale);
+      if (settings.systemLocale || settings.systemDate) {
+        setActiveSystemLocale(settings.systemLocale, settings.systemDate?.customFormat);
+      }
       if (getActiveDateFormat() === 'system' && settings.dateFormat) {
         setActiveDateFormat(settings.dateFormat);
       }
@@ -2581,7 +2583,9 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
           }}
           onSettingsSaved={(updated) => {
             setActiveDateFormat(updated.dateFormat);
-            if (updated.systemLocale) setActiveSystemLocale(updated.systemLocale);
+            if (updated.systemLocale || updated.systemDate) {
+              setActiveSystemLocale(updated.systemLocale, updated.systemDate?.customFormat);
+            }
             const clamped = clampGridColumns(updated.gridColumns);
             setAppSettings(updated);
             gridColumnsRef.current = clamped;

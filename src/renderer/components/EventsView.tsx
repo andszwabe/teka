@@ -5,7 +5,7 @@ import type {
   ImageStack as ImageStackModel,
   RecordDisagreement,
 } from '../../shared/types';
-import { formatIsoDate, type DateFormatPreference } from '../../shared/date-format';
+import { formatIsoDate, type ResolvedDateFormat } from '../../shared/date-format';
 import { DisagreementsNotice } from './DisagreementsNotice';
 import { ImageStack } from './ImageStack';
 import { useDateFormat } from './DateField';
@@ -73,7 +73,7 @@ const UnconfirmedLabel: React.FC = () => (
 function formatEventDateRange(
   openingDate: string | null | undefined,
   closingDate: string | null | undefined,
-  preference: DateFormatPreference,
+  preference: ResolvedDateFormat,
 ): string | null {
   const open = formatIsoDate(openingDate, preference) || openingDate?.trim() || null;
   const close = formatIsoDate(closingDate, preference) || closingDate?.trim() || null;

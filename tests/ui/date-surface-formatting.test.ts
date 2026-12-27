@@ -13,6 +13,7 @@ type DateFormatSetting = 'system' | 'DD-MM-YYYY' | 'DD.MM.YYYY' | 'MM/DD/YYYY' |
 interface DateFormatModule {
   setActiveDateFormat: (format: DateFormatSetting) => void;
   resetActiveDateFormatForTests: () => void;
+  setActiveSystemLocale: (locale: string) => void;
   formatIsoDate: (iso: string | null | undefined, preference?: DateFormatSetting) => string;
 }
 
@@ -186,6 +187,7 @@ describe('S3-S5b: Events window and Import resume banner read the active date pr
   });
 
   it('with the preference left at system both surfaces agree with toLocaleDateString()', () => {
+    dateFormatMod!.setActiveSystemLocale(Intl.DateTimeFormat().resolvedOptions().locale);
     const opening = dateFormatMod!.formatIsoDate('2026-12-04', 'system');
     const closing = dateFormatMod!.formatIsoDate('2027-01-18', 'system');
     const html = renderEventsDetail('2026-12-04', '2027-01-18');

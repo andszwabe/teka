@@ -10,6 +10,13 @@ export type ExplicitDateFormat =
   | 'MM/DD/YYYY'
   | 'YYYY-MM-DD';
 export type DateFormatPreference = 'system' | ExplicitDateFormat;
+type DateToken = 'DD' | 'MM' | 'YYYY';
+type DateSeparator = '-' | '.' | '/';
+/** What a region can write: any order and separator, not only the ones offered in Settings. */
+export type ResolvedDateFormat = `${DateToken}${DateSeparator}${DateToken}${DateSeparator}${DateToken}`;
+type FormatPreference = DateFormatPreference | ResolvedDateFormat;
+
+const NO_REGION_FORMAT: ResolvedDateFormat = 'YYYY-MM-DD';
 
 export const DEFAULT_DATE_FORMAT_PREFERENCE: DateFormatPreference = 'system';
 
@@ -77,88 +84,140 @@ export function normalizePosixLocale(value: string | null | undefined): string |
   }
 }
 
-function detectDateFormatFromIntl(locale?: string): ExplicitDateFormat | null {
+function buildFormat(tokens: DateToken[], separator: string): ResolvedDateFormat | null {
+  if (tokens.length !== 3 || new Set(tokens).size !== 3) return null;
+  const mark = (/[-./]/.exec(separator)?.[0] ?? '-') as DateSeparator;
+  return `${tokens[0]}${mark}${tokens[1]}${mark}${tokens[2]}`;
+}
+
+function isResolvedFormat(value: unknown): value is ResolvedDateFormat {
+  if (typeof value !== 'string') return false;
+  const m = /^(DD|MM|YYYY)([-./])(DD|MM|YYYY)\2(DD|MM|YYYY)$/.exec(value);
+  return !!m && new Set([m[1], m[3], m[4]]).size === 3;
+}
+
+/** Reads a macOS (ICU) short date pattern such as `d.MM.yy`; `null` when it is not a day-month-year date. */
+export function parseIcuDatePattern(pattern: string | null | undefined): ResolvedDateFormat | null {
+  const text = pattern ?? '';
+  const fields = [...text.matchAll(/d+|M+|L+|y+/g)];
+  if (fields.length !== 3) return null;
+  const tokens = fields.map(
+    (m): DateToken => (m[0].startsWith('d') ? 'DD' : m[0].startsWith('y') ? 'YYYY' : 'MM'),
+  );
+  const firstEnd = (fields[0].index ?? 0) + fields[0][0].length;
+  return buildFormat(tokens, text.slice(firstEnd, fields[1].index));
+}
+
+function intlLocaleOf(locale: string): Intl.Locale {
+  return new Intl.Locale(new Intl.DateTimeFormat(locale).resolvedOptions().locale);
+}
+
+/**
+ * The locale whose habits apply to the requested region. When `Intl` has no data for the pair (e.g. an
+ * English interface in a non-English country), the region's main language stands in. `null` without a region.
+ */
+export function resolveFormattingLocale(locale?: string | null): string | null {
+  const requested = normalizePosixLocale(locale);
+  if (!requested) return null;
+  try {
+    const { language, region } = new Intl.Locale(requested);
+    if (!region) return null;
+    // The region's own habit wins: an English interface in Poland reads as Polish dates (`04.12.2026`),
+    // not CLDR's English-for-Poland (`04/12/2026`).
+    const main = new Intl.Locale(`und-${region}`).maximize();
+    if (main.language !== language) {
+      const regional = `${main.language}-${region}`;
+      const resolvedRegional = intlLocaleOf(regional);
+      if (resolvedRegional.language === main.language && resolvedRegional.region === region) return regional;
+    }
+    const kept = intlLocaleOf(requested);
+    if (kept.language === language && kept.region === region) return requested;
+    const fallback = `${main.language}-${region}`;
+    const resolved = intlLocaleOf(fallback);
+    if (resolved.language !== main.language) return null;
+    // English without the region would be US order.
+    if (main.language === 'en' && resolved.region !== region) return null;
+    return fallback;
+  } catch {
+    return null;
+  }
+}
+
+function detectDateFormatFromIntl(locale: string): ResolvedDateFormat | null {
   try {
     const parts = new Intl.DateTimeFormat(locale, {
+      calendar: 'gregory',
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
       timeZone: 'UTC',
     }).formatToParts(new Date(Date.UTC(2026, 11, 4)));
-    const order = parts.filter((p) => p.type !== 'literal').map((p) => p.type);
-    if (order[0] === 'year') return 'YYYY-MM-DD';
-    if (order[0] === 'month') return 'MM/DD/YYYY';
-    const firstDateIndex = parts.findIndex(
-      (p) => p.type === 'day' || p.type === 'month' || p.type === 'year',
-    );
-    const separator =
-      parts.find((p, index) => index > firstDateIndex && p.type === 'literal')?.value ?? '-';
-    if (separator.includes('.')) return 'DD.MM.YYYY';
-    if (separator.includes('/')) return 'DD/MM/YYYY';
-    return 'DD-MM-YYYY';
+    const names: Partial<Record<Intl.DateTimeFormatPartTypes, DateToken>> = {
+      day: 'DD',
+      month: 'MM',
+      year: 'YYYY',
+    };
+    const tokens = parts.flatMap((p) => names[p.type] ?? []);
+    const first = parts.findIndex((p) => names[p.type]);
+    const separator = parts.find((p, index) => index > first && p.type === 'literal')?.value ?? '';
+    return buildFormat(tokens, separator);
   } catch {
     return null;
   }
 }
 
 /** Which order and separator the region writes a date in, read off `Intl` so no locale table has to be kept. */
-export function detectSystemDateFormat(locale?: string | null): ExplicitDateFormat {
-  const normalized = normalizePosixLocale(locale);
-  if (normalized) {
-    const fromLocale = detectDateFormatFromIntl(normalized);
-    if (fromLocale) return fromLocale;
-  }
-  return detectDateFormatFromIntl(undefined) ?? 'YYYY-MM-DD';
+export function detectSystemDateFormat(locale?: string | null): ResolvedDateFormat {
+  const formattingLocale = resolveFormattingLocale(locale);
+  return (formattingLocale && detectDateFormatFromIntl(formattingLocale)) || NO_REGION_FORMAT;
 }
 
 /**
  * Resolution order:
  * 1. Explicit user preference (Settings)
- * 2. OS locale
- * 3. `Intl` default
- * 4. `YYYY-MM-DD`
+ * 2. The OS custom short date format (macOS)
+ * 3. The OS region's locale
+ * 4. `YYYY-MM-DD`, never a guess
  */
 export function resolveDateFormat(
-  preference?: DateFormatPreference | null,
+  preference?: FormatPreference | null,
   osLocale?: string | null,
-): ExplicitDateFormat {
-  const pref = normalizeDateFormatPreference(preference);
-  if (pref !== 'system') return pref;
-  const normalized = normalizePosixLocale(osLocale);
-  if (normalized) {
-    const fromOs = detectDateFormatFromIntl(normalized);
-    if (fromOs) return fromOs;
-  }
-  return detectDateFormatFromIntl(undefined) ?? 'YYYY-MM-DD';
+  osCustomFormat: ResolvedDateFormat | null = activeSystemCustomFormat,
+): ResolvedDateFormat {
+  if (isResolvedFormat(preference)) return preference;
+  return osCustomFormat ?? detectSystemDateFormat(osLocale);
 }
 
 export function getDateFormatPlaceholder(
-  preference?: DateFormatPreference | null,
+  preference?: FormatPreference | null,
   locale?: string | null,
 ): string {
   const effectiveLocale = locale === undefined ? activeSystemLocale : locale;
   return resolveDateFormat(preference, effectiveLocale);
 }
 
-function layout(format: ExplicitDateFormat, year: string, month: string, day: string): string {
-  switch (format) {
-    case 'DD-MM-YYYY':
-      return `${day}-${month}-${year}`;
-    case 'DD.MM.YYYY':
-      return `${day}.${month}.${year}`;
-    case 'DD/MM/YYYY':
-      return `${day}/${month}/${year}`;
-    case 'MM/DD/YYYY':
-      return `${month}/${day}/${year}`;
-    case 'YYYY-MM-DD':
-      return `${year}-${month}-${day}`;
-  }
+function layout(format: ResolvedDateFormat, year: string, month: string, day: string): string {
+  return format.replace('YYYY', year).replace('MM', month).replace('DD', day);
+}
+
+/** `HH:MM` in the region's 12 or 24-hour habit; 24-hour without a region. */
+export function formatClockTime(stamp: Date, locale?: string | null): string {
+  const formattingLocale = resolveFormattingLocale(
+    locale === undefined ? activeSystemLocale : locale,
+  );
+  const cycle = formattingLocale
+    ? new Intl.DateTimeFormat(formattingLocale, { hour: '2-digit' }).resolvedOptions().hourCycle
+    : 'h23';
+  const hours = stamp.getHours();
+  const minutes = pad2(stamp.getMinutes());
+  if (cycle !== 'h11' && cycle !== 'h12') return `${pad2(hours)}:${minutes}`;
+  return `${pad2(hours % 12 || 12)}:${minutes} ${hours < 12 ? 'AM' : 'PM'}`;
 }
 
 /** Date-only strings are read field by field: routing them through `Date` would shift them by the time zone. */
 export function formatIsoDate(
   iso: string | null | undefined,
-  preference?: DateFormatPreference | null,
+  preference?: FormatPreference | null,
   locale?: string | null,
 ): string {
   const text = (iso ?? '').trim();
@@ -185,7 +244,7 @@ export function formatIsoDate(
 
 export function formatIsoDateTime(
   iso: string | null | undefined,
-  preference?: DateFormatPreference | null,
+  preference?: FormatPreference | null,
   locale?: string | null,
 ): string {
   const text = (iso ?? '').trim();
@@ -193,13 +252,13 @@ export function formatIsoDateTime(
   if (!date) return '';
   if (!/^\d{4}-\d{2}-\d{2}T/.test(text)) return date;
   const stamp = new Date(text);
-  return `${date} ${pad2(stamp.getHours())}:${pad2(stamp.getMinutes())}`;
+  return `${date} ${formatClockTime(stamp, locale)}`;
 }
 
 export function formatEventDateRange(
   openingDate?: string | null,
   closingDate?: string | null,
-  preference?: DateFormatPreference | null,
+  preference?: FormatPreference | null,
   locale?: string | null,
 ): string {
   const open = formatIsoDate(openingDate, preference, locale) || (openingDate ?? '').trim();
@@ -215,7 +274,7 @@ export type ParseDateInputResult = { ok: true; iso: string } | { ok: false; erro
 /** Reads what a person typed in the configured order. A four-digit year is required, so a typo never guesses a century. */
 export function parseDateInput(
   raw: string,
-  preference?: DateFormatPreference | null,
+  preference?: FormatPreference | null,
   locale?: string | null,
 ): ParseDateInputResult {
   const text = raw.trim();
@@ -235,7 +294,7 @@ export function parseDateInput(
   }
   if (/^\d{8}$/.test(text)) {
     parts =
-      format === 'YYYY-MM-DD'
+      format.startsWith('YYYY')
         ? [text.slice(0, 4), text.slice(4, 6), text.slice(6, 8)]
         : [text.slice(0, 2), text.slice(2, 4), text.slice(4, 8)];
   } else {
@@ -243,12 +302,8 @@ export function parseDateInput(
   }
   if (parts.length !== 3 || !parts.every((p) => /^\d+$/.test(p))) return fail();
 
-  let year: string;
-  let month: string;
-  let day: string;
-  if (format === 'YYYY-MM-DD') [year, month, day] = parts;
-  else if (format === 'MM/DD/YYYY') [month, day, year] = parts;
-  else [day, month, year] = parts;
+  const order = format.split(/[-./]/);
+  const [year, month, day] = ['YYYY', 'MM', 'DD'].map((token) => parts[order.indexOf(token)]);
   if (year.length !== 4 || month.length > 2 || day.length > 2) return fail();
   return finish(Number(year), Number(month), Number(day));
 
@@ -293,6 +348,7 @@ export function shiftCalendarMonth(
 
 let activeDateFormat: DateFormatPreference = DEFAULT_DATE_FORMAT_PREFERENCE;
 let activeSystemLocale: string | null = null;
+let activeSystemCustomFormat: ResolvedDateFormat | null = null;
 const listeners = new Set<() => void>();
 
 export function getActiveDateFormat(): DateFormatPreference {
@@ -310,14 +366,19 @@ export function getActiveSystemLocale(): string | null {
   return activeSystemLocale;
 }
 
-export function setActiveSystemLocale(locale: string | null | undefined): void {
+export function setActiveSystemLocale(
+  locale: string | null | undefined,
+  customPattern?: string | null,
+): void {
   const next = normalizePosixLocale(locale);
-  if (next === activeSystemLocale) return;
+  const nextCustom = parseIcuDatePattern(customPattern);
+  if (next === activeSystemLocale && nextCustom === activeSystemCustomFormat) return;
   activeSystemLocale = next;
+  activeSystemCustomFormat = nextCustom;
   for (const listener of [...listeners]) listener();
 }
 
-export function getActiveResolvedDateFormat(): ExplicitDateFormat {
+export function getActiveResolvedDateFormat(): ResolvedDateFormat {
   return resolveDateFormat(activeDateFormat, activeSystemLocale);
 }
 
@@ -331,5 +392,6 @@ export function subscribeDateFormat(listener: () => void): () => void {
 export function resetActiveDateFormatForTests(): void {
   activeDateFormat = DEFAULT_DATE_FORMAT_PREFERENCE;
   activeSystemLocale = null;
+  activeSystemCustomFormat = null;
   listeners.clear();
 }

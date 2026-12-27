@@ -4,42 +4,74 @@ import {
   type PastImport,
   type PastImportReport,
 } from '../../shared/import-session';
+import {
+  formatIsoDate,
+  formatIsoDateTime,
+  getActiveSystemLocale,
+  resolveFormattingLocale,
+} from '../../shared/date-format';
+import type { SystemDateInputs } from '../../shared/types';
+import { useDateFormat } from './DateField';
 
 function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
-function importDate(entry: PastImport): string {
-  return (entry.reports[0]?.generatedAt || entry.createdAt).slice(0, 10);
-}
-
-const ReportDetail: React.FC<{ report: PastImportReport }> = ({ report }) => (
-  <div data-testid="past-import-report" className="flex flex-col gap-1 text-[11px]">
-    <div className="tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+/** The detected region format and the raw OS inputs behind it, for checking on the user's machine. */
+const DateFormatLine: React.FC<{ inputs?: SystemDateInputs }> = ({ inputs }) => {
+  const format = useDateFormat('system');
+  const locale = resolveFormattingLocale(getActiveSystemLocale());
+  const shown = (value: string | null | undefined) => value || '—';
+  return (
+    <div
+      data-testid="diagnostics-date-format"
+      className="text-[11px] break-all select-text"
+      style={{ color: 'var(--text-secondary)' }}
+    >
       {[
-        report.generatedAt.slice(0, 16).replace('T', ' '),
-        plural(report.filesWritten, 'file'),
-        report.partial ? `partial, ${plural(report.remainingShots, 'shot')} left` : '',
-      ]
-        .filter(Boolean)
-        .join(' · ')}
+        `Dates: locale ${shown(locale)}, format ${format}`,
+        `system locale ${shown(inputs?.systemLocale)}`,
+        `custom format ${shown(inputs?.customFormat)}`,
+        `LC_ALL=${shown(inputs?.env.LC_ALL)}`,
+        `LC_TIME=${shown(inputs?.env.LC_TIME)}`,
+        `LANG=${shown(inputs?.env.LANG)}`,
+      ].join(' · ')}
     </div>
-    {report.stoppedReason && <div>Stopped: {report.stoppedReason}</div>}
-    {report.failedCards.map((card) => (
-      <div key={card.cardId}>
-        Not imported: {card.baseName || card.cardId} — {card.reason}
+  );
+};
+
+const ReportDetail: React.FC<{ report: PastImportReport }> = ({ report }) => {
+  const dateFormat = useDateFormat();
+  return (
+    <div data-testid="past-import-report" className="flex flex-col gap-1 text-[11px]">
+      <div className="tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+        {[
+          formatIsoDateTime(report.generatedAt, dateFormat) || report.generatedAt,
+          plural(report.filesWritten, 'file'),
+          report.partial ? `partial, ${plural(report.remainingShots, 'shot')} left` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')}
       </div>
-    ))}
-    {report.warnings.map((warning, index) => (
-      <div key={`${index}-${warning}`} style={{ color: 'var(--text-secondary)' }}>
-        {warning}
-      </div>
-    ))}
-  </div>
-);
+      {report.stoppedReason && <div>Stopped: {report.stoppedReason}</div>}
+      {report.failedCards.map((card) => (
+        <div key={card.cardId}>
+          Not imported: {card.baseName || card.cardId} — {card.reason}
+        </div>
+      ))}
+      {report.warnings.map((warning, index) => (
+        <div key={`${index}-${warning}`} style={{ color: 'var(--text-secondary)' }}>
+          {warning}
+        </div>
+      ))}
+    </div>
+  );
+};
 
 export const PastImportRow: React.FC<{ entry: PastImport }> = ({ entry }) => {
   const latest = entry.reports[0];
+  const dateFormat = useDateFormat();
+  const importedAt = latest?.generatedAt || entry.createdAt;
   const filesWritten = entry.reports.reduce((sum, report) => sum + report.filesWritten, 0);
   const warnings = entry.reports.reduce((sum, report) => sum + report.warnings.length, 0);
   const failed = latest?.failedCards.length ?? 0;
@@ -51,7 +83,7 @@ export const PastImportRow: React.FC<{ entry: PastImport }> = ({ entry }) => {
     >
       <summary className="cursor-pointer text-[12px]">
         <span className="font-mono tabular-nums text-[11px]" style={{ color: 'var(--text-muted)' }}>
-          {importDate(entry)}
+          {formatIsoDate(importedAt, dateFormat) || importedAt}
         </span>{' '}
         <span className="font-medium break-all">{entry.folderName}</span>
         <span className="block text-[11px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
@@ -84,7 +116,10 @@ export const PastImportRow: React.FC<{ entry: PastImport }> = ({ entry }) => {
 };
 
 /** Past imports of the open vault, from the reports in `imports/<folder>/`. Read-only. */
-export const SettingsDiagnostics: React.FC<{ vaultPath: string }> = ({ vaultPath }) => {
+export const SettingsDiagnostics: React.FC<{
+  vaultPath: string;
+  systemDate?: SystemDateInputs;
+}> = ({ vaultPath, systemDate }) => {
   const [pastImports, setPastImports] = useState<PastImport[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const vault = vaultPath.trim();
@@ -111,6 +146,7 @@ export const SettingsDiagnostics: React.FC<{ vaultPath: string }> = ({ vaultPath
 
   return (
     <div data-testid="settings-diagnostics" className="flex flex-col gap-3">
+      <DateFormatLine inputs={systemDate} />
       {error && (
         <div
           data-testid="past-imports-error"
