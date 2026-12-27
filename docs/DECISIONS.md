@@ -697,9 +697,12 @@ medium risk mostly in release workflows and two-feed selection.
 - **Immutable tags:** a version is tagged once. The repository tag ruleset `Protect release tags` on `v*` is active with
   deletion, update, and non-fast-forward rules, so a tag cannot be moved or deleted.
 - **Order:** the Linux release passes first, then the macOS release is dispatched once.
-- **Retries:** only a capacity cancellation retries. The third macOS attempt waits 60 minutes. If all three are
+- **Retries:** only a capacity cancellation retries. Downstream macOS retry, sign, and upload jobs use `always()` so a
+  zero-step capacity cancellation does not skip them. The third macOS attempt waits 60 minutes. If all three are
   cancelled the run fails with `No Mac capacity; code not at fault; dispatch again on the same tag.`
-- **Publish gate:** publishing requires successful Linux and macOS release runs on the tag's exact commit.
+- **Publish gate:** publishing requires a successful Linux release run on the tag's exact commit and a macOS release
+  run on that commit whose `sign` and upload jobs both succeeded (a cancelled first attempt can leave the run conclusion
+  as failure even when a later attempt signed and uploaded).
 - **Failures:** after capacity cancellations, dispatch the same tag later. A real code failure is batched with other
   fixes into the next patch. A late cosmetic fix waits; an urgent fix takes the next patch.
 - **Switch triggers:** if capacity delays 2 of 5 consecutive releases by more than 24 h, or blocks an urgent fix for

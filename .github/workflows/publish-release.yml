@@ -37,14 +37,32 @@ jobs:
             echo "ERROR: cannot resolve the commit of tag '${TAG}'" >&2
             exit 1
           fi
-          for workflow in release-linux.yml release-macos.yml; do
-            RUNS=$(gh api "repos/${GH_REPO}/actions/workflows/${workflow}/runs?head_sha=${TAG_SHA}&status=success" \
-              --jq "[.workflow_runs[] | select(.head_branch == \"${TAG}\")] | length")
-            if [ "${RUNS:-0}" -lt 1 ]; then
-              echo "ERROR: no successful ${workflow} run for tag '${TAG}' at commit ${TAG_SHA}" >&2
-              exit 1
+          # Linux release run must have succeeded on the exact commit this tag names.
+          LINUX_RUNS=$(gh api "repos/${GH_REPO}/actions/workflows/release-linux.yml/runs?head_sha=${TAG_SHA}&status=success" \
+            --jq "[.workflow_runs[] | select(.head_branch == \"${TAG}\")] | length")
+          if [ "${LINUX_RUNS:-0}" -lt 1 ]; then
+            echo "ERROR: no successful release-linux.yml run for tag '${TAG}' at commit ${TAG_SHA}" >&2
+            exit 1
+          fi
+
+          # A cancelled first Mac attempt makes the whole run conclusion failure even
+          # when a later attempt succeeded; require the sign and upload jobs to pass.
+          MAC_OK=0
+          for MAC_RUN in $(gh api "repos/${GH_REPO}/actions/workflows/release-macos.yml/runs?head_sha=${TAG_SHA}&status=completed" \
+            --jq ".workflow_runs[] | select(.head_branch == \"${TAG}\") | .id"); do
+            SIGN_OK=$(gh api "repos/${GH_REPO}/actions/runs/${MAC_RUN}/jobs" \
+              --jq '[.jobs[] | select(.name == "sign" and .conclusion == "success")] | length')
+            UPLOAD_OK=$(gh api "repos/${GH_REPO}/actions/runs/${MAC_RUN}/jobs" \
+              --jq '[.jobs[] | select((.name | startswith("Upload macOS assets")) and .conclusion == "success")] | length')
+            if [ "${SIGN_OK:-0}" -ge 1 ] && [ "${UPLOAD_OK:-0}" -ge 1 ]; then
+              MAC_OK=1
+              break
             fi
           done
+          if [ "$MAC_OK" != "1" ]; then
+            echo "ERROR: no release-macos.yml run for tag '${TAG}' at commit ${TAG_SHA} with successful sign and upload jobs" >&2
+            exit 1
+          fi
 
           IS_DRAFT=$(gh release view "$TAG" --json isDraft --jq .isDraft)
           if [ "$IS_DRAFT" != "true" ]; then

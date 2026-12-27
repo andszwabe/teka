@@ -32,7 +32,7 @@ jobs:
 
   build_test_2:
     needs: build_test_1
-    if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' }}
+    if: ${{ always() && needs.build_test_1.result == 'cancelled' }}
     uses: ./.github/workflows/build-test-mac.yml
     with:
       runner: macos-15
@@ -40,7 +40,7 @@ jobs:
   # Give Mac capacity an hour to come back before the last attempt.
   wait_before_retry:
     needs: [build_test_1, build_test_2]
-    if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' }}
+    if: ${{ always() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 70
     steps:
@@ -48,14 +48,14 @@ jobs:
 
   build_test_3:
     needs: [build_test_1, build_test_2, wait_before_retry]
-    if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' && needs.wait_before_retry.result == 'success' }}
+    if: ${{ always() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' && needs.wait_before_retry.result == 'success' }}
     uses: ./.github/workflows/build-test-mac.yml
     with:
       runner: macos-26
 
   report_capacity_failure:
     needs: [build_test_1, build_test_2, build_test_3]
-    if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' && needs.build_test_3.result == 'cancelled' }}
+    if: ${{ always() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' && needs.build_test_3.result == 'cancelled' }}
     runs-on: ubuntu-22.04
     steps:
       - run: |
@@ -65,7 +65,7 @@ jobs:
   # Holds the signing certificate: no dependency install, no build, never launches the app.
   sign:
     needs: [build_test_1, build_test_2, build_test_3]
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' && (needs.build_test_1.result == 'success' || needs.build_test_2.result == 'success' || needs.build_test_3.result == 'success') }}
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' && (needs.build_test_1.result == 'success' || needs.build_test_2.result == 'success' || needs.build_test_3.result == 'success') }}
     runs-on: ${{ inputs.sign_runner || 'macos-26-intel' }}
     environment: macos-signing
     permissions:
@@ -172,7 +172,7 @@ jobs:
   upload-draft:
     name: Upload macOS assets to draft GitHub Release
     needs: sign
-    if: ${{ !cancelled() && needs.sign.result == 'success' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' }}
+    if: ${{ always() && needs.sign.result == 'success' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' }}
     runs-on: ubuntu-22.04
     permissions:
       contents: write

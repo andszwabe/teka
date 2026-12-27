@@ -91,11 +91,11 @@ describe('update release configuration', () => {
     }
     expect(first).toMatch(/with:\n {6}runner: macos-26\b/);
     expect(second).toContain('needs: build_test_1');
-    expect(second).toContain("if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' }}");
+    expect(second).toContain("if: ${{ always() && needs.build_test_1.result == 'cancelled' }}");
     expect(second).toMatch(/with:\n {6}runner: macos-15\b/);
     expect(third).toContain('needs: [build_test_1, build_test_2, wait_before_retry]');
     expect(third).toContain(
-      "if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' && needs.wait_before_retry.result == 'success' }}",
+      "if: ${{ always() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' && needs.wait_before_retry.result == 'success' }}",
     );
     expect(third).toMatch(/with:\n {6}runner: macos-26\b/);
     expect(workflow).not.toContain('continue-on-error');
@@ -106,7 +106,7 @@ describe('update release configuration', () => {
     expect(wait).toContain('runs-on: ubuntu-22.04');
     expect(wait).toContain('needs: [build_test_1, build_test_2]');
     expect(wait).toContain(
-      "if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' }}",
+      "if: ${{ always() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' }}",
     );
     expect(wait).toContain('timeout-minutes: 70');
     expect(wait).toContain('run: sleep 3600');
@@ -117,7 +117,7 @@ describe('update release configuration', () => {
     expect(report).toContain('runs-on: ubuntu-22.04');
     expect(report).toContain('needs: [build_test_1, build_test_2, build_test_3]');
     expect(report).toContain(
-      "if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' && needs.build_test_3.result == 'cancelled' }}",
+      "if: ${{ always() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' && needs.build_test_3.result == 'cancelled' }}",
     );
     expect(report).toContain(
       '::error::No Mac capacity; code not at fault; dispatch again on the same tag.',
@@ -136,11 +136,14 @@ describe('update release configuration', () => {
     expect(download).toBeLessThan(edit);
     for (const check of [
       'gh api "repos/${GH_REPO}/commits/${TAG}" --jq .sha',
-      'for workflow in release-linux.yml release-macos.yml; do',
-      'actions/workflows/${workflow}/runs?head_sha=${TAG_SHA}&status=success" \\',
-      '--jq "[.workflow_runs[] | select(.head_branch == \\"${TAG}\\")] | length"',
-      'if [ "${RUNS:-0}" -lt 1 ]; then',
-      "ERROR: no successful ${workflow} run for tag '${TAG}' at commit ${TAG_SHA}",
+      'workflows/release-linux.yml/runs?head_sha=${TAG_SHA}&status=success"',
+      'if [ "${LINUX_RUNS:-0}" -lt 1 ]; then',
+      "ERROR: no successful release-linux.yml run for tag '${TAG}' at commit ${TAG_SHA}",
+      'workflows/release-macos.yml/runs?head_sha=${TAG_SHA}&status=completed"',
+      'select(.name == "sign" and .conclusion == "success")',
+      'select((.name | startswith("Upload macOS assets")) and .conclusion == "success")',
+      'if [ "$MAC_OK" != "1" ]; then',
+      "ERROR: no release-macos.yml run for tag '${TAG}' at commit ${TAG_SHA} with successful sign and upload jobs",
     ]) {
       expect(publish.indexOf(check)).toBeGreaterThan(-1);
       expect(publish.indexOf(check)).toBeLessThan(download);
@@ -168,7 +171,7 @@ describe('update release configuration', () => {
     const sign = job(workflow, 'sign');
     expect(sign).toContain('needs: [build_test_1, build_test_2, build_test_3]');
     expect(sign).toContain(
-      "if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' && (needs.build_test_1.result == 'success' || needs.build_test_2.result == 'success' || needs.build_test_3.result == 'success') }}",
+      "if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' && (needs.build_test_1.result == 'success' || needs.build_test_2.result == 'success' || needs.build_test_3.result == 'success') }}",
     );
     expect(sign).toContain("runs-on: ${{ inputs.sign_runner || 'macos-26-intel' }}");
     expect(sign).toContain('environment: macos-signing');
@@ -191,7 +194,7 @@ describe('update release configuration', () => {
     expect(at('LATEST_YML')).toBeGreaterThan(at('ZIP_PATH'));
     expect(upload).toContain('needs: sign');
     expect(upload).toContain(
-      "if: ${{ !cancelled() && needs.sign.result == 'success' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' }}",
+      "if: ${{ always() && needs.sign.result == 'success' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' }}",
     );
     expect(upload).toContain('if [ "$VIEW_OUT" != "true" ]; then');
     expect(upload).not.toContain('--draft=false');
