@@ -86,7 +86,7 @@ function makeCard(
 }
 
 describe('GAP-11: CardDraft and session describe persistence for imageVariant and shotNote', () => {
-  it('defaultShotNoteForCard handles null/undefined, master priority, and cardPrimaryFileName fallbacks', () => {
+  it('defaultShotNoteForCard always returns empty string while cardPrimaryFileName keeps master priority and fallbacks', () => {
     expect(defaultShotNoteForCard()).toBe('');
     expect(defaultShotNoteForCard(null)).toBe('');
     expect(defaultShotNoteForCard(undefined)).toBe('');
@@ -105,7 +105,7 @@ describe('GAP-11: CardDraft and session describe persistence for imageVariant an
     });
     const cardWithMaster = makeCard('c-master', 'IMG_1001', [largerOther, masterFile]);
     expect(cardPrimaryFileName(cardWithMaster)).toBe('  IMG_1001_master.tif  ');
-    expect(defaultShotNoteForCard(cardWithMaster)).toBe('IMG_1001_master.tif');
+    expect(defaultShotNoteForCard(cardWithMaster)).toBe('');
 
     const smallerWeb = makeFile({
       fileNameNfc: 'IMG_1002_web.jpg',
@@ -121,7 +121,7 @@ describe('GAP-11: CardDraft and session describe persistence for imageVariant an
     });
     const cardNoMaster = makeCard('c-largest', 'IMG_1002', [smallerWeb, largerOtherOnly]);
     expect(cardPrimaryFileName(cardNoMaster)).toBe('IMG_1002_reedit.tif');
-    expect(defaultShotNoteForCard(cardNoMaster)).toBe('IMG_1002_reedit.tif');
+    expect(defaultShotNoteForCard(cardNoMaster)).toBe('');
 
     const unnamedLargest = makeFile({
       fileNameNfc: '',
@@ -144,7 +144,7 @@ describe('GAP-11: CardDraft and session describe persistence for imageVariant an
       previewFile.rawFsPath,
     );
     expect(cardPrimaryFileName(cardPreviewFallback)).toBe('IMG_1003_preview.jpg');
-    expect(defaultShotNoteForCard(cardPreviewFallback)).toBe('IMG_1003_preview.jpg');
+    expect(defaultShotNoteForCard(cardPreviewFallback)).toBe('');
 
     const sidecarOnly = makeFile({
       fileNameNfc: 'IMG_1004.xmp',
@@ -155,14 +155,14 @@ describe('GAP-11: CardDraft and session describe persistence for imageVariant an
     });
     const cardFirstFallback = makeCard('c-first', 'IMG_1004', [sidecarOnly], null);
     expect(cardPrimaryFileName(cardFirstFallback)).toBe('IMG_1004.xmp');
-    expect(defaultShotNoteForCard(cardFirstFallback)).toBe('IMG_1004.xmp');
+    expect(defaultShotNoteForCard(cardFirstFallback)).toBe('');
 
     const cardEmpty = makeCard('c-empty', 'IMG_1005_base', [], null);
     expect(cardPrimaryFileName(cardEmpty)).toBe('IMG_1005_base');
-    expect(defaultShotNoteForCard(cardEmpty)).toBe('IMG_1005_base');
+    expect(defaultShotNoteForCard(cardEmpty)).toBe('');
   });
 
-  it('createInitialCardDraft and initializeCardDrafts pre-fill shotNote from card and leave imageVariant empty', () => {
+  it('createInitialCardDraft and initializeCardDrafts leave shotNote and imageVariant empty', () => {
     const defaults = createDefaultBatchDefaults({ artistName: 'Katarzyna Kobro' });
 
     const bare = createInitialCardDraft(defaults);
@@ -178,16 +178,16 @@ describe('GAP-11: CardDraft and session describe persistence for imageVariant an
 
     const single = createInitialCardDraft(defaults, card1);
     expect(single.imageVariant).toBe('');
-    expect(single.shotNote).toBe('IMG_2001_wall.tif');
+    expect(single.shotNote).toBe('');
 
     const map = initializeCardDrafts([card1, card2], defaults);
     expect(map.c1.imageVariant).toBe('');
-    expect(map.c1.shotNote).toBe('IMG_2001_wall.tif');
+    expect(map.c1.shotNote).toBe('');
     expect(map.c2.imageVariant).toBe('');
-    expect(map.c2.shotNote).toBe('IMG_2002_detail.jpg');
+    expect(map.c2.shotNote).toBe('');
   });
 
-  it('isCardDraftComplete returns false for an artwork draft with only filename-prefilled shotNote', () => {
+  it('isCardDraftComplete returns false for an artwork draft with empty shotNote', () => {
     const defaults = createDefaultBatchDefaults({ artistName: 'Katarzyna Kobro' });
     const card = makeCard('c1', 'IMG_3001', [
       makeFile({ fileNameNfc: 'IMG_3001_raw_scan.tif', imageRole: 'master' }),
@@ -197,11 +197,11 @@ describe('GAP-11: CardDraft and session describe persistence for imageVariant an
       classification: 'artwork' as const,
       imageVariant: 'No Background',
     };
-    expect(draft.shotNote).toBe('IMG_3001_raw_scan.tif');
+    expect(draft.shotNote).toBe('');
     expect(isCardDraftComplete(draft)).toBe(false);
   });
 
-  it('syncDraftsWithBatchDefaults preserves existing imageVariant/shotNote and pre-fills newly added cards', () => {
+  it('syncDraftsWithBatchDefaults preserves existing imageVariant/shotNote and leaves newly added cards empty', () => {
     const defaultsA = createDefaultBatchDefaults({ artistName: 'Katarzyna Kobro' });
     const card1 = makeCard('c1', 'IMG_4001', [
       makeFile({ fileNameNfc: 'IMG_4001.tif', imageRole: 'master' }),
@@ -225,7 +225,7 @@ describe('GAP-11: CardDraft and session describe persistence for imageVariant an
     expect(synced.c1.shotNote).toBe('custom note for c1');
     expect(synced.c1.photographer).toBe('Anna Nowak');
     expect(synced.c2.imageVariant).toBe('');
-    expect(synced.c2.shotNote).toBe('IMG_4002_new.tif');
+    expect(synced.c2.shotNote).toBe('');
   });
 
   it('applyCandidateToDraft preserves per-shot imageVariant and shotNote when linking a title candidate', () => {
@@ -328,7 +328,7 @@ describe('GAP-11: CardDraft and session describe persistence for imageVariant an
       },
     );
 
-    expect(hydrated['c-untouched'].shotNote).toBe('IMG_6001_untouched.tif');
+    expect(hydrated['c-untouched'].shotNote).toBe('');
     expect(hydrated['c-untouched'].imageVariant).toBe('');
 
     expect(hydrated['c-edited'].shotNote).toBe('edited gallery cutout');
@@ -404,7 +404,7 @@ describe('GAP-11: CardDraft and session describe persistence for imageVariant an
   });
 });
 
-describe('GAP-11: planImport wiring for imageVariant, filename-prefilled shotNote, and PreservedFileName', () => {
+describe('GAP-11: planImport wiring for imageVariant, empty-default shotNote, and PreservedFileName', () => {
   const tempRoots: string[] = [];
 
   afterAll(() => {
@@ -568,7 +568,7 @@ describe('GAP-11: planImport wiring for imageVariant, filename-prefilled shotNot
     expect(path.basename(shot2Master!.targetPath)).toContain('_wall');
     expect(path.basename(shot2Master!.targetPath)).not.toContain('_wall_wall');
     expect(shot2Master?.metadata?.imageVariant).toBe('wall');
-    expect(shot2Master?.metadata?.shotNote).toBe('IMG_2002_wall.tif');
+    expect(shot2Master?.metadata?.shotNote).toBeUndefined();
     expect(shot2Master?.metadata?.preservedFileName).toBe('IMG_2002_wall.tif');
 
     // Shot 3 base checks: cleared shotNote -> undefined, PreservedFileName intact
@@ -578,11 +578,11 @@ describe('GAP-11: planImport wiring for imageVariant, filename-prefilled shotNot
     expect(shot3Master?.metadata?.shotNote).toBeUndefined();
     expect(shot3Master?.metadata?.preservedFileName).toBe('IMG_3003_extra.tif');
 
-    // Split card checks: untouched shotNote & PreservedFileName reflect split file's incoming filename
+    // Split card checks: untouched shotNote stays empty (undefined) while PreservedFileName reflects split file's incoming filename
     const splitOps = opsForCard(firstPlan.operations, splitCard.cardId);
     expect(splitOps).toHaveLength(1);
     expect(splitOps[0].imageRole).toBe('master');
-    expect(splitOps[0].metadata?.shotNote).toBe('IMG_3003_split_target.jpg');
+    expect(splitOps[0].metadata?.shotNote).toBeUndefined();
     expect(splitOps[0].metadata?.preservedFileName).toBe('IMG_3003_split_target.jpg');
 
     // Re-plan after editing shotNote on Shot 2 -> metadata.shotNote updates, all targetPaths stay identical

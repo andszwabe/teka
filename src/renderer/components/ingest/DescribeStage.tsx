@@ -8,6 +8,7 @@ import type {
   SuggestField,
 } from '../../../shared/types';
 import { PHOTO_CREDIT_HELP_TEXT, resolveCredit } from '../../../shared/credit';
+import { cardPrimaryFileName } from '../../../shared/ingest-cards';
 import { personNames } from '../../../shared/person-names';
 import { resolveCreditArtistName } from '../../../shared/profile';
 import {
@@ -167,6 +168,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
   nextShotDisabled = false,
 }) => {
   const isArchived = !canEditShot(activeDraft);
+  const originalFileName = cardPrimaryFileName(activeCard).trim();
   const previewFile = activeCard.previewFsPath
     ? (activeCard.files.find((file) => file.rawFsPath === activeCard.previewFsPath) ?? null)
     : null;
@@ -805,9 +807,25 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                 className={inputClass}
               />
               <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                Pre-filled from the incoming filename — editing never renames the file.
+                Optional note about this shot — editing never renames the file.
               </span>
             </label>
+
+            {originalFileName && (
+              <div
+                data-testid="ingest-original-filename"
+                className="text-[11px] flex flex-col gap-0.5"
+              >
+                <span style={{ color: 'var(--text-muted)' }}>Original file</span>
+                <span
+                  className="font-mono text-[11px] truncate"
+                  title={originalFileName}
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  {originalFileName}
+                </span>
+              </div>
+            )}
 
             <label className="flex flex-col gap-1 text-[11px]">
               <span style={{ color: 'var(--text-muted)' }}>Caption Note</span>

@@ -2982,6 +2982,22 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                 </span>
               </label>
 
+              {selectedStack?.metadata?.preservedFileName && (
+                <div
+                  data-testid="details-original-filename"
+                  className="text-[11px] flex flex-col gap-0.5"
+                >
+                  <span style={{ color: 'var(--text-muted)' }}>Original file</span>
+                  <span
+                    className="font-mono text-[11px] truncate"
+                    title={selectedStack.metadata.preservedFileName}
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    {selectedStack.metadata.preservedFileName}
+                  </span>
+                </div>
+              )}
+
               <label className="flex flex-col gap-1 text-[11px]">
                 <span style={{ color: 'var(--text-muted)' }}>Caption Note (optional)</span>
                 <input

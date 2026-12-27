@@ -1217,8 +1217,8 @@ describe('S4-11: ShotVariantCombobox interaction', () => {
   });
 });
 
-describe('GAP-11: DescribeStage Image variant and filename-prefilled Note', () => {
-  it('renders Image variant and filename-prefilled Note on artwork shots, omits Image variant on views, and omits both on excluded shots', () => {
+describe('GAP-11: DescribeStage Image variant, empty-default Note, and read-only original filename', () => {
+  it('renders Image variant, empty Note, and read-only original filename on artwork shots, omits Image variant on views, and omits all on excluded shots', () => {
     const defaults = createDefaultBatchDefaults();
     const card: IngestCard = {
       ...makeCard('card-1'),
@@ -1250,7 +1250,10 @@ describe('GAP-11: DescribeStage Image variant and filename-prefilled Note', () =
     expect(artworkHtml).toContain('aria-label="Image variant"');
     expect(artworkHtml).toContain('data-testid="ingest-shot-note-input"');
     expect(artworkHtml).toContain('aria-label="Note"');
-    expect(artworkHtml).toContain('value="DSC01234_cutout_final.tif"');
+    expect(artworkHtml).toMatch(/data-testid="ingest-shot-note-input"[^>]*value=""/);
+    expect(artworkHtml).not.toContain('value="DSC01234_cutout_final.tif"');
+    expect(artworkHtml).toContain('data-testid="ingest-original-filename"');
+    expect(artworkHtml).toContain('DSC01234_cutout_final.tif');
 
     const viewDraft: CardDraft = {
       ...createInitialCardDraft(defaults, card),
@@ -1268,7 +1271,9 @@ describe('GAP-11: DescribeStage Image variant and filename-prefilled Note', () =
       ),
     );
     expect(viewHtml).toContain('data-testid="ingest-shot-note-input"');
-    expect(viewHtml).toContain('value="DSC01234_cutout_final.tif"');
+    expect(viewHtml).toMatch(/data-testid="ingest-shot-note-input"[^>]*value=""/);
+    expect(viewHtml).not.toContain('value="DSC01234_cutout_final.tif"');
+    expect(viewHtml).toContain('data-testid="ingest-original-filename"');
     expect(viewHtml).not.toContain('data-testid="ingest-image-variant-input"');
 
     const excludedDraft: CardDraft = {
@@ -1288,6 +1293,7 @@ describe('GAP-11: DescribeStage Image variant and filename-prefilled Note', () =
     );
     expect(excludedHtml).not.toContain('data-testid="ingest-image-variant-input"');
     expect(excludedHtml).not.toContain('data-testid="ingest-shot-note-input"');
+    expect(excludedHtml).not.toContain('data-testid="ingest-original-filename"');
   });
 
   it('editing Image variant and editing or clearing Note patches only imageVariant or shotNote', async () => {
@@ -1406,7 +1412,7 @@ describe('GAP-11: DescribeStage Image variant and filename-prefilled Note', () =
     expect(html).toContain('data-testid="ingest-shot-note-input"');
   });
 
-  it('createSplitCardDrafts pre-fills split shot Note from split card filename, updates untouched parent Note, and keeps custom parent Note', () => {
+  it('createSplitCardDrafts leaves split and untouched parent shot Note empty and keeps custom parent Note', () => {
     const defaults = createDefaultBatchDefaults();
     const masterFile = makeCardFile('DSC01234_cutout_final.tif', 'master');
     const otherFile = makeCardFile('DSC01234_alternate.jpg', 'web');
@@ -1431,7 +1437,7 @@ describe('GAP-11: DescribeStage Image variant and filename-prefilled Note', () =
     };
 
     const untouchedParentDraft = createInitialCardDraft(defaults, prevParentCard);
-    expect(untouchedParentDraft.shotNote).toBe(masterFile.fileNameNfc);
+    expect(untouchedParentDraft.shotNote).toBe('');
 
     const untouchedSplit = ingestWizardMod!.createSplitCardDrafts(
       { 'card-1': untouchedParentDraft },
@@ -1441,9 +1447,9 @@ describe('GAP-11: DescribeStage Image variant and filename-prefilled Note', () =
       'card-2',
       defaults,
     );
-    expect(untouchedSplit.fresh.shotNote).toBe(masterFile.fileNameNfc);
+    expect(untouchedSplit.fresh.shotNote).toBe('');
     expect(untouchedSplit.fresh.imageVariant).toBe('');
-    expect(untouchedSplit.nextDrafts['card-1']?.shotNote).toBe(otherFile.fileNameNfc);
+    expect(untouchedSplit.nextDrafts['card-1']?.shotNote).toBe('');
 
     const customParentDraft: CardDraft = {
       ...untouchedParentDraft,
@@ -1458,6 +1464,6 @@ describe('GAP-11: DescribeStage Image variant and filename-prefilled Note', () =
       defaults,
     );
     expect(customSplit.nextDrafts['card-1']?.shotNote).toBe('custom gallery note');
-    expect(customSplit.fresh.shotNote).toBe(masterFile.fileNameNfc);
+    expect(customSplit.fresh.shotNote).toBe('');
   });
 });
