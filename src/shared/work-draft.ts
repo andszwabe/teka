@@ -176,7 +176,10 @@ export interface DetailsFormState {
   city: string;
   country: string;
   countryCode: string | null;
-  curator: string;
+  /** A plain string replaces only the first curator (legacy); a list replaces the whole list. */
+  curator: string | string[];
+  /** When provided, replaces the exhibition text author list; undefined preserves base. */
+  exhibitionTextAuthor?: string[];
   photographer: string;
   credit: string;
   copyright: string;
@@ -266,6 +269,13 @@ export function buildDetailsMetadata(
         ]
       : form.visibleWorks;
 
+  const nextTextAuthors =
+    form.exhibitionTextAuthor !== undefined
+      ? personListOrNull(form.exhibitionTextAuthor)
+      : base?.exhibitionTextAuthor
+        ? personListOrNull(base.exhibitionTextAuthor)
+        : null;
+
   return {
     assetType: form.assetType,
     shotVariant: form.shotVariant.trim() || null,
@@ -288,10 +298,12 @@ export function buildDetailsMetadata(
     city: form.city.trim() || null,
     country: form.country.trim() || null,
     countryCode: form.countryCode?.trim() || null,
-    // The form shows only the first curator; the others must survive the save.
-    curator: replaceFirstPerson(base?.curator, form.curator),
-    ...(base?.exhibitionTextAuthor
-      ? { exhibitionTextAuthor: personListOrNull(base.exhibitionTextAuthor) }
+    // A list replaces all curators; a legacy single string replaces only the first so others survive.
+    curator: Array.isArray(form.curator)
+      ? personListOrNull(form.curator)
+      : replaceFirstPerson(base?.curator, form.curator),
+    ...(nextTextAuthors !== null || base?.exhibitionTextAuthor
+      ? { exhibitionTextAuthor: nextTextAuthors }
       : {}),
     ...(base?.pressReleaseAuthor ? { pressReleaseAuthor: base.pressReleaseAuthor } : {}),
     photographer: form.photographer.trim() || null,

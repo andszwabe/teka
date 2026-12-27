@@ -789,7 +789,7 @@ describe('StepContext event-name searchable autofill (S4-10)', () => {
       const venueInput = dom.container.querySelector('[data-testid="import-venue-input"]')!;
       const cityInput = dom.container.querySelector('[data-testid="import-city-input"]')!;
       const countryInput = dom.container.querySelector('[data-testid="import-country-input"]')!;
-      const curatorInput = dom.container.querySelector('[data-testid="import-curator-input"]')!;
+      const curatorChips = dom.container.querySelectorAll('[data-testid="import-curator-chip"]');
 
       expect(titleInput.value).toBe('Kwiatostan — Łódź');
       expect(kindSelect.value).toBe('museum');
@@ -798,7 +798,8 @@ describe('StepContext event-name searchable autofill (S4-10)', () => {
       expect(venueInput.value).toBe('Example Museum');
       expect(cityInput.value).toBe('Łódź');
       expect(countryInput.value).toBe('Poland');
-      expect(curatorInput.value).toBe('Anna Nowak');
+      expect(curatorChips).toHaveLength(1);
+      expect(curatorChips[0].textContent).toContain('Anna Nowak');
 
       for (const el of [
         titleInput,
@@ -808,7 +809,7 @@ describe('StepContext event-name searchable autofill (S4-10)', () => {
         venueInput,
         cityInput,
         countryInput,
-        curatorInput,
+        curatorChips[0],
       ]) {
         expect(el.getAttribute('data-autofilled')).toBe('true');
         expect(el.style.color).toBe('var(--text-autofill)');
@@ -875,7 +876,7 @@ describe('StepContext event-name searchable autofill (S4-10)', () => {
         'import-closing-date',
         'import-city-input',
         'import-country-input',
-        'import-curator-input',
+        'import-curator-chip',
       ]) {
         const el = dom.container.querySelector(`[data-testid="${testId}"]`)!;
         expect(el.getAttribute('data-autofilled')).toBe('true');
@@ -922,11 +923,11 @@ describe('StepContext event-name searchable autofill (S4-10)', () => {
       // Typing in Event name detaches without wiping the other values, and ungreens them
       await dom.focusAndType(titleInput, 'winter');
       const cityInput = dom.container.querySelector('[data-testid="import-city-input"]')!;
-      const curatorInput = dom.container.querySelector('[data-testid="import-curator-input"]')!;
+      const curatorChipBefore = dom.container.querySelector('[data-testid="import-curator-chip"]')!;
       expect(cityInput.value).toBe('Łódź');
-      expect(curatorInput.value).toBe('Anna Nowak');
+      expect(curatorChipBefore.textContent).toContain('Anna Nowak');
       expect(cityInput.getAttribute('data-autofilled')).toBeNull();
-      expect(curatorInput.getAttribute('data-autofilled')).toBeNull();
+      expect(curatorChipBefore.getAttribute('data-autofilled')).toBeNull();
 
       // Choose Winter Light (2026, first item): fills non-manual fields, never overwrites venue or kind
       const items = dom.container.querySelectorAll('[data-testid="event-suggestion-item"]');
@@ -936,6 +937,7 @@ describe('StepContext event-name searchable autofill (S4-10)', () => {
       const openingInput = dom.container.querySelector('[data-testid="import-opening-date"]')!;
       const closingInput = dom.container.querySelector('[data-testid="import-closing-date"]')!;
       const countryInput = dom.container.querySelector('[data-testid="import-country-input"]')!;
+      const curatorChipAfter = dom.container.querySelector('[data-testid="import-curator-chip"]')!;
 
       expect(titleInput.value).toBe('Winter Light');
       expect(venueInput.value).toBe('My Custom Gallery');
@@ -950,9 +952,16 @@ describe('StepContext event-name searchable autofill (S4-10)', () => {
       expect(closingInput.value).toBe('2026-04-05');
       expect(cityInput.value).toBe('Berlin');
       expect(countryInput.value).toBe('Germany');
-      expect(curatorInput.value).toBe('Elena Richter');
+      expect(curatorChipAfter.textContent).toContain('Elena Richter');
 
-      for (const el of [titleInput, openingInput, closingInput, cityInput, countryInput, curatorInput]) {
+      for (const el of [
+        titleInput,
+        openingInput,
+        closingInput,
+        cityInput,
+        countryInput,
+        curatorChipAfter,
+      ]) {
         expect(el.getAttribute('data-autofilled')).toBe('true');
         expect(el.style.color).toBe('var(--text-autofill)');
       }
@@ -1409,8 +1418,213 @@ describe('S6-2: optional labels and commit-on-blur in the import context form', 
         } as React.ComponentProps<StepContextModule['StepContext']>),
       );
     expect(render([])).toContain('>Curator (optional)<');
+    expect(render([])).toContain('>Text by (optional)<');
     expect(render([])).toContain('>Photographer (optional)<');
     expect(render(['photographer'])).toContain('>Photographer<');
     expect(render(['photographer'])).not.toContain('Photographer (optional)');
+  });
+});
+
+describe('S6-6: multi-value Curator and Text by pills, regex-searched Photographer pill', () => {
+  let server: ViteDevServer;
+  let stepContextMod: StepContextModule;
+
+  beforeAll(async () => {
+    server = await createServer({
+      root: REPO_ROOT,
+      server: { middlewareMode: true },
+      appType: 'custom',
+      logLevel: 'silent',
+    });
+    stepContextMod = (await server.ssrLoadModule(
+      '/src/renderer/components/import/StepContext.tsx',
+    )) as unknown as StepContextModule;
+  }, 30_000);
+
+  afterAll(async () => {
+    await server?.close();
+  });
+
+  const PEOPLE_POOL = {
+    people: ['Anna Nowak', 'Ewa Lis', 'Jan Kowalski', 'Marek Zieliński'],
+    curators: ['Anna Nowak', 'Ewa Lis'],
+    photographers: ['Jan Kowalski', 'Marek Zieliński'],
+    venues: [],
+    cities: [],
+    countries: [],
+    credits: [],
+    eventNames: [],
+    mediums: [],
+  };
+
+  it('choosing two curators and two text authors puts lists in the submitted context', async () => {
+    const dom = createMinimalDom(async () => [], {
+      getArchiveFieldSuggestions: vi.fn(async () => PEOPLE_POOL),
+      suggestField: vi.fn(async (field: string, query: string) => {
+        const list = field === 'curator' ? PEOPLE_POOL.curators : PEOPLE_POOL.people;
+        const q = query.trim().toLowerCase();
+        return list
+          .filter((name) => !q || name.toLowerCase().includes(q))
+          .map((value) => ({ value, source: 'archive' }));
+      }),
+    });
+    const root = createRoot(dom.container as unknown as Element);
+    const submitted: Array<{ context: ImportContext; studioName: string }> = [];
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(stepContextMod.StepContext, {
+            branch: 'event',
+            initialName: '',
+            initialContext: null,
+            defaults: DEFAULT_PROFILE,
+            onNext: (payload) => submitted.push(payload),
+            busy: false,
+            error: null,
+            dateFormat: 'YYYY-MM-DD',
+          }),
+        );
+      });
+
+      await dom.focusAndType(dom.container.querySelector('[data-testid="import-title-input"]')!, 'Autumn Show');
+
+      const curatorInput = dom.container.querySelector('[data-testid="import-curator-input"]')!;
+      await dom.focusAndType(curatorInput, 'Anna');
+      await dom.chooseOption(dom.container.querySelector('[data-testid="curator-suggestion-item"]')!);
+      await dom.focusAndType(curatorInput, 'Ewa');
+      await dom.chooseOption(dom.container.querySelector('[data-testid="curator-suggestion-item"]')!);
+
+      const textByInput = dom.container.querySelector('[data-testid="import-text-by-input"]')!;
+      await dom.focusAndType(textByInput, 'Jan');
+      await dom.chooseOption(dom.container.querySelector('[data-testid="text-by-suggestion-item"]')!);
+      await dom.focusAndType(textByInput, 'Marek');
+      await dom.chooseOption(dom.container.querySelector('[data-testid="text-by-suggestion-item"]')!);
+
+      expect(dom.container.querySelectorAll('[data-testid="import-curator-chip"]')).toHaveLength(2);
+      expect(dom.container.querySelectorAll('[data-testid="import-text-by-chip"]')).toHaveLength(2);
+
+      await dom.clickButton(dom.container.querySelector('[data-testid="import-next"]')!);
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0].context.curator).toEqual(['Anna Nowak', 'Ewa Lis']);
+      expect(submitted[0].context.exhibitionTextAuthor).toEqual([
+        'Jan Kowalski',
+        'Marek Zieliński',
+      ]);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      dom.restore();
+    }
+  });
+
+  it('a partial match or nonsense typed in Curator leaves the field empty with no pill', async () => {
+    const dom = createMinimalDom(async () => [], {
+      getArchiveFieldSuggestions: vi.fn(async () => PEOPLE_POOL),
+    });
+    const root = createRoot(dom.container as unknown as Element);
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(stepContextMod.StepContext, {
+            branch: 'event',
+            initialName: '',
+            initialContext: null,
+            defaults: DEFAULT_PROFILE,
+            onNext: () => undefined,
+            busy: false,
+            error: null,
+            dateFormat: 'YYYY-MM-DD',
+          }),
+        );
+      });
+
+      const curatorInput = dom.container.querySelector('[data-testid="import-curator-input"]')!;
+
+      await dom.focusAndType(curatorInput, 'Ann');
+      await dom.blurInput(curatorInput);
+      expect(dom.container.querySelectorAll('[data-testid="import-curator-chip"]')).toHaveLength(0);
+      expect(curatorInput.value).toBe('');
+
+      await dom.focusAndType(curatorInput, 'Zzz Nonsense');
+      await dom.pressKey(curatorInput, 'Enter');
+      expect(dom.container.querySelectorAll('[data-testid="import-curator-chip"]')).toHaveLength(0);
+      expect(curatorInput.value).toBe('');
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      dom.restore();
+    }
+  });
+
+  it('Photographer commits typed text to a pill on blur/Enter, searches by regex, and rejects a partial suggestion', async () => {
+    const dom = createMinimalDom(async () => [], {
+      getArchiveFieldSuggestions: vi.fn(async () => PEOPLE_POOL),
+      searchPeople: vi.fn(async () => []),
+    });
+    const root = createRoot(dom.container as unknown as Element);
+    const submitted: Array<{ context: ImportContext; studioName: string }> = [];
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(stepContextMod.StepContext, {
+            branch: 'event',
+            initialName: '',
+            initialContext: null,
+            defaults: DEFAULT_PROFILE,
+            onNext: (payload) => submitted.push(payload),
+            busy: false,
+            error: null,
+            dateFormat: 'YYYY-MM-DD',
+          }),
+        );
+      });
+
+      await dom.focusAndType(dom.container.querySelector('[data-testid="import-title-input"]')!, 'Spring Show');
+      const photographerInput = dom.container.querySelector('[data-testid="import-photographer-input"]')!;
+
+      // Partial match must NOT auto-accept suggestion or produce a partial pill.
+      await dom.focusAndType(photographerInput, 'Jan');
+      expect(dom.container.querySelectorAll('[data-testid="photographer-suggestion-item"]')).toHaveLength(1);
+      await dom.blurInput(photographerInput);
+      expect(dom.container.querySelectorAll('[data-testid="import-photographer-chip"]')).toHaveLength(0);
+      expect(photographerInput.value).toBe('');
+
+      // Regex search matches suggestion; selecting it commits the pill.
+      await dom.focusAndType(photographerInput, '^Mar.*ski$');
+      const regexItem = dom.container.querySelector('[data-testid="photographer-suggestion-item"]')!;
+      expect(regexItem.textContent).toContain('Marek Zieliński');
+      await dom.chooseOption(regexItem);
+      const pickedChips = dom.container.querySelectorAll('[data-testid="import-photographer-chip"]');
+      expect(pickedChips).toHaveLength(1);
+      expect(pickedChips[0].textContent).toContain('Marek Zieliński');
+
+      // New full name (no suggestion match) commits to a pill on blur.
+      await dom.focusAndType(photographerInput, 'Marcel Broodthaers');
+      await dom.blurInput(photographerInput);
+      let chips = dom.container.querySelectorAll('[data-testid="import-photographer-chip"]');
+      expect(chips).toHaveLength(1);
+      expect(chips[0].textContent).toContain('Marcel Broodthaers');
+
+      // New full name also commits to a pill on Enter.
+      await dom.focusAndType(photographerInput, 'Claude Cahun');
+      await dom.pressKey(photographerInput, 'Enter');
+      chips = dom.container.querySelectorAll('[data-testid="import-photographer-chip"]');
+      expect(chips).toHaveLength(1);
+      expect(chips[0].textContent).toContain('Claude Cahun');
+
+      await dom.clickButton(dom.container.querySelector('[data-testid="import-next"]')!);
+      expect(submitted).toHaveLength(1);
+      expect(submitted[0].context.photographer).toBe('Claude Cahun');
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      dom.restore();
+    }
   });
 });

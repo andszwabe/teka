@@ -53,7 +53,8 @@ interface DetailsSingleDraftSnapshotLike {
   city: string;
   country: string;
   countryCode: string | null;
-  curator: string;
+  curator: string[];
+  exhibitionTextAuthor: string[];
   photographer: string;
   credit: string;
   copyright: string;

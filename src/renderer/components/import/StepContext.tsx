@@ -3,12 +3,14 @@ import { DEFAULT_CREDIT_TEMPLATE, resolveCredit } from '../../../shared/credit';
 import type { ImportContext } from '../../../shared/import-context';
 import type { DateFormatPreference } from '../../../shared/date-format';
 import type { ImportBranchName } from '../../../shared/import-session';
-import type { CitySuggestion, EventKind, EventSummary } from '../../../shared/types';
-import { personNames, typeFirstPerson } from '../../../shared/person-names';
+import type { ArchiveFieldSuggestions, CitySuggestion, EventKind, EventSummary } from '../../../shared/types';
+import { matchPeopleByRegex } from '../../../shared/event-participants';
+import { personNames } from '../../../shared/person-names';
 import { resolveCreditArtistName } from '../../../shared/profile';
 import { TITLE_VALIDATION_MESSAGES, validateTitleInput, type TitleValidation } from '../../../shared/name-key';
-import { matchEventCandidates } from '../../../shared/title-matcher';
+import { matchEventCandidates, normalizeTitleQuery } from '../../../shared/title-matcher';
 import { DEFAULT_REQUIRED_FIELDS, normalizeRequiredFields } from '../../../shared/required-fields';
+import { CURATOR_SEEDS, PERSON_SEEDS, deduplicateMultiValues } from '../../../shared/vocabularies';
 import { useCancelOnBlurCall } from '../../lib/use-cancel-on-blur';
 import { DateField } from '../DateField';
 import { FieldLabel } from '../FieldLabel';
@@ -144,6 +146,17 @@ export function StepContext({
   const cityLookupSeqRef = useRef(0);
   const countryDirtyRef = useRef(false);
   const [archiveEvents, setArchiveEvents] = useState<EventSummary[]>([]);
+  const [archiveSuggestions, setArchiveSuggestions] = useState<ArchiveFieldSuggestions>({
+    people: [],
+    venues: [],
+    cities: [],
+    countries: [],
+    curators: [],
+    photographers: [],
+    credits: [],
+    eventNames: [],
+    mediums: [],
+  });
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [autofilledFields, setAutofilledFields] = useState<EventAutofillMap>({});
   const manualFieldsRef = useRef<EventAutofillMap>({});
@@ -200,6 +213,16 @@ export function StepContext({
         }
       })
       .catch(() => {});
+    if (typeof window.teka?.getArchiveFieldSuggestions === 'function') {
+      void window.teka
+        .getArchiveFieldSuggestions()
+        .then((suggestions) => {
+          if (!cancelled && suggestions) {
+            setArchiveSuggestions(suggestions);
+          }
+        })
+        .catch(() => {});
+    }
     return () => {
       cancelled = true;
     };
@@ -278,6 +301,91 @@ export function StepContext({
       })),
     [form.eventName, archiveEvents],
   );
+
+  const curatorOptions = useMemo<ComboboxOption[]>(
+    () =>
+      deduplicateMultiValues([
+        ...(archiveSuggestions.curators ?? []),
+        ...(archiveSuggestions.people ?? []),
+        ...CURATOR_SEEDS,
+      ]).map((v) => ({ key: `curator-${v}`, value: v, label: v })),
+    [archiveSuggestions.curators, archiveSuggestions.people],
+  );
+
+  const textAuthorOptions = useMemo<ComboboxOption[]>(
+    () =>
+      deduplicateMultiValues([
+        ...(archiveSuggestions.people ?? []),
+        ...(archiveSuggestions.curators ?? []),
+        ...PERSON_SEEDS,
+      ]).map((v) => ({ key: `text-by-${v}`, value: v, label: v })),
+    [archiveSuggestions.people, archiveSuggestions.curators],
+  );
+
+  const loadPeopleFieldOptions = async (
+    field: 'curator' | 'person',
+    query: string,
+    fallback: readonly ComboboxOption[],
+  ): Promise<ComboboxOption[]> => {
+    const merged: ComboboxOption[] = [];
+    const seen = new Set<string>();
+    const push = (opt: ComboboxOption) => {
+      const key = normalizeTitleQuery(opt.value);
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      merged.push(opt);
+    };
+
+    if (typeof window !== 'undefined' && typeof window.teka?.suggestField === 'function') {
+      try {
+        const hits = await window.teka.suggestField(field, query, 12);
+        for (const h of hits ?? []) {
+          push({
+            key: `${h.source}-${h.value}`,
+            value: h.value,
+            label: h.label ?? h.value,
+            badge:
+              h.source === 'session'
+                ? 'Session'
+                : h.source === 'vault'
+                  ? 'Vault'
+                  : h.source === 'archive'
+                    ? 'Archive'
+                    : undefined,
+          });
+        }
+      } catch {
+        // Fall back to local options
+      }
+    }
+
+    const qNorm = normalizeTitleQuery(query);
+    for (const opt of fallback) {
+      if (qNorm && !normalizeTitleQuery(opt.label ?? opt.value).includes(qNorm)) continue;
+      push(opt);
+    }
+    return merged.slice(0, 12);
+  };
+
+  const loadPhotographerOptions = async (query: string): Promise<ComboboxOption[]> => {
+    const pool: string[] = [
+      ...(archiveSuggestions.photographers ?? []),
+      ...(archiveSuggestions.people ?? []),
+    ];
+    if (typeof window !== 'undefined' && typeof window.teka?.searchPeople === 'function') {
+      try {
+        const hits = await window.teka.searchPeople(query, 12);
+        if (Array.isArray(hits)) pool.push(...hits);
+      } catch {
+        // Fall back to local pool
+      }
+    }
+    return matchPeopleByRegex(query, pool, 12).map((name) => ({
+      key: `photographer-${name}`,
+      value: name,
+      label: name,
+    }));
+  };
 
   const handleEventNameEdit = (val: string): void => {
     setForm((prev) => editEventName(prev, val));
@@ -764,42 +872,119 @@ export function StepContext({
             )}
           </label>
 
-          <label className="flex flex-col gap-1 text-[11px]">
+          <div className="flex flex-col gap-1 text-[11px]">
             <FieldLabel label="Curator" />
-            <input
-              data-testid="import-curator-input"
-              data-prestage-field="curator"
-              data-autofilled={
-                autofilledFields.curator && form.curator.length > 0 ? 'true' : undefined
-              }
-              value={form.curator[0] ?? ''}
-              onChange={(event) => {
+            <SmartCombobox
+              mode="chips"
+              chipCommitPolicy="exact-only"
+              wrapperTestId="import-curator-chips"
+              inputTestId="import-curator-input"
+              chipTestId="import-curator-chip"
+              listTestId="curator-suggestions-list"
+              itemTestId="curator-suggestion-item"
+              dataPrestageField="curator"
+              chips={form.curator.map((name) => ({
+                key: name,
+                label: name,
+                value: name,
+                autofilled: Boolean(autofilledFields.curator),
+              }))}
+              options={curatorOptions}
+              loadOptions={(q) => loadPeopleFieldOptions('curator', q, curatorOptions)}
+              showOnEmptyQuery
+              limit={12}
+              placeholder="Add curator…"
+              onAddChip={(val) => {
                 markManual('curator');
                 clearAutofilled('curator');
-                const text = event.target.value;
-                setForm((prev) => ({ ...prev, curator: typeFirstPerson(prev.curator, text) }));
+                setForm((prev) => ({
+                  ...prev,
+                  curator: personNames([...prev.curator, val]),
+                }));
               }}
-              className={inputClass}
-              style={
-                autofilledFields.curator && form.curator.length > 0
-                  ? { color: 'var(--text-autofill)' }
-                  : undefined
-              }
+              onRemoveChip={(idx) => {
+                markManual('curator');
+                clearAutofilled('curator');
+                setForm((prev) => ({
+                  ...prev,
+                  curator: prev.curator.filter((_, i) => i !== idx),
+                }));
+              }}
             />
-          </label>
+          </div>
 
-          <label className="flex flex-col gap-1 text-[11px]">
-            <FieldLabel label="Photographer" required={required.has('photographer')} />
-            <input
-              data-testid="import-photographer-input"
-              data-prestage-field="photographer"
-              value={form.photographer}
-              onChange={(event) =>
-                setForm((prev) => ({ ...prev, photographer: event.target.value }))
-              }
-              className={inputClass}
+          <div className="flex flex-col gap-1 text-[11px]">
+            <FieldLabel label="Text by" />
+            <SmartCombobox
+              mode="chips"
+              chipCommitPolicy="exact-only"
+              wrapperTestId="import-text-by-chips"
+              inputTestId="import-text-by-input"
+              chipTestId="import-text-by-chip"
+              listTestId="text-by-suggestions-list"
+              itemTestId="text-by-suggestion-item"
+              dataPrestageField="exhibitionTextAuthor"
+              chips={form.exhibitionTextAuthor.map((name) => ({
+                key: name,
+                label: name,
+                value: name,
+              }))}
+              options={textAuthorOptions}
+              loadOptions={(q) => loadPeopleFieldOptions('person', q, textAuthorOptions)}
+              showOnEmptyQuery
+              limit={12}
+              placeholder="Add author…"
+              onAddChip={(val) => {
+                setForm((prev) => ({
+                  ...prev,
+                  exhibitionTextAuthor: personNames([...prev.exhibitionTextAuthor, val]),
+                }));
+              }}
+              onRemoveChip={(idx) => {
+                setForm((prev) => ({
+                  ...prev,
+                  exhibitionTextAuthor: prev.exhibitionTextAuthor.filter((_, i) => i !== idx),
+                }));
+              }}
             />
-          </label>
+          </div>
+
+          <div className="flex flex-col gap-1 text-[11px]">
+            <FieldLabel label="Photographer" required={required.has('photographer')} />
+            <SmartCombobox
+              mode="chips"
+              chipCommitPolicy="free-unless-partial"
+              wrapperTestId="import-photographer-chips"
+              inputTestId="import-photographer-input"
+              chipTestId="import-photographer-chip"
+              listTestId="photographer-suggestions-list"
+              itemTestId="photographer-suggestion-item"
+              dataPrestageField="photographer"
+              chips={
+                form.photographer.trim()
+                  ? [
+                      {
+                        key: form.photographer,
+                        label: form.photographer,
+                        value: form.photographer,
+                      },
+                    ]
+                  : []
+              }
+              loadOptions={loadPhotographerOptions}
+              showOnEmptyQuery
+              limit={12}
+              placeholder="Search or add photographer…"
+              onAddChip={(val) => {
+                const clean = val.normalize('NFC').replace(/\s+/g, ' ').trim();
+                if (!clean) return;
+                setForm((prev) => ({ ...prev, photographer: clean }));
+              }}
+              onRemoveChip={() => {
+                setForm((prev) => ({ ...prev, photographer: '' }));
+              }}
+            />
+          </div>
 
           <label className="flex flex-col gap-1 text-[11px] md:col-span-2">
             <FieldLabel label="Credit line" required={required.has('credit')} />
