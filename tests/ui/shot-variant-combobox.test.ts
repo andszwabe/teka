@@ -1254,6 +1254,10 @@ describe('GAP-11: DescribeStage Image variant, empty-default Note, and read-only
     expect(artworkHtml).not.toContain('value="DSC01234_cutout_final.tif"');
     expect(artworkHtml).toContain('data-testid="ingest-original-filename"');
     expect(artworkHtml).toContain('DSC01234_cutout_final.tif');
+    expect(artworkHtml).not.toContain('>Destinations<');
+    for (const dest of ['website', 'portfolio', 'instagram', 'press']) {
+      expect(artworkHtml).not.toContain(`>${dest}</button>`);
+    }
 
     const viewDraft: CardDraft = {
       ...createInitialCardDraft(defaults, card),
@@ -1275,6 +1279,10 @@ describe('GAP-11: DescribeStage Image variant, empty-default Note, and read-only
     expect(viewHtml).not.toContain('value="DSC01234_cutout_final.tif"');
     expect(viewHtml).toContain('data-testid="ingest-original-filename"');
     expect(viewHtml).not.toContain('data-testid="ingest-image-variant-input"');
+    expect(viewHtml).not.toContain('>Destinations<');
+    for (const dest of ['website', 'portfolio', 'instagram', 'press']) {
+      expect(viewHtml).not.toContain(`>${dest}</button>`);
+    }
 
     const excludedDraft: CardDraft = {
       ...createInitialCardDraft(defaults, card),
