@@ -32,6 +32,10 @@ first, before any further schema change.
 - **Versioning:** TEKA versions are `n.n.NN`. "Cut the next sub-version" means increase the last number by one: 0.2.2 → 0.2.3;
   0.2.9 → 0.2.10. The capitals mark which number changes, not two digits: never write 0.2.03 (semver forbids leading zeros
   and the updater rejects it). Change the first or second number only when the owner explicitly asks.
+- **Release-only builds:** build or package only when cutting a version for testing or production, never per slice or
+  push; batch changes. macOS runners are capacity-limited: one macOS release build per version. Release tags `vX.Y.Z` are
+  immutable — never move or delete one; fix a failure in the next patch — and are released only via the existing
+  workflows (D-161).
 
 ## 3. Non-Negotiable Principles
 

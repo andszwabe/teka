@@ -37,12 +37,30 @@ jobs:
     with:
       runner: macos-15
 
-  build_test_3:
+  # Give Mac capacity an hour to come back before the last attempt.
+  wait_before_retry:
     needs: [build_test_1, build_test_2]
     if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 70
+    steps:
+      - run: sleep 3600
+
+  build_test_3:
+    needs: [build_test_1, build_test_2, wait_before_retry]
+    if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' && needs.wait_before_retry.result == 'success' }}
     uses: ./.github/workflows/build-test-mac.yml
     with:
       runner: macos-26
+
+  report_capacity_failure:
+    needs: [build_test_1, build_test_2, build_test_3]
+    if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' && needs.build_test_3.result == 'cancelled' }}
+    runs-on: ubuntu-22.04
+    steps:
+      - run: |
+          echo "::error::No Mac capacity; code not at fault; dispatch again on the same tag."
+          exit 1
 
   # Holds the signing certificate: no dependency install, no build, never launches the app.
   sign:

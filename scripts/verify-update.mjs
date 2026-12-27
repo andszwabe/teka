@@ -733,6 +733,8 @@ async function launchAppImage(
   else delete childEnv.APPIMAGE;
   childEnv.TEKA_INITIAL_ARCHIVE = env.vaultDir;
   childEnv.SHARP_IGNORE_GLOBAL_LIBVIPS = '1';
+  // electron-updater relaunches without our args; the env var carries --no-sandbox across.
+  childEnv.ELECTRON_DISABLE_SANDBOX = '1';
 
   const output = [];
   const logStream = fs.createWriteStream(env.logPath, { flags: 'a' });

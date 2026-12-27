@@ -690,6 +690,23 @@ medium risk mostly in release workflows and two-feed selection.
   because the database may already have been upgraded.
 - No schema fields or UI are added now.
 
+## D-161 · Release-only builds, immutable tags, and runner capacity policy
+
+- **Owner rule (2026-12-27):** build or package only for release testing or production, never per slice or push. Batch
+  changes into a version.
+- **Immutable tags:** a version is tagged once. A repository ruleset on `v*` forbids moving or deleting the tag (Hermes
+  applies this remote setting; it is not part of the repository).
+- **Order:** the Linux release passes first, then the macOS release is dispatched once.
+- **Retries:** only a capacity cancellation retries. The third macOS attempt waits 60 minutes. If all three are
+  cancelled the run fails with `No Mac capacity; code not at fault; dispatch again on the same tag.`
+- **Publish gate:** publishing requires successful Linux and macOS release runs on the tag's exact commit.
+- **Failures:** after capacity cancellations, dispatch the same tag later. A real code failure is batched with other
+  fixes into the next patch. A late cosmetic fix waits; an urgent fix takes the next patch.
+- **Switch triggers:** if capacity delays 2 of 5 consecutive releases by more than 24 h, or blocks an urgent fix for
+  more than 24 h, try hosted third-party Mac CI first; buy a Mac mini only if the provider fails or costs more than about
+  $30 a month three times. GitHub larger runners are rejected; using a collaborator's personal MacBook is rejected.
+- **Record per release:** version, commit, dispatches, attempts, queue delay, failure type, and publish time.
+
 ## Open questions
 
 - Where profile and app preference data live, and exactly what they include.

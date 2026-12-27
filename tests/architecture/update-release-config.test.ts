@@ -93,12 +93,74 @@ describe('update release configuration', () => {
     expect(second).toContain('needs: build_test_1');
     expect(second).toContain("if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' }}");
     expect(second).toMatch(/with:\n {6}runner: macos-15\b/);
-    expect(third).toContain('needs: [build_test_1, build_test_2]');
+    expect(third).toContain('needs: [build_test_1, build_test_2, wait_before_retry]');
     expect(third).toContain(
-      "if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' }}",
+      "if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' && needs.wait_before_retry.result == 'success' }}",
     );
     expect(third).toMatch(/with:\n {6}runner: macos-26\b/);
     expect(workflow).not.toContain('continue-on-error');
+  });
+
+  it('cools down for an hour before the third macOS attempt', () => {
+    const wait = job(read('.github/workflows/release-macos.yml'), 'wait_before_retry');
+    expect(wait).toContain('runs-on: ubuntu-22.04');
+    expect(wait).toContain('needs: [build_test_1, build_test_2]');
+    expect(wait).toContain(
+      "if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' }}",
+    );
+    expect(wait).toContain('timeout-minutes: 70');
+    expect(wait).toContain('run: sleep 3600');
+  });
+
+  it('fails loudly only when all three macOS attempts were cancelled', () => {
+    const report = job(read('.github/workflows/release-macos.yml'), 'report_capacity_failure');
+    expect(report).toContain('runs-on: ubuntu-22.04');
+    expect(report).toContain('needs: [build_test_1, build_test_2, build_test_3]');
+    expect(report).toContain(
+      "if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' && needs.build_test_3.result == 'cancelled' }}",
+    );
+    expect(report).toContain(
+      '::error::No Mac capacity; code not at fault; dispatch again on the same tag.',
+    );
+    expect(report).toMatch(/^ +exit 1$/m);
+  });
+
+  it('publishes only after Linux and macOS releases passed on the tag commit', () => {
+    const publish = read('.github/workflows/publish-release.yml');
+    expect(job(publish, 'publish')).toMatch(
+      /permissions:\n {6}contents: write\n {6}actions: read\n/,
+    );
+    const download = publish.indexOf('gh release download "$TAG"');
+    const edit = publish.indexOf('gh release edit "$TAG" --draft=false --latest');
+    expect(download).toBeGreaterThan(-1);
+    expect(download).toBeLessThan(edit);
+    for (const check of [
+      'gh api "repos/${GH_REPO}/commits/${TAG}" --jq .sha',
+      'for workflow in release-linux.yml release-macos.yml; do',
+      'actions/workflows/${workflow}/runs?head_sha=${TAG_SHA}&status=success" \\',
+      '--jq "[.workflow_runs[] | select(.head_branch == \\"${TAG}\\")] | length"',
+      'if [ "${RUNS:-0}" -lt 1 ]; then',
+      "ERROR: no successful ${workflow} run for tag '${TAG}' at commit ${TAG_SHA}",
+    ]) {
+      expect(publish.indexOf(check)).toBeGreaterThan(-1);
+      expect(publish.indexOf(check)).toBeLessThan(download);
+    }
+  });
+
+  it('records the release-only and immutable-tag rules', () => {
+    expect(read('AGENTS.md')).toMatch(/Release-only builds:[\s\S]*`vX\.Y\.Z`\s+are\s+immutable/);
+    const decisions = read('docs/DECISIONS.md');
+    expect(decisions).toContain('## D-161 · Release-only builds, immutable tags');
+    expect(decisions).toMatch(/only for release testing or production/);
+    expect(decisions).toMatch(/ruleset on `v\*` forbids moving or deleting/);
+  });
+
+  it('disables the sandbox through the environment so the e2e relaunch inherits it', () => {
+    const script = read('scripts/verify-update.mjs');
+    const launch = script.slice(script.indexOf('async function launchAppImage('));
+    expect(launch.slice(0, launch.indexOf('const args = ['))).toContain(
+      "childEnv.ELECTRON_DISABLE_SANDBOX = '1';",
+    );
   });
 
   it('signs in an isolated job that always removes the keychain', () => {
