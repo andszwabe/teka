@@ -77,7 +77,8 @@ jobs:
           set -euo pipefail
           npm run build
           npx electron-builder --mac zip --arm64 --config electron-builder.yml --publish never
-          test -f release/TEKA-arm64.zip
+          VERSION=$(node -p "require('./package.json').version")
+          test -f "release/TEKA-${VERSION}-arm64.zip"
 
       - name: Run headless CDP visual smoke test on macOS
         run: node scripts/verify-visual.mjs
@@ -89,6 +90,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: teka-macos-unsigned-zip
-          path: release/TEKA-arm64.zip
+          path: release/TEKA-*-arm64.zip
           retention-days: 3
           if-no-files-found: error

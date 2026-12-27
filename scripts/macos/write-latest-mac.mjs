@@ -5,8 +5,6 @@ import { createHash } from 'node:crypto';
 import { createReadStream, statSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 
-const ASSET = 'TEKA-arm64.zip';
-
 function fail(message) {
   process.stderr.write(`write-latest-mac: ${message}\n`);
   process.exit(1);
@@ -19,7 +17,8 @@ const [version, zipPath, outPath] = args;
 if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) {
   fail('version must look like 1.2.3 (no leading "v")');
 }
-if (basename(zipPath) !== ASSET) fail(`zip must be named ${ASSET}`);
+const asset = `TEKA-${version}-arm64.zip`;
+if (basename(zipPath) !== asset) fail(`zip must be named ${asset}`);
 if (!outPath.endsWith('.yml')) fail('output path must end in .yml');
 
 try {
@@ -37,10 +36,10 @@ try {
   const yml = [
     `version: ${version}`,
     'files:',
-    `  - url: ${ASSET}`,
+    `  - url: ${asset}`,
     `    sha512: ${sha512}`,
     `    size: ${size}`,
-    `path: ${ASSET}`,
+    `path: ${asset}`,
     `sha512: ${sha512}`,
     `releaseDate: '${new Date().toISOString()}'`,
     '',

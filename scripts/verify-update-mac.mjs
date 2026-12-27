@@ -39,7 +39,6 @@ import { fileURLToPath } from 'node:url';
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const macScripts = path.join(rootDir, 'scripts', 'macos');
 const APP_ID = 'io.github.andszwabe.teka';
-const ZIP_NAME = 'TEKA-arm64.zip';
 const DISPLAY_NAME = 'Marcel Broodthaers';
 const VAULT_LABEL = 'Example Gallery';
 const OVERALL_TIMEOUT_MS = 30 * 60_000;
@@ -206,12 +205,13 @@ function getFreePort() {
 }
 
 function startFeed({ port, ymlPath, zipPath }) {
+  const zipName = path.basename(zipPath);
   return new Promise((resolve, reject) => {
     const served = { yml: 0, zip: 0 };
     const server = http.createServer((req, res) => {
       const { pathname } = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
       const file =
-        pathname === '/latest-mac.yml' ? ymlPath : pathname === `/${ZIP_NAME}` ? zipPath : null;
+        pathname === '/latest-mac.yml' ? ymlPath : pathname === `/${zipName}` ? zipPath : null;
       if (!file) {
         res.writeHead(404);
         res.end('Not Found');
@@ -626,7 +626,8 @@ async function signApp({ source, dest, identity, spare }) {
 async function packageFeed({ tmpRoot, name, app, version }) {
   const dir = path.join(tmpRoot, `feed-${name}`);
   fs.mkdirSync(dir, { recursive: true });
-  const zipPath = path.join(dir, ZIP_NAME);
+  const zipName = `TEKA-${version}-arm64.zip`;
+  const zipPath = path.join(dir, zipName);
   const ymlPath = path.join(dir, 'latest-mac.yml');
   await run(
     'ditto zip',

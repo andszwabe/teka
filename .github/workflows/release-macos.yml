@@ -68,12 +68,14 @@ jobs:
       - name: Extract and validate TEKA.app
         run: |
           set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          ZIP="$RUNNER_TEMP/unsigned-zip/TEKA-${VERSION}-arm64.zip"
+          test -f "$ZIP"
           mkdir "$RUNNER_TEMP/unsigned-app"
-          ditto -x -k "$RUNNER_TEMP/unsigned-zip/TEKA-arm64.zip" "$RUNNER_TEMP/unsigned-app"
+          ditto -x -k "$ZIP" "$RUNNER_TEMP/unsigned-app"
           APP="$RUNNER_TEMP/unsigned-app/TEKA.app"
           test -d "$APP/Contents"
           test ! -L "$APP"
-          VERSION=$(node -p "require('./package.json').version")
           BUILT=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")
           if [ "$BUILT" != "$VERSION" ]; then
             echo "ERROR: app version '${BUILT}' does not match package.json version '${VERSION}'" >&2
@@ -128,8 +130,8 @@ jobs:
           KEYCHAIN="$RUNNER_TEMP/teka-signing.keychain-db"
           VERSION=$(node -p "require('./package.json').version")
           scripts/macos/sign-app.sh "$APP" "$PINS" "$KEYCHAIN"
-          scripts/macos/package.sh "$APP" "$OUT"
-          node scripts/macos/write-latest-mac.mjs "$VERSION" "$OUT/TEKA-arm64.zip" "$OUT/latest-mac.yml"
+          scripts/macos/package.sh "$APP" "$OUT" "$VERSION"
+          node scripts/macos/write-latest-mac.mjs "$VERSION" "$OUT/TEKA-${VERSION}-arm64.zip" "$OUT/latest-mac.yml"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -137,8 +139,8 @@ jobs:
           retention-days: 3
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/signed/TEKA-arm64.dmg
-            ${{ runner.temp }}/signed/TEKA-arm64.zip
+            ${{ runner.temp }}/signed/TEKA-*-arm64.dmg
+            ${{ runner.temp }}/signed/TEKA-*-arm64.zip
             ${{ runner.temp }}/signed/latest-mac.yml
 
       - name: Delete temporary keychain and certificate file
@@ -171,8 +173,10 @@ jobs:
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
-          DMG_PATH="release/TEKA-arm64.dmg"
-          ZIP_PATH="release/TEKA-arm64.zip"
+          DMG_PATH="release/TEKA-${VERSION}-arm64.dmg"
+          ZIP_PATH="release/TEKA-${VERSION}-arm64.zip"
+          DMG_NAME="TEKA-${VERSION}-arm64.dmg"
+          APPIMAGE_NAME="TEKA-${VERSION}-x86_64.AppImage"
           LATEST_YML="release/latest-mac.yml"
           test -s "$DMG_PATH"
           test -s "$ZIP_PATH"
@@ -188,8 +192,8 @@ jobs:
             NOTES=$(cat <<EOF
           TEKA ${VERSION}
 
-          - Linux (x86_64): \`TEKA-x86_64.AppImage\` (supports in-app self-update via \`latest-linux.yml\`).
-          - macOS (arm64): \`TEKA-arm64.dmg\` when attached (signed with the project certificate, not Apple-notarised; in-app updates via \`latest-mac.yml\` when enabled; the first install may need Open Anyway: right-click the app, or use System Settings > Privacy & Security).
+          - Linux (x86_64): \`${APPIMAGE_NAME}\` (supports in-app self-update via \`latest-linux.yml\`).
+          - macOS (arm64): \`${DMG_NAME}\` when attached (signed with the project certificate, not Apple-notarised; in-app updates via \`latest-mac.yml\` when enabled; the first install may need Open Anyway: right-click the app, or use System Settings > Privacy & Security).
           EOF
             )
             gh release create "$TAG" --draft --title "TEKA ${VERSION}" --notes "$NOTES"

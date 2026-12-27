@@ -509,21 +509,20 @@ only after a clean `npm ci`, the full gate and a package build pass — a warm c
 - macOS is unsigned (no paid Developer ID): `mode=download-page` uses the GitHub latest-release API to compare
   strict `x.y.z` versions and open the Releases page; it never downloads or installs a dmg. Architecture matching
   selects an `arm64` dmg for Apple Silicon (arm64-only releases today).
-- Release pipeline: Linux asset name is fixed to `TEKA-x86_64.AppImage`; release workflows build and run
-  `scripts/verify-update.mjs` (real self-update from an older 0.1.99 build through a local feed, plus wrong-hash,
-  404 and server-down negatives). On version tags, the Linux workflow uploads the AppImage then `latest-linux.yml`
-  last to a **draft** GitHub Release and never publishes it automatically; the macOS workflow attaches its arm64 dmg
-  to the same draft. Published releases are refused by Linux packaging.
-- Both asset names, `TEKA-x86_64.AppImage` and `TEKA-arm64.dmg`, are intentionally stable so the README's
-  `/releases/latest/download/...` links always fetch the newest published build.
+- Release pipeline: release workflows build and run `scripts/verify-update.mjs` (real self-update from an older
+  0.1.99 build through a local feed, plus wrong-hash, 404 and server-down negatives). On version tags, the Linux
+  workflow uploads the AppImage then `latest-linux.yml` last to a **draft** GitHub Release and never publishes it
+  automatically; the macOS workflow attaches its arm64 dmg to the same draft. Published releases are refused by Linux
+  packaging. Asset names now include the version (D-157).
 
 ## D-151 · macOS in-app updates use project-signed Squirrel with two pinned certificates
 
 Supersedes the unsigned/manual macOS behaviour in D-150. Linux AppImage updates in D-150 are unchanged.
 
 - **Signing model (no Apple Developer ID):** `electron-builder.yml` leaves `mac.identity: null` and
-  `mac.hardenedRuntime: false`, and builds `arm64` `.dmg` and `.zip` with fixed names (`TEKA-arm64.dmg`,
-  `TEKA-arm64.zip`). Release signing runs post-build via `scripts/macos/sign-app.sh` using self-signed 20-year
+  `mac.hardenedRuntime: false`, and builds `arm64` `.dmg` and `.zip` with versioned names (D-157:
+  `TEKA-<version>-arm64.dmg`, `TEKA-<version>-arm64.zip`). Release signing runs post-build via
+  `scripts/macos/sign-app.sh` using self-signed 20-year
   RSA-3072 code-signing certificates generated outside the repository with `scripts/macos/new-signing-cert.sh A|B <outdir>`
   (password via `MAC_P12_PASSWORD`, output files mode `600`). There is no Apple fee and no notarisation.
 - **Dual-pinned designated requirement:** `packaging/macos-signing.json` pins uppercase SHA-1 fingerprints for an
@@ -554,7 +553,7 @@ Supersedes the unsigned/manual macOS behaviour in D-150. Linux AppImage updates 
      `macos-26`, `build_test_2` on `macos-15` only if the first result is `cancelled`, `build_test_3` on
      `macos-26` only if the second is also `cancelled`; real test failures stop the chain. Each attempt asserts
      `uname -m` is `arm64`, checks tag/version match, runs `typecheck`, `lint`, `test`, builds the unsigned
-     `TEKA-arm64.zip`, runs CDP visual smoke (`scripts/verify-visual.mjs`) and
+     `TEKA-<version>-arm64.zip`, runs CDP visual smoke (`scripts/verify-visual.mjs`) and
      `scripts/verify-update-mac.mjs` (real Squirrel self-update e2e with throwaway self-signed certs on a loopback
      feed covering A→A restart install, A→B spare quit install, unknown-cert rejection, tampered-app rejection and
      wrong-SHA-512 rejection).
@@ -563,12 +562,13 @@ Supersedes the unsigned/manual macOS behaviour in D-150. Linux AppImage updates 
      app; imports the cert into a temporary keychain, runs `sign-app.sh`, packages `.dmg`/`.zip`, writes
      `latest-mac.yml`, and deletes the keychain and `.p12`.
   3. `upload-draft` (the only job with `contents: write`; explicit `!cancelled() && needs.sign.result == 'success'`
-     plus tag/repo guard): uploads `TEKA-arm64.dmg`, `TEKA-arm64.zip`, and `latest-mac.yml` last to the draft
+     plus tag/repo guard): uploads `TEKA-<version>-arm64.dmg`, `TEKA-<version>-arm64.zip`, and `latest-mac.yml` last to the draft
      release; never publishes.
 - **Linux and publish gate:** `.github/workflows/release-linux.yml` is unchanged apart from updated release notes.
   `.github/workflows/publish-release.yml` (manual, `andszwabe/teka` only) confirms the release is a draft and verifies
-  all five assets (`TEKA-x86_64.AppImage`, `latest-linux.yml`, `TEKA-arm64.dmg`, `TEKA-arm64.zip`, `latest-mac.yml`),
-  non-empty `.dmg`, version, size and SHA-512 before running `gh release edit --draft=false --latest`.
+  all five assets (`TEKA-<version>-x86_64.AppImage`, `latest-linux.yml`, `TEKA-<version>-arm64.dmg`,
+  `TEKA-<version>-arm64.zip`, `latest-mac.yml`), non-empty `.dmg`, version, size and SHA-512 before running
+  `gh release edit --draft=false --latest`.
 
 ## D-152 · Snapshot `ops.sqlite` before schema upgrades
 
@@ -607,6 +607,20 @@ Supersedes the unsigned/manual macOS behaviour in D-150. Linux AppImage updates 
 
 - Review found an implicit `success()` on `upload-draft` would skip the draft upload when fallback build attempts were skipped (skips propagate through the needs graph); fixed with explicit `if: ${{ !cancelled() && needs.sign.result == 'success' && ... }}` and a test.
 - Replaced `always()` with `!cancelled()` on `build_test_2`, `build_test_3` and `sign` so manually cancelling a run cannot start a retry or sign from an earlier success; job-level queue timeouts still count as `cancelled` (a hung 90-minute build could trigger one retry; safe, just slower).
+
+## D-157 · Versioned release asset names
+
+- The owner asked for release files to carry the version. Binary assets are now named
+  `TEKA-<version>-arm64.dmg`, `TEKA-<version>-arm64.zip`, and `TEKA-<version>-x86_64.AppImage` through
+  `electron-builder.yml` (`${version}`), `scripts/macos/package.sh` (version argument),
+  `scripts/macos/write-latest-mac.mjs`, and the Linux/macOS/publish workflows. Update metadata keeps the stable
+  names `latest-linux.yml` and `latest-mac.yml`, and lists the versioned file in `path`/`files[].url`.
+- `scripts/verify-update.mjs` now asserts the new AppImage and metadata names, serves the versioned download in the
+  local feed, and runs the positive case across the versioned rename (`TEKA-<old>-x86_64.AppImage` →
+  `TEKA-<new>-x86_64.AppImage`); `scripts/verify-update-mac.mjs` builds its local zip with the versioned name.
+- README download links point at the latest release page instead of `/releases/latest/download/<fixed-name>`,
+  because a versioned asset name changes with every release. Architecture tests lock the versioned names, the
+  publish gate and the README links.
 
 ## Open questions
 

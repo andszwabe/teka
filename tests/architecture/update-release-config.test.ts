@@ -6,30 +6,35 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 describe('update release configuration', () => {
-  it('publishes Linux updates from GitHub with a fixed AppImage name', () => {
+  it('publishes Linux updates from GitHub with a versioned AppImage name', () => {
     const config = read('electron-builder.yml');
     expect(config).toMatch(
       /publish:\s*\n\s*provider: github\s*\n\s*owner: andszwabe\s*\n\s*repo: teka/,
     );
-    expect(config).toMatch(/appImage:\s*\n\s*artifactName: TEKA-x86_64\.AppImage/);
+    expect(config).toMatch(/appImage:\s*\n\s*artifactName: TEKA-\$\{version\}-x86_64\.AppImage/);
     const scripts = JSON.parse(read('package.json')).scripts;
     expect(scripts['pack:linux']).toContain('--publish never');
     expect(scripts['pack:mac']).toContain('--publish never');
   });
 
-  it('keeps the macOS dmg name fixed', () => {
+  it('names macOS dmg, zip, and Linux AppImage assets with the release version', () => {
     expect(read('electron-builder.yml')).toMatch(
-      /^dmg:\r?\n(?:[ \t]+.*\r?\n)*?[ \t]+artifactName: TEKA-arm64\.dmg\r?$/m,
+      /^dmg:\r?\n(?:[ \t]+.*\r?\n)*?[ \t]+artifactName: TEKA-\$\{version\}-arm64\.dmg\r?$/m,
     );
     const mac = read('.github/workflows/release-macos.yml');
-    expect(mac).toContain('release/TEKA-arm64.dmg');
-    expect(mac).not.toMatch(/TEKA-\$\{VERSION\}-arm64\.dmg/);
+    expect(mac).toContain('DMG_PATH="release/TEKA-${VERSION}-arm64.dmg"');
+    expect(mac).toContain('ZIP_PATH="release/TEKA-${VERSION}-arm64.zip"');
+    expect(mac).toContain('DMG_NAME="TEKA-${VERSION}-arm64.dmg"');
     const linux = read('.github/workflows/release-linux.yml');
-    expect(linux).toContain('TEKA-arm64.dmg');
-    expect(linux).not.toContain('${VERSION}-arm64.dmg');
+    expect(linux).toContain('APPIMAGE="release/TEKA-${VERSION}-x86_64.AppImage"');
+    expect(linux).toContain('DMG_NAME="TEKA-${VERSION}-arm64.dmg"');
+    for (const old of ['TEKA-x86_64.AppImage', 'TEKA-arm64.dmg', 'TEKA-arm64.zip']) {
+      expect(mac).not.toContain(old);
+      expect(linux).not.toContain(old);
+    }
   });
 
-  it('builds unsigned macOS dmg and zip for arm64 only, with fixed names', () => {
+  it('builds unsigned macOS dmg and zip for arm64 only, with versioned names', () => {
     // The mac block runs from `mac:` to the next top-level key.
     const mac = read('electron-builder.yml').match(/^mac:\r?\n(?:(?:[ \t].*)?\r?\n)+/m)?.[0] ?? '';
     expect(mac).toMatch(/- target: dmg\s+arch:\s+- arm64/);
@@ -37,7 +42,7 @@ describe('update release configuration', () => {
     expect(mac).not.toMatch(/\b(?:x64|universal)\b/);
     expect(mac).toMatch(/^ {2}identity: null\r?$/m);
     expect(mac).toMatch(/^ {2}hardenedRuntime: false\r?$/m);
-    expect(mac).toMatch(/^ {2}artifactName: TEKA-arm64\.\$\{ext\}\r?$/m);
+    expect(mac).toMatch(/^ {2}artifactName: TEKA-\$\{version\}-arm64\.\$\{ext\}\r?$/m);
     expect(mac).not.toMatch(/entitlements|gatekeeperAssess/);
     const scripts = JSON.parse(read('package.json')).scripts;
     expect(scripts['pack:mac']).toContain('--mac zip dmg');
@@ -70,7 +75,8 @@ describe('update release configuration', () => {
     expect(build).toContain('node scripts/verify-visual.mjs');
     expect(build).toContain('node scripts/verify-update-mac.mjs');
     expect(build).toContain('name: teka-macos-unsigned-zip');
-    expect(build).toContain('path: release/TEKA-arm64.zip');
+    expect(build).toContain('test -f "release/TEKA-${VERSION}-arm64.zip"');
+    expect(build).toContain('path: release/TEKA-*-arm64.zip');
     expect(build).not.toMatch(/secrets\.|environment:|contents: write/);
     expect(workflow).not.toContain('continue-on-error');
   });
@@ -133,8 +139,15 @@ describe('update release configuration', () => {
     const publish = read('.github/workflows/publish-release.yml');
     expect(publish).toMatch(/^on:\n {2}workflow_dispatch:\n {4}inputs:\n {6}tag:/m);
     expect(publish).toContain(
-      'ASSETS=(TEKA-x86_64.AppImage latest-linux.yml TEKA-arm64.dmg TEKA-arm64.zip latest-mac.yml)',
+      'ASSETS=("TEKA-${VERSION}-x86_64.AppImage" latest-linux.yml "TEKA-${VERSION}-arm64.dmg" "TEKA-${VERSION}-arm64.zip" latest-mac.yml)',
     );
+    for (const versioned of [
+      'TEKA-${version}-arm64.dmg',
+      'TEKA-${version}-x86_64.AppImage',
+      'TEKA-${version}-arm64.zip',
+    ]) {
+      expect(publish).toContain(versioned);
+    }
     expect(publish).not.toContain('gh release upload');
     const edit = publish.indexOf('gh release edit "$TAG" --draft=false --latest');
     for (const check of ['"$IS_DRAFT" != "true"', 'top.version !== version', "createHash('sha512')"]) {
@@ -163,14 +176,26 @@ describe('update release configuration', () => {
 
   it('leads the README with the screenshot, then latest-release downloads', () => {
     const readme = read('README.md');
-    const latest = 'https://github.com/andszwabe/teka/releases/latest/download/';
-    expect(readme).toContain(`(${latest}TEKA-arm64.dmg)`);
-    expect(readme).toContain(`(${latest}TEKA-x86_64.AppImage)`);
+    const latest = 'https://github.com/andszwabe/teka/releases/latest';
+    expect(readme).toContain(`(${latest})`);
+    expect(readme).toContain('TEKA-<version>-arm64.dmg');
+    expect(readme).toContain('TEKA-<version>-x86_64.AppImage');
     expect(readme).toMatch(/^<img src="docs\/assets\/teka-screenshot\.png"/);
     const releases = readme.search(/^# Releases\r?$/m);
     const about = readme.search(/^# What is TEKA\r?$/m);
     expect(releases).toBeGreaterThan(0);
     expect(about).toBeGreaterThan(releases);
+  });
+
+  it('names packaged artifacts and update feeds with the release version', () => {
+    const pkg = read('scripts/macos/package.sh');
+    expect(pkg).toContain('zip="$out/TEKA-$version-arm64.zip"');
+    expect(pkg).toContain('dmg="$out/TEKA-$version-arm64.dmg"');
+    const feed = read('scripts/macos/write-latest-mac.mjs');
+    expect(feed).toContain('const asset = `TEKA-${version}-arm64.zip`;');
+    const verify = read('scripts/verify-update.mjs');
+    expect(verify).toContain('function appImageName(version)');
+    expect(verify).toContain('return `TEKA-${version}-x86_64.AppImage`;');
   });
 
   it('runs the real self-update e2e before uploading a draft release', () => {

@@ -61,10 +61,12 @@ jobs:
       - name: Build Linux AppImage with bundled relocatable Perl
         run: |
           set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          APPIMAGE="release/TEKA-${VERSION}-x86_64.AppImage"
           npm run build
           node scripts/ci-builder-config.mjs build/relocatable-perl /tmp/electron-builder.ci.json
           npx electron-builder --linux AppImage --config /tmp/electron-builder.ci.json --publish never
-          test -f release/TEKA-x86_64.AppImage
+          test -f "$APPIMAGE"
           test -f release/latest-linux.yml
 
       - name: Install e2e dependencies (xvfb, libfuse2)
@@ -76,8 +78,10 @@ jobs:
       - name: Verify Linux AppImage self-update e2e
         run: |
           set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          APPIMAGE="release/TEKA-${VERSION}-x86_64.AppImage"
           node scripts/verify-update.mjs \
-            --new release/TEKA-x86_64.AppImage \
+            --new "$APPIMAGE" \
             --latest-yml release/latest-linux.yml
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -85,7 +89,7 @@ jobs:
           name: teka-linux-appimage
           retention-days: 3
           path: |
-            release/TEKA-x86_64.AppImage
+            release/TEKA-*-x86_64.AppImage
             release/latest-linux.yml
 
   publish-release:
@@ -110,7 +114,9 @@ jobs:
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
-          APPIMAGE="release/TEKA-x86_64.AppImage"
+          APPIMAGE="release/TEKA-${VERSION}-x86_64.AppImage"
+          DMG_NAME="TEKA-${VERSION}-arm64.dmg"
+          APPIMAGE_NAME="TEKA-${VERSION}-x86_64.AppImage"
           LATEST_YML="release/latest-linux.yml"
           test -f "$APPIMAGE"
           test -f "$LATEST_YML"
@@ -125,8 +131,8 @@ jobs:
             NOTES=$(cat <<EOF
           TEKA ${VERSION}
 
-          - Linux (x86_64): \`TEKA-x86_64.AppImage\` (supports in-app self-update via \`latest-linux.yml\`).
-          - macOS (arm64): \`TEKA-arm64.dmg\` when attached (signed with the project certificate, not Apple-notarised; in-app updates via \`latest-mac.yml\` when enabled; the first install may need Open Anyway: right-click the app, or use System Settings > Privacy & Security).
+          - Linux (x86_64): \`${APPIMAGE_NAME}\` (supports in-app self-update via \`latest-linux.yml\`).
+          - macOS (arm64): \`${DMG_NAME}\` when attached (signed with the project certificate, not Apple-notarised; in-app updates via \`latest-mac.yml\` when enabled; the first install may need Open Anyway: right-click the app, or use System Settings > Privacy & Security).
           EOF
             )
             gh release create "$TAG" --draft --title "TEKA ${VERSION}" --notes "$NOTES"

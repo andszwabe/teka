@@ -5,14 +5,14 @@ reproductions. TEKA is not affiliated with or endorsed by the artist's estate or
 
 # Releases
 
-These links always download the latest published release.
+Each file name includes the release version. These links always open the latest published release.
 
 | Platform | Download |
 | :--- | :--- |
-| macOS (Apple Silicon) | **[Download TEKA-arm64.dmg](https://github.com/andszwabe/teka/releases/latest/download/TEKA-arm64.dmg)** |
-| Linux (x86_64 AppImage) | **[Download TEKA-x86_64.AppImage](https://github.com/andszwabe/teka/releases/latest/download/TEKA-x86_64.AppImage)** |
+| macOS (Apple Silicon) | **[Open the latest release](https://github.com/andszwabe/teka/releases/latest)** and download `TEKA-<version>-arm64.dmg` |
+| Linux (x86_64 AppImage) | **[Open the latest release](https://github.com/andszwabe/teka/releases/latest)** and download `TEKA-<version>-x86_64.AppImage` |
 
-**Linux:** make the file executable (`chmod +x TEKA-x86_64.AppImage`) and run it. The AppImage can update itself in place
+**Linux:** make the file executable (`chmod +x TEKA-<version>-x86_64.AppImage`) and run it. The AppImage can update itself in place
 from **Settings → Updates**, and never does so without your confirmation.
 
 **macOS:** open the `.dmg` and drag **TEKA.app** into **Applications**. Builds are signed with the project's own

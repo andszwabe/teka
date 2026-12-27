@@ -27,9 +27,12 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SERVED_FILENAME = 'TEKA-x86_64.AppImage';
 const EXPECTED_DISPLAY_NAME = 'Marcel Broodthaers';
 const EXPECTED_VAULT_LABEL = 'Example Gallery';
+
+function appImageName(version) {
+  return `TEKA-${version}-x86_64.AppImage`;
+}
 
 function printUsage() {
   console.error(
@@ -134,8 +137,8 @@ function parseLatestLinuxYml(content) {
   }
   return {
     version,
-    path: pathMatch ? unquoteYamlScalar(pathMatch[1]) : SERVED_FILENAME,
-    url: urlMatch ? unquoteYamlScalar(urlMatch[1]) : SERVED_FILENAME,
+    path: pathMatch ? unquoteYamlScalar(pathMatch[1]) : '',
+    url: urlMatch ? unquoteYamlScalar(urlMatch[1]) : '',
     sha512,
     size,
     releaseDate: releaseDateMatch
@@ -144,14 +147,15 @@ function parseLatestLinuxYml(content) {
   };
 }
 
-function formatLatestLinuxYml({ version, sha512, size, releaseDate, filename = SERVED_FILENAME }) {
+function formatLatestLinuxYml({ version, sha512, size, releaseDate, filename }) {
+  const asset = filename ?? appImageName(version);
   return [
     `version: ${version}`,
     'files:',
-    `  - url: ${filename}`,
+    `  - url: ${asset}`,
     `    sha512: ${sha512}`,
     `    size: ${size}`,
-    `path: ${filename}`,
+    `path: ${asset}`,
     `sha512: ${sha512}`,
     `releaseDate: '${releaseDate}'`,
     '',
@@ -439,6 +443,7 @@ async function startXvfb() {
 }
 
 function startFeedServer({ port, ymlContent, binaryPath, mode = 'ok' }) {
+  const servedFilename = path.basename(binaryPath);
   return new Promise((resolve, reject) => {
     let currentMode = mode;
     let currentYml = ymlContent;
@@ -462,7 +467,7 @@ function startFeedServer({ port, ymlContent, binaryPath, mode = 'ok' }) {
         return;
       }
 
-      if (reqUrl.pathname === `/${SERVED_FILENAME}`) {
+      if (reqUrl.pathname === `/${servedFilename}`) {
         const stat = fs.statSync(binaryPath);
         const range = req.headers.range;
         if (range) {
@@ -558,7 +563,7 @@ async function buildOldAppImage({ tmpRoot, oldVersion, port }) {
     },
     appImage: {
       ...(base.appImage ?? {}),
-      artifactName: SERVED_FILENAME,
+      artifactName: appImageName(oldVersion),
     },
     linux: {
       ...(base.linux ?? {}),
@@ -602,17 +607,17 @@ async function buildOldAppImage({ tmpRoot, oldVersion, port }) {
     });
   });
 
-  const builtPath = path.join(oldOutDir, SERVED_FILENAME);
+  const builtPath = path.join(oldOutDir, appImageName(oldVersion));
   if (!fs.existsSync(builtPath)) {
     throw new Error(`Expected built old AppImage at ${builtPath}`);
   }
   return builtPath;
 }
 
-function createScenarioEnv(tmpRoot, name, oldSourcePath) {
+function createScenarioEnv(tmpRoot, name, oldSourcePath, oldVersion) {
   const dir = path.join(tmpRoot, `scenario-${name}`);
   const appDir = path.join(dir, 'app');
-  const appImagePath = path.join(appDir, SERVED_FILENAME);
+  const appImagePath = path.join(appDir, appImageName(oldVersion));
   const homeDir = path.join(dir, 'home');
   const configDir = path.join(dir, 'config');
   const cacheDir = path.join(dir, 'cache');
@@ -937,6 +942,15 @@ async function main() {
       opts.oldVersion = compareSemver(newMeta.version, '0.1.99') > 0 ? '0.1.99' : '0.0.1';
     }
     const newDigest = await fileDigest(opts.newAppImage);
+    const expectedNewName = appImageName(newMeta.version);
+    if (path.basename(opts.newAppImage) !== expectedNewName) {
+      throw new Error(`NEW AppImage must be named ${expectedNewName}, got ${path.basename(opts.newAppImage)}`);
+    }
+    if (newMeta.path !== expectedNewName || newMeta.url !== expectedNewName) {
+      throw new Error(
+        `latest-linux.yml must name ${expectedNewName}, got path=${newMeta.path} url=${newMeta.url}`,
+      );
+    }
     if (newMeta.sha512 !== newDigest.sha512) {
       throw new Error(
         `NEW AppImage sha512 mismatch against ${opts.latestYml}: file=${newDigest.sha512} yml=${newMeta.sha512}`,
@@ -968,7 +982,7 @@ async function main() {
 
     // --- Positive case: full self-update, relaunch survival, and restarted version check ---
     {
-      const scenario = createScenarioEnv(tmpRoot, 'positive', oldSourcePath);
+      const scenario = createScenarioEnv(tmpRoot, 'positive', oldSourcePath, opts.oldVersion);
       const vaultBefore = snapshotDirectory(scenario.vaultDir);
       const feed = await startFeedServer({
         port: opts.port,
@@ -1037,12 +1051,13 @@ async function main() {
         activePids.delete(oldPid);
         session.cdp.close();
 
-        // Confirm replacement on disk (allow brief settle window).
+        // A versioned update moves the app to TEKA-<newVersion>-x86_64.AppImage; the old path is removed.
+        const newAppImagePath = path.join(scenario.appDir, expectedNewName);
         let replacedDigest = null;
         const replaceDeadline = Date.now() + 10000;
         while (Date.now() < replaceDeadline) {
           try {
-            replacedDigest = await fileDigest(scenario.appImagePath);
+            replacedDigest = await fileDigest(newAppImagePath);
             if (replacedDigest.size === newDigest.size && replacedDigest.sha512 === newDigest.sha512) {
               break;
             }
@@ -1054,14 +1069,16 @@ async function main() {
         if (
           !replacedDigest ||
           replacedDigest.size !== newDigest.size ||
-          replacedDigest.sha512 !== newDigest.sha512
+          replacedDigest.sha512 !== newDigest.sha512 ||
+          fs.existsSync(scenario.appImagePath)
         ) {
           throw new Error(
-            `AppImage at ${scenario.appImagePath} was not replaced with NEW bytes. got=${JSON.stringify(replacedDigest)} expected=${JSON.stringify(newDigest)}`,
+            `AppImage at ${newAppImagePath} was not replaced with NEW bytes (old path exists=${fs.existsSync(scenario.appImagePath)}). got=${JSON.stringify(replacedDigest)} expected=${JSON.stringify(newDigest)}`,
           );
         }
+        scenario.appImagePath = newAppImagePath;
 
-        // Wait for relaunched process with APPIMAGE=<scenario.appImagePath> and verify >=10s survival.
+        // Wait for relaunched process with APPIMAGE=<newAppImagePath> and verify >=10s survival.
         const relaunchDeadline = Date.now() + 30000;
         let rootMatch = null;
         while (Date.now() < relaunchDeadline) {
@@ -1110,7 +1127,7 @@ async function main() {
 
         const leftoverEntries = fs
           .readdirSync(scenario.appDir)
-          .filter((entry) => entry !== SERVED_FILENAME);
+          .filter((entry) => entry !== expectedNewName);
         if (leftoverEntries.length > 0) {
           throw new Error(`Unexpected leftover backup files after relaunch: ${leftoverEntries.join(', ')}`);
         }
@@ -1131,7 +1148,7 @@ async function main() {
 
     // --- Negative case (a): wrong sha512 ---
     {
-      const scenario = createScenarioEnv(tmpRoot, 'neg-bad-sha512', oldSourcePath);
+      const scenario = createScenarioEnv(tmpRoot, 'neg-bad-sha512', oldSourcePath, opts.oldVersion);
       const vaultBefore = snapshotDirectory(scenario.vaultDir);
       const badSha = Buffer.alloc(64, 0xaa).toString('base64');
       const feed = await startFeedServer({
@@ -1180,7 +1197,7 @@ async function main() {
 
     // --- Negative case (b): HTTP 404 feed ---
     {
-      const scenario = createScenarioEnv(tmpRoot, 'neg-404', oldSourcePath);
+      const scenario = createScenarioEnv(tmpRoot, 'neg-404', oldSourcePath, opts.oldVersion);
       const vaultBefore = snapshotDirectory(scenario.vaultDir);
       const feed = await startFeedServer({
         port: opts.port,
@@ -1216,7 +1233,7 @@ async function main() {
 
     // --- Negative case (c): server down after check ---
     {
-      const scenario = createScenarioEnv(tmpRoot, 'neg-server-down', oldSourcePath);
+      const scenario = createScenarioEnv(tmpRoot, 'neg-server-down', oldSourcePath, opts.oldVersion);
       const vaultBefore = snapshotDirectory(scenario.vaultDir);
       const feed = await startFeedServer({
         port: opts.port,

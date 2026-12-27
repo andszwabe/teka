@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Package a signed TEKA.app as TEKA-arm64.zip and TEKA-arm64.dmg (macOS).
+# Package a signed TEKA.app as TEKA-<version>-arm64.zip and TEKA-<version>-arm64.dmg (macOS).
 #
-# Usage: scripts/macos/package.sh <app-path> <outdir>
+# Usage: scripts/macos/package.sh <app-path> <outdir> <version>
 #
 # Existing outputs are never overwritten.
 set -euo pipefail
@@ -11,15 +11,17 @@ die() {
   exit 1
 }
 
-[ "$#" -eq 2 ] || die 'usage: package.sh <app-path> <outdir>'
+[ "$#" -eq 3 ] || die 'usage: package.sh <app-path> <outdir> <version>'
 app=${1%/}
 out=${2%/}
+version=${3#v}
+[ -n "$out" ] || die 'output directory is empty'
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || die 'version must look like 1.2.3 (no leading v)'
 [ "${app##*/}" = TEKA.app ] || die 'app path must end in TEKA.app'
 [ -d "$app/Contents" ] || die "not an app bundle: $app"
-[ -n "$out" ] || die 'output directory is empty'
 
-zip="$out/TEKA-arm64.zip"
-dmg="$out/TEKA-arm64.dmg"
+zip="$out/TEKA-$version-arm64.zip"
+dmg="$out/TEKA-$version-arm64.dmg"
 for target in "$zip" "$dmg"; do
   [ ! -e "$target" ] || die "refusing to overwrite $target"
 done

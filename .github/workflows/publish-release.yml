@@ -37,7 +37,8 @@ jobs:
             exit 1
           fi
 
-          ASSETS=(TEKA-x86_64.AppImage latest-linux.yml TEKA-arm64.dmg TEKA-arm64.zip latest-mac.yml)
+          VERSION="${TAG#v}"
+          ASSETS=("TEKA-${VERSION}-x86_64.AppImage" latest-linux.yml "TEKA-${VERSION}-arm64.dmg" "TEKA-${VERSION}-arm64.zip" latest-mac.yml)
           NAMES=$(gh release view "$TAG" --json assets --jq '.assets[].name')
           DIR=$(mktemp -d "$RUNNER_TEMP/release-assets.XXXXXX")
           PATTERNS=()
@@ -62,11 +63,14 @@ jobs:
           };
           const unquote = (value) => value.trim().replace(/^(['"])(.*)\1$/, '$2');
 
-          if (fs.statSync(path.join(dir, 'TEKA-arm64.dmg')).size === 0) fail('empty dmg');
+          const dmg = `TEKA-${version}-arm64.dmg`;
+          const appImage = `TEKA-${version}-x86_64.AppImage`;
+          const macZip = `TEKA-${version}-arm64.zip`;
+          if (fs.statSync(path.join(dir, dmg)).size === 0) fail('empty dmg');
 
           for (const [yml, asset] of [
-            ['latest-linux.yml', 'TEKA-x86_64.AppImage'],
-            ['latest-mac.yml', 'TEKA-arm64.zip'],
+            ['latest-linux.yml', appImage],
+            ['latest-mac.yml', macZip],
           ]) {
             const top = {};
             const files = [];
