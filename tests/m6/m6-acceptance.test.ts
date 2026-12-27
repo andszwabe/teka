@@ -111,12 +111,14 @@ describe('Milestone 6 Acceptance Criteria — macOS Addon, Packaging & CI', () =
     const ebConfigPath = path.join(REPO_ROOT, 'electron-builder.yml');
     const ciPath = path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml');
     const macReleasePath = path.join(REPO_ROOT, '.github', 'workflows', 'release-macos.yml');
+    const macBuildPath = path.join(REPO_ROOT, '.github', 'workflows', 'build-test-mac.yml');
     const linuxReleasePath = path.join(REPO_ROOT, '.github', 'workflows', 'release-linux.yml');
     const readmePath = path.join(REPO_ROOT, 'README.md');
 
     expect(fs.existsSync(ebConfigPath)).toBe(true);
     expect(fs.existsSync(ciPath)).toBe(true);
     expect(fs.existsSync(macReleasePath)).toBe(true);
+    expect(fs.existsSync(macBuildPath)).toBe(true);
     expect(fs.existsSync(linuxReleasePath)).toBe(true);
 
     const eb = fs.readFileSync(ebConfigPath, 'utf8');
@@ -132,8 +134,9 @@ describe('Milestone 6 Acceptance Criteria — macOS Addon, Packaging & CI', () =
     expect(ci).toContain('SHARP_IGNORE_GLOBAL_LIBVIPS');
 
     const mac = fs.readFileSync(macReleasePath, 'utf8');
+    const macBuild = fs.readFileSync(macBuildPath, 'utf8');
     expect(mac).toContain('macos');
-    expect(mac).toContain('native/macos');
+    expect(macBuild).toContain('native/macos');
     expect(mac).toContain('scripts/macos/sign-app.sh');
     expect(mac).toContain('scripts/macos/package.sh');
     // macOS builds are manual-only: a runner that bills 10x minutes must never start on push.

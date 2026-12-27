@@ -549,16 +549,22 @@ Supersedes the unsigned/manual macOS behaviour in D-150. Linux AppImage updates 
   Squirrel.Mac validated the signature). Normal quit installs a downloaded update; **Restart to update** installs
   immediately; errors expose **Open Releases page**.
 - **Release pipeline:** `.github/workflows/release-macos.yml` is manual (`workflow_dispatch`) and split into three
-  jobs:
-  1. `build-test` (no secrets): checks tag/version match, runs `typecheck`, `lint`, `test`, builds the unsigned
-     `TEKA-arm64.zip`, runs CDP visual smoke (`scripts/verify-visual.mjs`) and `scripts/verify-update-mac.mjs` (real
-     Squirrel self-update e2e with throwaway self-signed certs on a loopback feed covering A→A restart install, A→B
-     spare quit install, unknown-cert rejection, tampered-app rejection and wrong-SHA-512 rejection).
-  2. `sign` (`environment: macos-signing`, gated on `refs/tags/v*` in `andszwabe/teka`): no `npm ci`, no build and
-     never launches the app; imports the cert into a temporary keychain, runs `sign-app.sh`, packages `.dmg`/`.zip`,
-     writes `latest-mac.yml`, and deletes the keychain and `.p12`.
-  3. `upload-draft` (the only job with `contents: write`, same tag/repo guard): uploads `TEKA-arm64.dmg`,
-     `TEKA-arm64.zip`, and `latest-mac.yml` last to the draft release; never publishes.
+  stages:
+  1. reusable `.github/workflows/build-test-mac.yml` (no secrets) is called up to three times: `build_test_1` on
+     `macos-26`, `build_test_2` on `macos-15` only if the first result is `cancelled`, `build_test_3` on
+     `macos-26` only if the second is also `cancelled`; real test failures stop the chain. Each attempt asserts
+     `uname -m` is `arm64`, checks tag/version match, runs `typecheck`, `lint`, `test`, builds the unsigned
+     `TEKA-arm64.zip`, runs CDP visual smoke (`scripts/verify-visual.mjs`) and
+     `scripts/verify-update-mac.mjs` (real Squirrel self-update e2e with throwaway self-signed certs on a loopback
+     feed covering A→A restart install, A→B spare quit install, unknown-cert rejection, tampered-app rejection and
+     wrong-SHA-512 rejection).
+  2. `sign` (`environment: macos-signing`, gated on `refs/tags/v*` in `andszwabe/teka`, needs at least one
+     successful build attempt, runs on `macos-26-intel` by default): no `npm ci`, no build and never launches the
+     app; imports the cert into a temporary keychain, runs `sign-app.sh`, packages `.dmg`/`.zip`, writes
+     `latest-mac.yml`, and deletes the keychain and `.p12`.
+  3. `upload-draft` (the only job with `contents: write`; explicit `!cancelled() && needs.sign.result == 'success'`
+     plus tag/repo guard): uploads `TEKA-arm64.dmg`, `TEKA-arm64.zip`, and `latest-mac.yml` last to the draft
+     release; never publishes.
 - **Linux and publish gate:** `.github/workflows/release-linux.yml` is unchanged apart from updated release notes.
   `.github/workflows/publish-release.yml` (manual, `andszwabe/teka` only) confirms the release is a draft and verifies
   all five assets (`TEKA-x86_64.AppImage`, `latest-linux.yml`, `TEKA-arm64.dmg`, `TEKA-arm64.zip`, `latest-mac.yml`),
@@ -576,6 +582,32 @@ Supersedes the unsigned/manual macOS behaviour in D-150. Linux AppImage updates 
   this rule because it can be rebuilt from embedded file metadata.
 
 ---
+## D-153 · Use an isolated Intel runner for macOS signing by default
+
+- Root cause of the repeated `v0.2.1` release failures: GitHub never assigned a hosted arm64 runner to the isolated `sign` job (`runner_id=0`); the job was cancelled after 15 minutes with annotation "The job was not acquired by Runner of type hosted even after multiple attempts" while `build-test` had succeeded. Re-running the workflow rejoined the same queue and produced another failed-run email.
+- `.github/workflows/release-macos.yml` now accepts a constrained `sign_runner` dispatch choice (`macos-26-intel` default, `macos-15-intel` fallback). `sign` runs on `${{ inputs.sign_runner || 'macos-26-intel' }}`; `build-test` remains on an arm64 macOS runner because it compiles and launches the arm64 app. The signing job still runs no `npm ci`, build or app launch, and keeps `environment: macos-signing` with `contents: read`.
+- Before signing, the signing job verifies the main executable is a thin `arm64` binary with `lipo -archs`; after signing, `sign-app.sh` verifies every architecture with `codesign --verify --deep --strict --all-architectures`. Signing an arm64 app on an Intel runner is supported by `codesign`; the app is never executed there.
+- Fallback procedure: if GitHub reports the runner was not acquired, do not repeatedly re-run the same failed job; wait or dispatch once on the same tag with `sign_runner=macos-15-intel`. Intel runner images are announced to retire in 2027; revisit the runner choice before then.
+- Verification: architecture tests guard the input options/default, runner expression, runner separation, secret isolation, `lipo` arm64 check, and all-architecture signature verification. A real arm64 Squirrel update using an Intel-signed app remains the acceptance test on the next release before publishing.
+
+## D-154 · Retry cancelled arm64 macOS builds in-run on a second arm64 image
+
+- Follow-up inspection found D-153 was incomplete: the first two `v0.2.1` failures were `build-test` queue cancellations on `macos-15` (`runner_id=0`), not `sign` failures. The build job needs arm64 because it compiles/loads the arm64 native addon, runs arm64 relocatable Perl, builds the arm64 app, and runs the CDP + Squirrel e2e against it. No other email failure is newer than 16:54 UTC; the six unread `v0.2.1` notifications are all pre-fix attempts.
+- `.github/workflows/build-test-mac.yml` is now a reusable `workflow_call` workflow with all checks unchanged, an early `uname -m` arm64 assertion, no secrets, and one artifact. `.github/workflows/release-macos.yml` calls it in up to three sequential jobs: `build_test_1` on `macos-26`, `build_test_2` on `macos-15` (also arm64) only if the first result is `cancelled`, and `build_test_3` on `macos-26` only if the second is also `cancelled`. Real test failures do not fall through.
+- `sign` runs only when at least one build attempt has result `success` and keeps the isolated Intel runner default; `upload-draft` still depends on `sign`. If all three arm64 attempts are queue-cancelled, nothing is signed or uploaded; rerun later with `gh run rerun <id> --failed` or dispatch again. A run can still show a cancelled attempt and send a failure email even when a later attempt published; check the release itself. Do not mute notifications. Only dedicated/paid arm64 hardware removes the GitHub capacity dependency.
+- Verification: architecture tests guard the fallback conditions, arm64-only labels, no-`continue-on-error`, secret isolation and the sign-success condition. A non-publishing `dev` dispatch proves only the `macos-26` build/test path; the `macos-15` fallback requires a queue cancellation and `macos-26-intel` signing requires a tag, so verify both on the next tag run before publishing. A true queue miss cannot be forced on demand.
+
+## D-155 · Move macOS release runners to macOS 26, keep macOS 15 only as fallback
+
+- The owner challenged the macOS 15 default as outdated. Sonnet consult (`claude-sonnet-5-6`, 80%) agreed: macOS 15 Sequoia still gets security fixes and GitHub does not begin deprecating its image until 2027-08-02 (retirement 2027-11-29), but it is two major versions behind macOS 27 and older than GitHub's current `macos-latest` (macOS 26). macOS 26 Tahoe is the supported mainstream choice; `macos-26` is arm64 and `macos-26-intel` provides the latest Intel image. macOS 27 is available on GitHub only as the arm64-only `xcode-27` image, so it is kept out of the release path for now (no Intel variant).
+- Defaults are now: `build_test_1` on `macos-26`, fallback `build_test_2` on `macos-15`, final `build_test_3` on `macos-26` (only on cancellation); signing default `macos-26-intel`, options `[macos-26-intel, macos-15-intel]` (arm64 `macos-15` removed from signing choices). Conditions, arm64 guard, secret isolation, all-architecture checks and tests are unchanged except exact-label guards.
+- Verification before relying on it: a real non-publishing `dev` dispatch proves the native addon, relocatable Perl, CDP smoke and Squirrel e2e on `macos-26`; signing on `macos-26-intel`, the `macos-15` fallback and the draft upload only prove on the next tag run before publishing. Check the app/addon/Perl minimum OS (`vtool -show-build`) against the previous release. Revisit by mid-2027 when macOS 15 Intel retires; macOS 27 will need a replacement Intel signing approach or a different signing setup.
+
+## D-156 · Explicit upload guard and cancellation-safe retries
+
+- Review found an implicit `success()` on `upload-draft` would skip the draft upload when fallback build attempts were skipped (skips propagate through the needs graph); fixed with explicit `if: ${{ !cancelled() && needs.sign.result == 'success' && ... }}` and a test.
+- Replaced `always()` with `!cancelled()` on `build_test_2`, `build_test_3` and `sign` so manually cancelling a run cannot start a retry or sign from an earlier success; job-level queue timeouts still count as `cancelled` (a hung 90-minute build could trigger one retry; safe, just slower).
+
 ## Open questions
 
 - Where profile and app preference data live, and exactly what they include.

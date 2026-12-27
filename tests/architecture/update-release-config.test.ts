@@ -55,27 +55,61 @@ describe('update release configuration', () => {
     expect(on).toMatch(/type: boolean/);
     expect(on).toMatch(/default: false/);
     expect(on).not.toMatch(/\b(?:push|pull_request|schedule):/);
+    expect(on).toMatch(
+      /sign_runner:\n(?: {8}.*\n)*? {8}type: choice\n(?: {8}.*\n)*? {8}default: macos-26-intel\n {8}options:\n {10}- macos-26-intel\n {10}- macos-15-intel\n/,
+    );
   });
 
-  it('tests the macOS build without secrets and uploads an unsigned zip', () => {
-    const build = job(read('.github/workflows/release-macos.yml'), 'build-test');
+  it('tests the macOS build in a reusable workflow without secrets', () => {
+    const workflow = read('.github/workflows/build-test-mac.yml');
+    expect(workflow).toMatch(/^on:\n {2}workflow_call:\n {4}inputs:\n {6}runner:/m);
+    const build = job(workflow, 'build-test');
+    expect(build).toContain('runs-on: ${{ inputs.runner }}');
+    expect(build).toContain('if [ "$ARCH" != "arm64" ]; then');
     expect(build).toContain('npm run typecheck && npm run lint && npm test');
     expect(build).toContain('node scripts/verify-visual.mjs');
     expect(build).toContain('node scripts/verify-update-mac.mjs');
     expect(build).toContain('name: teka-macos-unsigned-zip');
     expect(build).toContain('path: release/TEKA-arm64.zip');
     expect(build).not.toMatch(/secrets\.|environment:|contents: write/);
+    expect(workflow).not.toContain('continue-on-error');
+  });
+
+  it('retries only a capacity-cancelled arm64 build on another arm64 label', () => {
+    const workflow = read('.github/workflows/release-macos.yml');
+    const first = job(workflow, 'build_test_1');
+    const second = job(workflow, 'build_test_2');
+    const third = job(workflow, 'build_test_3');
+    for (const attempt of [first, second, third]) {
+      expect(attempt).toContain('uses: ./.github/workflows/build-test-mac.yml');
+    }
+    expect(first).toMatch(/with:\n {6}runner: macos-26\b/);
+    expect(second).toContain('needs: build_test_1');
+    expect(second).toContain("if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' }}");
+    expect(second).toMatch(/with:\n {6}runner: macos-15\b/);
+    expect(third).toContain('needs: [build_test_1, build_test_2]');
+    expect(third).toContain(
+      "if: ${{ !cancelled() && needs.build_test_1.result == 'cancelled' && needs.build_test_2.result == 'cancelled' }}",
+    );
+    expect(third).toMatch(/with:\n {6}runner: macos-26\b/);
+    expect(workflow).not.toContain('continue-on-error');
   });
 
   it('signs in an isolated job that always removes the keychain', () => {
     const workflow = read('.github/workflows/release-macos.yml');
     const sign = job(workflow, 'sign');
+    expect(sign).toContain('needs: [build_test_1, build_test_2, build_test_3]');
+    expect(sign).toContain(
+      "if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' && (needs.build_test_1.result == 'success' || needs.build_test_2.result == 'success' || needs.build_test_3.result == 'success') }}",
+    );
+    expect(sign).toContain("runs-on: ${{ inputs.sign_runner || 'macos-26-intel' }}");
     expect(sign).toContain('environment: macos-signing');
     expect(sign).toContain('contents: read');
     expect(sign).not.toMatch(/contents: write|npm |npx |electron-builder|verify-/);
     for (const script of ['ci-keychain.sh', 'sign-app.sh', 'package.sh', 'write-latest-mac.mjs']) {
       expect(sign).toContain(`scripts/macos/${script}`);
     }
+    expect(sign).toMatch(/lipo -archs[^\n]*\n\s*if \[ "\$ARCHS" != "arm64" \]/);
     expect(sign).toMatch(/if: always\(\)[\s\S]*security delete-keychain/);
     expect(workflow.match(/\$\{\{ secrets\./g)).toHaveLength(2);
     expect(sign.match(/\$\{\{ secrets\./g)).toHaveLength(2);
@@ -87,6 +121,10 @@ describe('update release configuration', () => {
     expect(at('DMG_PATH')).toBeGreaterThan(-1);
     expect(at('ZIP_PATH')).toBeGreaterThan(at('DMG_PATH'));
     expect(at('LATEST_YML')).toBeGreaterThan(at('ZIP_PATH'));
+    expect(upload).toContain('needs: sign');
+    expect(upload).toContain(
+      "if: ${{ !cancelled() && needs.sign.result == 'success' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'andszwabe/teka' }}",
+    );
     expect(upload).toContain('if [ "$VIEW_OUT" != "true" ]; then');
     expect(upload).not.toContain('--draft=false');
   });
@@ -111,6 +149,16 @@ describe('update release configuration', () => {
     expect(chmod).toBeGreaterThan(-1);
     expect(chmod).toBeLessThan(sign.indexOf('xattr -cr "$app"'));
     expect(chmod).toBeLessThan(sign.indexOf('codesign --force'));
+  });
+
+  it('verifies every architecture after signing the macOS app', () => {
+    const sign = read('scripts/macos/sign-app.sh');
+    expect(sign).toContain(
+      'codesign --verify --deep --strict --all-architectures "$app" || die \'signature verification failed\'',
+    );
+    expect(sign).toContain(
+      'codesign --verify --strict --all-architectures -R "=$requirement" "$app"',
+    );
   });
 
   it('leads the README with the screenshot, then latest-release downloads', () => {
