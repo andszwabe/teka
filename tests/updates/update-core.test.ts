@@ -100,6 +100,20 @@ describe('update reducer', () => {
     }
   });
 
+  it('turns installation on quit on and off only while an update is ready', () => {
+    const ready: UpdateState = { ...idle, phase: 'ready', version: '0.2.0', checkedAt: at };
+    const armed = updateReducer(ready, { type: 'install-on-quit', enabled: true });
+    expect(armed).toEqual({ ...ready, installsOnQuit: true });
+    const disarmed = updateReducer(armed, { type: 'install-on-quit', enabled: false });
+    expect(disarmed).toEqual(ready);
+    expect('installsOnQuit' in disarmed).toBe(false);
+
+    for (const phase of ['idle', 'available', 'downloading', 'installing', 'error'] as const) {
+      const state: UpdateState = { ...idle, phase };
+      expect(updateReducer(state, { type: 'install-on-quit', enabled: true })).toBe(state);
+    }
+  });
+
   it('ignores progress outside a download and names the busy phases', () => {
     expect(updateReducer(idle, { type: 'download-progress', percent: 5 })).toBe(idle);
     expect(['checking', 'downloading', 'installing'].every((p) => isUpdatePhaseBusy(p as never))).toBe(

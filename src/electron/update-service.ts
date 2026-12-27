@@ -8,6 +8,7 @@ import path from 'node:path';
 import { checkLatestRelease, type ReleaseFetch } from '../core/updates/release-check';
 import {
   isUpdatePhaseBusy,
+  parseVersion,
   updateReducer,
   type UpdateAction,
   type UpdateInstallResult,
@@ -18,7 +19,8 @@ import {
 export interface AppImageAdapter {
   /** The newer version, or null when this one is current. */
   checkForUpdates(): Promise<{ version: string } | null>;
-  downloadUpdate(onProgress: (percent: number) => void): Promise<void>;
+  /** The verified file, or null where the platform keeps it to itself (macOS). */
+  downloadUpdate(onProgress: (percent: number) => void): Promise<string | null>;
   /**
    * Replaces the app, starts it and quits. Throws when the replacement fails; macOS can also
    * report a failure later through `onError`.
@@ -30,6 +32,8 @@ export interface AppImageAdapter {
 }
 
 export const BACKUP_SUFFIX = '.teka-backup';
+export const STAGED_SUFFIX = '.teka-staged';
+export const LINK_SUFFIX = '.teka-link';
 const IDLE_WAIT_MS = 2000;
 
 const CHECK_FAILED = "Couldn't check for updates.";
@@ -79,6 +83,20 @@ export class CallTracker {
   }
 }
 
+async function isUsableApp(file: string): Promise<boolean> {
+  const stat = await fs.stat(file).catch(() => null);
+  return stat !== null && stat.isFile() && stat.size > 0;
+}
+
+/**
+ * Where the new version goes. A file still carrying our versioned release name takes the new
+ * version's name; any other name is the user's own and stays.
+ */
+export function resolveSwapTarget(appImage: string, current: string, next: string): string {
+  if (path.basename(appImage) !== `TEKA-${current}-x86_64.AppImage`) return appImage;
+  return path.join(path.dirname(appImage), `TEKA-${next}-x86_64.AppImage`);
+}
+
 /** File operations around the replacement of the running AppImage. */
 export const updateFiles = {
   async isWritableDir(dir: string): Promise<boolean> {
@@ -110,9 +128,67 @@ export const updateFiles = {
   },
   /** Removes a leftover backup, but never the only copy of the app. */
   async removeBackup(appImage: string): Promise<void> {
-    const current = await fs.stat(appImage).catch(() => null);
-    if (!current?.isFile() || current.size === 0) return;
+    if (!(await isUsableApp(appImage))) return;
     await fs.rm(`${appImage}${BACKUP_SUFFIX}`, { force: true });
+  },
+  /** Copies a verified download beside the app, so the later swap is a rename. Returns its size. */
+  async stage(source: string, appImage: string): Promise<number> {
+    if (!(await fs.lstat(appImage)).isFile()) throw new Error('The app is not a regular file');
+    const { size } = await fs.stat(source);
+    const stagedPath = `${appImage}${STAGED_SUFFIX}`;
+    await fs.rm(stagedPath, { force: true });
+    await fs.copyFile(source, stagedPath, constants.COPYFILE_EXCL);
+    await fs.chmod(stagedPath, 0o755);
+    // On disk before anything is renamed: a power cut must not leave an empty app.
+    const handle = await fs.open(stagedPath, 'r+');
+    try {
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    if (size === 0 || !(await updateFiles.isStaged(appImage, size))) {
+      throw new Error('The staged copy is incomplete');
+    }
+    return size;
+  },
+  async isStaged(appImage: string, size: number): Promise<boolean> {
+    const stat = await fs.lstat(`${appImage}${STAGED_SUFFIX}`).catch(() => null);
+    return stat !== null && stat.isFile() && stat.size === size;
+  },
+  /** Removes staged and half-made files, but only beside a usable app. */
+  async removeStaged(appImage: string): Promise<void> {
+    if (!(await isUsableApp(appImage))) return;
+    await fs.rm(`${appImage}${STAGED_SUFFIX}`, { force: true });
+    await fs.rm(`${appImage}${LINK_SUFFIX}`, { force: true });
+  },
+  /**
+   * Puts the staged file in place. The last rename is the only step that touches `appImage`, so
+   * that path opens either the old or the new version at every instant.
+   */
+  async swap(appImage: string, target: string): Promise<void> {
+    const stagedPath = `${appImage}${STAGED_SUFFIX}`;
+    if (target === appImage) {
+      await fs.rename(stagedPath, appImage);
+      return;
+    }
+    const linkPath = `${appImage}${LINK_SUFFIX}`;
+    const targetExisted = await fs.lstat(target).then(
+      () => true,
+      () => false,
+    );
+    let moved = false;
+    try {
+      await fs.rm(linkPath, { force: true });
+      await fs.symlink(path.basename(target), linkPath);
+      await fs.rename(stagedPath, target);
+      moved = true;
+      await fs.rename(linkPath, appImage);
+    } catch (error) {
+      await fs.rm(linkPath, { force: true }).catch(() => undefined);
+      // A file that was there before is the user's: it now holds the same release, so it stays.
+      if (moved && !targetExisted) await fs.rm(target, { force: true }).catch(() => undefined);
+      throw error;
+    }
   },
 };
 
@@ -190,6 +266,12 @@ export class UpdateService {
   private pendingCheck: Promise<UpdateState> | null = null;
   private manualCheck = false;
   private installing = false;
+  /** The last known value of the automatic installation setting. */
+  private autoInstall = false;
+  private downloadedFile: string | null = null;
+  /** Size of the complete staged copy, or null while there is none. */
+  private stagedSize: number | null = null;
+  private staging: Promise<void> = Promise.resolve();
 
   constructor(private readonly deps: UpdateServiceDeps) {
     this.files = deps.files ?? updateFiles;
@@ -225,14 +307,27 @@ export class UpdateService {
 
   /** `auto` checks even when `check` is off: there is nothing to download without it. */
   async runStartup({ check, auto }: { check: boolean; auto: boolean }): Promise<void> {
+    this.autoInstall = auto;
+    // Downloaded by hand before this ran: only the setting is left to apply.
+    if (this.state.phase === 'ready') await this.settingsChanged(auto);
     if (!this.deps.isPackaged || this.state.phase !== 'idle' || (!check && !auto)) return;
     await this.check({ manual: false });
     if (auto) await this.download({ automatic: true });
   }
 
-  /** Turning the setting off leaves a running download and a ready update as they are. */
+  /**
+   * Turning the setting off keeps a running download and a ready update, but on Linux an ordinary
+   * quit no longer installs it. A macOS update handed to Squirrel cannot be taken back.
+   */
   async settingsChanged(auto: boolean): Promise<UpdateState> {
-    return auto ? this.download({ automatic: true }) : this.getState();
+    this.autoInstall = auto;
+    if (auto && this.state.phase === 'available') return this.download({ automatic: true });
+    if (this.state.phase === 'ready' && this.deps.platform === 'linux') {
+      if (!auto) this.setInstallsOnQuit(false);
+      await this.syncStaged();
+      this.setInstallsOnQuit(this.canInstallOnQuit());
+    }
+    return this.getState();
   }
 
   /** A download nobody asked for (`automatic: true`) fails silently. */
@@ -240,13 +335,16 @@ export class UpdateService {
     if (this.state.mode !== 'in-place' || this.state.phase !== 'available' || this.installing) {
       return this.getState();
     }
+    this.downloadedFile = null;
     this.dispatch({ type: 'download-start' });
     try {
       const updater = await this.loadUpdater();
-      await updater.downloadUpdate((percent) =>
+      this.downloadedFile = await updater.downloadUpdate((percent) =>
         this.dispatch({ type: 'download-progress', percent }),
       );
+      await this.syncStaged();
       this.dispatch({ type: 'download-done' });
+      if (this.deps.platform === 'linux') this.setInstallsOnQuit(this.canInstallOnQuit());
     } catch {
       this.dispatch(
         options.automatic
@@ -275,6 +373,48 @@ export class UpdateService {
     }
   }
 
+  /**
+   * Linux only: puts a staged update in place while the app quits, without starting it again.
+   * Never throws; whatever fails, the app stays launchable and the quit goes on. The caller closes
+   * the archive unless `archiveClosed` says it was done here.
+   */
+  async installOnQuit(): Promise<{ installed: boolean; archiveClosed: boolean }> {
+    const { appImage, platform, currentVersion } = this.deps;
+    const { mode, version } = this.state;
+    const skipped = { installed: false, archiveClosed: false };
+    if (platform !== 'linux' || mode !== 'in-place' || !appImage || !version) return skipped;
+    if (this.installing || !this.canInstallOnQuit()) return skipped;
+    this.installing = true;
+    if (!(await this.calls.waitForIdle(this.deps.idleWaitMs ?? IDLE_WAIT_MS))) return skipped;
+    this.calls.setBlocked(true);
+    // The setting may have been turned off, or the file removed, in the meantime.
+    const size = this.stagedSize;
+    if (!this.canInstallOnQuit() || size === null) return skipped;
+    if (!(await this.files.isStaged(appImage, size).catch(() => false))) return skipped;
+
+    let backupPath: string | null = null;
+    try {
+      await this.deps.closeArchive();
+      backupPath = await this.files.backup(appImage);
+      const target = resolveSwapTarget(appImage, currentVersion, version);
+      await this.files.swap(appImage, target);
+      if (target !== appImage) {
+        // The new version looks for the backup beside itself.
+        await this.files.move(backupPath, `${target}${BACKUP_SUFFIX}`).catch(() => undefined);
+      }
+    } catch {
+      if (backupPath) await this.files.restore(backupPath, appImage).catch(() => undefined);
+      await this.files.removeStaged(appImage).catch(() => undefined);
+      return { installed: false, archiveClosed: true };
+    }
+    try {
+      this.deps.releaseInstanceLock();
+    } catch {
+      // The lock goes away with the process.
+    }
+    return { installed: true, archiveClosed: true };
+  }
+
   /** Linux only. Call once the app has started properly: the previous version is not needed. */
   async cleanupBackup(): Promise<void> {
     const { platform, appImage } = this.deps;
@@ -284,6 +424,41 @@ export class UpdateService {
     } catch {
       // A leftover backup is harmless; the next start tries again.
     }
+    await this.syncStaged();
+  }
+
+  private canInstallOnQuit(): boolean {
+    return this.state.phase === 'ready' && this.autoInstall && this.stagedSize !== null;
+  }
+
+  private setInstallsOnQuit(enabled: boolean): void {
+    if (Boolean(this.state.installsOnQuit) === enabled) return;
+    this.dispatch({ type: 'install-on-quit', enabled });
+  }
+
+  /** Makes the staged file match the setting, one pass at a time. Never rejects. */
+  private syncStaged(): Promise<void> {
+    this.staging = this.staging.then(() => this.runSyncStaged()).catch(() => undefined);
+    return this.staging;
+  }
+
+  private async runSyncStaged(): Promise<void> {
+    const { platform, appImage } = this.deps;
+    if (platform !== 'linux' || this.state.mode !== 'in-place' || !appImage) return;
+    const source = this.downloadedFile;
+    // The version becomes part of a file name, so it has to be a plain x.y.z.
+    const wanted = (): boolean =>
+      this.autoInstall && !this.installing && parseVersion(this.state.version ?? '') !== null;
+    if (source && wanted()) {
+      if (this.stagedSize !== null) return;
+      const size = await this.files.stage(source, appImage).catch(() => null);
+      if (size !== null && wanted()) {
+        this.stagedSize = size;
+        return;
+      }
+    }
+    this.stagedSize = null;
+    await this.files.removeStaged(appImage);
   }
 
   private dispatch(action: UpdateAction): void {
@@ -338,7 +513,10 @@ export class UpdateService {
       return this.refuse('busy', BUSY);
     }
     this.calls.setBlocked(true);
+    // electron-updater installs from its own download, so the staged copy goes.
+    this.setInstallsOnQuit(false);
     this.dispatch({ type: 'install-start' });
+    await this.syncStaged();
 
     let updater: AppImageAdapter;
     let backupPath: string;

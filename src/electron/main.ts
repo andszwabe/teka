@@ -54,6 +54,8 @@ setAppVersion(app.getVersion());
 const archiveService = new ArchiveService();
 let mainWindow: BrowserWindow | null = null;
 let isQuitting = false;
+let quitPending = false;
+let updateService: UpdateService | null = null;
 const STARTUP_UPDATE_CHECK_DELAY_MS = 10_000;
 
 // D-105: one process per archive, ever. Two TEKA instances would write the same archive — and race the same Google
@@ -157,7 +159,7 @@ function scheduleUpdateStartup(win: BrowserWindow, updateService: UpdateService)
 
 app.whenReady().then(() => {
   registerThumbProtocolHandler(archiveService);
-  const updateService = createUpdateService();
+  updateService = createUpdateService();
   registerIpcHandlers(archiveService, () => mainWindow, updateService);
   archiveService.setExternalChangeListener(() => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -180,11 +182,24 @@ app.on('window-all-closed', () => {
   }
 });
 
+async function finishQuit(): Promise<void> {
+  try {
+    // Installing closes the archive itself, before it touches the app.
+    const result = await updateService?.installOnQuit();
+    if (!result?.archiveClosed) await archiveService.close();
+  } catch (err) {
+    console.warn('[TEKA] Could not close cleanly:', err);
+  } finally {
+    isQuitting = true;
+    app.quit();
+  }
+}
+
 app.on('before-quit', (event) => {
   if (isQuitting) return;
-  isQuitting = true;
   event.preventDefault();
-  void archiveService.close().finally(() => {
-    app.quit();
-  });
+  // A second quit must not end the process while the archive closes or the app is being replaced.
+  if (quitPending) return;
+  quitPending = true;
+  void finishQuit();
 });

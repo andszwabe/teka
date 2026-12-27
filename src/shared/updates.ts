@@ -20,7 +20,7 @@ export interface UpdateState {
   percent?: number;
   error?: string;
   checkedAt?: string;
-  /** A downloaded update is also installed by an ordinary quit (macOS). */
+  /** An ordinary quit also installs the update: always on macOS, on Linux once it is staged. */
   installsOnQuit?: boolean;
 }
 
@@ -38,6 +38,8 @@ export type UpdateAction =
   | { type: 'download-done' }
   /** A download nobody asked for failed: the update is offered again, without an error. */
   | { type: 'download-abandoned' }
+  /** Whether an ordinary quit installs the ready update. */
+  | { type: 'install-on-quit'; enabled: boolean }
   | { type: 'install-start' }
   /** An install that was turned down before anything changed: the update stays ready. */
   | { type: 'install-refused'; message: string }
@@ -78,6 +80,12 @@ export function updateReducer(state: UpdateState, action: UpdateAction): UpdateS
     case 'download-abandoned':
       if (state.phase !== 'downloading') return state;
       return { ...base, ...version, phase: 'available' };
+    case 'install-on-quit': {
+      if (state.phase !== 'ready') return state;
+      const next = { ...state };
+      delete next.installsOnQuit;
+      return action.enabled ? { ...next, installsOnQuit: true } : next;
+    }
     case 'install-start':
       return { ...base, ...version, phase: 'installing' };
     case 'install-refused':

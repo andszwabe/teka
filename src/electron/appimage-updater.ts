@@ -22,7 +22,9 @@ export async function createAppImageUpdater(): Promise<AppImageAdapter> {
       const listener = (info: { percent: number }): void => onProgress(info.percent);
       updater.on('download-progress', listener);
       try {
-        await updater.downloadUpdate();
+        // Resolves only after electron-updater has checked the sha512 of the file.
+        const [file] = await updater.downloadUpdate();
+        return file ?? null;
       } finally {
         updater.removeListener('download-progress', listener);
       }

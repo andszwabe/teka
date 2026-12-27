@@ -84,6 +84,8 @@ export function createMacAdapter(
         restartTimeout();
         updater.downloadUpdate().catch(onError);
         await outcome;
+        // Squirrel owns the staged bundle.
+        return null;
       } finally {
         clearTimeout(timer);
         nativeUpdater.removeListener('update-downloaded', onDownloaded);

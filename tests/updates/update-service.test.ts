@@ -30,7 +30,10 @@ afterEach(() => {
 function fakeUpdater(patch: Partial<AppImageAdapter> = {}): AppImageAdapter {
   return {
     checkForUpdates: vi.fn(async () => ({ version: '0.2.0' })),
-    downloadUpdate: vi.fn(async (onProgress: (percent: number) => void) => onProgress(50)),
+    downloadUpdate: vi.fn(async (onProgress: (percent: number) => void) => {
+      onProgress(50);
+      return null;
+    }),
     quitAndInstall: vi.fn(() => {
       steps.push('quitAndInstall');
     }),
@@ -146,7 +149,7 @@ describe('startup', () => {
 
   it('returns to available silently on a failed download, and the next start retries', async () => {
     const downloadUpdate = vi
-      .fn<AppImageAdapter['downloadUpdate']>(async () => undefined)
+      .fn<AppImageAdapter['downloadUpdate']>(async () => null)
       .mockImplementationOnce(failing);
     const updater = fakeUpdater({ downloadUpdate });
     const first = makeService(updater);
@@ -385,7 +388,7 @@ describe('macOS in-place install', () => {
     let fail = (): void => undefined;
     const downloadUpdate = vi.fn(
       () =>
-        new Promise<void>((_resolve, reject) => {
+        new Promise<null>((_resolve, reject) => {
           fail = () => reject(new Error('bad signature'));
         }),
     );

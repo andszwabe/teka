@@ -47,15 +47,15 @@ describe('mac updater adapter', () => {
     const before = listeners();
     let done = false;
     const progress: number[] = [];
-    const download = adapter
-      .downloadUpdate((percent) => progress.push(percent))
-      .then(() => (done = true));
+    const result = adapter.downloadUpdate((percent) => progress.push(percent));
+    const download = result.then(() => (done = true));
     updater.emit('download-progress', { percent: 40 });
     updater.emit('update-downloaded', {});
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(done).toBe(false);
     native.emit('update-downloaded');
     await download;
+    await expect(result).resolves.toBeNull();
     expect(progress).toEqual([40]);
     expect(listeners()).toEqual(before);
   });
