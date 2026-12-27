@@ -4,7 +4,6 @@ import type {
   ArtworkObjectEntry,
   BatchIngestDefaults,
   IngestCard,
-  RoutingDestination,
   SuggestField,
 } from '../../../shared/types';
 import { PHOTO_CREDIT_HELP_TEXT, resolveCredit } from '../../../shared/credit';
@@ -760,42 +759,6 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
             className="flex flex-col gap-3 pt-3 border-t"
             style={{ borderColor: 'var(--border-hairline)' }}
           >
-            <div className="flex flex-col gap-1.5 text-[11px]">
-              <span style={{ color: 'var(--text-muted)' }}>Destinations</span>
-              <div className="flex flex-wrap gap-1.5">
-                {(['website', 'portfolio', 'instagram', 'press'] as RoutingDestination[]).map(
-                  (dest) => {
-                    const active = activeDraft.destinations.includes(dest);
-                    return (
-                      <button
-                        key={dest}
-                        type="button"
-                        onClick={() => {
-                          const curr = activeDraft.destinations;
-                          const next = active
-                            ? curr.filter((d) => d !== dest)
-                            : [...curr, dest];
-                          patchActiveDraft({ destinations: next });
-                        }}
-                        className="h-6 px-2 border capitalize cursor-pointer"
-                        style={{
-                          backgroundColor: active
-                            ? 'var(--accent-bg)'
-                            : 'var(--surface-app)',
-                          color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
-                          borderColor: active
-                            ? 'var(--accent-bg)'
-                            : 'var(--border-hairline)',
-                        }}
-                      >
-                        {dest}
-                      </button>
-                    );
-                  },
-                )}
-              </div>
-            </div>
-
             <label className="flex flex-col gap-1 text-[11px]">
               <span style={{ color: 'var(--text-muted)' }}>Note</span>
               <input

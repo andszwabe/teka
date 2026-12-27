@@ -87,8 +87,8 @@ export interface DualLayerWriteOptions {
   /** S5B-08: differential bag edit. Omit to leave `XMP-teka:LockedFields` as parsed. */
   lockPatch?: LockPatch;
   /**
-   * Import only: a blank photographer or copyright means "not typed", not "cleared", so the
-   * creator and rights notice already embedded in the delivered file stay in place.
+   * Import only: blank photographer, copyright, or destinations mean "not set here", not
+   * "cleared", so values already embedded in the delivered file stay in place.
    */
   keepEmbeddedRights?: boolean;
 }
@@ -736,10 +736,15 @@ export function buildDualLayerWritePlan(
     '-XMP-iptcExt:ArtworkOrObject=',
     '-XMP-iptcExt:LocationShown=',
     '-XMP-iptcExt:Contributor=',
-    '-XMP-teka:Destinations=',
     '-XMP-teka:WorkTypes=',
     '-XMP-teka:MediumParts=',
   ];
+
+  // During import, destinations are hidden in the form, so an empty list must not wipe
+  // destinations already embedded on the incoming photo.
+  if (meta.destinations.length > 0 || !options.keepEmbeddedRights) {
+    args.push('-XMP-teka:Destinations=');
+  }
 
   if (meta.lockedFields && meta.lockedFields.length > 0) {
     args.push('-XMP-teka:LockedFields=');
