@@ -55,7 +55,7 @@ function makeSampleMetadata(): DualLayerMetadata {
     venue: 'Galeria Repassage',
     city: 'Warszawa',
     country: 'Polska',
-    curator: 'Anna Nowak',
+    curator: ['Anna Nowak'],
     photographer: 'Ugo Mulas',
     credit: 'Fot. Ugo Mulas',
     copyright: '© Katarzyna Kobro',

@@ -16,6 +16,7 @@ import type {
 } from '../../shared/types';
 import { resolveCreators } from '../../shared/creators';
 import { canonicalNameKey } from '../../shared/name-key';
+import { personNames } from '../../shared/person-names';
 import { normalizeTitleQuery } from '../../shared/title-matcher';
 import { normalizeLanguageTagForXmp } from '../../shared/title-languages';
 
@@ -783,10 +784,13 @@ export class CacheDb {
       addUnique(venues, meta.venue);
       addUnique(cities, meta.city);
       addUnique(countries, meta.country);
-      addUnique(curators, meta.curator);
-      addUnique(people, meta.curator);
-      addUnique(curators, meta.exhibitionTextAuthor);
-      addUnique(people, meta.exhibitionTextAuthor);
+      for (const name of [
+        ...personNames(meta.curator),
+        ...personNames(meta.exhibitionTextAuthor),
+      ]) {
+        addUnique(curators, name);
+        addUnique(people, name);
+      }
       addUnique(curators, meta.pressReleaseAuthor);
       addUnique(people, meta.pressReleaseAuthor);
       addUnique(photographers, meta.photographer);
@@ -1982,7 +1986,8 @@ export class CacheDb {
           meta.venue ?? null,
           meta.city ?? null,
           meta.country ?? null,
-          meta.curator ?? null,
+          // `events.curator` still holds one name: the first.
+          personNames(meta.curator)[0] ?? null,
           meta.assetType === 'view' ? source.logicalParentDirNfc : null,
         );
         insertFileEvent.run(file.fileId, fileEventId);
@@ -1993,7 +1998,7 @@ export class CacheDb {
             insertEventParticipant.run(fileEventId, cleanName, p.isSelf ? 1 : 0);
           }
         }
-        for (const rawAuthor of [meta.exhibitionTextAuthor, meta.pressReleaseAuthor]) {
+        for (const rawAuthor of [...personNames(meta.exhibitionTextAuthor), meta.pressReleaseAuthor]) {
           const cleanAuthor = rawAuthor?.normalize('NFC').replace(/\s+/g, ' ').trim();
           if (!cleanAuthor) continue;
           const authorKey = normalizeTitleQuery(cleanAuthor);

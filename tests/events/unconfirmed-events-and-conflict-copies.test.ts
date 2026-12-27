@@ -264,7 +264,7 @@ describe('Conflict copies', () => {
         shotVariant: 'crop',
         artworks: [work('TK-26-0001', 'Fog', 'oil on canvas')],
         eventId: id,
-        curator: 'Marcel Broodthaers',
+        curator: ['Marcel Broodthaers'],
       }),
     );
     // The same work and event with other values, plus a title that would make a second event.
@@ -274,7 +274,7 @@ describe('Conflict copies', () => {
         assetType: 'artwork',
         artworks: [work('TK-26-0001', 'Old Fog', 'acrylic'), work('TK-26-0099', 'Ghost', 'ink')],
         eventTitle: 'Old Room',
-        curator: 'Someone Else',
+        curator: ['Someone Else'],
       }),
     );
     try {

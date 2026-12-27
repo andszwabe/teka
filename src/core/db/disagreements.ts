@@ -1,5 +1,6 @@
 import { resolveCreators } from '../../shared/creators';
 import { buildIsoDate, parseIsoDateParts } from '../../shared/date-format';
+import { personNames } from '../../shared/person-names';
 import type {
   ArtworkDisagreementField,
   ArtworkObjectEntry,
@@ -145,7 +146,8 @@ function eventFieldOpinion(
 ): NormalizedOpinion | null {
   switch (field) {
     case 'curator':
-      return textOpinion(meta.curator);
+      // Only the first curator is compared, like the single name the index holds.
+      return textOpinion(personNames(meta.curator)[0]);
     case 'openingDate':
       return dateOpinion(meta.openingDate);
     case 'closingDate':

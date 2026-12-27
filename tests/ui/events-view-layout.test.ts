@@ -102,7 +102,7 @@ function makeMetadata(artworks: ArtworkObjectEntry[]): DualLayerMetadata {
     venue: 'Iolas Gallery',
     city: 'Warsaw',
     country: 'Poland',
-    curator: 'Anna Nowak',
+    curator: ['Anna Nowak'],
     photographer: 'Jan Kowalski',
     credit: null,
     copyright: null,

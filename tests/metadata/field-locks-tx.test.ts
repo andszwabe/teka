@@ -31,7 +31,7 @@ function txMeta(eventTitle: string, lockedFields: string[]): DualLayerMetadata {
     venue: 'Example Gallery',
     city: 'Warszawa',
     country: 'Polska',
-    curator: 'Marcel Broodthaers',
+    curator: ['Marcel Broodthaers'],
     photographer: 'Marcel Broodthaers',
     credit: 'Photo: Example Gallery',
     copyright: '© Example Gallery',

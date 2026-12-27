@@ -27,7 +27,7 @@ function lockedMeta(overrides: Partial<DualLayerMetadata> = {}): DualLayerMetada
     venue: 'Example Gallery',
     city: 'Warszawa',
     country: 'Polska',
-    curator: 'Marcel Broodthaers',
+    curator: ['Marcel Broodthaers'],
     photographer: 'Marcel Broodthaers',
     credit: 'Photo: Example Gallery',
     copyright: '© Example Gallery',

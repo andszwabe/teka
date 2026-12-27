@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { personNames } from '../../shared/person-names';
 import type {
   EventSummary,
   ExportCsvResult,
@@ -124,7 +125,7 @@ export async function exportInventoryCsv(
       meta?.venue ?? stack.parsed.venue ?? '',
       meta?.city ?? '',
       meta?.country ?? '',
-      meta?.curator ?? '',
+      personNames(meta?.curator).join('; '),
       meta?.photographer ?? '',
       meta?.credit ?? '',
       meta?.copyright ?? art?.copyright ?? '',

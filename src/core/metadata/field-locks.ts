@@ -380,7 +380,7 @@ function holdEventField(
       next.country = onDisk.country;
       break;
     case 'curator':
-      next.curator = onDisk.curator;
+      next.curator = onDisk.curator ? [...onDisk.curator] : null;
       break;
     case 'photographer':
       next.photographer = onDisk.photographer;

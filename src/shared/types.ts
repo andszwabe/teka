@@ -153,8 +153,10 @@ export interface DualLayerMetadata {
   city: string | null;
   country: string | null;
   countryCode?: string | null;
-  curator: string | null;
-  exhibitionTextAuthor?: string | null;
+  /** Every curator in order; `null` when none. Never collapse to the first name. */
+  curator: string[] | null;
+  /** Every exhibition text author in order. */
+  exhibitionTextAuthor?: string[] | null;
   pressReleaseAuthor?: string | null;
   photographer: string | null;
   credit: string | null;
@@ -187,6 +189,7 @@ export interface BatchMetadataPatch {
   city?: string | null;
   country?: string | null;
   countryCode?: string | null;
+  /** A name replaces the first curator and keeps the others; `null` clears them all. */
   curator?: string | null;
   photographer?: string | null;
   credit?: string | null;

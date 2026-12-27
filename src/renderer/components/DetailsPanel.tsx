@@ -18,6 +18,7 @@ import {
   validateTitleInput,
   type TitleValidation,
 } from '../../shared/name-key';
+import { personNames } from '../../shared/person-names';
 import {
   DEFAULT_REQUIRED_FIELDS,
   clearAutofilled,
@@ -521,7 +522,7 @@ export function buildInitialSingleDraft(
     eventKind: meta.eventKind ?? null, showKind: meta.showKind ?? null,
     eventParticipants: meta.eventParticipants ?? [], participantsEdited: false,
     venue, city: meta.city ?? '', country: meta.country ?? '', countryCode: meta.countryCode ?? null,
-    curator: meta.curator ?? '', photographer,
+    curator: personNames(meta.curator)[0] ?? '', photographer,
     credit, copyright,
     destinations: meta.destinations, captionExtra: meta.captionExtra ?? '', shotNote: meta.shotNote ?? '', visibleWorks: meta.artworks,
   };

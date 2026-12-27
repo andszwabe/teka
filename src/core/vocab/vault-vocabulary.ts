@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveCreators } from '../../shared/creators';
+import { personNames } from '../../shared/person-names';
 import { normalizeTitleQuery } from '../../shared/title-matcher';
 import type {
   DualLayerMetadata,
@@ -533,13 +534,12 @@ export class VaultVocabularyService {
     const items: Array<{ field: VocabularyField; value: string }> = [];
 
     if (meta.venue?.trim()) items.push({ field: 'venue', value: meta.venue });
-    if (meta.curator?.trim()) {
-      items.push({ field: 'curator', value: meta.curator });
-      items.push({ field: 'person', value: meta.curator });
-    }
-    if (meta.exhibitionTextAuthor?.trim()) {
-      items.push({ field: 'curator', value: meta.exhibitionTextAuthor });
-      items.push({ field: 'person', value: meta.exhibitionTextAuthor });
+    for (const name of [
+      ...personNames(meta.curator),
+      ...personNames(meta.exhibitionTextAuthor),
+    ]) {
+      items.push({ field: 'curator', value: name });
+      items.push({ field: 'person', value: name });
     }
     if (meta.pressReleaseAuthor?.trim()) {
       items.push({ field: 'curator', value: meta.pressReleaseAuthor });

@@ -244,7 +244,7 @@ function makeMeta(): DualLayerMetadata {
     city: 'Warszawa',
     country: 'Polska',
     countryCode: 'PL',
-    curator: 'Anna Nowak',
+    curator: ['Anna Nowak'],
     photographer: 'Ugo Mulas',
     credit: 'Fot. Ugo Mulas',
     copyright: '© Katarzyna Kobro',

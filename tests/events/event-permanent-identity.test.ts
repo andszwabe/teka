@@ -103,7 +103,7 @@ describe('assignEventIds', () => {
   it('carries a new id over to the other photos of an event that had none', () => {
     const legacy = lookup([{ id: QUIET_ROOM_KEY, key: QUIET_ROOM_KEY, files: ['a', 'b', 'c'] }]);
     const { eventIdByShotKey, carryOver } = assignEventIds(
-      [shot('a', eventMeta(), eventMeta({ curator: 'Marcel Broodthaers' }))],
+      [shot('a', eventMeta(), eventMeta({ curator: ['Marcel Broodthaers'] }))],
       legacy,
     );
     const id = eventIdByShotKey.get('a');
@@ -250,7 +250,7 @@ describe('Permanent event identity in photos', () => {
     try {
       expect(linkCounts(svc)).toEqual({ [QUIET_ROOM_KEY]: 3 });
 
-      await save('a', eventMeta({ curator: 'Marcel Broodthaers' }));
+      await save('a', eventMeta({ curator: ['Marcel Broodthaers'] }));
       const id = await storedId(photos.a);
       expect(isPermanentEventId(id)).toBe(true);
       expect(await storedId(photos.b)).toBe(id);

@@ -7,6 +7,7 @@
  * them in.
  */
 
+import { replaceFirstPerson } from '../../shared/person-names';
 import type { DualLayerMetadata, EventKind, FileRecord } from '../../shared/types';
 import { deriveFileEventKey, isPermanentEventId, mintEventId } from '../db/entity-identity';
 import { isConflictCopy } from '../identity/conflict-copy';
@@ -25,6 +26,7 @@ export interface EventCorrection {
   venue?: string | null;
   city?: string | null;
   country?: string | null;
+  /** A name replaces the first curator and keeps the others; blank or `null` clears them all. */
   curator?: string | null;
   kind?: string | null;
   openingDate?: string | null;
@@ -158,7 +160,8 @@ function applyCorrection(
     next.country = clearToNull(correction.country);
   }
   if (correction.curator !== undefined) {
-    next.curator = clearToNull(correction.curator);
+    const name = clearToNull(correction.curator);
+    next.curator = name === null ? null : replaceFirstPerson(onDisk.curator, name);
   }
   if (correction.kind !== undefined) {
     next.eventKind = clearToNull(correction.kind) as EventKind | null;
@@ -203,7 +206,7 @@ function changedLockKeys(
   check('venue', onDisk.venue, correction.venue);
   check('city', onDisk.city, correction.city);
   check('country', onDisk.country, correction.country);
-  check('curator', onDisk.curator, correction.curator);
+  check('curator', onDisk.curator?.[0], correction.curator);
   check('openingDate', onDisk.openingDate, correction.openingDate);
   check('closingDate', onDisk.closingDate, correction.closingDate);
 

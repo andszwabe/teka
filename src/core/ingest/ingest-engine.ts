@@ -22,6 +22,7 @@ import type {
 import { resolveCopyrightTemplate, resolveCredit } from '../../shared/credit';
 import { deriveEventComposition } from '../../shared/event-participants';
 import { canonicalNameKey } from '../../shared/name-key';
+import { personListOrNull } from '../../shared/person-names';
 import { normalizeRequiredFields } from '../../shared/required-fields';
 import { isDefaultUserDisplayName, resolveCreditArtistName } from '../../shared/profile';
 import { findArtworkByTitleAndYear, type TitleCandidate } from '../../shared/title-matcher';
@@ -939,8 +940,9 @@ export async function planIngest(
     bd?.defaultCopyright?.trim() || stCtx?.defaultCopyright?.trim() || '';
   const batchOpeningDate = normalizeIsoDate(bd?.openingDate ?? exCtx?.openingDate);
   const batchClosingDate = normalizeIsoDate(bd?.closingDate ?? exCtx?.closingDate);
-  const batchExhibitionTextAuthor =
-    (bd?.exhibitionTextAuthor ?? exCtx?.exhibitionTextAuthor)?.trim() || null;
+  const batchExhibitionTextAuthor = personListOrNull(
+    bd?.exhibitionTextAuthor ?? exCtx?.exhibitionTextAuthor,
+  );
   const batchPressReleaseAuthor =
     (bd?.pressReleaseAuthor ?? exCtx?.pressReleaseAuthor)?.trim() || null;
 
@@ -1365,7 +1367,7 @@ export async function planIngest(
         city: itemCity,
         country: itemCountry,
         countryCode: itemCountryCode,
-        curator: itemCurator,
+        curator: personListOrNull(itemCurator),
         ...(effectiveBranch === 'exhibition' && batchExhibitionTextAuthor
           ? { exhibitionTextAuthor: batchExhibitionTextAuthor }
           : {}),
@@ -1462,7 +1464,7 @@ export async function planIngest(
           (decision.countryCode !== undefined
             ? decision.countryCode?.trim() || ''
             : batchCountryCode) || null,
-        curator: (decision.curator !== undefined ? decision.curator.trim() : batchCurator) || null,
+        curator: personListOrNull(decision.curator ?? batchCurator),
         ...(batchExhibitionTextAuthor ? { exhibitionTextAuthor: batchExhibitionTextAuthor } : {}),
         ...(batchPressReleaseAuthor ? { pressReleaseAuthor: batchPressReleaseAuthor } : {}),
         photographer: itemPhotographer,

@@ -38,7 +38,7 @@ function fullMeta(overrides: Partial<DualLayerMetadata> = {}): DualLayerMetadata
     venue: 'Example Gallery',
     city: 'Warszawa',
     country: 'Polska',
-    curator: 'Marcel Broodthaers',
+    curator: ['Marcel Broodthaers'],
     photographer: 'Marcel Broodthaers',
     credit: 'Photo: Example Gallery',
     copyright: '© Example Gallery',
@@ -72,7 +72,7 @@ function onDiskMeta(overrides: Partial<DualLayerMetadata> = {}): DualLayerMetada
     venue: 'On-disk venue',
     city: 'On-disk city',
     country: 'On-disk country',
-    curator: 'On-disk curator',
+    curator: ['On-disk curator', 'Second on-disk curator'],
     photographer: 'On-disk photographer',
     credit: 'On-disk credit',
     copyright: 'On-disk copyright',
@@ -211,6 +211,14 @@ describe('applyFieldLocks', () => {
       );
       expect(result.eventTitle).toBe('On-disk event');
     }
+  });
+
+  it('holds every on-disk curator, not only the first', () => {
+    const result = applyFieldLocks(
+      fullMeta({ curator: ['Changed'] }),
+      onDiskMeta({ lockedFields: ['curator'] }),
+    );
+    expect(result.curator).toEqual(['On-disk curator', 'Second on-disk curator']);
   });
 
   it('holds artwork fields per invNo and leaves other entries alone', () => {

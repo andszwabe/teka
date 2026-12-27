@@ -13,6 +13,7 @@ import {
   renderMediumParts,
   type MediumPart,
 } from '../../shared/medium-parts';
+import { personListOrNull } from '../../shared/person-names';
 import { normalizeLanguageTagForXmp } from '../../shared/title-languages';
 import { normalizeTitleQuery } from '../../shared/title-matcher';
 import type {
@@ -480,9 +481,10 @@ export function parseDualLayerMetadata(
       ? [rawContrib]
       : [];
 
-  let curator: string | null = null;
-  let explicitCurator = false;
-  let exhibitionTextAuthor: string | null = null;
+  const curators: string[] = [];
+  // Contributors without a role count as curators only when nobody holds the role explicitly.
+  const contributorsWithoutRole: string[] = [];
+  const textAuthors: string[] = [];
   let pressReleaseAuthor: string | null = null;
   const eventParticipants: EventParticipant[] = [];
   const seenParticipantKeys = new Set<string>();
@@ -490,7 +492,7 @@ export function parseDualLayerMetadata(
   for (const item of contribList) {
     if (typeof item === 'string') {
       const s = asString(item);
-      if (s && !curator) curator = s;
+      if (s) contributorsWithoutRole.push(s);
       continue;
     }
     if (!item || typeof item !== 'object') continue;
@@ -508,26 +510,19 @@ export function parseDualLayerMetadata(
         });
       }
     }
-    if (roles.includes('curator')) {
-      if (!explicitCurator) {
-        curator = name;
-        explicitCurator = true;
-      }
-    }
-    if (roles.includes('text-author')) {
-      if (!exhibitionTextAuthor) exhibitionTextAuthor = name;
-    }
+    if (roles.includes('curator')) curators.push(name);
+    if (roles.includes('text-author')) textAuthors.push(name);
     if (roles.includes('press-release-author')) {
       if (!pressReleaseAuthor) pressReleaseAuthor = name;
     }
-    if (roles.length === 0 && !curator) {
-      curator = name;
-    }
+    if (roles.length === 0) contributorsWithoutRole.push(name);
   }
 
-  if (!curator) {
-    curator = asString(raw['XMP-iptcExt:ContributorName']);
-  }
+  const curator =
+    personListOrNull(curators) ??
+    personListOrNull(contributorsWithoutRole) ??
+    personListOrNull(asStringArray(raw['XMP-iptcExt:ContributorName']));
+  const exhibitionTextAuthor = personListOrNull(textAuthors);
 
   const effectiveShowKind =
     eventParticipants.length > 0 ? deriveEventComposition(eventParticipants) : showKindFromTags;

@@ -9,6 +9,7 @@ import type {
   ImageStack,
 } from '../../shared/types';
 import { dedupeKeywords } from '../../shared/keywords';
+import { personListOrNull, personNames } from '../../shared/person-names';
 import { canServeAsShotCover } from '../../shared/shot-cover';
 import { normalizeTitleQuery } from '../../shared/title-matcher';
 import {
@@ -333,8 +334,8 @@ function hasAnyMetadata(parsed: DualLayerMetadata): boolean {
     Boolean(parsed.venue) ||
     Boolean(parsed.city) ||
     Boolean(parsed.country) ||
-    Boolean(parsed.curator) ||
-    Boolean(parsed.exhibitionTextAuthor) ||
+    personNames(parsed.curator).length > 0 ||
+    personNames(parsed.exhibitionTextAuthor).length > 0 ||
     Boolean(parsed.pressReleaseAuthor) ||
     Boolean(parsed.photographer) ||
     Boolean(parsed.credit) ||
@@ -401,6 +402,16 @@ function extractStackMetadata(files: FileRecord[]): DualLayerMetadata | null {
     const mergedLegacyTokens: string[] = Array.from(
       new Set([...(merged.legacyTokens ?? []), ...(parsed.legacyTokens ?? [])]),
     );
+    // A save writes the merged metadata to every file of the shot, so nobody named in one of them
+    // may be missing here.
+    const mergedCurators = personListOrNull([
+      ...personNames(merged.curator),
+      ...personNames(parsed.curator),
+    ]);
+    const mergedTextAuthors = personListOrNull([
+      ...personNames(merged.exhibitionTextAuthor),
+      ...personNames(parsed.exhibitionTextAuthor),
+    ]);
     const mergedStackOrder = pickLowestOrder(merged.stackOrder, parsed.stackOrder);
     const mergedImportSession: string | null = merged.importSession ?? parsed.importSession ?? null;
     const mergedSourceRawHash: string | null = merged.sourceRawHash ?? parsed.sourceRawHash ?? null;
@@ -441,10 +452,8 @@ function extractStackMetadata(files: FileRecord[]): DualLayerMetadata | null {
       city: merged.city ?? parsed.city,
       country: merged.country ?? parsed.country,
       countryCode: merged.countryCode ?? parsed.countryCode ?? null,
-      curator: merged.curator ?? parsed.curator,
-      ...(merged.exhibitionTextAuthor || parsed.exhibitionTextAuthor
-        ? { exhibitionTextAuthor: merged.exhibitionTextAuthor ?? parsed.exhibitionTextAuthor }
-        : {}),
+      curator: mergedCurators,
+      ...(mergedTextAuthors ? { exhibitionTextAuthor: mergedTextAuthors } : {}),
       ...(merged.pressReleaseAuthor || parsed.pressReleaseAuthor
         ? { pressReleaseAuthor: merged.pressReleaseAuthor ?? parsed.pressReleaseAuthor }
         : {}),

@@ -100,7 +100,7 @@ describe('Milestone 2 Acceptance Criteria', () => {
       venue: 'Galeria Repassage',
       city: 'Warszawa',
       country: 'Polska',
-      curator: 'Małgorzata Żebrowska',
+      curator: ['Małgorzata Żebrowska'],
       photographer: 'Ugo Mulas',
       credit: 'Fot. Ugo Mulas / Galeria Repassage',
       copyright: '© Katarzyna Kobro',
@@ -138,7 +138,7 @@ describe('Milestone 2 Acceptance Criteria', () => {
       expect(parsed.eventTitle).toBe('Ciche ogrody w Łodzi');
       expect(parsed.venue).toBe('Galeria Repassage');
       expect(parsed.city).toBe('Warszawa');
-      expect(parsed.curator).toBe('Małgorzata Żebrowska');
+      expect(parsed.curator).toEqual(['Małgorzata Żebrowska']);
       expect(parsed.documentId).toBeTruthy();
       expect(parsed.instanceId).toBeTruthy();
 
@@ -283,7 +283,7 @@ describe('Milestone 2 Acceptance Criteria', () => {
       venue: 'Galeria Repassage',
       city: 'Warszawa',
       country: 'Polska',
-      curator: 'Anna Nowak',
+      curator: ['Anna Nowak'],
       photographer: 'Jan Kowalski',
       credit: null,
       copyright: null,
@@ -342,7 +342,7 @@ describe('Milestone 2 Acceptance Criteria', () => {
         venue: 'Galeria Repassage',
         city: 'Warszawa',
         country: 'Polska',
-        curator: 'Małgorzata Żebrowska',
+        curator: ['Małgorzata Żebrowska'],
         photographer: 'Ugo Mulas',
         credit: 'Fot. Ugo Mulas',
         copyright: '© Katarzyna Kobro',
@@ -387,7 +387,7 @@ describe('Milestone 2 Acceptance Criteria', () => {
         venue: 'Galeria Repassage',
         city: 'Warszawa',
         country: 'Polska',
-        curator: 'Małgorzata Żebrowska',
+        curator: ['Małgorzata Żebrowska'],
         photographer: 'Ugo Mulas',
         credit: 'Fot. Ugo Mulas',
         copyright: '© Katarzyna Kobro',

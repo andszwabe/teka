@@ -101,6 +101,7 @@ import { clampGridColumns, GRID_COLUMNS_DEFAULT } from '../shared/grid-density';
 import { INTERFACE_SCALE_DEFAULT, normalizeInterfaceScale } from '../shared/interface-scale';
 import { exportTypeKeyForPack } from '../shared/export-destination';
 import { extractLegacyTekaTokens } from '../shared/keywords';
+import { replaceFirstPerson } from '../shared/person-names';
 import { canServeAsShotCover } from '../shared/shot-cover';
 import { DEFAULT_REQUIRED_FIELDS, normalizeRequiredFields } from '../shared/required-fields';
 import {
@@ -4526,7 +4527,12 @@ export class ArchiveService {
           venue: patch.venue !== undefined ? patch.venue : base.venue,
           city: patch.city !== undefined ? patch.city : base.city,
           country: patch.country !== undefined ? patch.country : base.country,
-          curator: patch.curator !== undefined ? patch.curator : base.curator,
+          curator:
+            patch.curator === undefined
+              ? base.curator
+              : patch.curator === null
+                ? null
+                : replaceFirstPerson(base.curator, patch.curator),
           photographer: patch.photographer !== undefined ? patch.photographer : base.photographer,
           credit: patch.credit !== undefined ? patch.credit : base.credit,
           copyright: patch.copyright !== undefined ? patch.copyright : base.copyright,

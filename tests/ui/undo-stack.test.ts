@@ -82,7 +82,7 @@ function makeArtworkMeta(overrides: Partial<DualLayerMetadata> = {}): DualLayerM
     city: 'Warszawa',
     country: 'Polska',
     countryCode: 'PL',
-    curator: 'Anna Żółć',
+    curator: ['Anna Żółć'],
     photographer: 'Ugo Mulas',
     credit: 'Fot. Ugo Mulas',
     copyright: '© Katarzyna Kobro',

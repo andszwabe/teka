@@ -82,7 +82,7 @@ function eventMeta(overrides: Partial<DualLayerMetadata> = {}): DualLayerMetadat
     venue: 'Example Gallery',
     city: 'Warszawa',
     country: 'Polska',
-    curator: 'Marcel Broodthaers',
+    curator: ['Marcel Broodthaers'],
     photographer: null,
     credit: null,
     copyright: null,

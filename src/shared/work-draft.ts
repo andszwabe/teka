@@ -1,5 +1,6 @@
 import { deriveEventComposition } from './event-participants';
 import { parseMediumParts, renderMediumParts, type MediumPart } from './medium-parts';
+import { personListOrNull, replaceFirstPerson } from './person-names';
 import type {
   ArtworkObjectEntry,
   DualLayerMetadata,
@@ -287,8 +288,11 @@ export function buildDetailsMetadata(
     city: form.city.trim() || null,
     country: form.country.trim() || null,
     countryCode: form.countryCode?.trim() || null,
-    curator: form.curator.trim() || null,
-    ...(base?.exhibitionTextAuthor ? { exhibitionTextAuthor: base.exhibitionTextAuthor } : {}),
+    // The form shows only the first curator; the others must survive the save.
+    curator: replaceFirstPerson(base?.curator, form.curator),
+    ...(base?.exhibitionTextAuthor
+      ? { exhibitionTextAuthor: personListOrNull(base.exhibitionTextAuthor) }
+      : {}),
     ...(base?.pressReleaseAuthor ? { pressReleaseAuthor: base.pressReleaseAuthor } : {}),
     photographer: form.photographer.trim() || null,
     credit: form.credit.trim() || null,

@@ -48,7 +48,7 @@ function sampleMetadata(title: string | null): DualLayerMetadata {
     city: 'Warszawa',
     country: 'Polska',
     countryCode: null,
-    curator: 'Anna Nowak',
+    curator: ['Anna Nowak'],
     photographer: 'Ugo Mulas',
     credit: 'Fot. Ugo Mulas',
     copyright: '© Katarzyna Kobro',
@@ -238,6 +238,24 @@ describe('The Details form builder (extracted, pure)', () => {
     const meta = buildDetailsMetadata({ ...baseForm, imageVariant: '', shotNote: '   ' }, ctx);
     expect('imageVariant' in meta).toBe(false);
     expect('shotNote' in meta).toBe(false);
+  });
+
+  it('edits only the first curator; the others and every text author survive', () => {
+    const several = {
+      ...ctx,
+      metadata: {
+        ...sampleMetadata('Laka noca'),
+        curator: ['Anna Nowak', 'Ewa Lis'],
+        exhibitionTextAuthor: ['Marek Wiśniewski', 'Zofia Lis'],
+      },
+    };
+    const save = (curator: string) => buildDetailsMetadata({ ...baseForm, curator }, several);
+
+    expect(save('Anna Nowak').curator).toEqual(['Anna Nowak', 'Ewa Lis']);
+    expect(save('Jan Kowalski').curator).toEqual(['Jan Kowalski', 'Ewa Lis']);
+    expect(save('').curator).toEqual(['Ewa Lis']);
+    expect(save('').exhibitionTextAuthor).toEqual(['Marek Wiśniewski', 'Zofia Lis']);
+    expect(buildDetailsMetadata(baseForm, ctx).curator).toBeNull();
   });
 
   it('preserves base.preservedFileName untouched', () => {

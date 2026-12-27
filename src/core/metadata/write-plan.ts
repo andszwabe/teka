@@ -7,6 +7,7 @@ import {
   normalizeKeywordKey,
 } from '../../shared/keywords';
 import { mediumPartLabel } from '../../shared/medium-parts';
+import { personNames } from '../../shared/person-names';
 import {
   canonicalizeTitleImportPayload,
   normalizeLanguageTagForXmp,
@@ -174,6 +175,12 @@ export function formatPhysicalDescription(entry: ArtworkObjectEntry): string | n
   return parts.length > 0 ? toNfc(parts.join(', ')) : null;
 }
 
+function curatorCaption(meta: DualLayerMetadata): string | null {
+  const names = personNames(meta.curator);
+  if (names.length === 0) return null;
+  return `${names.length > 1 ? 'Curators' : 'Curator'}: ${names.join(', ')}`;
+}
+
 /**
  * Formats a clean UTF-8 Polish/English museum tombstone caption suitable for
  * Cargo.site clipboard copy AND for Layer 2 dc:description / IPTC:Caption-Abstract.
@@ -193,7 +200,7 @@ export function formatTombstoneCaption(meta: DualLayerMetadata): string {
     const contextParts = [
       meta.eventTitle,
       meta.venue,
-      meta.curator ? `Curator: ${meta.curator}` : null,
+      curatorCaption(meta),
     ].filter((p): p is string => Boolean(p && p.trim().length > 0));
     if (contextParts.length > 0) {
       sentence += ` ${contextParts.join(', ')}.`;
@@ -214,9 +221,8 @@ export function formatTombstoneCaption(meta: DualLayerMetadata): string {
   if (meta.venue) {
     headerParts.push(year ? `${meta.venue.trim()} (${year})` : meta.venue.trim());
   }
-  if (meta.curator) {
-    headerParts.push(`Curator: ${meta.curator.trim()}`);
-  }
+  const curators = curatorCaption(meta);
+  if (curators) headerParts.push(curators);
   let sentence = headerParts.length > 0 ? `${headerParts.join(', ')}.` : 'Exhibition view.';
 
   const visibleTitles = meta.artworks
@@ -576,12 +582,8 @@ export function buildDualLayerWritePlan(
     for (const role of rolesToAdd) entry.roles.add(role);
   };
 
-  if (meta.curator && meta.curator.trim()) {
-    addContribRole(meta.curator, ['curator']);
-  }
-  if (meta.exhibitionTextAuthor && meta.exhibitionTextAuthor.trim()) {
-    addContribRole(meta.exhibitionTextAuthor, ['text-author']);
-  }
+  for (const name of personNames(meta.curator)) addContribRole(name, ['curator']);
+  for (const name of personNames(meta.exhibitionTextAuthor)) addContribRole(name, ['text-author']);
   if (meta.pressReleaseAuthor && meta.pressReleaseAuthor.trim()) {
     addContribRole(meta.pressReleaseAuthor, ['press-release-author']);
   }
