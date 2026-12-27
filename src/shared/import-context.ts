@@ -1,3 +1,4 @@
+import { personNames } from './person-names';
 import type { BatchIngestDefaults, EventKind } from './types';
 
 /**
@@ -25,7 +26,8 @@ export interface ImportContext {
   venue: string;
   city: string;
   country: string;
-  curator: string;
+  /** Every curator in order; empty when none. */
+  curator: string[];
   untitledWord: string;
   /** Multi-value, as the describe stage carries it. */
   withArtists: string[];
@@ -33,6 +35,8 @@ export interface ImportContext {
   eventKind?: EventKind;
   openingDate?: string;
   closingDate?: string;
+  /** Every author of the exhibition text, in order. */
+  exhibitionTextAuthor?: string[];
   /** Fair-only field (D-133 Q-4); kept even when Kind is switched away from Fair. */
   hostGalleries?: string[];
   artistName?: string;
@@ -60,9 +64,21 @@ export function emptyImportContext(): ImportContext {
     venue: '',
     city: '',
     country: '',
-    curator: '',
+    curator: [],
     untitledWord: 'untitled',
     withArtists: [],
+  };
+}
+
+/** Accepts an `import.json` of either shape: the people fields used to hold one name in a plain string. */
+export function normalizeImportContext<T extends ImportContext | null>(context: T): T {
+  if (!context || typeof context !== 'object' || Array.isArray(context)) return context;
+  return {
+    ...context,
+    curator: personNames(context.curator),
+    ...(context.exhibitionTextAuthor !== undefined
+      ? { exhibitionTextAuthor: personNames(context.exhibitionTextAuthor) }
+      : {}),
   };
 }
 
@@ -97,7 +113,10 @@ export function applyImportContextToDefaults(
   if (context.venue) next.venue = context.venue;
   if (context.city) next.city = context.city;
   if (context.country) next.country = context.country;
-  if (context.curator) next.curator = context.curator;
+  const curators = personNames(context.curator);
+  if (curators.length > 0) next.curator = curators;
+  const textAuthors = personNames(context.exhibitionTextAuthor);
+  if (textAuthors.length > 0) next.exhibitionTextAuthor = textAuthors;
   if (context.untitledWord) next.untitledWord = context.untitledWord;
   if (context.eventKind) next.eventKind = context.eventKind;
   if (context.openingDate) next.openingDate = context.openingDate;

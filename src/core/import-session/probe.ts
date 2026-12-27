@@ -1,6 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { IMPORT_CONTEXT_FILE, type ImportContextFile } from '../../shared/import-context';
+import {
+  IMPORT_CONTEXT_FILE,
+  normalizeImportContext,
+  type ImportContextFile,
+} from '../../shared/import-context';
 import type { TaskProgressSink } from '../../shared/progress';
 import { extractZipSource, isZipFileByMagic, listZipEntries, type ZipExtractProgress } from '../ingest/zip';
 import {
@@ -197,7 +201,9 @@ function noticesOf(files: ReadonlyArray<StackFile>): SourceProbeNotice[] {
 
 function importContextOf(deliveryRoot: string): ImportContextFile | null {
   try {
-    return readJson<ImportContextFile>(path.join(deliveryRoot, IMPORT_CONTEXT_FILE));
+    return normalizeImportContext(
+      readJson<ImportContextFile>(path.join(deliveryRoot, IMPORT_CONTEXT_FILE)),
+    );
   } catch {
     // An optional context never turns a readable delivery into a refusal.
     return null;

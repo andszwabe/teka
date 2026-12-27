@@ -29,7 +29,7 @@ const CONTEXT: ImportContext = {
   venue: 'Example Gallery',
   city: 'Brussels',
   country: 'Belgium',
-  curator: '',
+  curator: [],
   untitledWord: 'untitled',
   withArtists: [],
   artistName: 'Marcel Broodthaers',

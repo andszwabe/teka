@@ -449,7 +449,7 @@ describe('S3-S5: DateField & formatted date surfaces', () => {
       venue: 'Gallery',
       city: 'Warsaw',
       country: 'Poland',
-      curator: '',
+      curator: [],
       untitledWord: 'untitled',
       withArtists: [],
       eventKind: 'gallery',

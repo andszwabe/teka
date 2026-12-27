@@ -81,7 +81,7 @@ describe('Model: Artwork detail section order (thumbnail -> artwork shots -> eve
           venue: 'Iolas',
           city: 'Warsaw',
           country: 'Poland',
-          curator: 'Marek Nowak',
+          curator: ['Marek Nowak'],
           photographer: 'Jan Nowak',
           credit: 'Fot. Jan Nowak',
         },

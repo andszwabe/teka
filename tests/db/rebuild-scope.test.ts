@@ -112,7 +112,7 @@ describe('Per-key derived-index rebuild (P-5 slice 2)', () => {
           venue: 'Galeria Repassage',
           city: 'Warszawa',
           country: 'Polska',
-          curator: 'Anna Nowak',
+          curator: ['Anna Nowak'],
           photographer: 'Jan Kowalski',
           credit: 'Fot. Jan Kowalski',
           openingDate: '2026-03-01',

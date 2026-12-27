@@ -8,6 +8,7 @@ import type {
   SuggestField,
 } from '../../../shared/types';
 import { PHOTO_CREDIT_HELP_TEXT, resolveCredit } from '../../../shared/credit';
+import { typeFirstPerson } from '../../../shared/person-names';
 import { resolveCreditArtistName } from '../../../shared/profile';
 import {
   canEditShot,
@@ -927,7 +928,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                   <span style={{ color: 'var(--text-muted)' }}>Curator</span>
                   <SmartCombobox
                     mode="single"
-                    value={activeDraft.curator}
+                    value={activeDraft.curator?.[0] ?? ''}
                     autofilled={Boolean(activeDraft.autofilledFields?.curator)}
                     options={curatorOptions}
                     loadOptions={(q) => loadUnifiedOptions('curator', q, curatorOptions)}
@@ -937,9 +938,11 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                       recordSessionValue('person', opt.value);
                     }}
                     onChange={(val, meta) =>
-                      patchActiveDraft({ curator: val }, ['curator'], {
-                        curator: Boolean(meta?.fromSuggestion),
-                      })
+                      patchActiveDraft(
+                        { curator: typeFirstPerson(activeDraft.curator, val) },
+                        ['curator'],
+                        { curator: Boolean(meta?.fromSuggestion) },
+                      )
                     }
                     className={inputClass}
                   />

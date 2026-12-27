@@ -52,7 +52,7 @@ function importContext(): ImportContext {
     venue: 'indica gallery',
     city: 'Warsaw',
     country: 'Poland',
-    curator: '',
+    curator: [],
     untitledWord: 'untitled',
     withArtists: [],
     artistName: 'Meret Oppenheim Katarzyna Kobro',
@@ -187,7 +187,7 @@ describe('classify decisions through the session record', () => {
     draft.city = 'Warsaw';
     draft.country = 'Poland';
     draft.countryCode = 'PL';
-    draft.curator = 'Maria Nowak';
+    draft.curator = ['Maria Nowak', 'Lis, Ewa'];
     draft.dirtyFields = { year: true, medium: true };
     draft.autofilledFields = { workTitle: true };
     draft.autofilledChips = { media: ['oil'], artworkTypes: ['painting'] };

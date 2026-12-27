@@ -319,7 +319,7 @@ describe('The index rebuilds identically from the vault (docs/71 rebuild contrac
           venue: 'Example Gallery',
           city: 'Brussels',
           country: 'Belgium',
-          curator: 'Marcel Broodthaers',
+          curator: ['Marcel Broodthaers'],
           photographer: 'Marcel Broodthaers',
           credit: 'Photo: Marcel Broodthaers',
           openingDate: '2025-11-01',

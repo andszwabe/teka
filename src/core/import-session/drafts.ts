@@ -69,6 +69,7 @@ export function extractDraftSuggestions(
     add('cities', context.city);
     add('countries', context.country);
     add('curators', context.curator);
+    add('curators', context.exhibitionTextAuthor);
     add('photographers', context.photographer);
     add('credits', context.credit);
     add('eventNames', context.eventName);

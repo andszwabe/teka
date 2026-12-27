@@ -4,6 +4,7 @@ import type {
   PlanSummary,
   ResumableSummary,
 } from './import-session';
+import { personNames } from './person-names';
 import type { EventKind, IngestCard } from './types';
 
 /**
@@ -24,7 +25,9 @@ export interface EventDraft {
   venue: string;
   /** Kept even when Kind is switched away from Fair (D-133 Q-4); only the rendering is hidden. */
   hostGalleries: string[];
-  curator: string;
+  curator: string[];
+  /** Not shown on the form yet; carried so that editing the context does not drop it. */
+  exhibitionTextAuthor: string[];
   photographer: string;
   city: string;
   country: string;
@@ -368,7 +371,7 @@ export interface EventSelectionSource {
   venue: string | null;
   city: string | null;
   country: string | null;
-  curator: string | null;
+  curators: readonly string[];
 }
 
 /** Secondary line for event suggestions: `venue · city · year` so same-name shows are distinguishable. */
@@ -388,7 +391,6 @@ const EVENT_OPTIONAL_STRING_FIELDS = [
   'venue',
   'city',
   'country',
-  'curator',
 ] as const;
 
 /**
@@ -457,6 +459,17 @@ export function applyEventSelection(input: {
         }
       }
     }
+  }
+
+  const curators = personNames(event.curators);
+  if (manualFields.curator) {
+    delete nextAutofilled.curator;
+  } else if (curators.length > 0) {
+    nextDraft.curator = curators;
+    nextAutofilled.curator = true;
+  } else {
+    delete nextAutofilled.curator;
+    if (previouslyFilled.curator) nextDraft.curator = [];
   }
 
   return { draft: nextDraft, autofilledFields: nextAutofilled };

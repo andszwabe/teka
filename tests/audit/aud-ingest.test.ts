@@ -206,7 +206,7 @@ describe('AUD-02, AUD-06 (preset), AUD-08: Guided Ingest missing JPEG generation
         venue: 'Repassage',
         city: 'Warszawa',
         country: 'Polska',
-        curator: '',
+        curator: [],
         photographer: '',
         credit: '',
       },

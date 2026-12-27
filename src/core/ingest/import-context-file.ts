@@ -1,12 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { IMPORT_CONTEXT_FILE, type ImportContextFile } from '../../shared/import-context';
+import {
+  IMPORT_CONTEXT_FILE,
+  normalizeImportContext,
+  type ImportContextFile,
+} from '../../shared/import-context';
 
 export function readImportContextFile(folderPath: string): ImportContextFile | null {
   const filePath = path.join(folderPath, IMPORT_CONTEXT_FILE);
   try {
     const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as ImportContextFile;
-    return parsed?.schema === 1 ? parsed : null;
+    return parsed?.schema === 1 ? normalizeImportContext(parsed) : null;
   } catch {
     return null;
   }

@@ -149,7 +149,7 @@ describe('AUD-10, AUD-11, AUD-12, AUD-14: Export scope, Medium filter, form fiel
           venue: 'Repassage',
           city: 'Warszawa',
           country: 'Polska',
-          curator: '',
+          curator: [],
           photographer: '',
           credit: '',
         },

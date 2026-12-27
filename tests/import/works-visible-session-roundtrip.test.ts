@@ -34,7 +34,7 @@ const CONTEXT: ImportContext = {
   venue: 'indica gallery',
   city: 'Warsaw',
   country: 'Poland',
-  curator: '',
+  curator: [],
   untitledWord: 'untitled',
   withArtists: [],
   artistName: 'Meret Oppenheim Katarzyna Kobro',

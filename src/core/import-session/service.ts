@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   IMPORT_CONTEXT_FILE,
+  normalizeImportContext,
   type ImportContext,
   type ImportContextFile,
 } from '../../shared/import-context';
@@ -243,10 +244,10 @@ export function createSession(input: CreateSessionInput): SessionRecord {
   const importsRoot = path.join(vault, IMPORT_SESSIONS_DIR);
 
   // The branch fixes the capture type once; the context and its folder name are both built from it.
-  const context: ImportContext = {
+  const context: ImportContext = normalizeImportContext({
     ...input.context,
     captureType: input.branch === 'event' ? 'exhibition' : 'studio',
-  };
+  });
 
   // The studio name is a label the artist typed; sanitise it into a folder base and let the same
   // allocator that guards event folders settle uniqueness. Empty/whitespace keeps the old prefill.
@@ -316,7 +317,9 @@ export function getSessionWithContext(importsRoot: string, id: string): SessionW
   const sessionDir = path.dirname(filePath);
   let context: ImportContextFile | null;
   try {
-    context = readJson<ImportContextFile>(path.join(sessionDir, IMPORT_CONTEXT_FILE));
+    context = normalizeImportContext(
+      readJson<ImportContextFile>(path.join(sessionDir, IMPORT_CONTEXT_FILE)),
+    );
   } catch {
     // A corrupt context is reported by the import screen itself; the session record still reads.
     context = null;

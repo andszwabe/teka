@@ -39,7 +39,7 @@ const CONTEXT: ImportContext = {
   credit: '',
   city: 'Brussels',
   country: 'Belgium',
-  curator: '',
+  curator: [],
 };
 
 const tmpDirs: string[] = [];

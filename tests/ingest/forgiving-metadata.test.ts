@@ -43,7 +43,7 @@ describe('Forgiving ingest metadata', () => {
         venue: 'Galeria Repassage',
         city: 'Warszawa',
         country: 'Polska',
-        curator: '',
+        curator: [],
         photographer: 'Jan Kowalski',
         credit: 'Fot. Jan Kowalski',
       },

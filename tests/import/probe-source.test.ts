@@ -177,7 +177,7 @@ describe('probeSource', () => {
         venue: 'Galerie Nord',
         city: '',
         country: '',
-        curator: '',
+        curator: 'Ewa Lis', // the shape written before curators became a list
         untitledWord: 'untitled',
         withArtists: [],
       }),
@@ -187,6 +187,7 @@ describe('probeSource', () => {
 
     expect(probe.importContext).not.toBeNull();
     expect(probe.importContext?.captureType).toBe('exhibition');
+    expect(probe.importContext?.curator).toEqual(['Ewa Lis']);
     expect(probe.imageCount).toBe(1);
   }, 120000);
 

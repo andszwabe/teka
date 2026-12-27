@@ -53,11 +53,11 @@ describe('Model: Event dates (required year, optional opening/closing dates, fro
           venue: 'Iolas Gallery',
           city: 'Warsaw',
           country: 'Poland',
-          curator: 'Marek Nowak',
+          curator: ['Marek Nowak'],
           photographer: 'Jan Nowak',
           credit: 'Fot. Jan Nowak',
           exhibitionText: 'Curatorial essay body.',
-          exhibitionTextAuthor: 'Marek Nowak',
+          exhibitionTextAuthor: ['Marek Nowak'],
         },
         items: [
           {
@@ -145,7 +145,7 @@ describe('Model: Event dates (required year, optional opening/closing dates, fro
           venue: 'Dwan',
           city: 'Warsaw',
           country: 'Poland',
-          curator: '',
+          curator: [],
           photographer: '',
           credit: '',
           exhibitionText: 'Year only.',

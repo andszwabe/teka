@@ -907,7 +907,7 @@ export async function planIngest(
   const batchCity = bd?.city?.trim() || exCtx?.city?.trim() || '';
   const batchCountry = bd?.country?.trim() || exCtx?.country?.trim() || '';
   const batchCountryCode = bd?.countryCode?.trim() || '';
-  const batchCurator = bd?.curator?.trim() || exCtx?.curator?.trim() || '';
+  const batchCurators = personListOrNull(bd?.curator) ?? personListOrNull(exCtx?.curator);
   const batchPhotographer =
     bd?.photographer?.trim() || exCtx?.photographer?.trim() || stCtx?.photographer?.trim() || '';
   const batchCredit = bd?.credit?.trim() || exCtx?.credit?.trim() || stCtx?.credit?.trim() || '';
@@ -940,9 +940,8 @@ export async function planIngest(
     bd?.defaultCopyright?.trim() || stCtx?.defaultCopyright?.trim() || '';
   const batchOpeningDate = normalizeIsoDate(bd?.openingDate ?? exCtx?.openingDate);
   const batchClosingDate = normalizeIsoDate(bd?.closingDate ?? exCtx?.closingDate);
-  const batchExhibitionTextAuthor = personListOrNull(
-    bd?.exhibitionTextAuthor ?? exCtx?.exhibitionTextAuthor,
-  );
+  const batchExhibitionTextAuthor =
+    personListOrNull(bd?.exhibitionTextAuthor) ?? personListOrNull(exCtx?.exhibitionTextAuthor);
   const batchPressReleaseAuthor =
     (bd?.pressReleaseAuthor ?? exCtx?.pressReleaseAuthor)?.trim() || null;
 
@@ -1069,12 +1068,14 @@ export async function planIngest(
         : effectiveBranch === 'exhibition'
           ? batchCountryCode
           : '') || null;
-    const itemCurator =
-      (decision.curator !== undefined
-        ? decision.curator.trim()
+    // Like the event's title, venue and dates, the people written here replace whatever the delivered
+    // file names: the write plan clears its contributors, also when nobody is given.
+    const itemCurators =
+      decision.curator !== undefined
+        ? personListOrNull(decision.curator)
         : effectiveBranch === 'exhibition'
-          ? batchCurator
-          : '') || null;
+          ? batchCurators
+          : null;
     const itemEventKind =
       decision.eventKind !== undefined
         ? decision.eventKind
@@ -1367,7 +1368,7 @@ export async function planIngest(
         city: itemCity,
         country: itemCountry,
         countryCode: itemCountryCode,
-        curator: personListOrNull(itemCurator),
+        curator: itemCurators,
         ...(effectiveBranch === 'exhibition' && batchExhibitionTextAuthor
           ? { exhibitionTextAuthor: batchExhibitionTextAuthor }
           : {}),
@@ -1464,7 +1465,7 @@ export async function planIngest(
           (decision.countryCode !== undefined
             ? decision.countryCode?.trim() || ''
             : batchCountryCode) || null,
-        curator: personListOrNull(decision.curator ?? batchCurator),
+        curator: personListOrNull(decision.curator ?? batchCurators),
         ...(batchExhibitionTextAuthor ? { exhibitionTextAuthor: batchExhibitionTextAuthor } : {}),
         ...(batchPressReleaseAuthor ? { pressReleaseAuthor: batchPressReleaseAuthor } : {}),
         photographer: itemPhotographer,
@@ -1530,7 +1531,6 @@ export async function planIngest(
 
   // Long-form texts & incoming text documents -> YYYY/YY_<venue>_<show>/texts/
   const exTextBody = bd?.exhibitionText ?? exCtx?.exhibitionText;
-  const exTextAuthor = bd?.exhibitionTextAuthor ?? exCtx?.exhibitionTextAuthor;
   const pressReleaseBody = bd?.pressRelease ?? exCtx?.pressRelease;
   const pressReleaseAuthor = bd?.pressReleaseAuthor ?? exCtx?.pressReleaseAuthor;
   const textFormat = bd?.textFormat ?? exCtx?.textFormat;
@@ -1565,7 +1565,7 @@ export async function planIngest(
         year: exYear,
         openingDate: batchOpeningDate,
         closingDate: batchClosingDate,
-        author: exTextAuthor,
+        author: batchExhibitionTextAuthor?.join('; '),
         body: exTextBody,
         isMarkdown: ext === 'md',
       });

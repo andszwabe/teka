@@ -1,5 +1,6 @@
 import { deriveEventComposition } from './event-participants';
 import { cardPrimaryFileName } from './ingest-cards';
+import { personNames } from './person-names';
 import { resolveCopyrightTemplate } from './credit';
 import type { WorkDraft } from './work-draft';
 import {
@@ -88,7 +89,7 @@ export interface CardDraft {
   city: string;
   country: string;
   countryCode: string | null;
-  curator: string;
+  curator: string[];
   dirtyFields: Partial<Record<BatchOverrideKey, boolean>>;
   autofilledFields?: Record<string, boolean>;
   autofilledChips?: {
@@ -186,7 +187,7 @@ export function createDefaultBatchDefaults(
     city: artistProfile?.defaultCity ?? '',
     country: artistProfile?.defaultCountry ?? '',
     countryCode: null,
-    curator: '',
+    curator: [],
     eventKind: null,
     showKind: 'solo',
     eventParticipants: [],
@@ -197,7 +198,7 @@ export function createDefaultBatchDefaults(
     defaultTypes,
     defaultCopyright: artistProfile?.defaultCopyright ?? '',
     exhibitionText: '',
-    exhibitionTextAuthor: '',
+    exhibitionTextAuthor: [],
     pressRelease: '',
     pressReleaseAuthor: '',
     textFormat: 'md',
@@ -304,7 +305,7 @@ export function createInitialCardDraft(
     city: defaults.city ?? '',
     country: defaults.country ?? '',
     countryCode: defaults.countryCode ?? null,
-    curator: defaults.curator ?? '',
+    curator: personNames(defaults.curator),
     dirtyFields: {},
     autofilledFields: {},
     autofilledChips: {},
@@ -533,7 +534,7 @@ export function syncDraftsWithBatchDefaults(
       city: dirty.city ? prev.city : (defaults.city ?? ''),
       country: dirty.country ? prev.country : (defaults.country ?? ''),
       countryCode: dirty.countryCode ? prev.countryCode : (defaults.countryCode ?? null),
-      curator: dirty.curator ? prev.curator : (defaults.curator ?? ''),
+      curator: dirty.curator ? prev.curator : personNames(defaults.curator),
     };
   }
   return next;
@@ -775,7 +776,7 @@ export function buildIngestItemDecisions(
       ...(dirty.city ? { city: d.city } : {}),
       ...(dirty.country ? { country: d.country } : {}),
       ...(dirty.countryCode ? { countryCode: d.countryCode } : {}),
-      ...(dirty.curator ? { curator: d.curator } : {}),
+      ...(dirty.curator ? { curator: personNames(d.curator) } : {}),
     };
 
     if (d.classification === 'exclude' || d.classification === 'unassigned') {

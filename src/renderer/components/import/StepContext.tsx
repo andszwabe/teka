@@ -4,6 +4,7 @@ import type { ImportContext } from '../../../shared/import-context';
 import type { DateFormatPreference } from '../../../shared/date-format';
 import type { ImportBranchName } from '../../../shared/import-session';
 import type { CitySuggestion, EventKind, EventSummary } from '../../../shared/types';
+import { personNames, typeFirstPerson } from '../../../shared/person-names';
 import { resolveCreditArtistName } from '../../../shared/profile';
 import { TITLE_VALIDATION_MESSAGES, validateTitleInput, type TitleValidation } from '../../../shared/name-key';
 import { matchEventCandidates } from '../../../shared/title-matcher';
@@ -86,7 +87,8 @@ function initialEventDraft(
     closingDate: context?.closingDate ?? '',
     venue,
     hostGalleries: context?.hostGalleries ?? [],
-    curator: context?.curator ?? '',
+    curator: personNames(context?.curator),
+    exhibitionTextAuthor: personNames(context?.exhibitionTextAuthor),
     photographer: context?.photographer ?? '',
     city: context?.city || defaults.city,
     country: context?.country || defaults.country,
@@ -105,7 +107,7 @@ function studioContext(defaults: ContextProfileDefaults): ImportContext {
     venue: '',
     city: '',
     country: '',
-    curator: '',
+    curator: [],
     untitledWord: defaults.untitledWord || 'untitled',
     withArtists: [],
     artistName: defaults.artistName,
@@ -270,8 +272,7 @@ export function StepContext({
     cityLookupSeqRef.current += 1;
     const result = applyEventSelection({
       draft: form,
-      // The import form still holds a single curator.
-      event: { ...event, curator: event.curators[0] ?? null },
+      event,
       manualFields: manualFieldsRef.current,
       autofilledFields,
       eventFilledFields: eventFilledFieldsRef.current,
@@ -337,7 +338,10 @@ export function StepContext({
         venue: form.venue.trim(),
         city: form.city.trim(),
         country: form.country.trim(),
-        curator: form.curator.trim(),
+        curator: personNames(form.curator),
+        ...(form.exhibitionTextAuthor.length > 0
+          ? { exhibitionTextAuthor: form.exhibitionTextAuthor }
+          : {}),
         untitledWord: defaults.untitledWord || 'untitled',
         withArtists: [],
         eventKind: form.kind,
@@ -739,16 +743,19 @@ export function StepContext({
             <input
               data-testid="import-curator-input"
               data-prestage-field="curator"
-              data-autofilled={autofilledFields.curator && form.curator ? 'true' : undefined}
-              value={form.curator}
+              data-autofilled={
+                autofilledFields.curator && form.curator.length > 0 ? 'true' : undefined
+              }
+              value={form.curator[0] ?? ''}
               onChange={(event) => {
                 markManual('curator');
                 clearAutofilled('curator');
-                setForm((prev) => ({ ...prev, curator: event.target.value }));
+                const text = event.target.value;
+                setForm((prev) => ({ ...prev, curator: typeFirstPerson(prev.curator, text) }));
               }}
               className={inputClass}
               style={
-                autofilledFields.curator && form.curator
+                autofilledFields.curator && form.curator.length > 0
                   ? { color: 'var(--text-autofill)' }
                   : undefined
               }

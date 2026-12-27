@@ -369,7 +369,7 @@ describe('Permanent event identity in photos', () => {
             venue: 'Example Gallery',
             city: 'Brussels',
             country: 'Belgium',
-            curator: 'Marcel Broodthaers',
+            curator: ['Marcel Broodthaers'],
             photographer: 'Marcel Broodthaers',
             credit: 'Photo: Marcel Broodthaers',
           },

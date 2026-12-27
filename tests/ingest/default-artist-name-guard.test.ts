@@ -206,7 +206,7 @@ describe('GAP-1: planIngest guards creator, credit, and copyright against defaul
         venue: 'Iolas',
         city: 'Warszawa',
         country: 'Poland',
-        curator: '',
+        curator: [],
         photographer: '',
         credit: '',
         creditTemplate: '© {artist}',

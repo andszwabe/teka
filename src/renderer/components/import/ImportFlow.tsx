@@ -10,6 +10,7 @@ import {
   type RawsDecisionName,
   type ResumableSummary,
 } from '../../../shared/import-session';
+import { personNames } from '../../../shared/person-names';
 import { copyProgressToTask, type TaskProgress } from '../../../shared/progress';
 import { useAdvanceShortcut } from '../advance-shortcut';
 import { ProgressBar } from '../ProgressBar';
@@ -101,7 +102,11 @@ function importContextEquals(stored: ImportContext | null, incoming: ImportConte
     (stored.venue ?? '') === (incoming.venue ?? '') &&
     (stored.city ?? '') === (incoming.city ?? '') &&
     (stored.country ?? '') === (incoming.country ?? '') &&
-    (stored.curator ?? '') === (incoming.curator ?? '') &&
+    arraysEqual(personNames(stored.curator), personNames(incoming.curator)) &&
+    arraysEqual(
+      personNames(stored.exhibitionTextAuthor),
+      personNames(incoming.exhibitionTextAuthor),
+    ) &&
     (stored.untitledWord ?? '') === (incoming.untitledWord ?? '') &&
     arraysEqual(normalizeStringArray(stored.withArtists), normalizeStringArray(incoming.withArtists)) &&
     (stored.eventKind ?? '') === (incoming.eventKind ?? '') &&

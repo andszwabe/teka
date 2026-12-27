@@ -112,7 +112,7 @@ interface StepContextModule {
       venue: string;
       city: string;
       country: string;
-      curator: string;
+      curator: string[];
       untitledWord: string;
       withArtists: string[];
       artistName: string;
@@ -793,7 +793,7 @@ describe('FIX-3: First-run identity gate enforcement & Settings lock wiring', ()
                 venue: '',
                 city: '',
                 country: '',
-                curator: '',
+                curator: [],
                 untitledWord: 'untitled',
                 withArtists: [],
                 artistName: defaults.artistName,

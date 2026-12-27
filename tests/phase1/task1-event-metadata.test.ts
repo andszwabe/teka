@@ -64,7 +64,7 @@ describe('Phase 1 Task 1: event_kind, show_kind, country metadata, CSV and filte
           venue: 'Example Museum',
           city: 'Łódź',
           country: 'Polska',
-          curator: 'Jan Kowalski',
+          curator: ['Jan Kowalski'],
           photographer: 'Anna Nowak',
           credit: 'Photo: Anna Nowak',
         },

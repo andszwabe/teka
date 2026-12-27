@@ -149,7 +149,7 @@ const SAMPLE_CONTEXT: ImportContext = {
   venue: '',
   city: '',
   country: '',
-  curator: '',
+  curator: [],
   untitledWord: 'untitled',
   withArtists: [],
   artistName: 'Test Artist',

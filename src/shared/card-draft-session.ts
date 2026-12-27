@@ -3,6 +3,7 @@ import {
   type CardDraft,
 } from './ingest-draft';
 import type { ImportShotView } from './import-session';
+import { personNames } from './person-names';
 import type {
   ArtworkObjectEntry,
   BatchIngestDefaults,
@@ -176,7 +177,8 @@ export function cardDraftFromSession(
     city: stringValue(describe.city, initial.city),
     country: stringValue(describe.country, initial.country),
     countryCode: countryCode.length > 0 ? countryCode : null,
-    curator: stringValue(describe.curator, initial.curator),
+    // Records written before the field became a list hold one name as a plain string.
+    curator: describe.curator === undefined ? initial.curator : personNames(describe.curator),
     dirtyFields: jsonValue(describe.dirtyFieldsJson, {}),
     autofilledFields: jsonValue(describe.autofilledFieldsJson, {}),
     autofilledChips: jsonValue(describe.autofilledChipsJson, {}),

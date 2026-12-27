@@ -25,7 +25,7 @@ const CONTEXT: ImportContext = {
   venue: '',
   city: '',
   country: '',
-  curator: '',
+  curator: [],
   untitledWord: 'untitled',
   withArtists: [],
 };

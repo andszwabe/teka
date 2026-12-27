@@ -32,7 +32,7 @@ function context(overrides: Partial<ImportContext> = {}): ImportContext {
     venue: '',
     city: '',
     country: '',
-    curator: '',
+    curator: [],
     untitledWord: 'untitled',
     withArtists: [],
     ...overrides,

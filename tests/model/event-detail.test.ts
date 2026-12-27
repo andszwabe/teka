@@ -83,7 +83,7 @@ describe('Model: Event detail (views + works expanding to wall/crop/detail/view)
           venue: 'Permafo Wrocław',
           city: 'Wrocław',
           country: 'Polska',
-          curator: 'Ewa Kowal',
+          curator: ['Ewa Kowal'],
           photographer: 'Jan Nowak',
           credit: 'Fot. Jan Nowak',
         },

@@ -655,7 +655,7 @@ export interface BatchIngestDefaults {
   city?: string;
   country?: string;
   countryCode?: string | null;
-  curator?: string;
+  curator?: string[];
   eventKind?: EventKind | null;
   showKind?: ShowKind;
   eventParticipants?: EventParticipant[];
@@ -668,7 +668,7 @@ export interface BatchIngestDefaults {
   /** Word used to name an untitled work; an empty title is what triggers it. */
   untitledWord?: string;
   exhibitionText?: string;
-  exhibitionTextAuthor?: string;
+  exhibitionTextAuthor?: string[];
   pressRelease?: string;
   pressReleaseAuthor?: string;
   textFormat?: 'txt' | 'md';
@@ -726,12 +726,12 @@ export interface ExhibitionIngestContext {
   venue: string;
   city: string;
   country: string;
-  curator: string;
+  curator: string[];
   photographer: string;
   credit: string;
   creditTemplate?: string;
   exhibitionText?: string;
-  exhibitionTextAuthor?: string;
+  exhibitionTextAuthor?: string[];
   pressRelease?: string;
   pressReleaseAuthor?: string;
   textFormat?: 'txt' | 'md';
@@ -769,7 +769,7 @@ export interface IngestItemDecision {
   city?: string;
   country?: string;
   countryCode?: string | null;
-  curator?: string;
+  curator?: string[];
   eventKind?: EventKind | null;
   showKind?: ShowKind;
   eventParticipants?: EventParticipant[];

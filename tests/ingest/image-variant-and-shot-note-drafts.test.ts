@@ -422,7 +422,7 @@ describe('GAP-11: planImport wiring for imageVariant, filename-prefilled shotNot
     venue: 'indica gallery',
     city: 'Warsaw',
     country: 'Poland',
-    curator: '',
+    curator: [],
     untitledWord: 'untitled',
     withArtists: [],
     artistName: 'Katarzyna Kobro',

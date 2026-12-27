@@ -24,7 +24,7 @@ function context(): ImportContext {
     venue: '',
     city: '',
     country: '',
-    curator: '',
+    curator: [],
     untitledWord: 'untitled',
     withArtists: [],
   };
