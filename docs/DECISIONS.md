@@ -710,6 +710,18 @@ medium risk mostly in release workflows and two-feed selection.
   $30 a month three times. GitHub larger runners are rejected; using a collaborator's personal MacBook is rejected.
 - **Record per release:** version, commit, dispatches, attempts, queue delay, failure type, and publish time.
 
+## D-162 · Pre-1.0 architecture freedom; 1.0.0 begins stability commitments
+
+- **Owner rule (2026-12-27):** until TEKA reaches version `1.0.0` or higher, we may change anything: architecture,
+  schema, XMP/DB formats, storage, UI, IPC, update mechanics, workflows — and rebuild from the ground up if that
+  materially improves the long-term foundation. Pre-1.0 test versions are not compatibility contracts; do not preserve a
+  bad design for throwaway test data. Still warn testers and keep backups before destructive changes.
+- **Milestone:** `1.0.0` (or higher) means people outside the owner's small test circle have started using TEKA for real
+  work. Before starting any `1.0.0` work, revisit AGENTS.md section 1 and this decision and switch the project stage.
+- **After 1.0.0:** existing users' stability comes first. Prefer compatible incremental upgrades, tested data migrations
+  and backups, stable on-disk/schema/update contracts, and reliable withdrawal/rollback. Avoid ground-up replacements or
+  breaking changes; a breaking change needs an explicit owner decision and a communicated migration plan.
+
 ## Open questions
 
 - Where profile and app preference data live, and exactly what they include.

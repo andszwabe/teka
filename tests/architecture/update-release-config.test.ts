@@ -150,6 +150,17 @@ describe('update release configuration', () => {
     }
   });
 
+  it('records the pre-1.0 architecture freedom and 1.0.0 stability switch', () => {
+    const agents = read('AGENTS.md');
+    expect(agents).toContain('Project Stage: PRE-1.0');
+    expect(agents).toContain('`1.0.0` starts stability commitments');
+    const decisions = read('docs/DECISIONS.md');
+    expect(decisions).toContain(
+      '## D-162 · Pre-1.0 architecture freedom; 1.0.0 begins stability commitments',
+    );
+    expect(decisions).toMatch(/until TEKA reaches version `1\.0\.0`[\s\S]*rebuild from the ground up/);
+  });
+
   it('records the release-only and immutable-tag rules', () => {
     expect(read('AGENTS.md')).toMatch(/Release-only builds:[\s\S]*`vX\.Y\.Z`\s+are\s+immutable/);
     const decisions = read('docs/DECISIONS.md');

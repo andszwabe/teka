@@ -8,11 +8,18 @@ TEKA is a lightweight, folder-first desktop media browser, organizer, and guided
 contemporary art galleries. It replaces ad-hoc manual renaming and heavy asset-management tools with a fast,
 monochromatic workspace over plain folders.
 
-**Project Stage: TESTING (until further notice).** Nobody uses TEKA for real work yet: there are only test deliveries and
-throwaway indexes. **Architecture beats data preservation.** If renaming an XMP property, database column, table, naming
-scheme, or on-disk layout makes the design right, do it: rebuild the index, rewrite test archives, and wipe what is stale.
-Never carry a compromise to protect throwaway data. The day real user work enters a real archive, rewrite this paragraph
-first, before any further schema change.
+**Project Stage: PRE-1.0 — architecture freedom (owner rule, 2026-12-27).** TEKA is below `1.0.0` until the owner
+explicitly releases `1.0.0` or higher. Until then, **anything may change**: architecture, schema, XMP properties,
+database columns and tables, naming, UI, storage, IPC, update mechanics, workflows — and a ground-up rebuild is fine
+when it materially improves the long-term foundation. Nobody outside the owner's small test circle relies on TEKA for
+real work yet. Never carry a compromise to protect throwaway data or pre-1.0 compatibility; warn testers and keep
+backups before a destructive change, but do not let old test builds dictate the design.
+
+**`1.0.0` starts stability commitments.** Reaching `1.0.0` (or higher) means people outside the owner's small test
+circle have started using TEKA for real work. Before any `1.0.0` work, rewrite this paragraph first. From `1.0.0` on,
+existing users come first: compatible incremental upgrades, tested migrations and backups, stable on-disk/schema/update
+contracts, reliable withdrawal/rollback, and no ground-up replacements or breaking changes without an explicit owner
+decision and a communicated migration plan.
 
 ## 2. How to Work — Sessions, Slices & Gates
 
@@ -36,6 +43,10 @@ first, before any further schema change.
   push; batch changes. macOS runners are capacity-limited: one macOS release build per version. Release tags `vX.Y.Z` are
   immutable — never move or delete one; fix a failure in the next patch — and are released only via the existing
   workflows (D-161).
+- **Pre-1.0 freedom; 1.0.0 stability switch (D-162):** below `1.0.0`, change anything — including schema, storage,
+  architecture, or a ground-up rebuild — whenever it materially improves the future foundation; pre-1.0 test versions are
+  not a compatibility contract. At `1.0.0` or higher, stability for existing users comes first: compatible upgrades,
+  tested migrations, backups, and no replacement-level rewrites. Switch project stage before any `1.0.0` work.
 
 ## 3. Non-Negotiable Principles
 
