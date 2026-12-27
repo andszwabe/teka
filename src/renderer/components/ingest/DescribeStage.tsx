@@ -119,6 +119,10 @@ export interface DescribeStageProps {
   recordSessionValue: (field: SuggestField, val: string) => void;
   handleAcceptTitleCandidate: (candidate: TitleCandidate) => void;
   handleCreateOrLinkTitle: (cleanTitle: string) => void;
+  /** Set while a corrected title waits for an answer because other shots use the work. */
+  renameAsk?: { oldTitle: string; newTitle: string } | null;
+  onRenameForAll?: () => void;
+  onMakeNewWork?: () => void;
   onPrevShot?: () => void;
   prevShotDisabled?: boolean;
   onNextShot: () => void;
@@ -152,6 +156,9 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
   recordSessionValue,
   handleAcceptTitleCandidate,
   handleCreateOrLinkTitle,
+  renameAsk = null,
+  onRenameForAll,
+  onMakeNewWork,
   onPrevShot,
   prevShotDisabled = false,
   onNextShot,
@@ -1017,6 +1024,55 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
           </div>
         </div>
       </aside>
+
+      {renameAsk && (
+        <div
+          data-testid="title-rename-ask"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Rename work"
+          className="fixed inset-0 z-50 flex items-center justify-center p-6"
+          style={{ backgroundColor: 'rgba(20, 20, 20, 0.5)' }}
+        >
+          <div
+            className="w-full max-w-md border p-5 flex flex-col gap-4 text-[12px]"
+            style={{
+              backgroundColor: 'var(--surface-panel)',
+              borderColor: 'var(--border-strong)',
+            }}
+          >
+            <p className="m-0">
+              Other shots also use “{renameAsk.oldTitle}”. Rename it to “{renameAsk.newTitle}” for
+              all of them, or make a new work for this shot?
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                data-testid="title-rename-make-new"
+                onClick={onMakeNewWork}
+                autoFocus
+                className="h-7 px-3 border cursor-pointer"
+                style={{ borderColor: 'var(--border-hairline)' }}
+              >
+                Make a new work
+              </button>
+              <button
+                type="button"
+                data-testid="title-rename-all"
+                onClick={onRenameForAll}
+                className="h-7 px-3 border cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--accent-bg)',
+                  color: 'var(--accent-fg)',
+                  borderColor: 'var(--accent-bg)',
+                }}
+              >
+                Rename for all
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 };

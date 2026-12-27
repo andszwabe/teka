@@ -7,7 +7,12 @@ import {
   DEFAULT_REQUIRED_FIELDS,
   getMissingRequiredFieldsForStack,
 } from './required-fields';
-import { resolveTitleSubmission, type TitleCandidate } from './title-matcher';
+import {
+  findExactTitleMatch,
+  matchTitleCandidates,
+  resolveTitleSubmission,
+  type TitleCandidate,
+} from './title-matcher';
 import {
   mergeMediumParts,
   parseMediumParts,
@@ -713,6 +718,77 @@ export function sessionArtworksFromDrafts(
     }
   }
   return out;
+}
+
+/** `rename`: correct in place. `ask`: other shots use the work too. `new`: a second work. */
+export type TitleCorrection = 'rename' | 'ask' | 'new';
+
+/** A shot uses a work it links, shows in a view, or (unlinked) names by its exact title. */
+function draftUsesWork(draft: CardDraft, work: ArtworkObjectEntry): boolean {
+  if (draft.classification === 'view') return draft.visibleArtworkInvNos.includes(work.invNo);
+  if (draft.classification !== 'artwork') return false;
+  if (draft.artworkInvNo) return draft.artworkInvNo === work.invNo;
+  return Boolean(findExactTitleMatch(draft.workTitle, [{ ...work, source: 'session' }]));
+}
+
+/**
+ * What a new title means for the work the shot was linked to. Only the matcher's typo tier counts
+ * as a near-miss, tried both ways because a dropped or an added letter is containment in one.
+ * Archived works (in the archive, or on a committed shot) are never renamed from Import.
+ */
+export function planTitleCorrection(input: {
+  drafts: Readonly<Record<string, CardDraft>>;
+  cardId: string;
+  linkedInvNo: string;
+  title: string;
+  sessionWorks: readonly ArtworkObjectEntry[];
+  archiveArtworks: readonly Pick<ArtworkSummary, 'artworkInvNo'>[];
+}): TitleCorrection {
+  const { drafts, cardId, linkedInvNo, title } = input;
+  const work = input.sessionWorks.find((w) => w.invNo === linkedInvNo);
+  if (!work || input.archiveArtworks.some((a) => a.artworkInvNo === linkedInvNo)) return 'new';
+
+  const isSimilar = (query: string, candidateTitle: string) =>
+    matchTitleCandidates(query, [{ ...work, title: candidateTitle, source: 'session' }])[0]?.tier ===
+    'similar';
+  if (!isSimilar(title, work.title) && !isSimilar(work.title, title)) return 'new';
+
+  const users = Object.entries(drafts).filter(
+    ([id, draft]) => id !== cardId && draftUsesWork(draft, work),
+  );
+  if (users.some(([, draft]) => !canEditShot(draft))) return 'new';
+  return users.length > 0 ? 'ask' : 'rename';
+}
+
+/**
+ * Renames one session work on the work itself and every shot that uses it; the inventory number
+ * and all other facts stay. `cardId` is the retitled shot, which is linked again.
+ */
+export function renameSessionWork(input: {
+  drafts: Readonly<Record<string, CardDraft>>;
+  sessionWorks: readonly ArtworkObjectEntry[];
+  cardId: string;
+  invNo: string;
+  title: string;
+}): { drafts: Record<string, CardDraft>; sessionWorks: ArtworkObjectEntry[] } {
+  const { cardId, invNo, title } = input;
+  const work = input.sessionWorks.find((w) => w.invNo === invNo);
+  const retitle = (w: ArtworkObjectEntry) => (w.invNo === invNo ? { ...w, title } : w);
+  const drafts: Record<string, CardDraft> = {};
+  for (const [id, draft] of Object.entries(input.drafts)) {
+    let next = draft;
+    if (canEditShot(draft)) {
+      const linked =
+        id === cardId ||
+        (work !== undefined && draft.classification === 'artwork' && draftUsesWork(draft, work));
+      if (linked) next = { ...next, artworkInvNo: invNo, workTitle: title };
+      if (next.createdWorks?.some((w) => w.invNo === invNo)) {
+        next = { ...next, createdWorks: next.createdWorks.map(retitle) };
+      }
+    }
+    drafts[id] = next;
+  }
+  return { drafts, sessionWorks: input.sessionWorks.map(retitle) };
 }
 
 export function buildTitleCandidates(

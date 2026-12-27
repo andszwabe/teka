@@ -18,6 +18,8 @@ import {
   parseNumOrNull,
   sessionArtworksFromDrafts,
   updateCardDraft,
+  planTitleCorrection,
+  renameSessionWork,
   type BatchOverrideKey,
   type CardDraft,
   type IngestWizardStep,
@@ -670,12 +672,20 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
   const stepRef = useRef<IngestWizardStep>('prestage');
   const activeCardIdxRef = useRef(0);
   const describeOrderRef = useRef<number[]>([]);
+  // The work a shot was linked to before its title was retyped: typing clears the link.
+  const unlinkedRef = useRef<{ cardId: string; invNo: string } | null>(null);
 
   const [cards, setCards] = useState<IngestCard[]>([]);
   const [activeCardIdx, setActiveCardIdx] = useState(0);
   const [drafts, setDrafts] = useState<Record<string, CardDraft>>({});
   const [sessionWorks, setSessionWorks] = useState<ArtworkObjectEntry[]>([]);
   const [resumeNotice, setResumeNotice] = useState<string | null>(null);
+  const [renameAsk, setRenameAsk] = useState<{
+    cardId: string;
+    invNo: string;
+    oldTitle: string;
+    artwork: ArtworkObjectEntry;
+  } | null>(null);
   const [masterNotice, setMasterNotice] = useState<string | null>(null);
   const [showKeyMap, setShowKeyMap] = useState(false);
   const [splitOpen, setSplitOpen] = useState(false);
@@ -1105,13 +1115,13 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
   );
 
   // Ctrl+Enter on the pass's primary button (S5A-4). The import flow above wires its own steps.
-  useAdvanceShortcut(ingestAdvanceSelector(step));
+  useAdvanceShortcut(renameAsk ? null : ingestAdvanceSelector(step));
 
   // Keyboard shortcuts: ↑/↓ and J/K/←/→ navigate on both passes. 1/2/X decide on the classify
   // pass only — describe edits metadata and never classification. M swaps the archived master
   // there, and ? shows the map on request.
   useEffect(() => {
-    if ((step !== 'classify' && step !== 'describe') || cards.length === 0) return;
+    if ((step !== 'classify' && step !== 'describe') || cards.length === 0 || renameAsk) return;
     const onKey = (e: KeyboardEvent) => {
       const cycle = shotCycleDelta(e);
       if (cycle !== 0) {
@@ -1186,6 +1196,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
     moveCard,
     decideCard,
     handlePickMaster,
+    renameAsk,
   ]);
 
   /**
@@ -1489,6 +1500,9 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
     ) {
       persistClassification(activeCard.cardId, patch.classification);
     }
+    if (patch.artworkInvNo === '' && activeDraft?.artworkInvNo) {
+      unlinkedRef.current = { cardId: activeCard.cardId, invNo: activeDraft.artworkInvNo };
+    }
     setDrafts((prev) => {
       const current = prev[activeCard.cardId];
       if (!current) return prev;
@@ -1562,6 +1576,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
     if (typeof window.teka.recordSessionSuggestion === 'function') {
       void window.teka.recordSessionSuggestion('work_title', candidate.title);
     }
+    unlinkedRef.current = null;
     setDrafts((prev) => {
       const current = prev[activeCard.cardId];
       if (!current) return prev;
@@ -1570,6 +1585,31 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
         [activeCard.cardId]: applyCandidateToDraft(current, candidate),
       };
     });
+  };
+
+  const addSessionWork = (cardId: string, artwork: ArtworkObjectEntry) => {
+    setSessionWorks((prev) => [...prev, artwork]);
+    setDrafts((prev) =>
+      updateCardDraft(prev, cardId, { artworkInvNo: artwork.invNo, workTitle: artwork.title }),
+    );
+  };
+
+  const renameWork = (cardId: string, invNo: string, title: string) => {
+    const input = { sessionWorks, cardId, invNo, title };
+    setDrafts((prev) => renameSessionWork({ ...input, drafts: prev }).drafts);
+    setSessionWorks(renameSessionWork({ ...input, drafts: {} }).sessionWorks);
+  };
+
+  const handleRenameForAll = () => {
+    if (!renameAsk) return;
+    renameWork(renameAsk.cardId, renameAsk.invNo, renameAsk.artwork.title);
+    setRenameAsk(null);
+  };
+
+  const handleMakeNewWork = () => {
+    if (!renameAsk) return;
+    addSessionWork(renameAsk.cardId, renameAsk.artwork);
+    setRenameAsk(null);
   };
 
   const handleCreateOrLinkTitle = (cleanTitle: string) => {
@@ -1606,11 +1646,28 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
     if (res.kind === 'existing') {
       handleAcceptTitleCandidate(res.candidate);
     } else if (res.kind === 'created') {
-      setSessionWorks((prev) => [...prev, res.artwork]);
-      patchActiveDraft({
-        artworkInvNo: res.artwork.invNo,
-        workTitle: res.artwork.title,
+      const { cardId } = activeCard;
+      const unlinked = unlinkedRef.current;
+      const linkedInvNo =
+        activeDraft.artworkInvNo || (unlinked?.cardId === cardId ? unlinked.invNo : '');
+      unlinkedRef.current = null;
+      const correction = planTitleCorrection({
+        drafts: draftsRef.current,
+        cardId,
+        linkedInvNo,
+        title: res.artwork.title,
+        sessionWorks,
+        archiveArtworks,
       });
+      const work = sessionWorks.find((entry) => entry.invNo === linkedInvNo);
+      if (correction === 'rename') {
+        renameWork(cardId, linkedInvNo, res.artwork.title);
+      } else if (correction === 'ask' && work) {
+        // The shot stays unlinked until answered.
+        setRenameAsk({ cardId, invNo: linkedInvNo, oldTitle: work.title, artwork: res.artwork });
+      } else {
+        addSessionWork(cardId, res.artwork);
+      }
     }
   };
 
@@ -1856,6 +1913,11 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
             recordSessionValue={recordSessionValue}
             handleAcceptTitleCandidate={handleAcceptTitleCandidate}
             handleCreateOrLinkTitle={handleCreateOrLinkTitle}
+            renameAsk={
+              renameAsk ? { oldTitle: renameAsk.oldTitle, newTitle: renameAsk.artwork.title } : null
+            }
+            onRenameForAll={handleRenameForAll}
+            onMakeNewWork={handleMakeNewWork}
             onPrevShot={() => moveCard(-1)}
             prevShotDisabled={prevShotDisabled}
             onNextShot={() => moveCard(1)}
