@@ -733,6 +733,7 @@ describe('S4-14: partial-import Review, CardRail archived state, and Resume bann
     expect(archivedHtml).toContain('data-testid="classify-shot-archived-notice"');
     expect(isDisabled(buttonTag(archivedHtml, 'classify-artwork'))).toBe(true);
     expect(isDisabled(buttonTag(archivedHtml, 'classify-view'))).toBe(true);
+    expect(isDisabled(buttonTag(archivedHtml, 'classify-other'))).toBe(true);
     expect(isDisabled(buttonTag(archivedHtml, 'classify-exclude'))).toBe(true);
     expect(isDisabled(buttonTag(archivedHtml, 'classify-next-master'))).toBe(true);
     expect(isDisabled(buttonTag(archivedHtml, 'classify-split-toggle'))).toBe(true);
@@ -751,6 +752,7 @@ describe('S4-14: partial-import Review, CardRail archived state, and Resume bann
     expect(editableHtml).not.toContain('data-testid="classify-shot-archived-notice"');
     expect(isDisabled(buttonTag(editableHtml, 'classify-artwork'))).toBe(false);
     expect(isDisabled(buttonTag(editableHtml, 'classify-view'))).toBe(false);
+    expect(isDisabled(buttonTag(editableHtml, 'classify-other'))).toBe(false);
     expect(isDisabled(buttonTag(editableHtml, 'classify-exclude'))).toBe(false);
     expect(isDisabled(buttonTag(editableHtml, 'classify-next-master'))).toBe(false);
     expect(isDisabled(buttonTag(editableHtml, 'classify-split-toggle'))).toBe(false);

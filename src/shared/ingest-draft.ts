@@ -448,6 +448,8 @@ export function describeGroupLabel(cls: CardDraft['classification']): string | n
       return 'Artworks';
     case 'view':
       return 'Views';
+    case 'other':
+      return 'Other';
     case 'exclude':
       return 'Rejected';
     default:

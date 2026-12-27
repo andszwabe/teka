@@ -503,6 +503,7 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
         >
           <span>1 — this shot is an Artwork</span>
           {!isStudio && <span>2 — this shot is a View</span>}
+          <span>3 — this shot is Other</span>
           <span>X — reject; leave it out of the archive</span>
           <span>← → or J K — move without deciding</span>
           <span>M — swap the archived master</span>
@@ -549,6 +550,21 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
         )}
         <button
           type="button"
+          data-testid="classify-other"
+          aria-pressed={classification === 'other'}
+          disabled={!activeCard || isArchived}
+          onClick={() => activeCard && !isArchived && onClassify(activeCard.cardId, 'other')}
+          className="h-8 px-3 text-[12px] border cursor-pointer disabled:opacity-40 disabled:cursor-default"
+          style={{
+            backgroundColor: classification === 'other' ? 'var(--accent-bg)' : 'var(--surface-app)',
+            color: classification === 'other' ? 'var(--accent-fg)' : 'var(--text-primary)',
+            borderColor: 'var(--border-hairline)',
+          }}
+        >
+          <span className="tabular-nums mr-1.5">3</span>Other
+        </button>
+        <button
+          type="button"
           data-testid="classify-exclude"
           aria-pressed={classification === 'exclude'}
           disabled={!activeCard || isArchived}
@@ -584,7 +600,7 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
 
         <span className="ml-auto text-[11px]" style={{ color: 'var(--text-muted)' }}>
           {isStudio
-            ? 'Studio import — every shot is an artwork or rejected; there are no views.'
+            ? 'Studio import — every shot is an artwork, other, or rejected; there are no views.'
             : null}
         </span>
       </div>

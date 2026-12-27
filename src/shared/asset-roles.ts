@@ -10,6 +10,7 @@ export interface AssetRoleLabelEntry {
 export const ASSET_ROLE_ORDER: readonly AssetRole[] = [
   'work_stack',
   'exhibition_view',
+  'other',
   'unclassified_media',
   'accompanying_text',
   'sync_conflict',
@@ -25,6 +26,7 @@ export const ASSET_ROLE_LABELS: Readonly<Record<AssetRole, AssetRoleLabelEntry>>
 };
 
 const BADGED_ASSET_ROLES: ReadonlySet<AssetRole> = new Set<AssetRole>([
+  'other',
   'unclassified_media',
   'accompanying_text',
   'sync_conflict',
