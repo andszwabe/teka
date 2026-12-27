@@ -58,7 +58,7 @@ function makeEventSummary(overrides: Partial<EventSummary> & { eventId: string; 
     venue: null,
     city: null,
     country: null,
-    curator: null,
+    curators: [],
     defaultFolderPath: null,
     artworkCount: 0,
     viewCount: 0,
@@ -80,7 +80,7 @@ const ARCHIVE_EVENTS: EventSummary[] = [
     venue: 'Example Museum',
     city: 'Łódź',
     country: 'Poland',
-    curator: 'Anna Nowak',
+    curators: ['Anna Nowak'],
   }),
   makeEventSummary({
     eventId: 'ev-winter-2024',
@@ -93,7 +93,7 @@ const ARCHIVE_EVENTS: EventSummary[] = [
     venue: 'Galeria Repassage',
     city: 'Warsaw',
     country: 'Poland',
-    curator: 'Marek Zieliński',
+    curators: ['Marek Zieliński'],
   }),
   makeEventSummary({
     eventId: 'ev-winter-2026',
@@ -106,7 +106,7 @@ const ARCHIVE_EVENTS: EventSummary[] = [
     venue: 'Kunsthalle Mitte',
     city: 'Berlin',
     country: 'Germany',
-    curator: 'Elena Richter',
+    curators: ['Elena Richter'],
   }),
 ];
 

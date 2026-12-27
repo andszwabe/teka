@@ -631,7 +631,7 @@ describe('Shot focus vs checkbox selection mode (S3-S13 / #32)', () => {
         venue: 'Iolas Gallery',
         city: 'Warsaw',
         country: 'Poland',
-        curator: 'Anna Nowak',
+        curators: ['Anna Nowak'],
         defaultFolderPath: '/vault/2026/ev-1',
         artworkCount: 0,
         viewCount: 1,

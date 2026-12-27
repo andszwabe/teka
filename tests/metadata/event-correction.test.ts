@@ -176,6 +176,48 @@ describe('S5B-08 / S4 planEventCorrection (pure)', () => {
     expect(cleared.targets[0].metadata.eventTitle).toBe('Example Exhibition');
   });
 
+  describe('curator lists', () => {
+    const contributors = (...names: string[]) =>
+      names.map((Name) => ({ Name, Role: ['curator'] }));
+    const plan = (
+      curator: EventCorrection['curator'],
+      overrides: RawTagRecord = {},
+      onDisk = ['Anna Nowak', 'Ewa Lis'],
+    ) =>
+      planEventCorrection(
+        [makeFile({ fileId: 'a' })],
+        new Map<string, RawTagRecord>([
+          ['a', rawEvent({ 'XMP-iptcExt:Contributor': contributors(...onDisk), ...overrides })],
+        ]),
+        { curator },
+      );
+
+    it.each<[string, EventCorrection['curator'], string[] | null]>([
+      ['a name replaces the first', 'Jan Lis', ['Jan Lis', 'Ewa Lis']],
+      ['a list replaces one further down', ['Anna Nowak', 'Jan Lis'], ['Anna Nowak', 'Jan Lis']],
+      ['a list adds one', ['Anna Nowak', 'Ewa Lis', 'Jan Lis'], ['Anna Nowak', 'Ewa Lis', 'Jan Lis']],
+      ['a list removes one', ['Ewa Lis'], ['Ewa Lis']],
+      ['no correction keeps all', undefined, ['Anna Nowak', 'Ewa Lis']],
+      ['null clears all', null, null],
+      ['blank clears all', ' ', null],
+      ['an empty list clears all', [], null],
+    ])('%s', (_, curator, expected) => {
+      expect(plan(curator).targets[0].metadata.curator).toEqual(expected);
+    });
+
+    it('a locked curator field blocks a change to any name, and only a change', () => {
+      const locked = { 'XMP-teka:LockedFields': ['curator'] };
+      for (const curator of [['Anna Nowak', 'Jan Lis'], ['Anna Nowak'], 'Jan Lis', null]) {
+        expect(plan(curator, locked).blockers).toMatchObject([
+          { reason: 'locked', lockedKeys: ['curator'] },
+        ]);
+      }
+      for (const curator of [['Anna Nowak', 'Ewa Lis'], 'Anna Nowak']) {
+        expect(plan(curator, locked).blockers).toEqual([]);
+      }
+    });
+  });
+
   it('blocks a dataless file with no target', () => {
     const files = [
       makeFile({ fileId: 'cloud', isDataless: true }),

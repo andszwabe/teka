@@ -146,7 +146,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
       event.year,
       event.venue,
       [event.city, event.country].filter(Boolean).join(', ') || null,
-      event.curator ? `Curator: ${event.curator}` : null,
+      event.curators[0] ? `Curator: ${event.curators[0]}` : null,
     ]
       .filter(Boolean)
       .join(' · ');
@@ -566,9 +566,9 @@ export const EventsView: React.FC<EventsViewProps> = ({
                         </div>
                         {ev.unconfirmed && <UnconfirmedLabel />}
                       </div>
-                      {ev.curator && (
+                      {ev.curators[0] && (
                         <div className="text-[11px] truncate mt-1" style={{ color: 'var(--text-muted)' }}>
-                          Curator: {ev.curator}
+                          Curator: {ev.curators[0]}
                         </div>
                       )}
                     </div>

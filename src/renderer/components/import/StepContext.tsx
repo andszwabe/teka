@@ -270,7 +270,8 @@ export function StepContext({
     cityLookupSeqRef.current += 1;
     const result = applyEventSelection({
       draft: form,
-      event,
+      // The import form still holds a single curator.
+      event: { ...event, curator: event.curators[0] ?? null },
       manualFields: manualFieldsRef.current,
       autofilledFields,
       eventFilledFields: eventFilledFieldsRef.current,

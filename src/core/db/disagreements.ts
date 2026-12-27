@@ -77,8 +77,8 @@ function textOpinion(raw: string | null | undefined): NormalizedOpinion | null {
   return { key: normalizeTextKey(display), value: display };
 }
 
-function creatorsOpinion(entry: ArtworkObjectEntry): NormalizedOpinion | null {
-  const list = resolveCreators(entry);
+/** The whole list is one opinion: a missing, extra or reordered name is a different one. */
+function namesOpinion(list: readonly string[]): NormalizedOpinion | null {
   if (list.length === 0) return null;
   const display = list.join(', ');
   const key = list.map((name) => name.replace(/\s+/g, ' ').toLocaleLowerCase()).join('\0');
@@ -130,7 +130,7 @@ function artworkFieldOpinion(
     case 'title':
       return textOpinion(entry.title);
     case 'creators':
-      return creatorsOpinion(entry);
+      return namesOpinion(resolveCreators(entry));
     case 'year':
       return textOpinion(entry.year);
     case 'medium':
@@ -146,8 +146,7 @@ function eventFieldOpinion(
 ): NormalizedOpinion | null {
   switch (field) {
     case 'curator':
-      // Only the first curator is compared, like the single name the index holds.
-      return textOpinion(personNames(meta.curator)[0]);
+      return namesOpinion(personNames(meta.curator).map((name) => name.replace(/\s+/g, ' ')));
     case 'openingDate':
       return dateOpinion(meta.openingDate);
     case 'closingDate':

@@ -335,6 +335,7 @@ const EVENT_CORRECTION_METADATA_FIELDS = [
 
 function normalizeEventFieldValue(value: unknown): string | null {
   if (value === null || value === undefined) return null;
+  if (Array.isArray(value)) return value.length > 0 ? JSON.stringify(value) : null;
   const text = String(value);
   return text.trim() === '' ? null : text;
 }

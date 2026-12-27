@@ -285,7 +285,7 @@ describe('Conflict copies', () => {
         ]);
         expect(svc.listArtworks()[0].thumbnailFile?.fileNameNfc).toBe(original);
         expect(svc.listEvents()).toMatchObject([
-          { eventId: id, title, curator: 'Marcel Broodthaers', fileCount: 2 },
+          { eventId: id, title, curators: ['Marcel Broodthaers'], fileCount: 2 },
         ]);
       };
       expectOriginal();

@@ -2,7 +2,7 @@
  * The index is never migrated: any other version is set aside and rebuilt from the vault's files, so
  * bump this whenever the schema below, or the meaning of a stored value, changes.
  */
-export const SCHEMA_VERSION = 20;
+export const SCHEMA_VERSION = 21;
 
 /**
  * S5B-08 / S6: disposable cross-session draft suggestions, rebuilt from paused session records.
@@ -146,7 +146,7 @@ CREATE TABLE IF NOT EXISTS events (
   venue TEXT,
   city TEXT,
   country TEXT,
-  curator TEXT,
+  curators_json TEXT,
   text_authors_json TEXT,
   default_folder_path TEXT,
   -- 0: only guessed from folder and file names; no photo names the event yet.

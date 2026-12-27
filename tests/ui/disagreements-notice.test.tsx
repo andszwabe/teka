@@ -201,7 +201,7 @@ function makeEventDetail(): EventDetail {
     venue: 'Example Gallery',
     city: 'Brussels',
     country: 'Belgium',
-    curator: 'Harald Szeemann',
+    curators: ['Harald Szeemann'],
     defaultFolderPath: '/vault/2026/show',
     artworkCount: 0,
     viewCount: 0,

@@ -125,7 +125,7 @@ describe('S5B-08 / S6: draft_suggestions schema and suggestion pool', () => {
         .run('TK-26-POOL', 'Committed Work', 'committed-work', 'Marcel Broodthaers', '2026');
       db.db
         .prepare(
-          `INSERT INTO events (event_id, title, venue, city, country, curator)
+          `INSERT INTO events (event_id, title, venue, city, country, curators_json)
            VALUES (?, ?, ?, ?, ?, ?)`,
         )
         .run(
@@ -134,7 +134,7 @@ describe('S5B-08 / S6: draft_suggestions schema and suggestion pool', () => {
           'Galeria Turnau',
           'Warszawa',
           'Polska',
-          'Marek Nowak',
+          JSON.stringify(['Marek Nowak', 'Zofia Lis']),
         );
 
       db.replaceDraftSuggestions('draft-1', [
@@ -171,10 +171,11 @@ describe('S5B-08 / S6: draft_suggestions schema and suggestion pool', () => {
         'J\u00f3zef Kowalski',
         'Marcel Broodthaers',
         'Marek Nowak',
+        'Zofia Lis',
       ]);
       expect(pool.cities).toEqual(['Kraków', 'Warszawa']);
       expect(pool.countries).toEqual(['Polska']);
-      expect(pool.curators).toEqual(['Ewa Kowal', 'Marek Nowak']);
+      expect(pool.curators).toEqual(['Ewa Kowal', 'Marek Nowak', 'Zofia Lis']);
       expect(pool.photographers).toEqual(['Jan Kowalski']);
       expect(pool.credits).toEqual(['Fot. Jan Kowalski']);
       expect(pool.eventNames).toEqual(['Committed Show', 'Draft Show']);

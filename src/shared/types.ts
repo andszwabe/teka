@@ -342,7 +342,8 @@ export interface ArtworkSummary {
 }
 
 export interface EventSummary extends EventBrief {
-  curator: string | null;
+  /** Every curator the event's photos name, in order; empty when none. */
+  curators: string[];
   defaultFolderPath: string | null;
   artworkCount: number;
   viewCount: number;

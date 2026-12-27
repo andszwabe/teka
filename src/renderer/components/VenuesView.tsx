@@ -194,7 +194,7 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
                                   {[
                                     ev.kind ? formatKindLabel(ev.kind) : null,
                                     ev.year,
-                                    ev.curator ? `Curator: ${ev.curator}` : null,
+                                    ev.curators[0] ? `Curator: ${ev.curators[0]}` : null,
                                   ]
                                     .filter(Boolean)
                                     .join(' · ') || 'Event'}

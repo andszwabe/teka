@@ -123,7 +123,7 @@ describe('Model: Event thumbnail resolution', () => {
     venue: 'Permafo',
     city: 'Warsaw',
     country: 'Poland',
-    curator: null,
+    curators_json: null,
     text_authors_json: null,
     default_folder_path: '/archive/26_permafo_show',
     confirmed: 1,

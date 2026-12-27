@@ -663,7 +663,7 @@ export function buildEventSummaries(params: {
       venue: row.venue,
       city: row.city,
       country: row.country,
-      curator: row.curator,
+      curators: parseJsonArray(row.curators_json),
       ...(row.confirmed === 0 ? { unconfirmed: true } : {}),
       defaultFolderPath: row.default_folder_path,
       artworkCount: artworkIds.size,
@@ -716,7 +716,7 @@ export function filterEvents(
     const q = normalizeTitleQuery(filter.search);
     if (q) {
       items = items.filter((e) =>
-        [e.title, e.venue, e.city, e.country, e.curator, e.year].some(
+        [e.title, e.venue, e.city, e.country, ...e.curators, e.year].some(
           (field) => field && normalizeTitleQuery(field).includes(q),
         ),
       );
@@ -1031,10 +1031,12 @@ export function buildPeopleSummaries(params: {
   }
 
   for (const ev of params.eventSummaries) {
-    const curatorEntry = ensurePerson(ev.curator);
-    if (curatorEntry) {
-      curatorEntry.roles.add('curator');
-      curatorEntry.eventIds.add(ev.eventId);
+    for (const curator of ev.curators) {
+      const curatorEntry = ensurePerson(curator);
+      if (curatorEntry) {
+        curatorEntry.roles.add('curator');
+        curatorEntry.eventIds.add(ev.eventId);
+      }
     }
     for (const author of ev.textAuthors ?? []) {
       const authorEntry = ensurePerson(author);

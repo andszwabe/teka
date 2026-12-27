@@ -419,6 +419,47 @@ describe('detectRecordDisagreements (unit)', () => {
     ]);
   });
 
+  it('compares the whole curator list, not only the first name', () => {
+    const eventId = mintEventId();
+    const view = (name: string, curator: string[] | null) =>
+      makeFile(
+        name,
+        makeMeta({
+          assetType: 'view',
+          shotVariant: 'install',
+          artworks: [],
+          eventId,
+          eventTitle: 'Example Show',
+          eventYear: '2026',
+          venue: 'Example Gallery',
+          curator,
+        }),
+        { relativeNfcPath: `2026/show/${name}` },
+      );
+    const both = view('view_01_web.jpg', ['Harald Szeemann', 'Walter Hopps']);
+
+    expect(
+      detectRecordDisagreements([
+        both,
+        view('view_02_web.jpg', ['harald  szeemann', 'WALTER HOPPS']),
+        view('view_03_web.jpg', null),
+      ]),
+    ).toEqual([]);
+    expect(
+      detectRecordDisagreements([both, view('view_02_web.jpg', ['Harald Szeemann'])]),
+    ).toEqual([
+      {
+        entityType: 'event',
+        entityId: eventId,
+        field: 'curator',
+        values: [
+          { value: 'Harald Szeemann', files: ['view_02_web.jpg'] },
+          { value: 'Harald Szeemann, Walter Hopps', files: ['view_01_web.jpg'] },
+        ],
+      },
+    ]);
+  });
+
   it('for legacy tuple-keyed events, compares curator/openingDate/closingDate and omits venue', () => {
     const key = deriveEventId({
       title: 'Legacy Show',

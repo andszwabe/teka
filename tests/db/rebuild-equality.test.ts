@@ -425,6 +425,67 @@ describe('The index rebuilds identically from the vault (docs/71 rebuild contrac
     }
   });
 
+  it('when an event has two curators and two text authors, not all named by every photo', async () => {
+    const ctx = setup('two-curators');
+    const { svc, vaultDir, write } = ctx;
+    const curators = ['Harald Szeemann', 'Hopps, Walter'];
+    const textAuthors = ['Lucy Lippard', 'Pierre Restany'];
+    const view = '26_example-gallery_quiet-room_install_01.jpg';
+    write(
+      `2026/26_example-gallery_quiet-room/${view}`,
+      await makeJpegBuffer(320, 200, { r: 210, g: 210, b: 210 }),
+    );
+    const crop = 'fog_40x30cm_web_crop.jpg';
+    write(`2026/fog_40x30cm/${crop}`, await makeJpegBuffer(240, 180, { r: 90, g: 90, b: 110 }));
+    const event = { eventTitle: 'Quiet Room', eventYear: '2026', venue: 'Example Gallery' };
+    const fog = work('TK-26-0001', 'Fog', 40, 30);
+    try {
+      await svc.openArchive(vaultDir);
+      const save = (fileName: string, meta: DualLayerMetadata) =>
+        svc.saveStackMetadata(stackOf(svc, fileName).shotKey, meta);
+      await save(
+        view,
+        metadata({
+          ...event,
+          assetType: 'view',
+          shotVariant: 'install',
+          curator: curators,
+          exhibitionTextAuthor: textAuthors,
+        }),
+      );
+      await save(
+        crop,
+        metadata({
+          ...event,
+          shotVariant: 'crop',
+          artworks: [fog],
+          curator: [curators[0]],
+          exhibitionTextAuthor: [textAuthors[0]],
+        }),
+      );
+      const expectEverybody = (): void => {
+        expect(svc.listEvents()).toMatchObject([{ title: 'Quiet Room', curators, textAuthors }]);
+      };
+      expectEverybody();
+
+      // Only the work changes, so the partial rebuild never looks at the view that names the others.
+      await save(crop, {
+        ...stackOf(svc, crop).metadata!,
+        artworks: [{ ...fog, medium: 'acrylic on canvas' }],
+      });
+      expect(svc.getLastRebuildStats()?.filesScanned).toBe(1);
+      expectEverybody();
+
+      const { before, after } = await deleteIndexAndReopen(ctx);
+      expect([...before.get('events')!.rows.values()]).toMatchObject([
+        { curators_json: JSON.stringify(curators), text_authors_json: JSON.stringify(textAuthors) },
+      ]);
+      expectIdentical({ before, after });
+    } finally {
+      await svc.closeArchive();
+    }
+  });
+
   it('when a sync-conflict copy arrived after the original was indexed', async () => {
     const ctx = setup('late-conflict-copy');
     const { svc, vaultDir, write } = ctx;

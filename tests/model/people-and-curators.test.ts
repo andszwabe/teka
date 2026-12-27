@@ -208,7 +208,7 @@ function makeEvent(overrides: Partial<EventSummary> = {}): EventSummary {
     city: null,
     country: null,
     textAuthors: [],
-    curator: null,
+    curators: [],
     defaultFolderPath: null,
     artworkCount: 1,
     viewCount: 0,
@@ -284,7 +284,7 @@ describe('D-142: the vault artist is the first person, always', () => {
   it('does not duplicate or promote a curator or participant who shares the artist name', () => {
     const people = buildPeopleSummaries({
       artworkSummaries: [makeArtwork('TK-26-04', 'Zofia Lis')],
-      eventSummaries: [makeEvent({ curator: 'Zofia Lis' })],
+      eventSummaries: [makeEvent({ curators: ['Zofia Lis'] })],
       eventParticipants: [{ event_id: 'ev-1', person_name: 'Zofia Lis', is_self: 0 }],
       selfName: 'Zofia Lis',
     });
@@ -292,5 +292,16 @@ describe('D-142: the vault artist is the first person, always', () => {
     expect(people).toHaveLength(1);
     expect(people[0]).toMatchObject({ name: 'Zofia Lis', isSelf: true, artworkCount: 1 });
     expect(people[0].roles).toEqual(['artist', 'curator']);
+  });
+
+  it('lists every curator of an event', () => {
+    const people = buildPeopleSummaries({
+      artworkSummaries: [],
+      eventSummaries: [makeEvent({ curators: ['Marek Nowak', 'Anna Nowak'] })],
+      eventParticipants: [],
+    });
+
+    expect(people.map((p) => p.name).sort()).toEqual(['Anna Nowak', 'Marek Nowak']);
+    expect(people.every((p) => p.roles.includes('curator'))).toBe(true);
   });
 });

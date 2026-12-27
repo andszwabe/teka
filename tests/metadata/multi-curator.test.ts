@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ArchiveService } from '../../src/core/archive-service';
+import { eventFieldsFingerprint } from '../../src/core/db/entity-identity';
 import { PersistentExifToolEngine } from '../../src/core/metadata/exiftool-adapter';
 import { parseDualLayerMetadata } from '../../src/core/metadata/reader';
 import { buildDualLayerWritePlan, formatTombstoneCaption } from '../../src/core/metadata/write-plan';
@@ -174,9 +176,76 @@ describe('Curators and exhibition text authors are lists', () => {
       const corrected = await onDisk();
       expect(corrected.curator).toEqual(['Ewa Lis', CURATORS[1]]);
       expect(corrected.exhibitionTextAuthor).toEqual(TEXT_AUTHORS);
+
+      // A list is the whole new list: here it adds somebody.
+      const three = ['Ewa Lis', CURATORS[1], 'Anna Nowak'];
+      expect((await svc.correctEvent(eventId, { curator: three })).noop).toBe(false);
+      expect((await svc.correctEvent(eventId, { curator: three })).noop).toBe(true);
+      expect((await onDisk()).curator).toEqual(three);
+      expect(svc.listEvents()[0].curators).toEqual(three);
+      expect(svc.listEvents({ search: 'anna nowak' })).toHaveLength(1);
+
+      await svc.correctEvent(eventId, { curator: null });
+      expect((await onDisk()).curator).toBeNull();
+      expect(svc.listEvents()[0].curators).toEqual([]);
+      expect(svc.listEvents()[0].textAuthors).toEqual(TEXT_AUTHORS);
       expect(await sha256DecodedPixels(photo)).toBe(pixels);
     } finally {
       await svc.close();
+    }
+  });
+
+  it('tells curator lists apart in the event fingerprint', () => {
+    const fingerprint = (curator: DualLayerMetadata['curator']) =>
+      eventFieldsFingerprint(viewMeta({ curator }));
+    expect(fingerprint(['Anna Nowak', 'Ewa Lis'])).toBe(fingerprint(['Anna Nowak', 'Ewa Lis']));
+    expect(fingerprint(['Anna Nowak', 'Ewa Lis'])).not.toBe(fingerprint(['Anna Nowak']));
+    expect(fingerprint(['Anna Nowak', 'Ewa Lis'])).not.toBe(fingerprint(['Anna Nowak,Ewa Lis']));
+    expect(fingerprint([])).toBe(fingerprint(null));
+  });
+
+  it.each([
+    ['the current index', false],
+    ['an index from before curators were a list', true],
+  ])('saving an unchanged photo known from %s keeps the second curator', async (_, outdated) => {
+    const root = path.join(tmpRoot, `cached-${outdated}`);
+    const vaultDir = path.join(root, 'vault');
+    const photo = path.join(vaultDir, '2026', '26_example_show', '26_show_install_01.jpg');
+    fs.mkdirSync(path.dirname(photo), { recursive: true });
+    fs.writeFileSync(photo, await makeJpegBuffer(120, 90));
+    const platform = createDefaultPlatformAdapter({
+      cacheBaseDirOverride: path.join(root, 'cache'),
+      configBaseDirOverride: path.join(root, 'config'),
+    });
+
+    const first = new ArchiveService(platform, engine);
+    await first.openArchive(vaultDir);
+    await first.saveStackMetadata(first.listStacks({})[0].shotKey, viewMeta());
+    const { dbPath } = first.getDatabaseDiagnostics();
+    await first.closeArchive();
+
+    if (outdated) {
+      const db = new Database(dbPath);
+      db.prepare(
+        "UPDATE files SET metadata_json = json_set(metadata_json, '$.curator', ?, '$.exhibitionTextAuthor', ?)",
+      ).run(CURATORS[0], TEXT_AUTHORS[0]);
+      db.prepare("UPDATE meta SET value = '20' WHERE key = 'schema_version'").run();
+      db.close();
+    }
+
+    const svc = new ArchiveService(platform, engine);
+    try {
+      await svc.openArchive(vaultDir);
+      const stack = svc.listStacks({})[0];
+      expect(stack.metadata?.curator).toEqual(CURATORS);
+      expect(svc.listEvents()[0].curators).toEqual(CURATORS);
+      await svc.saveStackMetadata(stack.shotKey, { ...stack.metadata!, city: 'Łódź' });
+      const saved = parseDualLayerMetadata(await engine.readRawTags(photo));
+      expect(saved.city).toBe('Łódź');
+      expect(saved.curator).toEqual(CURATORS);
+      expect(saved.exhibitionTextAuthor).toEqual(TEXT_AUTHORS);
+    } finally {
+      await svc.closeArchive();
     }
   });
 });

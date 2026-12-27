@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { personNames } from '../../shared/person-names';
 import type { AssetRole, CanonicalShotVariant, DualLayerMetadata } from '../../shared/types';
 import {
   findArtworkByTitleAndYear,
@@ -120,8 +121,9 @@ export function eventFieldsFingerprint(m: DualLayerMetadata | null): string {
     m.closingDate ?? '',
     m.city ?? '',
     m.country ?? '',
-    m.curator ?? '',
-    m.exhibitionTextAuthor ?? '',
+    // Names may contain commas, so a list is never told apart by a plain join.
+    JSON.stringify(personNames(m.curator)),
+    JSON.stringify(personNames(m.exhibitionTextAuthor)),
     m.pressReleaseAuthor ?? '',
     (m.eventParticipants ?? [])
       .map((p) => `${p.name?.trim() ?? ''}:${p.isSelf ? 1 : 0}`)

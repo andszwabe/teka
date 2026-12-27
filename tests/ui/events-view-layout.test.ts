@@ -188,7 +188,7 @@ function makeEventSummary(
     venue: 'Iolas Gallery',
     city: 'Warsaw',
     country: 'Poland',
-    curator: 'Anna Nowak',
+    curators: ['Anna Nowak'],
     defaultFolderPath: `/vault/2026/${eventId}`,
     artworkCount: 2,
     viewCount: 3,

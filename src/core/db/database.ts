@@ -158,7 +158,7 @@ export interface EventRow {
   venue: string | null;
   city: string | null;
   country: string | null;
-  curator: string | null;
+  curators_json: string | null;
   text_authors_json: string | null;
   default_folder_path: string | null;
   /** 0 while the event is only guessed from folder and file names. */
@@ -733,13 +733,13 @@ export class CacheDb {
     }
 
     const eventRows = this.db
-      .prepare('SELECT title, venue, city, country, curator, text_authors_json FROM events')
+      .prepare('SELECT title, venue, city, country, curators_json, text_authors_json FROM events')
       .all() as Array<{
       title: string;
       venue: string | null;
       city: string | null;
       country: string | null;
-      curator: string | null;
+      curators_json: string | null;
       text_authors_json: string | null;
     }>;
     for (const e of eventRows) {
@@ -747,11 +747,12 @@ export class CacheDb {
       addUnique(venues, e.venue);
       addUnique(cities, e.city);
       addUnique(countries, e.country);
-      addUnique(curators, e.curator);
-      addUnique(people, e.curator);
-      for (const author of parseJsonStringArray(e.text_authors_json)) {
-        addUnique(curators, author);
-        addUnique(people, author);
+      for (const name of [
+        ...parseJsonStringArray(e.curators_json),
+        ...parseJsonStringArray(e.text_authors_json),
+      ]) {
+        addUnique(curators, name);
+        addUnique(people, name);
       }
     }
 
@@ -1739,7 +1740,15 @@ export class CacheDb {
       files = allFiles;
     }
 
+    // Everybody an event's photos name in each role. A scoped rebuild may meet only some photos of an
+    // event outside its scope, so both lists start from what the event's row already holds.
+    const curatorsByEvent = new Map<string, string[]>();
     const textAuthorsByEvent = new Map<string, Map<string, string>>();
+    const eventPeople = this.db.prepare(
+      'SELECT curators_json, text_authors_json FROM events WHERE event_id = ?',
+    );
+    const indexedEventPeople = (eventId: string) =>
+      eventPeople.get(eventId) as Pick<EventRow, 'curators_json' | 'text_authors_json'> | undefined;
 
     const insertArtwork = this.db.prepare(`
       INSERT INTO artworks (
@@ -1776,7 +1785,7 @@ export class CacheDb {
     const insertEvent = this.db.prepare(`
       INSERT INTO events (
         event_id, title, kind, composition, year, opening_date, closing_date,
-        venue, city, country, curator, default_folder_path
+        venue, city, country, curators_json, default_folder_path
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(event_id) DO UPDATE SET
         confirmed = 1,
@@ -1789,7 +1798,7 @@ export class CacheDb {
         venue = COALESCE(excluded.venue, events.venue),
         city = COALESCE(excluded.city, events.city),
         country = COALESCE(excluded.country, events.country),
-        curator = COALESCE(excluded.curator, events.curator),
+        curators_json = COALESCE(excluded.curators_json, events.curators_json),
         default_folder_path = COALESCE(events.default_folder_path, excluded.default_folder_path)
     `);
 
@@ -1974,6 +1983,12 @@ export class CacheDb {
         insertFileEvent.run(file.fileId, fileEventId);
       } else if (fileEventId !== null && meta?.eventTitle) {
         const derivedYear = resolveEventYear(meta, source.relativeNfcPath);
+        const eventCurators = personNames([
+          ...(curatorsByEvent.get(fileEventId) ??
+            parseJsonStringArray(indexedEventPeople(fileEventId)?.curators_json)),
+          ...personNames(meta.curator).map((name) => name.replace(/\s+/g, ' ')),
+        ]);
+        curatorsByEvent.set(fileEventId, eventCurators);
         eventRowsWritten += 1;
         insertEvent.run(
           fileEventId,
@@ -1986,8 +2001,7 @@ export class CacheDb {
           meta.venue ?? null,
           meta.city ?? null,
           meta.country ?? null,
-          // `events.curator` still holds one name: the first.
-          personNames(meta.curator)[0] ?? null,
+          eventCurators.length > 0 ? JSON.stringify(eventCurators) : null,
           meta.assetType === 'view' ? source.logicalParentDirNfc : null,
         );
         insertFileEvent.run(file.fileId, fileEventId);
@@ -2005,7 +2019,11 @@ export class CacheDb {
           if (!authorKey) continue;
           let map = textAuthorsByEvent.get(fileEventId);
           if (!map) {
-            map = new Map();
+            map = new Map(
+              parseJsonStringArray(indexedEventPeople(fileEventId)?.text_authors_json).map(
+                (name) => [normalizeTitleQuery(name), name],
+              ),
+            );
             textAuthorsByEvent.set(fileEventId, map);
           }
           if (!map.has(authorKey)) map.set(authorKey, cleanAuthor);
@@ -2299,7 +2317,7 @@ export class CacheDb {
         city: r.city,
         country: r.country,
         ...(textAuthors.length > 0 ? { textAuthors } : {}),
-        curator: r.curator,
+        curators: parseJsonStringArray(r.curators_json),
         ...(r.confirmed === 0 ? { unconfirmed: true } : {}),
         defaultFolderPath: r.default_folder_path,
         artworkCount: r.artwork_count,

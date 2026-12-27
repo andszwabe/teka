@@ -7,7 +7,7 @@
  * them in.
  */
 
-import { replaceFirstPerson } from '../../shared/person-names';
+import { personListOrNull, personNames, replaceFirstPerson } from '../../shared/person-names';
 import type { DualLayerMetadata, EventKind, FileRecord } from '../../shared/types';
 import { deriveFileEventKey, isPermanentEventId, mintEventId } from '../db/entity-identity';
 import { isConflictCopy } from '../identity/conflict-copy';
@@ -26,8 +26,11 @@ export interface EventCorrection {
   venue?: string | null;
   city?: string | null;
   country?: string | null;
-  /** A name replaces the first curator and keeps the others; blank or `null` clears them all. */
-  curator?: string | null;
+  /**
+   * A list is the event's whole new list of curators, on every photo. A single name replaces each
+   * photo's first curator and keeps the others. Blank, `null` or an empty list clears them all.
+   */
+  curator?: string | readonly string[] | null;
   kind?: string | null;
   openingDate?: string | null;
   closingDate?: string | null;
@@ -137,6 +140,14 @@ function canonicalFieldValue(value: unknown): string | null {
   return text.trim() === '' ? null : text;
 }
 
+function correctCurators(
+  onDisk: DualLayerMetadata['curator'],
+  curator: Exclude<EventCorrection['curator'], undefined>,
+): string[] | null {
+  if (typeof curator !== 'string') return personListOrNull(curator);
+  return curator.trim() === '' ? null : replaceFirstPerson(onDisk, curator);
+}
+
 function applyCorrection(
   onDisk: DualLayerMetadata,
   correction: EventCorrection,
@@ -160,8 +171,7 @@ function applyCorrection(
     next.country = clearToNull(correction.country);
   }
   if (correction.curator !== undefined) {
-    const name = clearToNull(correction.curator);
-    next.curator = name === null ? null : replaceFirstPerson(onDisk.curator, name);
+    next.curator = correctCurators(onDisk.curator, correction.curator);
   }
   if (correction.kind !== undefined) {
     next.eventKind = clearToNull(correction.kind) as EventKind | null;
@@ -206,7 +216,13 @@ function changedLockKeys(
   check('venue', onDisk.venue, correction.venue);
   check('city', onDisk.city, correction.city);
   check('country', onDisk.country, correction.country);
-  check('curator', onDisk.curator?.[0], correction.curator);
+  if (
+    correction.curator !== undefined &&
+    JSON.stringify(personNames(correctCurators(onDisk.curator, correction.curator))) !==
+      JSON.stringify(personNames(onDisk.curator))
+  ) {
+    changed.push('curator');
+  }
   check('openingDate', onDisk.openingDate, correction.openingDate);
   check('closingDate', onDisk.closingDate, correction.closingDate);
 

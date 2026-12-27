@@ -54,7 +54,7 @@ function makeEvent(openingDate: string, closingDate: string): EventSummary {
     venue: 'Iolas Gallery',
     city: 'Warsaw',
     country: 'Poland',
-    curator: 'Anna Nowak',
+    curators: ['Anna Nowak'],
     defaultFolderPath: '/vault/2026/ev-winter',
     artworkCount: 0,
     viewCount: 0,
