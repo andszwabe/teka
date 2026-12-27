@@ -632,6 +632,64 @@ Supersedes the unsigned/manual macOS behaviour in D-150. Linux AppImage updates 
   `latest` by mistake. Experimental builds will use a future separate workflow.
 - Locked in `tests/architecture/update-release-config.test.ts` and recorded in `AGENTS.md` §2.
 
+## D-159 · Quiet update notice and opt-in automatic updates
+
+Extends D-150 and D-151. The manual update flow and release/runner decisions are unchanged.
+
+- **Quiet sidebar notice:** the full-width `UpdateBanner` is removed. `UpdateNotice` sits in the left sidebar directly
+  above the Vault switcher, left-aligned, content-width, and is shown only in Browse. State map:
+  - `available`: `Update to vX.Y.Z` (click downloads in place, or opens Releases in `download-page` mode).
+  - `downloading`: plain text `Downloading vX.Y.Z… N%` (no button).
+  - `ready` with `installsOnQuit`: `Update will install on restart` (opens Settings; never installs from the notice).
+  - `ready` otherwise: `Restart to update` (opens Settings confirmation).
+  - `installing`: plain text `Installing update…`.
+  - `error` with a version: `Update failed` (opens Settings).
+  - `unsupported`, errors without a version, and quiet phases hide the notice.
+  - A polite screen-reader status region announces state changes without announcing every percentage tick.
+- **Setting and startup behaviour:** `installUpdatesAutomatically` (default `false`) is added to `AppSettings` and
+  normalised in archive settings. The 10 s startup check runs when either `checkForUpdatesOnStartup` or
+  `installUpdatesAutomatically` is on; auto forces the check and immediately starts downloading an available
+  **in-place** update. An automatic download failure dispatches `download-abandoned` back to `available` silently;
+  manual failures still show the error. Saving settings notifies `UpdateService.settingsChanged(auto)` (not awaited):
+  turning auto on while an update is `available` starts the download; turning it off does not cancel a running
+  download.
+- **macOS install on quit:** keeps `electron-updater` `autoInstallOnAppQuit=true`. Squirrel installs a downloaded
+  update on ordinary quit (manual Restart is unchanged). Turning auto off cannot take back a Squirrel-staged macOS
+  update.
+- **Linux install on quit:** TEKA-owned. After a verified download (`electron-updater` returns the file path after its
+  sha512 check), the file is copied beside the app as `<appImage>.teka-staged` (executable, `fsync`), and
+  `installsOnQuit` is set only if staging succeeds; otherwise TEKA falls back to offering manual Restart. On quit, TEKA
+  waits up to 2 s for idle, skipping install and quitting normally if busy; then blocks new calls, closes the archive,
+  creates the existing `.teka-backup`, and swaps: for a versioned `TEKA-<old>-x86_64.AppImage`, rename the staged file
+  to `TEKA-<new>-x86_64.AppImage` and atomically replace the old path with a temporary symlink to the new basename; for
+  a custom name, replace it directly by atomic rename. TEKA then quits without relaunching and releases the instance
+  lock. Any failure restores the backup and still quits. The next start cleans stale `.teka-staged`, `.teka-link`, and
+  backup files, never removing the only usable app copy. Turning auto off while `ready` on Linux clears
+  `installsOnQuit` and deletes the staged copy; turning it back on re-stages it. Manual `install()` clears staged files
+  and keeps the existing restore semantics.
+- **Tests:** unit tests (`update-core`, `update-service`, `update-settings`, `update-ipc`, and `install-on-quit.test.ts`)
+  use real temp directories. `scripts/verify-update.mjs` scenario 5/5 ticks the setting, waits for the notice with zero
+  manual clicks, closes the window without relaunching, asserts the old path becomes a symlink to the new versioned
+  file, relaunches through the symlink, and asserts `APPIMAGE` resolves to the real file and leftovers are cleaned.
+  `scripts/verify-update-mac.mjs` scenario 6 covers automatic download and ordinary-quit Squirrel install.
+
+## D-160 · Experimental update channel: separate pre-release workflow, dual-feed selection
+
+Future design, **not implemented** (no setting, no channel API, and no workflow yet). Estimated ~3 slices later, with
+medium risk mostly in release workflows and two-feed selection.
+
+- Use an `experimental` branch and tags `vX.Y.Z-exp.N` published as GitHub **pre-releases**, never "latest". A
+  separate manual workflow reuses the existing build, signing, and e2e jobs; D-158's stable-only publish guard already
+  prevents promoting an `-exp` tag.
+- Add a Settings choice: **Stable / Experimental**. Stable clients continue using GitHub's latest stable release
+  (pre-releases excluded).
+- An `exp` client using `electron-updater`'s channel matching would see only `exp` tags and miss stable releases. TEKA
+  must check both feeds and pick the higher version (`0.2.4` outranks `0.2.4-exp.N`). Setting `channel` silently
+  enables downgrades in `electron-updater`, so reset `allowDowngrade=false` afterwards.
+- Switching back to Stable keeps the current build until a newer stable release exists; automatic downgrade is unsafe
+  because the database may already have been upgraded.
+- No schema fields or UI are added now.
+
 ## Open questions
 
 - Where profile and app preference data live, and exactly what they include.

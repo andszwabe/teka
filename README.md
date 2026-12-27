@@ -13,7 +13,8 @@ Each file name includes the release version. These links always open the latest 
 | Linux (x86_64 AppImage) | **[Open the latest release](https://github.com/andszwabe/teka/releases/latest)** and download `TEKA-<version>-x86_64.AppImage` |
 
 **Linux:** make the file executable (`chmod +x TEKA-<version>-x86_64.AppImage`) and run it. The AppImage can update itself in place
-from **Settings → Updates**, and never does so without your confirmation.
+from **Settings → Updates**. By default TEKA asks before downloading an update. In **Settings → Updates**, **Install updates
+automatically** checks on every start, downloads in the background, and installs the update when you quit TEKA.
 
 **macOS:** open the `.dmg` and drag **TEKA.app** into **Applications**. Builds are signed with the project's own
 release certificate, not notarised by Apple, so on macOS Sequoia (15) and later the first launch may need these steps:
@@ -21,8 +22,10 @@ release certificate, not notarised by Apple, so on macOS Sequoia (15) and later 
 1. Launch TEKA once (or right-click the app and choose **Open**), then dismiss the unverified developer dialog.
 2. Open **System Settings → Privacy & Security**, scroll to **Security**, click **Open Anyway** next to TEKA and confirm.
 
-Release builds can update themselves in place from **Settings → Updates** (when enabled for that release). A downloaded
-update is installed when you restart or quit TEKA; if an update fails, Settings offers **Open Releases page**.
+Release builds can update themselves in place from **Settings → Updates** (when enabled for that release). By default TEKA
+asks before downloading an update; turning on **Install updates automatically** checks on every start, downloads in the
+background, and installs the update when you quit or restart TEKA. That option is not shown in download-page builds
+(unsigned or unsupported). If an update fails, Settings offers **Open Releases page**.
 
 # What is TEKA
 
