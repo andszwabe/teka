@@ -66,6 +66,9 @@ export const ArtworkTitleField: React.FC<ArtworkTitleFieldProps> = ({
   const committedValueRef = useRef(value);
   const focusAfterEditRef = useRef(false);
   const fieldRef = useRef<HTMLDivElement | null>(null);
+  // Typed text not yet matched or created, and whether Escape discarded the edit.
+  const typedRef = useRef(false);
+  const cancelledRef = useRef(false);
 
   useEffect(() => {
     if (!editing) committedValueRef.current = value;
@@ -91,6 +94,8 @@ export const ArtworkTitleField: React.FC<ArtworkTitleFieldProps> = ({
   };
 
   const cancelEdit = () => {
+    cancelledRef.current = true;
+    typedRef.current = false;
     const previous = committedValueRef.current;
     if (previous !== value) onChange(previous, { fromSuggestion: false });
     setEditing(previous.trim().length === 0);
@@ -117,6 +122,7 @@ export const ArtworkTitleField: React.FC<ArtworkTitleFieldProps> = ({
 
   const commitCreateOrMatch = () => {
     if (!validation.ok) return;
+    typedRef.current = false;
     const res = resolveTitleSubmission(value, candidates, (cleanTitle) => ({
       invNo: '',
       title: cleanTitle,
@@ -168,16 +174,27 @@ export const ArtworkTitleField: React.FC<ArtworkTitleFieldProps> = ({
           cancelEdit();
         }
       }}
+      onFocus={() => {
+        cancelledRef.current = false;
+      }}
       onBlur={(e) => {
         const next = e.relatedTarget as Node | null;
         if (next && e.currentTarget.contains(next)) return;
+        if (cancelledRef.current) return;
+        // Same create-or-link step as Enter, but never a partial suggestion.
+        if (typedRef.current && value.trim()) commitCreateOrMatch();
         commitEdit();
       }}
     >
       <SmartCombobox
         mode="single"
         value={value}
-        onChange={onChange}
+        onChange={(next, meta) => {
+          typedRef.current = !meta?.fromSuggestion;
+          cancelledRef.current = false;
+          onChange(next, meta);
+        }}
+        onCancel={cancelEdit}
         options={options}
         skipLocalFilter
         limit={6}

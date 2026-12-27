@@ -1784,6 +1784,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
             initialResumeId={pendingResumeId ?? null}
             onInitialResumeHandled={onPendingResumeConsumed}
             onOpenVault={onOpenVault}
+            requiredFields={requiredFields}
           />
         </div>
       )}

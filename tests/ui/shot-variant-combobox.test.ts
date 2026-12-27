@@ -1031,6 +1031,19 @@ describe('S4-11: ShotVariantCombobox interaction', () => {
     });
   });
 
+  it('8b. Clicking away after typing an exact variant commits it like Enter', async () => {
+    await withCombobox('wall', async ({ dom, input, calls }) => {
+      await dom.focusOn(input);
+      await dom.typeInto(input, 'back');
+
+      await dom.mouseDownOn(dom.body);
+      await dom.blurFrom(input);
+
+      expect(calls).toEqual(['verso']);
+      expect(input.value).toBe('Back');
+    });
+  });
+
   it('9. Accent-folded query "BA" matches Back, marks "Ba", and Enter commits verso', async () => {
     await withCombobox('wall', async ({ dom, input, calls }) => {
       await dom.focusOn(input);

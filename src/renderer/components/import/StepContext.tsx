@@ -7,7 +7,10 @@ import type { CitySuggestion, EventKind, EventSummary } from '../../../shared/ty
 import { resolveCreditArtistName } from '../../../shared/profile';
 import { TITLE_VALIDATION_MESSAGES, validateTitleInput, type TitleValidation } from '../../../shared/name-key';
 import { matchEventCandidates } from '../../../shared/title-matcher';
+import { DEFAULT_REQUIRED_FIELDS, normalizeRequiredFields } from '../../../shared/required-fields';
+import { useCancelOnBlurCall } from '../../lib/use-cancel-on-blur';
 import { DateField } from '../DateField';
+import { FieldLabel } from '../FieldLabel';
 import { SmartCombobox, type ComboboxOption } from '../SmartCombobox';
 import {
   addHostGallery,
@@ -54,6 +57,8 @@ export interface StepContextProps {
   error: string | null;
   /** Overrides the Settings date format; dates are always handed on as ISO. */
   dateFormat?: DateFormatPreference;
+  /** The Required Fields setting; a field it names loses its "(optional)" suffix. */
+  requiredFields?: readonly string[];
 }
 
 const inputClass =
@@ -124,6 +129,7 @@ export function StepContext({
   busy,
   error,
   dateFormat,
+  requiredFields = DEFAULT_REQUIRED_FIELDS,
 }: StepContextProps) {
   const [studioName, setStudioName] = useState(initialName);
   const [form, setForm] = useState<EventDraft>(() =>
@@ -131,6 +137,8 @@ export function StepContext({
   );
   const [creditTouched, setCreditTouched] = useState(Boolean(initialContext?.credit));
   const [hostInput, setHostInput] = useState('');
+  const hostInputRef = useRef<HTMLInputElement | null>(null);
+  const hostCancelledRef = useRef(false);
   const cityLookupSeqRef = useRef(0);
   const countryDirtyRef = useRef(false);
   const [archiveEvents, setArchiveEvents] = useState<EventSummary[]>([]);
@@ -139,6 +147,19 @@ export function StepContext({
   const manualFieldsRef = useRef<EventAutofillMap>({});
   const eventFilledFieldsRef = useRef<EventAutofillMap>({});
   const [countryAmbiguous, setCountryAmbiguous] = useState(false);
+
+  const commitHost = (): void => {
+    if (!hostInput.trim()) return;
+    setForm((prev) => addHostGallery(prev, hostInput));
+    setHostInput('');
+  };
+
+  const cancelHost = (): void => {
+    hostCancelledRef.current = true;
+    setHostInput('');
+  };
+
+  useCancelOnBlurCall(hostInputRef, cancelHost);
 
   const markManual = (field: EventAutofillField): void => {
     manualFieldsRef.current = { ...manualFieldsRef.current, [field]: true };
@@ -365,7 +386,7 @@ export function StepContext({
         </div>
 
         <label className="flex flex-col gap-1.5 text-[11px]">
-          <span style={{ color: 'var(--text-muted)' }}>Import name</span>
+          <FieldLabel label="Import name" required />
           <input
             data-testid="import-studio-name"
             value={studioName}
@@ -420,7 +441,8 @@ export function StepContext({
     );
   }
 
-  const titleEmpty = form.kind !== 'fair' && form.eventName.trim().length === 0;
+  const required = new Set(normalizeRequiredFields(requiredFields));
+  const titleEmpty =form.kind !== 'fair' && form.eventName.trim().length === 0;
   const venueEmpty = form.kind === 'fair' && form.venue.trim().length === 0;
 
   return (
@@ -445,7 +467,7 @@ export function StepContext({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <label className="flex flex-col gap-1 text-[11px]">
-            <span style={{ color: 'var(--text-muted)' }}>Kind</span>
+            <FieldLabel label="Kind" required />
             <select
               data-testid="import-kind-select"
               data-autofilled={autofilledFields.kind ? 'true' : undefined}
@@ -467,7 +489,7 @@ export function StepContext({
           </label>
 
           <div className="flex flex-col gap-1 text-[11px]">
-            <span style={{ color: 'var(--text-muted)' }}>Event name</span>
+            <FieldLabel label="Event name" required={form.kind !== 'fair' || required.has('title')} />
             <SmartCombobox
               mode="single"
               inputTestId="import-title-input"
@@ -477,7 +499,6 @@ export function StepContext({
               value={form.eventName}
               options={eventOptions}
               skipLocalFilter
-              acceptTabOnlyWhenHighlighted
               limit={8}
               autofilled={Boolean(autofilledFields.eventName && form.eventName)}
               requiredEmpty={titleEmpty}
@@ -510,7 +531,7 @@ export function StepContext({
           </div>
 
           <label className="flex flex-col gap-1 text-[11px]">
-            <span style={{ color: 'var(--text-muted)' }}>Opening date</span>
+            <FieldLabel label="Opening date" required />
             <div className="flex items-center gap-2">
               <DateField
                 data-testid="import-opening-date"
@@ -541,7 +562,7 @@ export function StepContext({
           </label>
 
           <label className="flex flex-col gap-1 text-[11px]">
-            <span style={{ color: 'var(--text-muted)' }}>End date (optional)</span>
+            <FieldLabel label="End date" />
             <DateField
               data-testid="import-closing-date"
               dateFormat={dateFormat}
@@ -568,7 +589,7 @@ export function StepContext({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <label className="flex flex-col gap-1 text-[11px]">
-            <span style={{ color: 'var(--text-muted)' }}>Venue</span>
+            <FieldLabel label="Venue" required={form.kind === 'fair' || required.has('venue')} />
             <input
               data-testid="import-venue-input"
               data-prestage-field="venue"
@@ -596,29 +617,34 @@ export function StepContext({
 
           {hostGalleriesVisible(form.kind) && (
             <div className="flex flex-col gap-1 text-[11px]" data-testid="import-host-galleries">
-              <span style={{ color: 'var(--text-muted)' }}>Host galleries (optional)</span>
+              <FieldLabel label="Host galleries" />
               <div className="flex gap-2">
                 <input
+                  ref={hostInputRef}
                   data-testid="import-host-input"
                   value={hostInput}
-                  onChange={(event) => setHostInput(event.target.value)}
+                  onChange={(event) => {
+                    hostCancelledRef.current = false;
+                    setHostInput(event.target.value);
+                  }}
+                  onBlur={() => {
+                    if (!hostCancelledRef.current) commitHost();
+                  }}
                   onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                      cancelHost();
+                      return;
+                    }
                     if (event.key !== 'Enter' || event.ctrlKey || event.metaKey) return;
                     event.preventDefault();
-                    if (!hostInput.trim()) return;
-                    setForm((prev) => addHostGallery(prev, hostInput));
-                    setHostInput('');
+                    commitHost();
                   }}
                   placeholder="Add a gallery…"
                   className={inputClass}
                 />
                 <button
                   type="button"
-                  onClick={() => {
-                    if (!hostInput.trim()) return;
-                    setForm((prev) => addHostGallery(prev, hostInput));
-                    setHostInput('');
-                  }}
+                  onClick={commitHost}
                   className="h-8 px-3 text-[12px] border cursor-pointer shrink-0"
                   style={{
                     backgroundColor: 'var(--surface-panel)',
@@ -659,7 +685,7 @@ export function StepContext({
           )}
 
           <div className="flex flex-col gap-1 text-[11px]">
-            <span style={{ color: 'var(--text-muted)' }}>City</span>
+            <FieldLabel label="City" />
             <SmartCombobox
               mode="single"
               inputTestId="import-city-input"
@@ -701,7 +727,7 @@ export function StepContext({
           </div>
 
           <label className="flex flex-col gap-1 text-[11px]">
-            <span style={{ color: 'var(--text-muted)' }}>Country</span>
+            <FieldLabel label="Country" />
             <input
               data-testid="import-country-input"
               data-prestage-field="country"
@@ -734,7 +760,7 @@ export function StepContext({
           </label>
 
           <label className="flex flex-col gap-1 text-[11px]">
-            <span style={{ color: 'var(--text-muted)' }}>Curator</span>
+            <FieldLabel label="Curator" />
             <input
               data-testid="import-curator-input"
               data-prestage-field="curator"
@@ -755,7 +781,7 @@ export function StepContext({
           </label>
 
           <label className="flex flex-col gap-1 text-[11px]">
-            <span style={{ color: 'var(--text-muted)' }}>Photographer</span>
+            <FieldLabel label="Photographer" required={required.has('photographer')} />
             <input
               data-testid="import-photographer-input"
               data-prestage-field="photographer"
@@ -768,7 +794,7 @@ export function StepContext({
           </label>
 
           <label className="flex flex-col gap-1 text-[11px] md:col-span-2">
-            <span style={{ color: 'var(--text-muted)' }}>Credit line</span>
+            <FieldLabel label="Credit line" required={required.has('credit')} />
             <input
               data-testid="import-credit-input"
               data-prestage-field="credit"

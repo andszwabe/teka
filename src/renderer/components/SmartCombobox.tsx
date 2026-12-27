@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeTitleQuery } from '../../shared/title-matcher';
 import { resolveChipBlurCommit } from '../../shared/chip-input';
+import { useCancelOnBlurCall } from '../lib/use-cancel-on-blur';
 
 export interface ComboboxOption {
   key?: string;
@@ -330,7 +331,10 @@ export const ShotVariantCombobox: React.FC<{
     if (!open) return;
     const handleDocumentMouseDown = (event: MouseEvent) => {
       if (wrapperRef.current?.contains(event.target as Node)) return;
-      cancelOpenRef.current();
+      // Clicking away only closes the list; the blur that follows commits an exact match.
+      openRef.current = false;
+      setOpen(false);
+      setHighlighted(-1);
     };
     document.addEventListener('mousedown', handleDocumentMouseDown);
     return () => document.removeEventListener('mousedown', handleDocumentMouseDown);
@@ -569,7 +573,8 @@ interface SmartComboboxProps {
   showOnEmptyQuery?: boolean;
   skipLocalFilter?: boolean;
   emptyMessage?: string;
-  acceptTabOnlyWhenHighlighted?: boolean;
+  /** Escape left the field through the global blur listener. */
+  onCancel?: () => void;
 }
 
 function rankLocalOptions(
@@ -632,7 +637,7 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
   showOnEmptyQuery = false,
   skipLocalFilter = false,
   emptyMessage,
-  acceptTabOnlyWhenHighlighted = false,
+  onCancel,
 }) => {
   const [internalText, setInternalText] = useState('');
   const textValue = value !== undefined ? value : internalText;
@@ -656,6 +661,8 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
   const hasLoadOptions = Boolean(loadOptions);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const chipUndoRef = useRef<ChipUndoStackEntry[]>([]);
+  // True while the input holds typing that nothing has committed or cancelled yet.
+  const pendingRef = useRef(false);
 
   const recordChipAdd = (entry: ChipUndoStackEntry) => {
     chipUndoRef.current = [...chipUndoRef.current, entry];
@@ -755,14 +762,15 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
     !dismissed &&
     (suggestions.length > 0 || Boolean(createAction?.show) || showEmptyMessage);
 
-  const acceptOption = (opt: ComboboxOption) => {
+  const acceptOption = (opt: ComboboxOption, refocus = true) => {
+    pendingRef.current = false;
     if (mode === 'chips') {
       onAddChip?.(opt.value, opt);
       recordChipAdd({ key: opt.key, label: opt.label, value: opt.value });
       setText('');
       setHighlightedIdx(-1);
       setDismissed(false);
-      inputRef.current?.focus();
+      if (refocus) inputRef.current?.focus();
     } else {
       setText(opt.value, { fromSuggestion: true });
       onSelectOption?.(opt);
@@ -770,6 +778,47 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
       setHighlightedIdx(-1);
     }
   };
+
+  const findExactOption = (clean: string): ComboboxOption | undefined => {
+    const cleanNorm = normalizeTitleQuery(clean);
+    if (!cleanNorm || !asyncMatchesCurrentQuery) return undefined;
+    return (mode === 'chips' ? suggestions : autoAcceptable).find(
+      (s) =>
+        normalizeTitleQuery(s.value) === cleanNorm ||
+        Boolean(s.label && normalizeTitleQuery(s.label) === cleanNorm),
+    );
+  };
+
+  // Leaving by mouse or Tab keeps exactly what was typed: it may link an exact match, never a
+  // partial or highlighted suggestion.
+  const commitTyped = () => {
+    if (readOnly || !pendingRef.current) return;
+    const exact = findExactOption(textValue.trim());
+    if (exact) {
+      acceptOption(exact, false);
+      return;
+    }
+    if (mode !== 'chips') return;
+    pendingRef.current = false;
+    const pending = resolveChipBlurCommit(textValue, chipLabels);
+    if (pending) {
+      onAddChip?.(pending);
+      recordChipAdd({ value: pending });
+    }
+    setText('');
+  };
+
+  const cancelTyped = () => {
+    pendingRef.current = false;
+    if (mode === 'chips') setText('');
+    setDismissed(true);
+    setHighlightedIdx(-1);
+  };
+
+  useCancelOnBlurCall(inputRef, () => {
+    cancelTyped();
+    onCancel?.();
+  });
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (readOnly) return;
@@ -804,21 +853,13 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
 
     if (e.key === 'Tab') {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (acceptTabOnlyWhenHighlighted) {
-        if (!e.shiftKey && isOpen && highlightedIdx >= 0 && suggestions[highlightedIdx]) {
-          e.preventDefault();
-          acceptOption(suggestions[highlightedIdx]);
-        }
+      // Only a suggestion the user moved to is taken; otherwise the typed text stands.
+      if (!e.shiftKey && isOpen && highlightedIdx >= 0 && suggestions[highlightedIdx]) {
+        e.preventDefault();
+        acceptOption(suggestions[highlightedIdx]);
         return;
       }
-      if (isOpen && suggestions.length > 0 && (textValue.trim().length > 0 || highlightedIdx >= 0)) {
-        const chosen =
-          highlightedIdx >= 0 ? suggestions[highlightedIdx] : autoAcceptable[0];
-        if (chosen) {
-          e.preventDefault();
-          acceptOption(chosen);
-        }
-      }
+      commitTyped();
       return;
     }
 
@@ -831,17 +872,11 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
         }
         const clean = textValue.normalize('NFC').replace(/\s+/g, ' ').trim();
         if (clean) {
-          const cleanNorm = normalizeTitleQuery(clean);
-          const exact = asyncMatchesCurrentQuery
-            ? suggestions.find(
-                (s) =>
-                  normalizeTitleQuery(s.value) === cleanNorm ||
-                  Boolean(s.label && normalizeTitleQuery(s.label) === cleanNorm),
-              )
-            : undefined;
+          const exact = findExactOption(clean);
           if (exact) {
             acceptOption(exact);
           } else {
+            pendingRef.current = false;
             onAddChip?.(clean);
             recordChipAdd({ value: clean });
             setText('');
@@ -862,6 +897,7 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
           acceptOption(autoAcceptable[0]);
           return;
         }
+        pendingRef.current = false;
         createAction.onCreate();
         setDismissed(true);
         setHighlightedIdx(-1);
@@ -879,11 +915,8 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
     }
 
     if (e.key === 'Escape') {
-      if (isOpen) {
-        e.preventDefault();
-        setDismissed(true);
-        setHighlightedIdx(-1);
-      }
+      if (isOpen) e.preventDefault();
+      cancelTyped();
       return;
     }
 
@@ -939,23 +972,18 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
             aria-expanded={isOpen}
             placeholder={chips.length === 0 ? placeholder : undefined}
             onFocus={() => {
+              pendingRef.current = false;
               setFocused(true);
               setDismissed(false);
             }}
             onBlur={() => {
               setFocused(false);
               setHighlightedIdx(-1);
-              if (mode !== 'chips') return;
-              // Leaving the field commits what was typed: no Enter required, and moving to the
-              // next card does not drop the text. Suggestion rows prevent default on mousedown,
-              // so a click on one never reaches here.
-              const pending = resolveChipBlurCommit(textValue, chipLabels);
-              if (!pending) return;
-              onAddChip?.(pending);
-              recordChipAdd({ value: pending });
-              setText('');
+              // Suggestion rows prevent default on mousedown, so a click on one never gets here.
+              commitTyped();
             }}
             onChange={(e) => {
+              pendingRef.current = true;
               setText(e.target.value, { fromSuggestion: false });
               setDismissed(false);
               setHighlightedIdx(-1);
@@ -979,15 +1007,18 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
           aria-expanded={readOnly ? undefined : isOpen}
           placeholder={placeholder}
           onFocus={() => {
+            pendingRef.current = false;
             setFocused(true);
             setDismissed(false);
           }}
           onBlur={() => {
             setFocused(false);
             setHighlightedIdx(-1);
+            commitTyped();
           }}
           onChange={(e) => {
             if (readOnly) return;
+            pendingRef.current = true;
             setText(e.target.value, { fromSuggestion: false });
             setDismissed(false);
             setHighlightedIdx(-1);
@@ -1104,6 +1135,7 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
               data-testid={createAction.testId}
               onMouseDown={(e) => {
                 e.preventDefault();
+                pendingRef.current = false;
                 createAction.onCreate();
                 setDismissed(true);
                 setHighlightedIdx(-1);
