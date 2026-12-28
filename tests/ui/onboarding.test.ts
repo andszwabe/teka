@@ -188,12 +188,13 @@ describe('onboarding', () => {
     await click('onboarding-next');
     expect(find('onboarding-error')!.textContent).toContain('pseudonym');
 
-    await type('onboarding-surname', 'Pseudonym');
+    await type('onboarding-surname', 'Nike');
     await click('onboarding-next');
-    await type('onboarding-birth-date', '1924-01-28');
+    await type('onboarding-birth-date', '1987-05-12');
     await click('onboarding-next');
     await click('onboarding-role-artist');
-    expect(find('onboarding-vault-path')!.textContent).toContain('Pseudonym_teka');
+    expect(find('onboarding-folder-preview')!.textContent).toBe('Nike_870512_teka');
+    expect(find('folder-icon')).not.toBeNull();
 
     await click('onboarding-pick-folder');
     await click('onboarding-next');
@@ -201,8 +202,34 @@ describe('onboarding', () => {
       firstName: '',
       secondName: '',
       surname: '',
-      pseudonym: 'Pseudonym',
+      pseudonym: 'Nike',
     });
+  });
+
+  it.each(['Łukasz', '山田'])('says %s must be in Latin letters and stays', async (value) => {
+    await open(makeProps());
+    await click('onboarding-new-user');
+    await type('onboarding-first-name', value);
+    await type('onboarding-surname', 'Zak');
+    expect(find('onboarding-error')!.textContent).toBe('Use Latin letters only.');
+    await click('onboarding-next');
+    expect(step()).toBe('name');
+
+    await type('onboarding-first-name', 'Lukasz');
+    expect(find('onboarding-error')).toBeNull();
+    await click('onboarding-next');
+    expect(step()).toBe('birth-date');
+  });
+
+  it('says on the birth-date question what the date is for', async () => {
+    await open(makeProps());
+    await click('onboarding-new-user');
+    await type('onboarding-first-name', 'Marcel');
+    await type('onboarding-surname', 'Broodthaers');
+    await click('onboarding-next');
+    expect(find('onboarding-birth-date-notice')!.textContent).toBe(
+      'It cannot be changed later. It becomes part of your vault folder’s name and is kept in the vault profile.',
+    );
   });
 
   it('offers Artist, Curator and Gallerist', async () => {
@@ -226,8 +253,9 @@ describe('onboarding', () => {
 
     await click('onboarding-pick-folder');
     expect(find('onboarding-vault-path')!.textContent).toBe(
-      '/home/me/Archive/Marcel-Broodthaers_teka',
+      '/home/me/Archive/Marcel-Broodthaers_240128_teka',
     );
+    expect(find('onboarding-folder-preview')!.textContent).toBe('Marcel-Broodthaers_240128_teka');
     await click('onboarding-next');
     expect(props.onCreate).toHaveBeenCalledExactlyOnceWith({
       parentFolder: '/home/me/Archive',

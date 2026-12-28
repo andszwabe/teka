@@ -190,5 +190,6 @@ export function computeVaultIdentityStatus(
     mainLanguage: existing?.mainLanguage ?? DEFAULT_MAIN_LANGUAGE,
     secondLanguage: existing?.secondLanguage ?? null,
     ...(existing?.nameParts ? { nameParts: existing.nameParts } : {}),
+    ...(existing?.birthDate ? { birthDate: existing.birthDate } : {}),
   };
 }

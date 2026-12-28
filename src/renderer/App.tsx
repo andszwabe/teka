@@ -2693,6 +2693,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
           onSwitchVault={(id) => void handleSwitchVault(id)}
           onUpdateVault={handleUpdateVault}
           vaultNameParts={vaultIdentityStatus?.nameParts}
+          vaultBirthDate={vaultIdentityStatus?.birthDate}
           onSaveVaultName={handleSaveVaultName}
           onRemoveVault={handleRemoveVault}
         />

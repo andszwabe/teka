@@ -17,10 +17,13 @@ import {
 } from '../../shared/profile';
 import type { SaveVaultNameInput, SaveVaultNameResult } from '../../shared/ipc';
 import {
+  LATIN_NAME_MESSAGE,
   buildVaultFolderName,
+  isLatinNamePart,
   isVaultFolderNamedAfter,
   vaultNameProblem,
 } from '../../shared/vault-folder-name';
+import { FolderName } from './FolderName';
 import type {
   AppSettings,
   ArtistProfile,
@@ -367,14 +370,17 @@ export function planVaultNameChange(
   saved: VaultNameParts | undefined,
   draft: VaultNameParts | null,
   vaultPath: string,
+  birthDate?: string,
 ): { folder: VaultFolderOutcome; folderName: string } | null {
   if (!saved || !draft) return null;
   const next = normalizeVaultNameParts(draft);
   const keys = ['firstName', 'secondName', 'surname', 'pseudonym'] as const;
   if (keys.every((key) => next[key] === saved[key])) return null;
-  const folderName = buildVaultFolderName(next) ?? '';
-  if (!isVaultFolderNamedAfter(vaultPath, saved)) return { folder: 'kept-hand-named', folderName };
-  const moves = !isVaultFolderNamedAfter(vaultPath, next);
+  const folderName = buildVaultFolderName(next, birthDate) ?? '';
+  if (!isVaultFolderNamedAfter(vaultPath, saved, birthDate)) {
+    return { folder: 'kept-hand-named', folderName };
+  }
+  const moves = !isVaultFolderNamedAfter(vaultPath, next, birthDate);
   return { folder: moves ? 'renamed' : 'unchanged', folderName };
 }
 
@@ -505,6 +511,8 @@ interface SettingsDrawerProps {
   importActive?: boolean;
   /** The name TEKA made the active vault's folder from; absent for a vault opened from a folder. */
   vaultNameParts?: VaultNameParts;
+  /** Stays in the folder name when the name changes. */
+  vaultBirthDate?: string;
   onSaveVaultName?: (input: SaveVaultNameInput) => Promise<SaveVaultNameResult>;
 }
 
@@ -524,6 +532,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onRescan,
   importActive,
   vaultNameParts,
+  vaultBirthDate,
   onSaveVaultName,
 }) => {
   const initialProfile = initialData ? normalizeArtistProfileForDrawer(initialData.profile) : null;
@@ -724,7 +733,12 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     setGalleryDraftState('');
   };
 
-  const nameChange = planVaultNameChange(vaultNameParts, nameDraft, activeVaultPath);
+  const nameChange = planVaultNameChange(
+    vaultNameParts,
+    nameDraft,
+    activeVaultPath,
+    vaultBirthDate,
+  );
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -733,7 +747,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         userProfile,
         artistName: profile.artistName,
         hasVault: vaultState.vaults.length > 0,
-        vaultName: nameDraft,
+        // An untouched name is not saved again, so it does not block the other settings.
+        vaultName: nameChange ? nameDraft : null,
       }) ??
       (nameChange?.folder === 'renamed' && importActive
         ? 'Finish or close the import first: changing the name renames the vault folder.'
@@ -869,7 +884,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
             >
               <div>{activeVaultPath}</div>
-              <div style={{ color: 'var(--text-primary)' }}>→ {confirmFolderName}</div>
+              <div style={{ color: 'var(--text-primary)' }}>
+                →
+                <FolderName testId="settings-folder-preview" name={confirmFolderName} />
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-1">
               <button
@@ -1012,6 +1030,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                       <input
                         data-testid={`settings-vault-name-${key}`}
                         aria-required={key !== 'secondName'}
+                        aria-invalid={isLatinNamePart(nameDraft[key]) ? undefined : true}
                         value={nameDraft[key]}
                         onChange={(e) => setNameDraft({ ...nameDraft, [key]: e.target.value })}
                         className={inputClass}
@@ -1019,6 +1038,15 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     </label>
                   ))}
                 </div>
+                {!Object.values(nameDraft).every(isLatinNamePart) && (
+                  <span
+                    role="alert"
+                    data-testid="settings-vault-name-error"
+                    style={{ color: 'var(--alert-error)' }}
+                  >
+                    {LATIN_NAME_MESSAGE}
+                  </span>
+                )}
                 <span data-testid="settings-vault-name-note" style={{ color: 'var(--text-muted)' }}>
                   {nameChange?.folder === 'kept-hand-named'
                     ? 'This vault folder was renamed by hand, so TEKA leaves the folder as it is and changes only the name.'
