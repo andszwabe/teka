@@ -1,8 +1,11 @@
+import { cardEmbeddedFields, prefillDraftFromFile } from './embedded-fields';
 import {
   createInitialCardDraft,
+  type BatchOverrideKey,
   type CardDraft,
 } from './ingest-draft';
 import type { ImportShotView } from './import-session';
+import { parseMediumParts } from './medium-parts';
 import { personNames } from './person-names';
 import type {
   ArtworkObjectEntry,
@@ -12,6 +15,7 @@ import type {
   IngestClassification,
   RoutingDestination,
 } from './types';
+import { parseMultiValueString } from './vocabularies';
 
 /**
  * The one mapping between the wizard's `CardDraft` and the session record's per-shot `describe`
@@ -71,8 +75,8 @@ function stringValue(
   return typeof value === 'string' ? value : fallback;
 }
 
-function stringArray(value: string | string[] | undefined): string[] {
-  return Array.isArray(value) ? value : [];
+function stringArray(value: string | string[] | undefined, fallback: string[]): string[] {
+  return Array.isArray(value) ? value : fallback;
 }
 
 function jsonValue<T>(value: string | string[] | undefined, fallback: T): T {
@@ -121,12 +125,16 @@ export function cardDraftToDescribePatch(
     captionExtra: draft.captionExtra,
     photographer: draft.photographer,
     credit: draft.credit,
+    copyright: draft.copyright ?? '',
     eventName: draft.eventName,
     venue: draft.venue,
     city: draft.city,
     country: draft.country,
     countryCode: draft.countryCode ?? '',
     curator: draft.curator,
+    ...(draft.exhibitionTextAuthor !== undefined
+      ? { exhibitionTextAuthor: draft.exhibitionTextAuthor }
+      : {}),
     dirtyFieldsJson: JSON.stringify(draft.dirtyFields ?? {}),
     autofilledFieldsJson: JSON.stringify(draft.autofilledFields ?? {}),
     autofilledChipsJson: JSON.stringify(draft.autofilledChips ?? {}),
@@ -139,16 +147,55 @@ export function cardDraftClassification(
   return toSessionClassification(classification);
 }
 
+const OVERRIDE_KEYS: readonly BatchOverrideKey[] = [
+  'year',
+  'medium',
+  'artworkTypes',
+  'photographer',
+  'credit',
+  'copyright',
+  'eventName',
+  'venue',
+  'city',
+  'country',
+  'countryCode',
+  'curator',
+];
+
+/**
+ * Which fields the record decides itself. The wizard saves its own marks; a record written by an
+ * agent has none, so every field it names is decided, a blank one included.
+ */
+function dirtyFieldsFrom(
+  describe: CardDraftSessionSource['describe'],
+  initial: CardDraft,
+): CardDraft['dirtyFields'] {
+  if (describe.dirtyFieldsJson !== undefined) return jsonValue(describe.dirtyFieldsJson, {});
+  const dirty = { ...initial.dirtyFields };
+  for (const key of OVERRIDE_KEYS) {
+    if (describe[key] !== undefined) dirty[key] = true;
+  }
+  if (describe.mediumPartsJson !== undefined) dirty.medium = true;
+  if (describe.artworkType !== undefined) dirty.artworkTypes = true;
+  return dirty;
+}
+
 export function cardDraftFromSession(
   defaults: BatchIngestDefaults,
   source: CardDraftSessionSource,
   card?: IngestCard,
 ): CardDraft {
-  const initial = createInitialCardDraft(defaults, card);
   const describe = source.describe ?? {};
-  const countryCode = stringValue(describe.countryCode, '');
+  // A form saved before the file's values were shown gets its untouched fields filled in below. An
+  // archived shot is history and stays as it was recorded.
+  const isOlderForm = describe.dirtyFieldsJson !== undefined && describe.copyright === undefined;
+  const startsPlain = isOlderForm || source.committedAt !== undefined;
+  const initial = createInitialCardDraft(defaults, startsPlain ? undefined : card);
+  const dirtyFields = dirtyFieldsFrom(describe, initial);
+  const medium = stringValue(describe.medium, initial.medium);
+  const artworkType = stringValue(describe.artworkType, initial.artworkType);
 
-  return {
+  const draft: CardDraft = {
     ...initial,
     classification: toDraftClassification(source.classification),
     cardBranch: branchValue(describe.cardBranch, initial.cardBranch),
@@ -160,34 +207,62 @@ export function cardDraftFromSession(
     heightStr: stringValue(describe.heightStr, initial.heightStr),
     widthStr: stringValue(describe.widthStr, initial.widthStr),
     depthStr: stringValue(describe.depthStr, initial.depthStr),
-    medium: stringValue(describe.medium, initial.medium),
-    media: stringArray(describe.media),
-    mediumParts: jsonValue(describe.mediumPartsJson, initial.mediumParts),
-    artworkType: stringValue(describe.artworkType, initial.artworkType),
-    artworkTypes: stringArray(describe.artworkTypes),
+    medium,
+    media: stringArray(describe.media, medium ? [medium] : []),
+    mediumParts: jsonValue(
+      describe.mediumPartsJson,
+      describe.medium === undefined ? initial.mediumParts : parseMediumParts(medium),
+    ),
+    artworkType,
+    artworkTypes: stringArray(
+      describe.artworkTypes,
+      describe.artworkType === undefined
+        ? initial.artworkTypes
+        : parseMultiValueString(artworkType),
+    ),
     shotVariant: stringValue(describe.shotVariant, initial.shotVariant),
     imageVariant: stringValue(describe.imageVariant, initial.imageVariant),
     shotNote: stringValue(describe.shotNote, initial.shotNote),
     viewKind: stringValue(describe.viewKind, initial.viewKind),
-    visibleArtworkInvNos: stringArray(describe.visibleArtworkInvNos),
-    createdWorks: jsonValue<ArtworkObjectEntry[]>(describe.createdWorksJson, []),
+    visibleArtworkInvNos: stringArray(
+      describe.visibleArtworkInvNos,
+      initial.visibleArtworkInvNos,
+    ),
+    createdWorks: jsonValue<ArtworkObjectEntry[]>(
+      describe.createdWorksJson,
+      initial.createdWorks ?? [],
+    ),
     otherVisibleText: stringValue(describe.otherVisibleText, initial.otherVisibleText),
     destinations: jsonValue<RoutingDestination[]>(describe.destinationsJson, []),
     captionExtra: stringValue(describe.captionExtra, initial.captionExtra),
-    photographer: stringValue(describe.photographer, initial.photographer),
-    credit: stringValue(describe.credit, initial.credit),
+    // A blank nobody decided is not an answer: the import's own value applies and is shown.
+    photographer:
+      stringValue(describe.photographer, initial.photographer) ||
+      (dirtyFields.photographer ? '' : initial.photographer),
+    credit:
+      stringValue(describe.credit, initial.credit) || (dirtyFields.credit ? '' : initial.credit),
+    copyright: stringValue(describe.copyright, initial.copyright ?? ''),
     eventName: stringValue(describe.eventName, initial.eventName),
     venue: stringValue(describe.venue, initial.venue),
     city: stringValue(describe.city, initial.city),
     country: stringValue(describe.country, initial.country),
-    countryCode: countryCode.length > 0 ? countryCode : null,
+    countryCode:
+      describe.countryCode === undefined
+        ? initial.countryCode
+        : stringValue(describe.countryCode, '') || null,
     // Records written before the field became a list hold one name as a plain string.
     curator: describe.curator === undefined ? initial.curator : personNames(describe.curator),
-    dirtyFields: jsonValue(describe.dirtyFieldsJson, {}),
-    autofilledFields: jsonValue(describe.autofilledFieldsJson, {}),
-    autofilledChips: jsonValue(describe.autofilledChipsJson, {}),
+    ...(describe.exhibitionTextAuthor === undefined
+      ? {}
+      : { exhibitionTextAuthor: personNames(describe.exhibitionTextAuthor) }),
+    dirtyFields,
+    autofilledFields: jsonValue(describe.autofilledFieldsJson, initial.autofilledFields ?? {}),
+    autofilledChips: jsonValue(describe.autofilledChipsJson, initial.autofilledChips ?? {}),
     ...(source.committedAt ? { committedAt: source.committedAt } : {}),
   };
+  return isOlderForm
+    ? prefillDraftFromFile(draft, cardEmbeddedFields(card), defaults, false)
+    : draft;
 }
 
 /** Re-entry hydration: every card starts from the typed defaults, then the record overlays it. */

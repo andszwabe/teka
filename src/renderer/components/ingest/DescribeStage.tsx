@@ -10,10 +10,13 @@ import { PHOTO_CREDIT_HELP_TEXT, resolveCredit } from '../../../shared/credit';
 import { cardPrimaryFileName } from '../../../shared/ingest-cards';
 import { personNames } from '../../../shared/person-names';
 import { resolveCreditArtistName } from '../../../shared/profile';
+import { cardEmbeddedFields, embeddedFieldHint } from '../../../shared/embedded-fields';
 import {
   canEditShot,
+  draftCopyright,
   type BatchOverrideKey,
   type CardDraft,
+  type SessionWideField,
 } from '../../../shared/ingest-draft';
 import {
   formatMeasuredRoleLabel,
@@ -36,7 +39,11 @@ import {
 } from '../../../shared/vocabularies';
 import { ARTWORK_SHOT_VARIANTS } from '../../../shared/shot-variants';
 import { DEFAULT_MAIN_LANGUAGE, languageEnglishName } from '../../../shared/title-languages';
-import { resolveTitleSubmission, type TitleCandidate } from '../../../shared/title-matcher';
+import {
+  findExactTitleMatch,
+  resolveTitleSubmission,
+  type TitleCandidate,
+} from '../../../shared/title-matcher';
 import { ArtworkTitleField } from '../ArtworkTitleField';
 import { FieldLabel } from '../FieldLabel';
 import {
@@ -46,6 +53,7 @@ import {
   type ComboboxOption,
 } from '../SmartCombobox';
 import { ZoomableImageViewer, incomingPreviewUrl } from '../ZoomableImageViewer';
+import { SessionWideChoice, type SessionWideOffer } from './SessionWideChoice';
 
 const toComboboxOptions = (vals: readonly string[]): ComboboxOption[] =>
   vals.map((v) => ({ value: v }));
@@ -129,7 +137,34 @@ export interface DescribeStageProps {
   prevShotDisabled?: boolean;
   onNextShot: () => void;
   nextShotDisabled?: boolean;
+  /** Fields just changed on this shot that can be repeated on the other shots of the session. */
+  sessionWideOffers?: readonly SessionWideOffer[];
+  onSessionWideThisShot?: (field: SessionWideField) => void;
+  onSessionWideAllShots?: (field: SessionWideField) => void;
 }
+
+const sizeText = (parts: ReadonlyArray<number | string | null>): string =>
+  parts
+    .map((part) => String(part ?? '').trim())
+    .filter(Boolean)
+    .join(' × ');
+
+/** Says that the photo's file already has this value, or what it says when the form differs. */
+const FileHint: React.FC<{
+  inFile: string | readonly string[] | null | undefined;
+  shown: string | readonly string[];
+}> = ({ inFile, shown }) => {
+  const hint = embeddedFieldHint(inFile, shown);
+  return hint ? (
+    <span
+      data-testid="ingest-file-hint"
+      className="text-[10px] break-words"
+      style={{ color: 'var(--text-muted)' }}
+    >
+      {hint}
+    </span>
+  ) : null;
+};
 
 /** The describe pass: preview, editable inspector and the stack composition, visible at once. */
 export const DescribeStage: React.FC<DescribeStageProps> = ({
@@ -165,12 +200,48 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
   prevShotDisabled = false,
   onNextShot,
   nextShotDisabled = false,
+  sessionWideOffers = [],
+  onSessionWideThisShot,
+  onSessionWideAllShots,
 }) => {
   const isArchived = !canEditShot(activeDraft);
   const originalFileName = cardPrimaryFileName(activeCard).trim();
   const previewFile = activeCard.previewFsPath
     ? (activeCard.files.find((file) => file.rawFsPath === activeCard.previewFsPath) ?? null)
     : null;
+  const embedded = cardEmbeddedFields(activeCard);
+  // Taken from the file, not the draft, so the section does not fold while its fields are edited.
+  const fileHasEventFields = Boolean(
+    embedded &&
+      (embedded.event || embedded.place || embedded.curator || embedded.exhibitionTextAuthor),
+  );
+  const ownTextAuthors = activeDraft.exhibitionTextAuthor;
+  const shownWork =
+    activeDraft.classification === 'artwork' && activeDraft.workTitle.trim()
+      ? (allCandidates.find((c) => c.invNo === activeDraft.artworkInvNo) ??
+        findExactTitleMatch(activeDraft.workTitle, allCandidates))
+      : null;
+  const shownCopyright = draftCopyright(activeDraft, batchDefaults, activeCard, shownWork);
+  // An undecided blank credit is composed at import, so the form shows the composed line.
+  const shownCredit =
+    activeDraft.credit || activeDraft.dirtyFields?.credit
+      ? activeDraft.credit
+      : resolveDescribePhotographerCredit({
+          creditTemplate,
+          artistName: batchDefaults.artistName,
+          userDisplayName,
+          photographer: activeDraft.photographer,
+          venue: activeDraft.venue,
+          year: batchDefaults.year,
+        });
+  const sessionWideChoice = (field: SessionWideField) => (
+    <SessionWideChoice
+      field={field}
+      offers={sessionWideOffers}
+      onThisShot={onSessionWideThisShot}
+      onAllOtherShots={onSessionWideAllShots}
+    />
+  );
   return (
     <>
       {/* Centre Pane: Large Preview + Stack Composition */}
@@ -311,6 +382,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                 onAcceptCandidate={handleAcceptTitleCandidate}
                 onCreateWork={handleCreateOrLinkTitle}
               />
+              <FileHint inFile={embedded?.workTitle} shown={activeDraft.workTitle} />
               {!activeDraft.workTitle.trim() && (
                 <span
                   data-testid="untitled-name-hint"
@@ -362,6 +434,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                       : {}),
                   }}
                 />
+                <FileHint inFile={embedded?.year} shown={activeDraft.year} />
               </label>
               <div className="flex flex-col gap-1 text-[11px]">
                 <span style={{ color: 'var(--text-muted)' }}>Shot Variant</span>
@@ -386,6 +459,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                 onChange={(e) => patchActiveDraft({ imageVariant: e.target.value })}
                 className={inputClass}
               />
+              <FileHint inFile={embedded?.imageVariant} shown={activeDraft.imageVariant} />
               <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
                 Optional — added to the archive filename after Shot Variant.
               </span>
@@ -457,6 +531,22 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                       }}
                     />
                   </label>
+                  {embedded?.dimensions && (
+                    <span className="col-span-3 flex">
+                      <FileHint
+                        inFile={sizeText([
+                          embedded.dimensions.heightCm,
+                          embedded.dimensions.widthCm,
+                          embedded.dimensions.depthCm,
+                        ])}
+                        shown={sizeText([
+                          activeDraft.heightStr,
+                          activeDraft.widthStr,
+                          activeDraft.depthStr,
+                        ])}
+                      />
+                    </span>
+                  )}
                 </div>
               );
             })()}
@@ -532,6 +622,10 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                     );
                   }}
                 />
+                <FileHint
+                  inFile={renderMediumParts(embedded?.mediumParts ?? [])}
+                  shown={renderMediumParts(activeDraft.mediumParts)}
+                />
               </div>
               <div className="flex flex-col gap-1 text-[11px]">
                 <span style={{ color: 'var(--text-muted)' }}>Artwork Type</span>
@@ -592,6 +686,10 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                       ['artworkTypes'],
                     );
                   }}
+                />
+                <FileHint
+                  inFile={(embedded?.artworkTypes ?? []).map(formatArtworkTypeLabel)}
+                  shown={activeDraft.artworkTypes.map(formatArtworkTypeLabel)}
                 />
               </div>
             </div>
@@ -769,6 +867,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                 onChange={(e) => patchActiveDraft({ shotNote: e.target.value })}
                 className={inputClass}
               />
+              <FileHint inFile={embedded?.shotNote} shown={activeDraft.shotNote} />
               <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
                 Optional note about this shot — editing never renames the file.
               </span>
@@ -797,17 +896,10 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                 onChange={(e) => patchActiveDraft({ captionExtra: e.target.value })}
                 className={inputClass}
               />
+              <FileHint inFile={embedded?.captionExtra} shown={activeDraft.captionExtra} />
             </label>
 
-            <details className="text-[11px]">
-              <summary
-                className="cursor-pointer select-none"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                Per-Card Batch Overrides
-              </summary>
-              <div className="grid grid-cols-2 gap-2 mt-2">
-                <div className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1 text-[11px]">
                   <span style={{ color: 'var(--text-muted)' }}>Photographer</span>
                   <SmartCombobox
                     mode="single"
@@ -846,8 +938,10 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                     }}
                     className={inputClass}
                   />
+                  <FileHint inFile={embedded?.photographer} shown={activeDraft.photographer} />
+                  {sessionWideChoice('photographer')}
                 </div>
-                <div className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1 text-[11px]">
                   <div className="flex items-center justify-between gap-1">
                     <span style={{ color: 'var(--text-muted)' }}>Photo credit (as published)</span>
                     <span
@@ -864,9 +958,9 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                   </div>
                   <SmartCombobox
                     mode="single"
-                    value={activeDraft.credit}
+                    value={shownCredit}
                     autofilled={Boolean(activeDraft.autofilledFields?.credit)}
-                    requiredEmpty={isReq('credit') && !activeDraft.credit.trim()}
+                    requiredEmpty={isReq('credit') && !shownCredit.trim()}
                     options={toComboboxOptions(archiveSuggestions.credits)}
                     onChange={(val, meta) =>
                       patchActiveDraft({ credit: val }, ['credit'], {
@@ -875,7 +969,46 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                     }
                     className={inputClass}
                   />
+                  <FileHint inFile={embedded?.credit} shown={shownCredit} />
+                  {sessionWideChoice('credit')}
                 </div>
+                <div className="flex flex-col gap-1 text-[11px]">
+                  <label className="flex flex-col gap-1">
+                    <span style={{ color: 'var(--text-muted)' }}>Copyright</span>
+                    <input
+                      data-testid="ingest-copyright-input"
+                      data-autofilled={
+                        activeDraft.autofilledFields?.copyright ? 'true' : undefined
+                      }
+                      value={shownCopyright}
+                      onChange={(e) =>
+                        patchActiveDraft({ copyright: e.target.value }, ['copyright'])
+                      }
+                      className={inputClass}
+                      style={
+                        activeDraft.autofilledFields?.copyright
+                          ? { color: 'var(--text-autofill)' }
+                          : undefined
+                      }
+                    />
+                  </label>
+                  <FileHint inFile={embedded?.copyright} shown={shownCopyright} />
+                  {sessionWideChoice('copyright')}
+                </div>
+
+            <details
+              key={activeCard.cardId}
+              data-testid="ingest-event-fields"
+              open={fileHasEventFields}
+              className="text-[11px]"
+            >
+              <summary
+                className="cursor-pointer select-none"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                Event details for this shot
+              </summary>
+              <div className="grid grid-cols-2 gap-2 mt-2">
                 <div className="flex flex-col gap-1 col-span-2">
                   <span style={{ color: 'var(--text-muted)' }}>Event Name</span>
                   <SmartCombobox
@@ -895,6 +1028,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                     }
                     className={inputClass}
                   />
+                  <FileHint inFile={embedded?.event?.title} shown={activeDraft.eventName} />
                 </div>
                 <div className="flex flex-col gap-1">
                   <span style={{ color: 'var(--text-muted)' }}>Venue</span>
@@ -911,7 +1045,38 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                     }
                     className={inputClass}
                   />
+                  <FileHint inFile={embedded?.place?.venue} shown={activeDraft.venue} />
                 </div>
+                {embedded?.place && (
+                  <>
+                    <label className="flex flex-col gap-1">
+                      <span style={{ color: 'var(--text-muted)' }}>City</span>
+                      <input
+                        data-testid="ingest-shot-city-input"
+                        value={activeDraft.city}
+                        onChange={(e) => patchActiveDraft({ city: e.target.value }, ['city'])}
+                        className={inputClass}
+                      />
+                      <FileHint inFile={embedded.place.city} shown={activeDraft.city} />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span style={{ color: 'var(--text-muted)' }}>Country</span>
+                      <input
+                        data-testid="ingest-shot-country-input"
+                        value={activeDraft.country}
+                        onChange={(e) =>
+                          // The code belongs to the country it was delivered with.
+                          patchActiveDraft({ country: e.target.value, countryCode: null }, [
+                            'country',
+                            'countryCode',
+                          ])
+                        }
+                        className={inputClass}
+                      />
+                      <FileHint inFile={embedded.place.country} shown={activeDraft.country} />
+                    </label>
+                  </>
+                )}
                 <div className="flex flex-col gap-1 col-span-2">
                   <FieldLabel label="Curator" />
                   <SmartCombobox
@@ -947,8 +1112,44 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                       );
                     }}
                   />
+                  <FileHint
+                    inFile={embedded?.curator}
+                    shown={personNames(activeDraft.curator)}
+                  />
+                  {sessionWideChoice('curator')}
                 </div>
-                {personNames(batchDefaults.exhibitionTextAuthor).length > 0 && (
+                {ownTextAuthors !== undefined && (
+                  <div className="flex flex-col gap-1 col-span-2">
+                    <FieldLabel label="Text by" />
+                    <SmartCombobox
+                      mode="chips"
+                      chipCommitPolicy="exact-only"
+                      wrapperTestId="ingest-shot-text-by-chips"
+                      inputTestId="ingest-shot-text-by-input"
+                      chipTestId="ingest-shot-text-by-chip"
+                      listTestId="ingest-shot-text-by-suggestions-list"
+                      itemTestId="ingest-shot-text-by-suggestion-item"
+                      chips={ownTextAuthors.map((name) => ({ key: name, label: name, value: name }))}
+                      options={curatorOptions}
+                      loadOptions={(q) => loadUnifiedOptions('person', q, curatorOptions)}
+                      placeholder="Add text author…"
+                      onAddChip={(val) => {
+                        recordSessionValue('person', val);
+                        patchActiveDraft({
+                          exhibitionTextAuthor: personNames([...ownTextAuthors, val]),
+                        });
+                      }}
+                      onRemoveChip={(idx) =>
+                        patchActiveDraft({
+                          exhibitionTextAuthor: ownTextAuthors.filter((_, i) => i !== idx),
+                        })
+                      }
+                    />
+                    <FileHint inFile={embedded?.exhibitionTextAuthor} shown={ownTextAuthors} />
+                  </div>
+                )}
+                {ownTextAuthors === undefined &&
+                  personNames(batchDefaults.exhibitionTextAuthor).length > 0 && (
                   <div className="flex flex-col gap-1 col-span-2" data-testid="ingest-text-by-chips">
                     <FieldLabel label="Text by" />
                     <div className="flex flex-wrap gap-1">

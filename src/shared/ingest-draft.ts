@@ -1,5 +1,11 @@
+import {
+  cardEmbeddedFields,
+  prefillDraftFromFile,
+  syncEventFieldsWithFile,
+} from './embedded-fields';
 import { deriveEventComposition } from './event-participants';
 import { personNames } from './person-names';
+import { isDefaultUserDisplayName } from './profile';
 import { resolveCopyrightTemplate } from './credit';
 import type { WorkDraft } from './work-draft';
 import {
@@ -46,6 +52,7 @@ export type BatchOverrideKey =
   | 'artworkTypes'
   | 'photographer'
   | 'credit'
+  | 'copyright'
   | 'eventName'
   | 'venue'
   | 'city'
@@ -88,13 +95,18 @@ export interface CardDraft {
   captionExtra: string;
   photographer: string;
   credit: string;
+  /** This photo's own copyright notice; until it has one, `draftCopyright` gives the import's default. */
+  copyright?: string;
   eventName: string;
   venue: string;
   city: string;
   country: string;
   countryCode: string | null;
   curator: string[];
-  dirtyFields: Partial<Record<BatchOverrideKey, boolean>>;
+  /** Set only when this shot does not use the text authors of the import's own event. */
+  exhibitionTextAuthor?: string[];
+  /** Fields this shot decides itself: edited by the user, or already in the photo's file. */
+  dirtyFields:Partial<Record<BatchOverrideKey, boolean>>;
   autofilledFields?: Record<string, boolean>;
   autofilledChips?: {
     media?: string[];
@@ -255,9 +267,10 @@ export function defaultShotNoteForCard(_card?: IngestCard | null): string {
   return '';
 }
 
+/** A new shot: the import's defaults, then whatever the photo's own file already says (S6-13). */
 export function createInitialCardDraft(
   defaults: BatchIngestDefaults,
-  _card?: IngestCard,
+  card?: IngestCard,
 ): CardDraft {
   const defaultBranch: CardCaptureBranch =
     defaults.captureType === 'studio' ? 'studio' : 'exhibition';
@@ -275,7 +288,7 @@ export function createInitialCardDraft(
         .map((t) => normalizeArtworkTypeValue(t))
         .filter(Boolean)
     : [];
-  return {
+  const draft: CardDraft = {
     // Import is a two-pass flow: every card is undecided until the artist classifies it.
     classification: 'unassigned',
     cardBranch: defaultBranch,
@@ -303,6 +316,7 @@ export function createInitialCardDraft(
     captionExtra: '',
     photographer: defaults.photographer ?? '',
     credit: defaults.credit ?? '',
+    copyright: '',
     eventName: defaults.eventName ?? '',
     venue: defaults.venue ?? '',
     city: defaults.city ?? '',
@@ -313,6 +327,7 @@ export function createInitialCardDraft(
     autofilledFields: {},
     autofilledChips: {},
   };
+  return prefillDraftFromFile(draft, cardEmbeddedFields(card), defaults, true);
 }
 
 export function initializeCardDrafts(
@@ -530,7 +545,7 @@ export function syncDraftsWithBatchDefaults(
           .filter(Boolean)
       : [];
 
-    next[card.cardId] = {
+    const synced: CardDraft = {
       ...prev,
       cardBranch: nextCardBranch,
       classification: nextClassification,
@@ -549,6 +564,7 @@ export function syncDraftsWithBatchDefaults(
       countryCode: dirty.countryCode ? prev.countryCode : (defaults.countryCode ?? null),
       curator: dirty.curator ? prev.curator : personNames(defaults.curator),
     };
+    next[card.cardId] = syncEventFieldsWithFile(synced, cardEmbeddedFields(card), defaults);
   }
   return next;
 }
@@ -835,6 +851,91 @@ function sanitizePersistedInvNo(invNo: string): string {
   return invNo.trim();
 }
 
+/** The notice the import writes for a shot: its own when it has one, otherwise the default, filled in. */
+export function draftCopyright(
+  draft: CardDraft,
+  defaults: BatchIngestDefaults,
+  card?: IngestCard | null,
+  work?: { copyright?: string | null } | null,
+): string {
+  if (draft.dirtyFields?.copyright) return draft.copyright ?? '';
+  const notice = (value: string | null | undefined): string =>
+    isDefaultUserDisplayName(value) ? '' : (value?.trim() ?? '');
+  const isArtwork = draft.classification === 'artwork';
+  const template = (isArtwork && notice(work?.copyright)) || notice(defaults.defaultCopyright);
+  return resolveCopyrightTemplate(template, {
+    artistName: defaults.artistName,
+    artworkYear: isArtwork ? draft.year : null,
+    eventYear:
+      defaults.openingDate || (!isArtwork && draft.eventName?.trim() ? defaults.year : null),
+    exifYear: card?.files.map((file) => file.capturedAtIso).find((iso) => Boolean(iso)) ?? null,
+  }).trim();
+}
+
+/**
+ * Fields whose change can be repeated on every other shot: who made the photo and who organised the
+ * event usually hold for a whole delivery. Title, year, size, medium and notes belong to one work or
+ * one photo; the event's name, place and texts are set once in the first step and name shared folders.
+ */
+export const SESSION_WIDE_FIELDS = ['photographer', 'credit', 'copyright', 'curator'] as const;
+export type SessionWideField = (typeof SESSION_WIDE_FIELDS)[number];
+
+function sessionWideValue(draft: CardDraft, field: SessionWideField): string {
+  return field === 'curator' ? personNames(draft.curator).join('\n') : (draft[field] ?? '').trim();
+}
+
+/** The other shots a change would reach: not archived yet, not rejected, and holding another value. */
+export function otherShotsToChange(
+  drafts: Readonly<Record<string, CardDraft>>,
+  sourceCardId: string,
+  field: SessionWideField,
+): string[] {
+  const source = drafts[sourceCardId];
+  if (!source) return [];
+  const value = sessionWideValue(source, field);
+  return Object.entries(drafts)
+    .filter(([cardId, draft]) => {
+      if (cardId === sourceCardId || !canEditShot(draft) || draft.classification === 'exclude') {
+        return false;
+      }
+      // An unedited notice is the import's default, which the draft itself does not hold.
+      if (field === 'copyright' && !draft.dirtyFields?.copyright) return true;
+      return sessionWideValue(draft, field) !== value;
+    })
+    .map(([cardId]) => cardId);
+}
+
+/**
+ * Repeats one shot's value on every other shot of the session. `creditFor` recomputes the credit line
+ * of a shot whose photographer changed and whose credit nobody decided.
+ */
+export function applyFieldToOtherShots(
+  drafts: Readonly<Record<string, CardDraft>>,
+  sourceCardId: string,
+  field: SessionWideField,
+  creditFor?: (draft: CardDraft) => string,
+): Record<string, CardDraft> {
+  const next: Record<string, CardDraft> = { ...drafts };
+  const source = drafts[sourceCardId];
+  if (!source) return next;
+  for (const cardId of otherShotsToChange(drafts, sourceCardId, field)) {
+    const draft = drafts[cardId];
+    const autofilledFields = { ...(draft.autofilledFields ?? {}) };
+    delete autofilledFields[field];
+    const changed: CardDraft = {
+      ...draft,
+      [field]: field === 'curator' ? personNames(source.curator) : (source[field] ?? ''),
+      dirtyFields: { ...draft.dirtyFields, [field]: true },
+      autofilledFields,
+    };
+    next[cardId] =
+      field === 'photographer' && creditFor && !draft.dirtyFields?.credit
+        ? { ...changed, credit: creditFor(changed) }
+        : changed;
+  }
+  return next;
+}
+
 export function buildIngestItemDecisions(
   cards: readonly IngestCard[],
   drafts: Record<string, CardDraft>,
@@ -848,20 +949,52 @@ export function buildIngestItemDecisions(
     const d = drafts[card.cardId] ?? createInitialCardDraft(defaults, card);
     const cleanImageVariant = d.imageVariant.trim() || null;
     const cleanShotNote = d.shotNote.trim() || null;
+    const embedded = cardEmbeddedFields(card);
+    // `null` removes what the file carries; when it carries nothing there is nothing to say.
+    const imageVariantField =
+      cleanImageVariant || embedded?.imageVariant ? { imageVariant: cleanImageVariant } : {};
+    const shotNoteField = cleanShotNote || embedded?.shotNote ? { shotNote: cleanShotNote } : {};
     const captureYear =
       card.files.map((f) => f.capturedAtIso).find((iso) => Boolean(iso)) ?? null;
 
     const dirty = d.dirtyFields ?? {};
+    // The import writes what the form shows, so a shown name that is not the batch's own is sent too.
+    const isShown = (value: string, batchValue: string | undefined): boolean =>
+      Boolean(value.trim()) && value.trim() !== (batchValue ?? '').trim();
     const overrideFields: Partial<IngestItemDecision> = {
-      ...(dirty.photographer ? { photographer: d.photographer } : {}),
-      ...(dirty.credit ? { credit: d.credit } : {}),
+      ...(dirty.photographer || isShown(d.photographer, defaults.photographer)
+        ? { photographer: d.photographer }
+        : {}),
+      ...(dirty.credit || isShown(d.credit, defaults.credit) ? { credit: d.credit } : {}),
+      ...(dirty.copyright ? { copyright: d.copyright ?? '' } : {}),
       ...(dirty.eventName ? { eventName: d.eventName } : {}),
       ...(dirty.venue ? { venue: d.venue } : {}),
       ...(dirty.city ? { city: d.city } : {}),
       ...(dirty.country ? { country: d.country } : {}),
       ...(dirty.countryCode ? { countryCode: d.countryCode } : {}),
       ...(dirty.curator ? { curator: personNames(d.curator) } : {}),
+      ...(d.exhibitionTextAuthor !== undefined
+        ? { exhibitionTextAuthor: personNames(d.exhibitionTextAuthor) }
+        : {}),
+      ...(embedded?.pressReleaseAuthor &&
+      (d.cardBranch === 'studio' || !defaults.pressReleaseAuthor?.trim())
+        ? { pressReleaseAuthor: embedded.pressReleaseAuthor }
+        : {}),
     };
+    // The file's own event keeps the dates and kind it was delivered with, not the import's.
+    if (embedded?.event && dirty.eventName && d.eventName.trim() === embedded.event.title) {
+      const { eventYear, openingDate, closingDate, eventKind, showKind, eventParticipants } =
+        embedded.event;
+      Object.assign(overrideFields, {
+        ...(eventYear ? { eventYear } : {}),
+        // Blank, not absent: the import's own dates belong to its own event.
+        openingDate: openingDate ?? '',
+        closingDate: closingDate ?? '',
+        ...(eventKind ? { eventKind } : {}),
+        ...(showKind ? { showKind } : {}),
+        ...(eventParticipants ? { eventParticipants } : {}),
+      });
+    }
 
     if (d.classification === 'exclude' || d.classification === 'unassigned') {
       return {
@@ -878,7 +1011,7 @@ export function buildIngestItemDecisions(
         cardBranch: defaults.captureType === 'mixed' ? d.cardBranch : undefined,
         destinations: d.destinations,
         captionExtra: d.captionExtra.trim() || undefined,
-        ...(cleanShotNote ? { shotNote: cleanShotNote } : {}),
+        ...shotNoteField,
         ...overrideFields,
       };
     }
@@ -934,8 +1067,8 @@ export function buildIngestItemDecisions(
         visibleArtworks: visibleList,
         destinations: d.destinations,
         captionExtra: d.captionExtra.trim() || undefined,
-        ...(cleanImageVariant ? { imageVariant: cleanImageVariant } : {}),
-        ...(cleanShotNote ? { shotNote: cleanShotNote } : {}),
+        ...imageVariantField,
+        ...shotNoteField,
         ...(defaults.eventParticipants !== undefined
           ? {
               eventParticipants: defaults.eventParticipants,
@@ -1070,8 +1203,8 @@ export function buildIngestItemDecisions(
       cardBranch: defaults.captureType === 'mixed' ? d.cardBranch : undefined,
       artwork,
       shotVariant: d.shotVariant || 'wall',
-      ...(cleanImageVariant ? { imageVariant: cleanImageVariant } : {}),
-      ...(cleanShotNote ? { shotNote: cleanShotNote } : {}),
+      ...imageVariantField,
+      ...shotNoteField,
       destinations: d.destinations,
       captionExtra: d.captionExtra.trim() || undefined,
       ...(defaults.eventParticipants !== undefined

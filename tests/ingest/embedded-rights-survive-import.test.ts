@@ -10,11 +10,11 @@ import { PersistentExifToolEngine, type RawTagRecord } from '../../src/core/meta
 import { parseDualLayerMetadata } from '../../src/core/metadata/reader';
 import { buildDualLayerWritePlan } from '../../src/core/metadata/write-plan';
 import { createDefaultPlatformAdapter } from '../../src/core/platform';
-import type { IngestRequest } from '../../src/shared/types';
+import type { IngestItemDecision, IngestRequest } from '../../src/shared/types';
 import { cleanupTempDir, createTempDir, makeJpegBuffer } from '../fixtures/helpers';
 
-/** A blank import field means "not typed": it must not strip the notice a delivered file carries. */
-describe('Embedded creator and rights survive an import with blank fields', () => {
+/** An undecided field must not strip what a delivered file carries; a field decided blank must. */
+describe('Embedded creator and rights through an import', () => {
   let engine: PersistentExifToolEngine;
   let root: string;
   let runs = 0;
@@ -29,7 +29,11 @@ describe('Embedded creator and rights survive an import with blank fields', () =
     cleanupTempDir(root);
   });
 
-  async function importTagged(photographer: string, copyright: string): Promise<RawTagRecord> {
+  async function importTagged(
+    photographer: string,
+    copyright: string,
+    decided: Pick<IngestItemDecision, 'photographer' | 'copyright'> = {},
+  ): Promise<RawTagRecord> {
     const runDir = path.join(root, `run-${(runs += 1)}`);
     const deliveryDir = path.join(runDir, 'delivery');
     const archiveDir = path.join(runDir, 'archive');
@@ -67,6 +71,7 @@ describe('Embedded creator and rights survive an import with blank fields', () =
           cardId: cards[0].cardId,
           classification: 'artwork',
           shotVariant: 'crop',
+          ...decided,
           artwork: {
             invNo: 'TK-26-RGHT',
             title: 'Moules rouges',
@@ -93,7 +98,18 @@ describe('Embedded creator and rights survive an import with blank fields', () =
     return engine.readRawTags(op.targetPath);
   }
 
-  it('keeps the delivered values when the fields are blank', async () => {
+  it('removes them when the shot itself says blank', async () => {
+    const raw = await importTagged('Batch Photographer', 'Batch Notice', {
+      photographer: '',
+      copyright: '',
+    });
+    expect(raw['XMP-dc:Creator']).toBeUndefined();
+    expect(raw['IPTC:By-line']).toBeUndefined();
+    expect(raw['XMP-dc:Rights']).toBeUndefined();
+    expect(raw['IPTC:CopyrightNotice']).toBeUndefined();
+  });
+
+  it('keeps the delivered values when nobody decided the fields', async () => {
     const raw = await importTagged('', '');
     expect([raw['XMP-dc:Creator']].flat()).toEqual(['Delivered Photographer']);
     expect(raw['IPTC:By-line']).toBe('Delivered Photographer');

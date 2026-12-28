@@ -787,6 +787,20 @@ medium risk mostly in release workflows and two-feed selection.
   and backups, stable on-disk/schema/update contracts, and reliable withdrawal/rollback. Avoid ground-up replacements or
   breaking changes; a breaking change needs an explicit owner decision and a communicated migration plan.
 
+## D-163 · What a file already says is shown first; import writes what the form shows
+
+- **Owner rule (2026-12-28), app-wide:** a value the photo's file already carries is always prefilled in the text field
+  for it, so the user sees it is there and can correct it. Nothing in a file changes without being visible first.
+- **Which value a field starts with:** facts about the photo or the work (photographer, credit, copyright, title, year,
+  size, medium, type, notes, variant) come from the file before the import's defaults. Facts about the event (name,
+  place, curator, text author) come from the import's first step, because it names a folder many photos share; the file
+  fills only what that step left blank. A studio shot has no such event, so there the file wins.
+- **Writing:** a field decided blank is removed from the file. A field nobody decided (no form, or a file that could not
+  be read) keeps the delivered photographer, credit and copyright. Destinations are not in the form and always stay.
+  The review lists, per field, every delivered value that will change or be removed.
+- **"All other shots":** changing photographer, credit, copyright or curator on one shot changes that shot only, and then
+  offers to repeat it on the other shots of the session. Archived and rejected shots are never changed.
+
 ## Open questions
 
 - Where profile and app preference data live, and exactly what they include.

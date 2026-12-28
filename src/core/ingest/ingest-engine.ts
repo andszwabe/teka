@@ -17,6 +17,7 @@ import type {
   IngestPlan,
   IngestRequest,
   ImageRole,
+  KeptEmbeddedField,
   PlanCardFailure,
 } from '../../shared/types';
 import { resolveCopyrightTemplate, resolveCredit } from '../../shared/credit';
@@ -227,6 +228,7 @@ export function cardsFromGroups(groups: ReadonlyArray<CardGroup>): IngestCard[] 
         reducedCopy: file.reducedCopy,
         variantLabel: file.variantLabel,
         flags: file.flags.map((flag) => ({ ...flag })),
+        ...(file.embedded ? { embedded: file.embedded } : {}),
       };
     });
 
@@ -867,7 +869,8 @@ export async function planIngest(
     card: IngestCard,
     pairs: Array<{ file: IngestCardFile; targetPath: string }>,
     reservedWebTarget: string | null,
-    metadata?: DualLayerMetadata,
+    metadata: DualLayerMetadata,
+    keepEmbedded: KeptEmbeddedField[],
   ): void => {
     if (!reservedWebTarget) return;
     const masterPair = pairs.find((p) => p.file.imageRole === 'master');
@@ -886,8 +889,9 @@ export async function planIngest(
       targetPath: jpegTarget,
       relativeTargetNfc: toNfc(path.relative(targetRoot, jpegTarget).replace(/\\/g, '/')),
       imageRole: 'web',
-      ...(metadata && isReadOnlyMasterExtension(masterPair.file.extension)
+      ...(isReadOnlyMasterExtension(masterPair.file.extension)
         ? {
+            keepEmbedded,
             metadata: {
               ...metadata,
               ...(resolvedSessionLabel ? { importSession: resolvedSessionLabel } : {}),
@@ -983,6 +987,7 @@ export async function planIngest(
     card: IngestCard,
     pairs: Array<{ file: IngestCardFile; targetPath: string }>,
     metadata: DualLayerMetadata,
+    keepEmbedded: KeptEmbeddedField[],
   ): void => {
     for (const { file, targetPath } of pairs) {
       const extLower = file.extension.toLowerCase();
@@ -1005,6 +1010,7 @@ export async function planIngest(
         imageRole: file.imageRole,
         ...(strategy === 'embedded'
           ? {
+              keepEmbedded,
               metadata: {
                 ...metadata,
                 ...(resolvedSessionLabel ? { importSession: resolvedSessionLabel } : {}),
@@ -1034,6 +1040,14 @@ export async function planIngest(
         ? (decision.cardBranch ?? (decision.classification === 'view' ? 'exhibition' : 'studio'))
         : request.branch;
 
+    // The form always decides these three (blank removes the value). A caller that says nothing about
+    // one of them leaves what the file was delivered with; destinations are not in the form at all.
+    const keepEmbedded: KeptEmbeddedField[] = [
+      'destinations',
+      ...(['photographer', 'credit', 'copyright'] as const).filter(
+        (field) => decision[field] === undefined,
+      ),
+    ];
     const itemPhotographer =
       (decision.photographer !== undefined ? decision.photographer.trim() : batchPhotographer) ||
       null;
@@ -1071,7 +1085,26 @@ export async function planIngest(
           ? batchCountryCode
           : '') || null;
     // Like the event's title, venue and dates, the people written here replace whatever the delivered
-    // file names: the write plan clears its contributors, also when nobody is given.
+    // file names: the write plan clears its contributors, also when nobody is given. The import form
+    // shows the delivered people first, so they arrive here as the shot's own decision.
+    const usesBatchTexts =
+      effectiveBranch === 'exhibition' || decision.classification === 'view';
+    const itemTextAuthors =
+      decision.exhibitionTextAuthor !== undefined
+        ? personListOrNull(decision.exhibitionTextAuthor)
+        : usesBatchTexts
+          ? batchExhibitionTextAuthor
+          : null;
+    const itemPressReleaseAuthor =
+      decision.pressReleaseAuthor !== undefined
+        ? decision.pressReleaseAuthor.trim() || null
+        : usesBatchTexts
+          ? batchPressReleaseAuthor
+          : null;
+    const itemTextPeople = {
+      ...(itemTextAuthors ? { exhibitionTextAuthor: itemTextAuthors } : {}),
+      ...(itemPressReleaseAuthor ? { pressReleaseAuthor: itemPressReleaseAuthor } : {}),
+    };
     const itemCurators =
       decision.curator !== undefined
         ? personListOrNull(decision.curator)
@@ -1111,18 +1144,38 @@ export async function planIngest(
             ? batchShowKind
             : null;
 
-    // Credit Line resolution: explicit value wins, otherwise the artist profile template
-    // (`© {artist}`, venue-aware), then `© {photographer}`, then nothing at all.
+    // Credit Line resolution: the shot's own value wins, also a blank one; then the batch value, the
+    // artist profile template (`© {artist}`, venue-aware), `© {photographer}`, and nothing at all.
     const itemCredit =
       explicitCredit ||
-      resolveCredit({
-        template: batchCreditTemplate,
-        artistName: batchArtistName,
-        photographer: itemPhotographer,
-        venue: itemVenue,
-        year: exCtx?.year || fallbackYear,
-      }) ||
+      (decision.credit !== undefined
+        ? ''
+        : resolveCredit({
+            template: batchCreditTemplate,
+            artistName: batchArtistName,
+            photographer: itemPhotographer,
+            venue: itemVenue,
+            year: exCtx?.year || fallbackYear,
+          })) ||
       null;
+    const itemCopyright = isDefaultUserDisplayName(decision.copyright)
+      ? ''
+      : decision.copyright?.trim();
+    // `null` clears a note or variant the file was delivered with; an absent one leaves it.
+    const itemNote = decision.shotNote?.trim() || null;
+    const itemShotNote =
+      itemNote !== null
+        ? { shotNote: toNfc(itemNote) }
+        : decision.shotNote === null
+          ? { shotNote: null }
+          : {};
+    const itemVariant = decision.imageVariant?.trim() || null;
+    const itemImageVariant =
+      itemVariant !== null
+        ? { imageVariant: toNfc(itemVariant) }
+        : decision.imageVariant === null
+          ? { imageVariant: null }
+          : {};
 
     const cardReserved: string[] = [];
     currentCardReserved = cardReserved;
@@ -1280,8 +1333,6 @@ export async function planIngest(
       });
       const targetDir = path.join(parentDir, folderName);
       const variant = decision.shotVariant || 'wall';
-      const rawImageVariant = decision.imageVariant?.trim() || null;
-      const rawShotNote = decision.shotNote?.trim() || null;
 
       // S5B-06: resolve the work's identity first and refuse a folder another work owns. Untitled
       // works are named by date + counter, not by a shared title, so that path stays on its own
@@ -1313,7 +1364,7 @@ export async function planIngest(
             widthCm: artwork.widthCm,
             depthCm: artwork.depthCm,
             variant,
-            imageVariant: rawImageVariant,
+            imageVariant: itemVariant,
             sequence: seq,
             extension: ext,
             tier,
@@ -1338,7 +1389,7 @@ export async function planIngest(
       }
 
       registerArtworkCandidate(resolvedArtwork);
-      const eventYearVal = exCtx?.year || fallbackYear;
+      const eventYearVal = decision.eventYear?.trim() || exCtx?.year || fallbackYear;
       const rawArtworkCopyright = isDefaultUserDisplayName(artwork.copyright)
         ? ''
         : (artwork.copyright ?? '');
@@ -1353,8 +1404,8 @@ export async function planIngest(
       const metadata: DualLayerMetadata = {
         assetType: 'artwork',
         shotVariant: variant,
-        ...(rawImageVariant ? { imageVariant: toNfc(rawImageVariant) } : {}),
-        ...(rawShotNote ? { shotNote: toNfc(rawShotNote) } : {}),
+        ...itemImageVariant,
+        ...itemShotNote,
         artworks: [resolvedArtwork],
         eventTitle: itemEventTitle,
         eventId: itemEventTitle ? eventIdFor(itemEventTitle, eventYearVal, itemVenue) : null,
@@ -1371,21 +1422,16 @@ export async function planIngest(
         country: itemCountry,
         countryCode: itemCountryCode,
         curator: itemCurators,
-        ...(effectiveBranch === 'exhibition' && batchExhibitionTextAuthor
-          ? { exhibitionTextAuthor: batchExhibitionTextAuthor }
-          : {}),
-        ...(effectiveBranch === 'exhibition' && batchPressReleaseAuthor
-          ? { pressReleaseAuthor: batchPressReleaseAuthor }
-          : {}),
+        ...itemTextPeople,
         photographer: itemPhotographer,
         credit: itemCredit,
         copyright:
-          resolveCopyrightTemplate(rawArtworkCopyright || rawBatchCopyright, {
+          (itemCopyright ?? resolveCopyrightTemplate(rawArtworkCopyright || rawBatchCopyright, {
             artistName: copyrightArtistName,
             artworkYear: artwork.year,
             eventYear: itemOpeningDate,
             exifYear: captureYear,
-          }).trim() || null,
+          })).trim() || null,
         destinations: decision.destinations ?? [],
         autoGeneratedJpeg: false,
         captionExtra: decision.captionExtra?.trim() || null,
@@ -1393,13 +1439,13 @@ export async function planIngest(
         instanceId: null,
       };
 
-      planFileOperations(card, pairs, metadata);
+      planFileOperations(card, pairs, metadata, keepEmbedded);
 
-      planMissingDerivativeIfNeeded(card, pairs, generatedWebTarget, metadata);
+      planMissingDerivativeIfNeeded(card, pairs, generatedWebTarget, metadata, keepEmbedded);
       assertValidCardDestinations();
       plannedCardIds.push(card.cardId);
     } else if (decision.classification === 'view') {
-      const showYear = exCtx?.year || fallbackYear;
+      const showYear = decision.eventYear?.trim() || exCtx?.year || fallbackYear;
       const showTitle =
         (decision.eventName !== undefined ? decision.eventName.trim() : batchEventName) ||
         'Exhibition';
@@ -1412,8 +1458,6 @@ export async function planIngest(
       });
       const targetDir = path.join(targetRoot, showYear, folderName);
       const viewKind = decision.viewKind || 'install';
-      const rawImageVariant = decision.imageVariant?.trim() || null;
-      const rawShotNote = decision.shotNote?.trim() || null;
 
       const viewPaths = await reserveStackPaths(
         targetDir,
@@ -1445,8 +1489,8 @@ export async function planIngest(
       const metadata: DualLayerMetadata = {
         assetType: 'view',
         shotVariant: viewKind,
-        ...(rawImageVariant ? { imageVariant: toNfc(rawImageVariant) } : {}),
-        ...(rawShotNote ? { shotNote: toNfc(rawShotNote) } : {}),
+        ...itemImageVariant,
+        ...itemShotNote,
         artworks: (decision.visibleArtworks ?? []).map((a) =>
           resolveOrRegisterArtwork(a, a.year || showYear),
         ),
@@ -1468,12 +1512,11 @@ export async function planIngest(
             ? decision.countryCode?.trim() || ''
             : batchCountryCode) || null,
         curator: personListOrNull(decision.curator ?? batchCurators),
-        ...(batchExhibitionTextAuthor ? { exhibitionTextAuthor: batchExhibitionTextAuthor } : {}),
-        ...(batchPressReleaseAuthor ? { pressReleaseAuthor: batchPressReleaseAuthor } : {}),
+        ...itemTextPeople,
         photographer: itemPhotographer,
         credit: itemCredit,
         copyright:
-          resolveCopyrightTemplate(
+          (itemCopyright ?? resolveCopyrightTemplate(
             isDefaultUserDisplayName(batchDefaultCopyright) ? '' : batchDefaultCopyright,
             {
               artistName: batchArtistName,
@@ -1481,7 +1524,7 @@ export async function planIngest(
               eventYear: itemOpeningDate || showYear,
               exifYear: captureYear,
             },
-          ).trim() || null,
+          )).trim() || null,
         destinations: decision.destinations ?? [],
         autoGeneratedJpeg: false,
         captionExtra: decision.captionExtra?.trim() || null,
@@ -1489,9 +1532,9 @@ export async function planIngest(
         instanceId: null,
       };
 
-      planFileOperations(card, pairs, metadata);
+      planFileOperations(card, pairs, metadata, keepEmbedded);
 
-      planMissingDerivativeIfNeeded(card, pairs, generatedWebTarget, metadata);
+      planMissingDerivativeIfNeeded(card, pairs, generatedWebTarget, metadata, keepEmbedded);
       assertValidCardDestinations();
       plannedCardIds.push(card.cardId);
     } else if (decision.classification === 'other') {
@@ -1507,7 +1550,7 @@ export async function planIngest(
               year,
               buildExhibitionFolderName({ year, venue: itemVenue || 'Venue', showTitle }),
             );
-      const rawShotNote = decision.shotNote?.trim() || null;
+      const eventYearVal = decision.eventYear?.trim() || year;
 
       const { pairs, alreadyIngested, generatedWebTarget } = await reserveStackPaths(
         path.join(parentDir, OTHER_FOLDER),
@@ -1529,11 +1572,11 @@ export async function planIngest(
       const metadata: DualLayerMetadata = {
         assetType: 'other',
         shotVariant: null,
-        ...(rawShotNote ? { shotNote: toNfc(rawShotNote) } : {}),
+        ...itemShotNote,
         artworks: [],
         eventTitle: itemEventTitle,
-        eventId: itemEventTitle ? eventIdFor(itemEventTitle, year, itemVenue) : null,
-        eventYear: itemEventTitle ? year : null,
+        eventId: itemEventTitle ? eventIdFor(itemEventTitle, eventYearVal, itemVenue) : null,
+        eventYear: itemEventTitle ? eventYearVal : null,
         ...(itemEventTitle && itemOpeningDate ? { openingDate: itemOpeningDate } : {}),
         ...(itemEventTitle && itemClosingDate ? { closingDate: itemClosingDate } : {}),
         eventKind: itemEventKind,
@@ -1546,16 +1589,11 @@ export async function planIngest(
         country: itemCountry,
         countryCode: itemCountryCode,
         curator: itemCurators,
-        ...(inEvent && batchExhibitionTextAuthor
-          ? { exhibitionTextAuthor: batchExhibitionTextAuthor }
-          : {}),
-        ...(inEvent && batchPressReleaseAuthor
-          ? { pressReleaseAuthor: batchPressReleaseAuthor }
-          : {}),
+        ...itemTextPeople,
         photographer: itemPhotographer,
         credit: itemCredit,
         copyright:
-          resolveCopyrightTemplate(
+          (itemCopyright ?? resolveCopyrightTemplate(
             isDefaultUserDisplayName(batchDefaultCopyright) ? '' : batchDefaultCopyright,
             {
               artistName: batchArtistName,
@@ -1563,7 +1601,7 @@ export async function planIngest(
               eventYear: itemOpeningDate || (itemEventTitle ? year : null),
               exifYear: captureYear,
             },
-          ).trim() || null,
+          )).trim() || null,
         destinations: decision.destinations ?? [],
         autoGeneratedJpeg: false,
         captionExtra: decision.captionExtra?.trim() || null,
@@ -1571,9 +1609,9 @@ export async function planIngest(
         instanceId: null,
       };
 
-      planFileOperations(card, pairs, metadata);
+      planFileOperations(card, pairs, metadata, keepEmbedded);
 
-      planMissingDerivativeIfNeeded(card, pairs, generatedWebTarget, metadata);
+      planMissingDerivativeIfNeeded(card, pairs, generatedWebTarget, metadata, keepEmbedded);
       assertValidCardDestinations();
       plannedCardIds.push(card.cardId);
     }
@@ -1921,7 +1959,7 @@ export async function executeIngestPlan(
       const writePlan = buildDualLayerWritePlan(effectiveMeta, {
         keywordPatch,
         existingRawTags,
-        keepEmbeddedRights: true,
+        keepEmbedded: op.keepEmbedded,
       });
       const roMasterName =
         op.imageRole === 'web' && op.cardId ? readOnlyMasterBaseByCardId.get(op.cardId) : undefined;
@@ -1972,7 +2010,9 @@ export async function executeIngestPlan(
       if (op.metadata && metadataWriteStrategy(path.extname(masterStagedPath)) !== 'embedded') {
         const preEmbedPath = `${stagedPath}.pre-xmp.jpg`;
         await fs.promises.rename(stagedPath, preEmbedPath);
-        const writePlan = buildDualLayerWritePlan(op.metadata, { keepEmbeddedRights: true });
+        const writePlan = buildDualLayerWritePlan(op.metadata, {
+          keepEmbedded: op.keepEmbedded,
+        });
         await ctx.exiftool.writeMetadataToStaging(
           preEmbedPath,
           stagedPath,

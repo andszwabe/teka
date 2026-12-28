@@ -682,6 +682,47 @@ export interface BatchIngestDefaults {
   textFormat?: 'txt' | 'md';
 }
 
+/**
+ * What a delivered file already carries for the fields of the import form (S6-13). Only values the
+ * file really has are present; the form starts with them.
+ */
+export interface EmbeddedFileFields {
+  photographer?: string;
+  credit?: string;
+  copyright?: string;
+  workTitle?: string;
+  year?: string;
+  dimensions?: { heightCm: number; widthCm: number; depthCm: number | null };
+  mediumParts?: MediumPart[];
+  artworkTypes?: string[];
+  shotVariant?: string;
+  imageVariant?: string;
+  viewKind?: string;
+  /** Works a view names, with the inventory numbers they already have. */
+  visibleWorks?: ArtworkObjectEntry[];
+  shotNote?: string;
+  /** The caption note; for a file TEKA did not write, also the description it was delivered with. */
+  captionExtra?: string;
+  event?: {
+    title: string;
+    eventYear?: string;
+    openingDate?: string;
+    closingDate?: string;
+    eventKind?: EventKind;
+    showKind?: ShowKind;
+    eventParticipants?: EventParticipant[];
+  };
+  place?: {
+    venue: string | null;
+    city: string | null;
+    country: string | null;
+    countryCode: string | null;
+  };
+  curator?: string[];
+  exhibitionTextAuthor?: string[];
+  pressReleaseAuthor?: string;
+}
+
 export interface IngestCardFile {
   rawFsPath: string;
   fileNameNfc: string;
@@ -700,6 +741,8 @@ export interface IngestCardFile {
   flags: OutlierFlag[];
   /** `YYYY-MM-DD` from EXIF when the source scan read it; absent when nothing carried a date. */
   capturedAtIso?: string | null;
+  /** Absent when the file carries none of the form's fields, or could not be read. */
+  embedded?: EmbeddedFileFields;
 }
 
 /** A file's flag lifted to its card, carrying the path of the file that earned it. */
@@ -756,6 +799,13 @@ export interface StudioIngestContext {
   defaultCopyright: string;
 }
 
+/** Values an import leaves in the file as delivered when nobody decided them (see `IngestOperation`). */
+export type KeptEmbeddedField = 'photographer' | 'credit' | 'copyright' | 'destinations';
+
+/**
+ * One shot's decisions. For photographer, credit, copyright and the event fields, an absent key means
+ * nobody decided it for this shot (the batch value applies), and a blank one removes the value.
+ */
 export interface IngestItemDecision {
   cardId: string;
   classification: IngestClassification;
@@ -770,7 +820,11 @@ export interface IngestItemDecision {
   captionExtra?: string;
   photographer?: string;
   credit?: string;
+  /** The photo's copyright notice, written exactly as given. */
+  copyright?: string;
   eventName?: string;
+  /** Year of `eventName` when it is not the import's own event. */
+  eventYear?: string;
   openingDate?: string;
   closingDate?: string;
   venue?: string;
@@ -778,6 +832,8 @@ export interface IngestItemDecision {
   country?: string;
   countryCode?: string | null;
   curator?: string[];
+  exhibitionTextAuthor?: string[];
+  pressReleaseAuthor?: string;
   eventKind?: EventKind | null;
   showKind?: ShowKind;
   eventParticipants?: EventParticipant[];
@@ -808,6 +864,8 @@ export interface IngestOperation {
   relativeTargetNfc: string;
   imageRole: ImageRole;
   metadata?: DualLayerMetadata;
+  /** Fields that are blank in `metadata` because nobody decided them: the delivered value stays. */
+  keepEmbedded?: KeptEmbeddedField[];
   textContent?: string;
 }
 

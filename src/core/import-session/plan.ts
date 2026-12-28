@@ -13,6 +13,7 @@ import {
   buildTitleCandidates,
   createDefaultBatchDefaults,
   sessionArtworksFromDrafts,
+  type CardDraft,
 } from '../../shared/ingest-draft';
 import type { KeptLine, OutlierLine, PlanSummary } from '../../shared/import-session';
 import {
@@ -38,6 +39,7 @@ import { resolveVaultPath } from '../vault/paths';
 import { readAppVersionFromPackageJson } from '../app-version';
 import { readJson } from './atomic-json';
 import { deriveSessionCards } from './cards';
+import { fileChangeLines } from './file-changes';
 import { loadImportSessionProvenance } from './provenance';
 import { getSession, getSessionWithContext, setStage } from './service';
 import { ImportRefusalError, type SessionRecord } from './types';
@@ -212,18 +214,15 @@ function readContext(sessionDir: string): ImportContextFile | null {
 
 function missingMetadataLines(
   cards: readonly IngestCard[],
-  record: SessionRecord,
+  drafts: Readonly<Record<string, CardDraft>>,
 ): string[] {
   const lines: string[] = [];
   for (const card of cards) {
-    const shot = record.shots[card.cardId];
-    if (shot?.classification !== 'artwork' || !hasArchivableRaster(card)) continue;
-    const title = typeof shot.describe.workTitle === 'string' ? shot.describe.workTitle.trim() : '';
-    const mediumValue = shot.describe.medium;
-    const mediaValue = shot.describe.media;
-    const medium =
-      (typeof mediumValue === 'string' && mediumValue.trim()) ||
-      (Array.isArray(mediaValue) ? mediaValue.join('; ').trim() : '');
+    // The draft, not the saved record: it also holds what the photo's file already says.
+    const draft = drafts[card.cardId];
+    if (draft?.classification !== 'artwork' || !hasArchivableRaster(card)) continue;
+    const title = draft.workTitle.trim();
+    const medium = draft.medium.trim() || draft.media.join('; ').trim();
     if (title && medium) continue;
     const missing = !title && !medium ? 'title or medium' : !title ? 'title' : 'medium';
     lines.push(`${shotLabel(card)} has no ${missing}`);
@@ -461,6 +460,7 @@ export async function planImport(
   const failedCards = [...(plan.failedCards ?? [])];
   const failedIds = new Set(failedCards.map((entry) => entry.cardId));
   const plannedCards = pendingCards.filter((card) => !failedIds.has(card.cardId));
+  const fileChanges = fileChangeLines(plannedCards, plan.operations, shotLabel);
 
   const summary: PlanSummary = {
     artworks: plannedCards.filter((card) => record.shots[card.cardId]?.classification === 'artwork')
@@ -473,7 +473,8 @@ export async function planImport(
     willWrite: plan.operations.length,
     kept: [...keptLines(plannedCards), ...stagedFileLines(sessionDir, plan, cards)],
     outlierLines: outlierLines(pendingCards),
-    missingMetadata: missingMetadataLines(plannedCards, record),
+    missingMetadata: missingMetadataLines(plannedCards, drafts),
+    ...(fileChanges.length > 0 ? { fileChanges } : {}),
     validationValid: plan.validation.valid,
     validationErrors: [...plan.validation.errors],
     failedCards,

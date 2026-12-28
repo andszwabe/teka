@@ -14,7 +14,11 @@ import {
   titleEntriesFor,
 } from '../../shared/title-languages';
 import { normalizeTitleQuery } from '../../shared/title-matcher';
-import type { ArtworkObjectEntry, DualLayerMetadata } from '../../shared/types';
+import type {
+  ArtworkObjectEntry,
+  DualLayerMetadata,
+  KeptEmbeddedField,
+} from '../../shared/types';
 import {
   joinMultiValues,
   normalizeArtworkTypeValue,
@@ -87,10 +91,10 @@ export interface DualLayerWriteOptions {
   /** S5B-08: differential bag edit. Omit to leave `XMP-teka:LockedFields` as parsed. */
   lockPatch?: LockPatch;
   /**
-   * Import only: blank photographer, copyright, or destinations mean "not set here", not
-   * "cleared", so values already embedded in the delivered file stay in place.
+   * Import only: of these fields a blank one means "nobody decided it", so the value the file was
+   * delivered with stays. For every other field, and in every other save, blank removes the value.
    */
-  keepEmbeddedRights?: boolean;
+  keepEmbedded?: readonly KeptEmbeddedField[];
 }
 
 export interface DualLayerWritePlan {
@@ -740,9 +744,9 @@ export function buildDualLayerWritePlan(
     '-XMP-teka:MediumParts=',
   ];
 
-  // During import, destinations are hidden in the form, so an empty list must not wipe
-  // destinations already embedded on the incoming photo.
-  if (meta.destinations.length > 0 || !options.keepEmbeddedRights) {
+  const keeps = (field: KeptEmbeddedField): boolean =>
+    options.keepEmbedded?.includes(field) ?? false;
+  if (meta.destinations.length > 0 || !keeps('destinations')) {
     args.push('-XMP-teka:Destinations=');
   }
 
@@ -758,14 +762,15 @@ export function buildDualLayerWritePlan(
   if (!meta.city) args.push('-IPTC:City=');
   if (!meta.country) args.push('-IPTC:Country-PrimaryLocationName=');
   if (!meta.countryCode) args.push('-IPTC:Country-PrimaryLocationCode=');
-  if (!meta.credit || !meta.credit.trim()) {
-    args.push('-XMP-photoshop:Credit=');
-    args.push('-IPTC:Credit=');
+  if (!meta.credit?.trim() && !keeps('credit')) {
+    args.push('-XMP-photoshop:Credit=', '-IPTC:Credit=');
   }
   if (!meta.eventTitle?.trim()) args.push('-XMP-iptcExt:Event=');
-  if (!options.keepEmbeddedRights) {
-    if (!meta.photographer?.trim()) args.push('-XMP-dc:Creator=', '-IPTC:By-line=');
-    if (!meta.copyright?.trim()) args.push('-XMP-dc:Rights=', '-IPTC:CopyrightNotice=');
+  if (!meta.photographer?.trim() && !keeps('photographer')) {
+    args.push('-XMP-dc:Creator=', '-IPTC:By-line=');
+  }
+  if (!meta.copyright?.trim() && !keeps('copyright')) {
+    args.push('-XMP-dc:Rights=', '-IPTC:CopyrightNotice=');
   }
   if (!meta.captionExtra?.trim()) args.push('-XMP-photoshop:Instructions=');
   if (!primaryTitle.trim()) {

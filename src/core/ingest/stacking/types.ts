@@ -1,4 +1,9 @@
-import type { ContentVerdict, MediaFamily, OutlierFlag } from '../../../shared/types';
+import type {
+  ContentVerdict,
+  EmbeddedFileFields,
+  MediaFamily,
+  OutlierFlag,
+} from '../../../shared/types';
 
 export type { ContentVerdict, OutlierCode, OutlierFlag } from '../../../shared/types';
 
@@ -33,6 +38,8 @@ export interface StackFile {
   height: number | null;
   dataless: boolean;
   device: StackFileDevice | null;
+  /** What the file already carries for the import form; absent when it carries nothing. */
+  embedded?: EmbeddedFileFields;
   /** Raw tokens, original case. */
   tokens: string[];
   /** Lowercased; tier tokens, reduced-copy markers and known-meaning words removed. */

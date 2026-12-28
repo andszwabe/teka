@@ -17,7 +17,11 @@ import {
   parseNumOrNull,
   sessionArtworksFromDrafts,
   updateCardDraft,
-  planTitleCorrection,
+  applyFieldToOtherShots,
+  otherShotsToChange,
+  SESSION_WIDE_FIELDS,
+  type SessionWideField,
+planTitleCorrection,
   renameSessionWork,
   type BatchOverrideKey,
   type CardDraft,
@@ -80,11 +84,13 @@ import {
   cardDraftToDescribePatch,
   hydrateDraftsFromSession,
 } from '../../shared/card-draft-session';
+import { cardEmbeddedFields, syncEventFieldsWithFile } from '../../shared/embedded-fields';
 import { cardMasterCandidates, swapCardMaster } from '../../shared/ingest-cards';
 import { CardRail } from './ingest/CardRail';
 import { useAdvanceShortcut } from './advance-shortcut';
 import { ClassifyStage } from './ingest/ClassifyStage';
-import { DescribeStage } from './ingest/DescribeStage';
+import { DescribeStage, resolveDescribePhotographerCredit } from './ingest/DescribeStage';
+import type { SessionWideOffer } from './ingest/SessionWideChoice';
 import { ImportFlow } from './import/ImportFlow';
 import { ProgressBar } from './ProgressBar';
 import type { ComboboxOption } from './SmartCombobox';
@@ -401,6 +407,7 @@ export const ImportReviewContent: React.FC<ImportReviewContentProps> = ({
 }) => {
   const failedCards = plan.summary.failedCards ?? [];
   const alreadyCommitted = plan.summary.alreadyCommitted ?? 0;
+  const fileChanges = plan.summary.fileChanges ?? [];
 
   return (
     <div
@@ -515,6 +522,33 @@ export const ImportReviewContent: React.FC<ImportReviewContentProps> = ({
                 data-testid="import-outlier-line"
               >
                 {line.shot}: {line.file} — {line.reason}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {fileChanges.length > 0 && (
+        <details
+          data-testid="import-file-changes"
+          className="border p-3"
+          style={{ borderColor: 'var(--border-hairline)' }}
+        >
+          <summary className="cursor-pointer">
+            {fileChanges.length} value{fileChanges.length === 1 ? '' : 's'} already in the files will
+            change
+          </summary>
+          <ul
+            className="mt-2 flex flex-col gap-1 text-[12px]"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            {fileChanges.map((line, index) => (
+              <li
+                key={`${line.shot}:${line.field}:${index}`}
+                data-testid="import-file-change-line"
+              >
+                {line.shot} — {line.field}: “{line.before}”{' '}
+                {line.after ? `becomes “${line.after}”` : 'is removed'}
               </li>
             ))}
           </ul>
@@ -666,6 +700,8 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
   const draftsRef = useRef<Record<string, CardDraft>>({});
   const persistedRef = useRef<Map<string, string>>(new Map());
   const pendingRef = useRef<Set<string>>(new Set());
+  // Shots whose form was filled in but never saved; saved before planning, which reads the session.
+  const neverSavedRef = useRef<Set<string>>(new Set());
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cardsRef = useRef<readonly IngestCard[]>([]);
   const batchDefaultsRef = useRef<BatchIngestDefaults>(createDefaultBatchDefaults());
@@ -685,6 +721,11 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
     invNo: string;
     oldTitle: string;
     artwork: ArtworkObjectEntry;
+  } | null>(null);
+  // Fields the user just changed on one shot, and how many other shots took the change since.
+  const [sessionWideEdit, setSessionWideEdit] = useState<{
+    cardId: string;
+    fields: Partial<Record<SessionWideField, { appliedCount?: number }>>;
   } | null>(null);
   const [masterNotice, setMasterNotice] = useState<string | null>(null);
   const [showKeyMap, setShowKeyMap] = useState(false);
@@ -833,9 +874,20 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
       if (classification !== current?.classification) {
         persistClassification(cardId, classification);
       }
-      setDrafts((prev) =>
-        updateCardDraft(prev, cardId, { cardBranch: branch, classification }),
-      );
+      const card = cardsRef.current.find((entry) => entry.cardId === cardId);
+      setDrafts((prev) => {
+        const next = updateCardDraft(prev, cardId, { cardBranch: branch, classification });
+        if (!next[cardId]) return next;
+        // A studio shot has its own event, an event shot the import's: decide those fields again.
+        return {
+          ...next,
+          [cardId]: syncEventFieldsWithFile(
+            next[cardId],
+            cardEmbeddedFields(card),
+            batchDefaultsRef.current,
+          ),
+        };
+      });
     },
     [persistClassification],
   );
@@ -903,6 +955,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
         draftsRef.current = nextDrafts;
         setDrafts(nextDrafts);
         persistedRef.current.set(newCardId, JSON.stringify(fresh));
+        neverSavedRef.current.add(newCardId);
         pendingRef.current.delete(newCardId);
         setActiveCardIdx(idx);
         setSplitOpen(false);
@@ -1224,8 +1277,12 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
 
       persistedRef.current.clear();
       pendingRef.current.clear();
+      neverSavedRef.current.clear();
       for (const [cardId, draft] of Object.entries(hydrated)) {
         persistedRef.current.set(cardId, JSON.stringify(draft));
+        if (record.shots[cardId]?.describe?.dirtyFieldsJson === undefined) {
+          neverSavedRef.current.add(cardId);
+        }
       }
       draftsRef.current = hydrated;
       cardsRef.current = cardsReply.data;
@@ -1328,7 +1385,9 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
     setError(null);
     setTaskProgress({ task: 'plan', done: 0, total: 0, label: 'Planning the archive writes' });
     try {
+      for (const cardId of neverSavedRef.current) persistedRef.current.delete(cardId);
       await flushAndWait();
+      neverSavedRef.current.clear();
       const reply = await window.teka.getImportPlan(importsRoot, importSessionId, setTaskProgress);
       if (isImportRefusal(reply)) {
         setError(reply.message);
@@ -1471,6 +1530,16 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
     autofillOverrides?: Readonly<Record<string, boolean>>,
   ) => {
     if (!activeCard || !canEditShot(activeDraft)) return;
+    const changedWide = SESSION_WIDE_FIELDS.filter((field) => dirtyKeys.includes(field));
+    if (changedWide.length > 0) {
+      setSessionWideEdit((prev) => ({
+        cardId: activeCard.cardId,
+        fields: {
+          ...(prev?.cardId === activeCard.cardId ? prev.fields : {}),
+          ...Object.fromEntries(changedWide.map((field) => [field, {}])),
+        },
+      }));
+    }
     if (
       patch.classification !== undefined &&
       patch.classification !== activeDraft?.classification
@@ -1546,6 +1615,51 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
         }),
       );
     }
+  };
+
+  const sessionWideFields =
+    activeCard && sessionWideEdit?.cardId === activeCard.cardId ? sessionWideEdit.fields : {};
+  const sessionWideOffers: SessionWideOffer[] = SESSION_WIDE_FIELDS.flatMap((field) => {
+    const edit = sessionWideFields[field];
+    if (!edit || !activeCard) return [];
+    return [
+      { field, otherCount: otherShotsToChange(drafts, activeCard.cardId, field).length, ...edit },
+    ];
+  });
+
+  /** The change already belongs to this shot alone; this only puts the question away. */
+  const handleSessionWideThisShot = (field: SessionWideField) => {
+    setSessionWideEdit((prev) => {
+      if (!prev) return prev;
+      const fields = { ...prev.fields };
+      delete fields[field];
+      return { ...prev, fields };
+    });
+  };
+
+  const handleSessionWideAllShots = (field: SessionWideField) => {
+    if (!activeCard || !canEditShot(activeDraft)) return;
+    const { cardId } = activeCard;
+    const appliedCount = otherShotsToChange(drafts, cardId, field).length;
+    setDrafts((prev) =>
+      applyFieldToOtherShots(prev, cardId, field, (draft) =>
+        resolveDescribePhotographerCredit({
+          creditTemplate,
+          artistName: batchDefaults.artistName,
+          userDisplayName,
+          photographer: draft.photographer,
+          venue: draft.venue || batchDefaults.venue || '',
+          year: draft.year || batchDefaults.year,
+        }),
+      ),
+    );
+    setSessionWideEdit((prev) => ({
+      cardId,
+      fields: {
+        ...(prev?.cardId === cardId ? prev.fields : {}),
+        [field]: { appliedCount },
+      },
+    }));
   };
 
   const handleAcceptTitleCandidate = (candidate: TitleCandidate) => {
@@ -1899,6 +2013,9 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
             prevShotDisabled={prevShotDisabled}
             onNextShot={() => moveCard(1)}
             nextShotDisabled={nextShotDisabled}
+            sessionWideOffers={sessionWideOffers}
+            onSessionWideThisShot={handleSessionWideThisShot}
+            onSessionWideAllShots={handleSessionWideAllShots}
           />
           </div>
         </>

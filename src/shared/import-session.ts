@@ -129,6 +129,15 @@ export interface OutlierLine {
   reason: string;
 }
 
+/** One value a delivered file carries that the import replaces, or removes when `after` is blank. */
+export interface FileChangeLine {
+  shot: string;
+  /** The form's own label: `Photographer`, `Copyright`, `Title`, … */
+  field: string;
+  before: string;
+  after: string;
+}
+
 /** What the review screen states, honestly, before the one commit. */
 export interface PlanSummary {
   artworks: number;
@@ -139,6 +148,8 @@ export interface PlanSummary {
   kept: KeptLine[];
   outlierLines: OutlierLine[];
   missingMetadata: string[];
+  /** Per field, what changes in data the files already carried; absent when nothing does. */
+  fileChanges?: FileChangeLine[];
   validationValid: boolean;
   validationErrors: string[];
   /** Cards that could not be planned and will be left behind for a later pass. */

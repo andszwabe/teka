@@ -4,6 +4,7 @@ import type { TaskProgressSink } from '../../../shared/progress';
 import type { MediaFamily } from '../../../shared/types';
 import { toNfc } from '../../naming/unicode';
 import { PersistentExifToolEngine, type RawTagRecord } from '../../metadata/exiftool-adapter';
+import { embeddedFileFields } from '../../metadata/embedded-fields';
 import type { PlatformAdapter } from '../../platform/types';
 import { RAW_EXTENSIONS, RASTER_EXTENSIONS, shouldIgnoreFsEntry } from '../../scanner/classify';
 import { computeDeliveryStats, flagOutliers } from './outliers';
@@ -93,6 +94,10 @@ function applyRecord(file: StackFile, record: RawTagRecord): void {
   if (make !== null || model !== null) {
     file.device = { make, model };
   }
+
+  // Camera originals are never archived, so only the images have values an import could replace.
+  const embedded = file.family === 'raster' ? embeddedFileFields(record, file.stem) : null;
+  if (embedded) file.embedded = embedded;
 }
 
 export interface CollectDeliveryOptions {
