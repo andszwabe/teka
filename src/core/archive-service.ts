@@ -3630,7 +3630,11 @@ export class ArchiveService {
         continue;
       }
       if (!onDisk.eventTitle?.trim()) continue;
-      plannedByPath.set(normPath, { file, metadata: { ...onDisk, eventId } });
+      const metadata: DualLayerMetadata =
+        file.assetRole === 'other' && onDisk.assetType !== 'other'
+          ? { ...onDisk, assetType: 'other', eventId }
+          : { ...onDisk, eventId };
+      plannedByPath.set(normPath, { file, metadata });
     }
 
     const targets = Array.from(plannedByPath.values());

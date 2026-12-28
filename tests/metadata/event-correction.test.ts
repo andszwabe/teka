@@ -280,6 +280,34 @@ describe('S5B-08 / S4 planEventCorrection (pure)', () => {
       'EVENT_TITLE_REQUIRED',
     );
   });
+
+  it('keeps an untagged Other file as other for confirmed and guessed events', () => {
+    const otherFile = makeFile({
+      fileId: 'other-1',
+      fileNameNfc: '26_quiet-room_other_01.jpg',
+      relativeNfcPath: '2026/26_example-gallery_quiet-room/other/26_quiet-room_other_01.jpg',
+      assetRole: 'other',
+    });
+
+    const confirmed = planEventCorrection(
+      [otherFile],
+      new Map([['other-1', rawEvent()]]),
+      { venue: 'Nowa Galeria' },
+    );
+    expect(confirmed.blockers).toEqual([]);
+    expect(confirmed.targets).toHaveLength(1);
+    expect(confirmed.targets[0].metadata.assetType).toBe('other');
+
+    const guessed = planEventCorrection(
+      [otherFile],
+      new Map([['other-1', {}]]),
+      { city: 'Brussels' },
+      { guessed: { title: 'Quiet Room', year: '2026', venue: 'Example Gallery' } },
+    );
+    expect(guessed.blockers).toEqual([]);
+    expect(guessed.targets).toHaveLength(1);
+    expect(guessed.targets[0].metadata.assetType).toBe('other');
+  });
 });
 
 describe('S5B-08 / S4 event correction service', () => {
@@ -563,6 +591,53 @@ describe('S5B-08 / S4 event correction service', () => {
       expect(fs.readFileSync(jpgB).equals(bytesBefore[1])).toBe(true);
     } finally {
       await close();
+    }
+  });
+
+  it('keeps an untagged Other file classified as Other after event correction and rescan', async () => {
+    const archiveDir = path.join(tmpRoot, 'untagged-other-archive');
+    const cacheDir = path.join(tmpRoot, 'untagged-other-cache');
+    const configDir = path.join(tmpRoot, 'untagged-other-config');
+    const otherDir = path.join(archiveDir, '2026', '26_example-gallery_quiet-room', 'other');
+    fs.mkdirSync(otherDir, { recursive: true });
+    const source = path.join(tmpRoot, 'untagged-other-source.jpg');
+    const otherJpg = path.join(otherDir, '26_quiet-room_other_01.jpg');
+    fs.writeFileSync(source, await makeJpegBuffer(120, 90, { r: 90, g: 130, b: 110 }));
+    await engine.writeMetadataToStaging(source, otherJpg, [
+      '-codedcharacterset=utf8',
+      '-XMP-iptcExt:Event=Quiet Room',
+      '-XMP-teka:EventYear=2026',
+    ]);
+
+    const rawBefore = await engine.readRawTags(otherJpg);
+    expect(rawBefore['XMP-teka:AssetType']).toBeUndefined();
+
+    const platform = createDefaultPlatformAdapter({
+      cacheBaseDirOverride: cacheDir,
+      configBaseDirOverride: configDir,
+    });
+    const svc = new ArchiveService(platform, engine);
+    try {
+      await svc.openArchive(archiveDir);
+      const event = svc.listEvents().find((e) => e.title === 'Quiet Room');
+      if (!event) throw new Error('Expected Quiet Room event');
+
+      const result = await svc.correctEvent(event.eventId, { venue: 'Nowa Galeria' });
+      expect(result.noop).toBe(false);
+      expect(result.updatedFiles).toBe(1);
+
+      const rawAfter = await engine.readRawTags(otherJpg);
+      expect(rawAfter['XMP-teka:AssetType']).not.toBe('artwork');
+      expect(rawAfter['XMP-teka:AssetType']).toBe('other');
+
+      await svc.rescanArchive();
+      const stack = svc.listStacks({}).find((s) =>
+        s.files.some((f) => f.fileNameNfc === '26_quiet-room_other_01.jpg'),
+      );
+      expect(stack?.assetRole).toBe('other');
+      expect(stack?.metadata?.assetType).toBe('other');
+    } finally {
+      await svc.close();
     }
   });
 });

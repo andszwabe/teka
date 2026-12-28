@@ -37,7 +37,7 @@ what `ns.adobe.com`, `ns.digiKam` and friends do. If `teka.app` is ever ours, no
 
 | Property | Type | What it holds | If it is stripped |
 | --- | --- | --- | --- |
-| `teka:AssetType` | string | `view` · `artwork` · `detail` | re-derivable from filename |
+| `teka:AssetType` | string | `view` · `artwork` · `detail` · `other` | re-derivable from filename |
 | `teka:ShotVariant` | string | our shot vocabulary (`wall`, `crop`, …) | re-derivable from filename |
 | `teka:ImageVariant` | string | optional sub-variant label within a shot | re-derivable from filename |
 | `teka:ShotNote` | string | free-text note for the shot | user re-enters |
@@ -54,6 +54,10 @@ what `ns.adobe.com`, `ns.digiKam` and friends do. If `teka.app` is ever ours, no
 | `teka:EventComposition` | string | 1-person / 2-person / group | user re-picks |
 | `teka:WorkTypes` | Bag | `painting`, `photography`, … | `dc:type` + artwork form |
 | `teka:MediumParts` | Bag | decomposition of "oil on canvas" | `ArtworkOrObject.AOSourceType` / re-entry |
+
+`teka:AssetType = other` is its own classification (neither a work nor an installation view): nothing is required, it
+carries no `ArtworkOrObject` entries or shot variants, and it never lives in an artwork folder. It lives in
+`<event>/other/` or `<year>/other/` as `…_other_NN`; folder and name keep it `other` even without an embedded tag.
 
 Active provenance audit layer (`TEKA_PROVENANCE_PROPERTIES`, D-61; reconstructible hints — the durable cross-vendor source
 link lives in `Iptc4xmpExt:RegistryID` with `urn:teka:source-sha256:v1`, `xmpMM:OriginalDocumentID`,
