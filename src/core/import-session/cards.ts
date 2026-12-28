@@ -6,6 +6,7 @@ import { cardsFromGroups, deriveIncomingGroups } from '../ingest/ingest-engine';
 import { assignCardRoles, cleanBaseName, type CardGroup, type StackContext } from '../ingest/stacking';
 import { normalizePathNfc } from '../naming/unicode';
 import { createDefaultPlatformAdapter } from '../platform';
+import { readVaultSecondLanguage } from '../profile/vault-profile';
 import { readJson } from './atomic-json';
 import { getSessionWithContext } from './service';
 import type { SessionRecord } from './types';
@@ -141,7 +142,11 @@ export async function deriveSessionCards(
     path.join(sessionDir, IMPORT_EDITED_DIR),
     platform,
     stackContextFromImport(context),
-    { cacheDir: sessionCacheDir, refuseCloudOnly: true },
+    {
+      cacheDir: sessionCacheDir,
+      refuseCloudOnly: true,
+      secondLanguage: readVaultSecondLanguage(path.dirname(path.resolve(importsRoot))),
+    },
   );
   applySessionOverrides(groups, record);
   return cardsFromGroups(groups);

@@ -1,5 +1,6 @@
 import {
   cardEmbeddedFields,
+  isFileWorkKey,
   prefillDraftFromFile,
   syncEventFieldsWithFile,
 } from './embedded-fields';
@@ -13,6 +14,7 @@ import {
   getMissingRequiredFieldsForStack,
 } from './required-fields';
 import {
+  findArtworkByTitleAndYear,
   findExactTitleMatch,
   matchTitleCandidates,
   resolveTitleSubmission,
@@ -943,7 +945,20 @@ export function buildIngestItemDecisions(
   defaults: BatchIngestDefaults,
 ): IngestItemDecision[] {
   const candidateByInv = new Map(allCandidates.map((c) => [c.invNo, c]));
-  const workingCandidates: TitleCandidate[] = [...allCandidates];
+  // Works a file names without a number. They must not hide a numbered work with the same title.
+  const unnumberedWorks = allCandidates.filter((c) => isFileWorkKey(c.invNo));
+  const workingCandidates = allCandidates.filter((c) => !isFileWorkKey(c.invNo));
+  const untitledWord = (defaults.untitledWord?.trim() || DEFAULT_UNTITLED_WORD).toLowerCase();
+  /**
+   * The number a visible work without one takes from a work of this import, which the planner may not
+   * have seen yet. Blank leaves it to the planner: it matches the archive, or gives a new number.
+   */
+  const sessionNumberFor = (work: ArtworkObjectEntry): string => {
+    // The untitled word is a placeholder; two untitled works are never the same one (D-104).
+    if (work.title.trim().toLowerCase() === untitledWord) return '';
+    const match = findArtworkByTitleAndYear(work.title, work.year, workingCandidates);
+    return match?.source === 'session' ? sanitizePersistedInvNo(match.invNo) : '';
+  };
 
   return cards.map((card) => {
     const d = drafts[card.cardId] ?? createInitialCardDraft(defaults, card);
@@ -1021,7 +1036,7 @@ export function buildIngestItemDecisions(
         .map((id) => candidateByInv.get(id))
         .filter((w): w is TitleCandidate => Boolean(w))
         .map((w) => ({
-          invNo: sanitizePersistedInvNo(w.invNo),
+          invNo: isFileWorkKey(w.invNo) ? sessionNumberFor(w) : sanitizePersistedInvNo(w.invNo),
           title: w.title,
           creator: w.creator,
           ...(w.creators && w.creators.length > 0 ? { creators: w.creators } : {}),
@@ -1121,6 +1136,9 @@ export function buildIngestItemDecisions(
     const mediumVal = renderedMedium || null;
     const artworkTypeVal = typesList[0] ?? null;
 
+    // A blank second title with its language is a deliberate clear; without a language nobody decided.
+    const secondTitle = (d.titleSecondary ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+
     let artwork: ArtworkObjectEntry | undefined;
     if (cleanTitle || h != null || w != null || mediumVal || artworkTypeVal || yearVal) {
       let resolvedInvNo = sanitizePersistedInvNo(d.artworkInvNo);
@@ -1136,7 +1154,14 @@ export function buildIngestItemDecisions(
         }).trim() || null;
 
       if (cleanTitle) {
-        const res = resolveTitleSubmission(cleanTitle, workingCandidates, (title) => {
+        // A view may be planned with this work before the work itself. Without a number here the
+        // planner matches both by title and year, instead of giving the work a second number.
+        const namedInView =
+          resolvedInvNo || findArtworkByTitleAndYear(cleanTitle, yearVal, workingCandidates)
+            ? null
+            : findArtworkByTitleAndYear(cleanTitle, yearVal, unnumberedWorks);
+        const candidates = namedInView ? [namedInView] : workingCandidates;
+        const res = resolveTitleSubmission(cleanTitle, candidates, (title) => {
           const newInv = `TK-${(yearVal || '26').slice(-2)}-${Date.now().toString(36).toUpperCase()}-${workingCandidates.length + 1}`;
           return {
             invNo: newInv,
@@ -1175,9 +1200,9 @@ export function buildIngestItemDecisions(
       artwork = {
         invNo: resolvedInvNo,
         title: resolvedTitle,
-        ...(d.titleSecondary?.trim()
+        ...(secondTitle || d.titleSecondaryLang
           ? {
-              titleSecondary: d.titleSecondary.normalize('NFC').replace(/\s+/g, ' ').trim(),
+              titleSecondary: secondTitle,
               ...(d.titleSecondaryLang ? { titleSecondaryLang: d.titleSecondaryLang } : {}),
             }
           : {}),

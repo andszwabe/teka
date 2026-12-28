@@ -409,6 +409,15 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                     })
                   }
                   className={inputClass}
+                  style={
+                    activeDraft.autofilledFields?.titleSecondary
+                      ? { color: 'var(--text-autofill)' }
+                      : undefined
+                  }
+                />
+                <FileHint
+                  inFile={embedded?.titleSecondary}
+                  shown={activeDraft.titleSecondary ?? ''}
                 />
               </label>
             )}
@@ -903,6 +912,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                   <span style={{ color: 'var(--text-muted)' }}>Photographer</span>
                   <SmartCombobox
                     mode="single"
+                    inputTestId="ingest-photographer-input"
                     value={activeDraft.photographer}
                     autofilled={Boolean(activeDraft.autofilledFields?.photographer)}
                     requiredEmpty={isReq('photographer') && !activeDraft.photographer.trim()}

@@ -147,6 +147,17 @@ describe('Describe shows what the file already says (S6-13)', () => {
     expect(html).toContain('The file says: Delivered Photographer');
   });
 
+  it('shows the delivered second-language title, also after it is cleared (S6-20)', () => {
+    const embedded = { ...EMBEDDED, titleSecondary: 'Czerwone muszle', titleSecondaryLang: 'pl' };
+    const activeCard = { ...CARD, files: [{ ...CARD.files[0], embedded }] };
+    const props = { activeCard, secondLanguage: 'pl' };
+    const title = { titleSecondary: 'Czerwone muszle', titleSecondaryLang: 'pl' };
+    expect(render(title, props)).toContain('value="Czerwone muszle"');
+    expect(render({ ...title, titleSecondary: '' }, props)).toContain(
+      'The file says: Czerwone muszle',
+    );
+  });
+
   it('offers the other shots only after a change, and reports what was applied', () => {
     expect(render()).not.toContain('session-wide-');
     expect(

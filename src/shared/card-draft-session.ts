@@ -194,6 +194,8 @@ export function cardDraftFromSession(
   const dirtyFields = dirtyFieldsFrom(describe, initial);
   const medium = stringValue(describe.medium, initial.medium);
   const artworkType = stringValue(describe.artworkType, initial.artworkType);
+  // The form saves an undecided second title as two blanks; a deliberate clear names its language.
+  const secondTitleUndecided = describe.titleSecondaryLang === '' && !describe.titleSecondary;
 
   const draft: CardDraft = {
     ...initial,
@@ -201,8 +203,11 @@ export function cardDraftFromSession(
     cardBranch: branchValue(describe.cardBranch, initial.cardBranch),
     artworkInvNo: stringValue(describe.artworkInvNo, initial.artworkInvNo),
     workTitle: stringValue(describe.workTitle, initial.workTitle),
-    titleSecondary: stringValue(describe.titleSecondary, initial.titleSecondary ?? ''),
-    titleSecondaryLang: stringValue(describe.titleSecondaryLang, '') || null,
+    titleSecondary: secondTitleUndecided
+      ? (initial.titleSecondary ?? '')
+      : stringValue(describe.titleSecondary, initial.titleSecondary ?? ''),
+    titleSecondaryLang:
+      stringValue(describe.titleSecondaryLang, '') || (initial.titleSecondaryLang ?? null),
     year: stringValue(describe.year, initial.year),
     heightStr: stringValue(describe.heightStr, initial.heightStr),
     widthStr: stringValue(describe.widthStr, initial.widthStr),

@@ -100,6 +100,17 @@ export function readVaultProfile(vaultRoot: string, fallbackArtist: ArtistProfil
   }
 }
 
+/** The vault's second title language; null when it has none, or no readable profile. */
+export function readVaultSecondLanguage(vaultRoot: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(vaultProfilePath(vaultRoot), 'utf8'));
+    if (!parsed || typeof parsed !== 'object') return null;
+    return normalizeVaultLanguages(parsed as Record<string, unknown>).secondLanguage;
+  } catch {
+    return null;
+  }
+}
+
 export function writeVaultProfile(vaultRoot: string, profile: VaultProfile, fallbackArtist: ArtistProfile): VaultProfile {
   const target = vaultProfilePath(vaultRoot);
   fs.mkdirSync(path.dirname(target), { recursive: true });

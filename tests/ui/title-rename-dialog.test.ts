@@ -206,6 +206,26 @@ function makeSessionFixture() {
   return { cards, view };
 }
 
+const DELIVERED = 'Delivered Photographer';
+const EDITED = 'Edited Photographer';
+
+/** Three open shots, one already archived and one rejected, all by the same photographer. */
+function makePhotographerFixture(): ReturnType<typeof makeSessionFixture> {
+  const cards = [1, 2, 3, 4, 5].map((n) => makeCard(`card-${n}`, `shot_0${n}`));
+  const classifications = ['artwork', 'artwork', 'view', 'artwork', 'exclude'] as const;
+  const shots: Record<string, ImportShotView> = {};
+  cards.forEach((card, i) => {
+    shots[card.cardId] = makeShot(card, {
+      classification: classifications[i],
+      photographer: DELIVERED,
+      dirtyFields: { photographer: true },
+    });
+  });
+  shots['card-4'] = { ...shots['card-4'], committedAt: '2026-12-28T12:00:30.000Z' };
+  const { view } = makeSessionFixture();
+  return { cards, view: { ...view, record: { ...view.record, shots } } };
+}
+
 describe('mistyped-title rename confirmation dialog (S6-17)', () => {
   let server: ViteDevServer;
   let wizardMod: IngestWizardModule;
@@ -253,8 +273,7 @@ describe('mistyped-title rename confirmation dialog (S6-17)', () => {
     throw new Error(`Timed out waiting for data-testid="${testId}"`);
   }
 
-  async function mountDescribeWithSharedWork() {
-    const { cards, view } = makeSessionFixture();
+  async function mountDescribeWithSharedWork({ cards, view } = makeSessionFixture()) {
     const persisted = new Map<string, Record<string, string | string[]>>();
     const describeImportShot = vi.fn(
       async (
@@ -474,5 +493,89 @@ describe('mistyped-title rename confirmation dialog (S6-17)', () => {
     expect(card1Patch?.artworkInvNo).not.toBe(WORK.invNo);
     expect(persisted.has('card-2')).toBe(false);
     expect(persisted.has('card-3')).toBe(false);
+  });
+
+  describe('changing a field for all other shots (S6-20)', () => {
+    const shownPhotographer = () => find('ingest-photographer-input')?.value;
+
+    async function editPhotographer(): Promise<void> {
+      const input = find('ingest-photographer-input');
+      expect(input?.value).toBe(DELIVERED);
+      const setValue = Object.getOwnPropertyDescriptor(dom.FakeElement.prototype, 'value')?.set;
+      await act(async () => {
+        input!.dispatchEvent(new dom.FakeEvent('focusin', { bubbles: true }));
+        setValue?.call(input, EDITED);
+        input!.dispatchEvent(new dom.FakeEvent('input', { bubbles: true }));
+        input!.dispatchEvent(new dom.FakeEvent('keyup', { bubbles: true }));
+      });
+      await waitForTestId('session-wide-photographer');
+    }
+
+    async function waitUntilSaved(
+      persisted: ReadonlyMap<string, unknown>,
+      cardIds: readonly string[],
+    ): Promise<void> {
+      const deadline = Date.now() + 5000;
+      while (!cardIds.every((cardId) => persisted.has(cardId))) {
+        if (Date.now() > deadline) throw new Error(`Not saved: ${cardIds.join(', ')}`);
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+    }
+
+    it('changes one shot first, then every open shot, never an archived or rejected one', async () => {
+      const { persisted } = await mountDescribeWithSharedWork(makePhotographerFixture());
+      await editPhotographer();
+      expect(shownPhotographer()).toBe(EDITED);
+      for (const cardId of ['card-2', 'card-3']) {
+        await selectCardRow(cardId);
+        expect(shownPhotographer(), cardId).toBe(DELIVERED);
+        expect(find('session-wide-photographer')).toBeNull();
+      }
+
+      await selectCardRow('card-1');
+      expect(find('session-wide-all')?.textContent).toBe('All other shots (2)');
+      await act(async () => {
+        find('session-wide-all')!.click();
+      });
+      expect(find('session-wide-applied-photographer')?.textContent).toBe(
+        'Applied to 2 other shots.',
+      );
+      expect(find('session-wide-photographer')).toBeNull();
+
+      for (const [cardId, expected] of [
+        ['card-2', EDITED],
+        ['card-3', EDITED],
+        ['card-4', DELIVERED],
+      ]) {
+        await selectCardRow(cardId);
+        expect(shownPhotographer(), cardId).toBe(expected);
+      }
+
+      await waitUntilSaved(persisted, ['card-1', 'card-2', 'card-3']);
+      for (const cardId of ['card-1', 'card-2', 'card-3']) {
+        expect(persisted.get(cardId)?.photographer, cardId).toBe(EDITED);
+      }
+      expect(persisted.has('card-4')).toBe(false);
+      expect(persisted.has('card-5')).toBe(false);
+    });
+
+    it('"This shot" only puts the question away', async () => {
+      const { persisted } = await mountDescribeWithSharedWork(makePhotographerFixture());
+      await editPhotographer();
+      await act(async () => {
+        find('session-wide-this')!.click();
+      });
+      expect(find('session-wide-photographer')).toBeNull();
+      expect(find('session-wide-applied-photographer')).toBeNull();
+      expect(shownPhotographer()).toBe(EDITED);
+
+      await waitUntilSaved(persisted, ['card-1']);
+      expect(persisted.get('card-1')?.photographer).toBe(EDITED);
+      expect([...persisted.keys()]).toEqual(['card-1']);
+      await selectCardRow('card-2');
+      expect(shownPhotographer()).toBe(DELIVERED);
+    });
   });
 });

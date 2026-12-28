@@ -218,6 +218,45 @@ describe('the raws branch (spec §4)', () => {
   );
 
   it(
+    'edit-first: brings the sidecars of the originals along, and never replaces one the editor saved',
+    async () => {
+      const delivery = await makeDelivery();
+      const [first, second] = delivery.raws;
+      // Both naming habits, with equal bytes: each original still needs its own sidecar.
+      const edits = '<x:xmpmeta xmlns:x="adobe:ns:meta/"></x:xmpmeta>';
+      const sidecars = [first.replace(/\.cr3$/, '.xmp'), `${second}.xmp`];
+      for (const sidecar of sidecars) fs.writeFileSync(sidecar, edits);
+      // It belongs to an edited image, not to an original.
+      fs.writeFileSync(delivery.rasters[2].replace(/\.jpg$/, '.xmp'), edits);
+
+      const session = makeSession();
+      setSource(session.importsRoot, session.record.id, delivery.root, 'folder');
+      await stageToSummary(session, 'edit-first');
+      const result = await confirmImport(session.importsRoot, session.record.id);
+
+      const expected = [...delivery.raws, ...sidecars];
+      expect(walkFiles(rawDirOf(session)).map((file) => path.basename(file))).toEqual(
+        expected.map((file) => path.basename(file)).sort(),
+      );
+      for (const source of expected) {
+        expect(sha256(path.join(rawDirOf(session), path.basename(source)))).toBe(sha256(source));
+      }
+      expect(walkFiles(editedDirOf(session))).toEqual([]);
+      expect(result.copiedCount).toBe(4);
+      expect(result.rawsAwaitingEdits).toBe(true);
+
+      const saved = path.join(rawDirOf(session), path.basename(sidecars[0]));
+      fs.writeFileSync(saved, 'edited in the external editor');
+      const again = await confirmImport(session.importsRoot, session.record.id);
+      expect(again.skippedCount).toBe(4);
+      expect(again.rawsAwaitingEdits).toBe(true);
+      expect(fs.readFileSync(saved, 'utf8')).toBe('edited in the external editor');
+      expect(fs.readFileSync(sidecars[0], 'utf8')).toBe(edits);
+    },
+    240000,
+  );
+
+  it(
     'resume: the exports in edited/ are what classify reads, and the session reaches classify',
     async () => {
       const delivery = await makeDelivery();

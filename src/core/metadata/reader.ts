@@ -200,7 +200,7 @@ export interface MetadataReadOptions {
 }
 
 /** Reads one language member without trusting ExifTool's casing of the language suffix. */
-function readLanguageTitle(raw: RawTagRecord, language: string): string | null {
+export function readLanguageTitle(raw: RawTagRecord, language: string): string | null {
   const target = `xmp-dc:title-${language}`.toLowerCase();
   for (const [key, value] of Object.entries(raw)) {
     if (key.toLowerCase() !== target) continue;

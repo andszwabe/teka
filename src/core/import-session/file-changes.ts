@@ -2,7 +2,10 @@ import { cardEmbeddedFields } from '../../shared/embedded-fields';
 import type { FileChangeLine } from '../../shared/import-session';
 import { renderMediumParts } from '../../shared/medium-parts';
 import { personNames } from '../../shared/person-names';
+import { languageEnglishName } from '../../shared/title-languages';
+import { findArtworkByTitleAndYear } from '../../shared/title-matcher';
 import type {
+  ArtworkObjectEntry,
   DualLayerMetadata,
   EmbeddedFileFields,
   IngestCard,
@@ -13,6 +16,28 @@ interface ComparedField {
   label: string;
   before: string;
   after: string;
+}
+
+/** Every work the file names as visible that the planned metadata no longer names. */
+function removedVisibleWorks(
+  file: EmbeddedFileFields,
+  planned: readonly ArtworkObjectEntry[],
+): string[] {
+  const candidates = planned.map((work) => ({ ...work, source: 'session' as const }));
+  const isKept = (work: ArtworkObjectEntry): boolean =>
+    work.invNo
+      ? planned.some((entry) => entry.invNo === work.invNo)
+      : // The same match planning uses to find the work or give it a number.
+        findArtworkByTitleAndYear(work.title, work.year, candidates) !== null ||
+        planned.some((entry) => entry.title === work.title && entry.year === work.year);
+  return [
+    ...(file.visibleWorks ?? [])
+      .filter((work) => !isKept(work))
+      .map((work) => (work.year ? `${work.title} (${work.year})` : work.title)),
+    ...(file.untitledVisibleWorks ?? []).filter(
+      (invNo) => !planned.some((entry) => entry.invNo === invNo),
+    ),
+  ];
 }
 
 function comparedFields(file: EmbeddedFileFields, meta: DualLayerMetadata): ComparedField[] {
@@ -26,6 +51,19 @@ function comparedFields(file: EmbeddedFileFields, meta: DualLayerMetadata): Comp
     { label: 'Photo credit', before: file.credit ?? '', after: meta.credit ?? '' },
     { label: 'Copyright', before: file.copyright ?? '', after: meta.copyright ?? '' },
     { label: 'Title', before: file.workTitle ?? '', after: work?.title ?? '' },
+    ...(file.titleSecondary && file.titleSecondaryLang
+      ? [
+          {
+            label: `Title in ${languageEnglishName(file.titleSecondaryLang)}`,
+            before: file.titleSecondary,
+            // The writer touches this title only for a work that names its language.
+            after:
+              work?.titleSecondaryLang === file.titleSecondaryLang
+                ? (work.titleSecondary ?? '')
+                : file.titleSecondary,
+          },
+        ]
+      : []),
     { label: 'Year', before: file.year ?? '', after: work?.year ?? '' },
     {
       label: 'Medium',
@@ -58,6 +96,11 @@ function comparedFields(file: EmbeddedFileFields, meta: DualLayerMetadata): Comp
       label: 'Text by',
       before: personNames(file.exhibitionTextAuthor).join(', '),
       after: personNames(meta.exhibitionTextAuthor).join(', '),
+    },
+    {
+      label: 'Works visible',
+      before: removedVisibleWorks(file, meta.artworks).join(', '),
+      after: '',
     },
   ];
 }

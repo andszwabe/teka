@@ -1,9 +1,10 @@
 import { personNames } from '../../shared/person-names';
+import { normalizeLanguageTagForXmp } from '../../shared/title-languages';
 import type { EmbeddedFileFields } from '../../shared/types';
 import { resolveEntryMediumParts, resolveEntryTypes } from '../../shared/vocabularies';
 import { toNfc } from '../naming/unicode';
 import type { RawTagRecord } from './exiftool-adapter';
-import { parseDualLayerMetadata } from './reader';
+import { parseDualLayerMetadata, readLanguageTitle } from './reader';
 
 function textOf(value: unknown): string {
   const first: unknown = Array.isArray(value) ? value[0] : value;
@@ -14,11 +15,21 @@ function textOf(value: unknown): string {
 /** `DSC01234`, `_MG_0001`: some programs put the file name in the title tag. It is not a work's title. */
 const CAMERA_NAME_RE = /^_?[A-Z]{1,4}[_-]?\d{3,}$/i;
 
+/** ExifTool prints a full date as `1965:01:01`; the form asks for the year. */
+function yearOf(date: string | null): string | null {
+  return date?.trim().replace(/^(\d{4})[:-]\d{2}.*$/, '$1') || null;
+}
+
 /**
  * What a delivered file already carries for the fields the import form has, from the tags the delivery
- * scan reads anyway. Null when it carries none of them.
+ * scan reads anyway. Null when it carries none of them. `secondLanguage` is the vault's; without it no
+ * second title is read.
  */
-export function embeddedFileFields(raw: RawTagRecord, fileStem: string): EmbeddedFileFields | null {
+export function embeddedFileFields(
+  raw: RawTagRecord,
+  fileStem: string,
+  secondLanguage: string | null = null,
+): EmbeddedFileFields | null {
   const meta = parseDualLayerMetadata(raw);
   const writtenByTeka = raw['XMP-teka:AssetType'] !== undefined;
   const out: EmbeddedFileFields = {};
@@ -46,8 +57,12 @@ export function embeddedFileFields(raw: RawTagRecord, fileStem: string): Embedde
 
   if (meta.assetType === 'view') {
     if (meta.shotVariant) out.viewKind = meta.shotVariant;
-    const works = meta.artworks.filter((work) => work.invNo && work.title);
-    if (works.length > 0) out.visibleWorks = works;
+    const works = meta.artworks.filter((work) => work.title);
+    if (works.length > 0) {
+      out.visibleWorks = works.map((work) => ({ ...work, year: yearOf(work.year) }));
+    }
+    const untitled = meta.artworks.filter((work) => !work.title).map((work) => work.invNo);
+    if (untitled.length > 0) out.untitledVisibleWorks = untitled;
   } else if (meta.assetType === 'artwork') {
     const work = meta.artworks[0];
     if (writtenByTeka && meta.shotVariant) out.shotVariant = meta.shotVariant;
@@ -58,9 +73,15 @@ export function embeddedFileFields(raw: RawTagRecord, fileStem: string): Embedde
       CAMERA_NAME_RE.test(tagTitle) || tagTitle.toLowerCase() === fileStem.toLowerCase();
     if (work?.title) out.workTitle = work.title;
     else if (tagTitle && !isFileName && tagTitle !== meta.eventTitle) out.workTitle = tagTitle;
+    // Read directly: the metadata reader attaches it to a work entry, and a file with plain title tags has none.
+    const language = normalizeLanguageTagForXmp(secondLanguage);
+    const secondTitle = language ? readLanguageTitle(raw, language) : null;
+    if (language && secondTitle) {
+      out.titleSecondary = secondTitle;
+      out.titleSecondaryLang = language;
+    }
     if (work) {
-      // ExifTool prints a full date as `1965:01:01`; the form asks for the year.
-      const year = work.year?.trim().replace(/^(\d{4})[:-]\d{2}.*$/, '$1');
+      const year = yearOf(work.year);
       if (year) out.year = year;
       if (work.heightCm !== null && work.widthCm !== null) {
         out.dimensions = {

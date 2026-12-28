@@ -82,7 +82,11 @@ function toText(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
 }
 
-function applyRecord(file: StackFile, record: RawTagRecord): void {
+function applyRecord(
+  file: StackFile,
+  record: RawTagRecord,
+  secondLanguage: string | null | undefined,
+): void {
   const width = toDimension(readTag(record, 'ImageWidth')) ?? toDimension(readTag(record, 'ExifImageWidth'));
   const height =
     toDimension(readTag(record, 'ImageHeight')) ?? toDimension(readTag(record, 'ExifImageHeight'));
@@ -96,17 +100,20 @@ function applyRecord(file: StackFile, record: RawTagRecord): void {
   }
 
   // Camera originals are never archived, so only the images have values an import could replace.
-  const embedded = file.family === 'raster' ? embeddedFileFields(record, file.stem) : null;
+  const embedded =
+    file.family === 'raster' ? embeddedFileFields(record, file.stem, secondLanguage) : null;
   if (embedded) file.embedded = embedded;
 }
 
 export interface CollectDeliveryOptions {
   onProgress?: TaskProgressSink;
+  /** The vault's second title language, for reading the title a file carries in it. */
+  secondLanguage?: string | null;
 }
 
 async function readMetadata(
   collected: ReadonlyArray<StackFile>,
-  onProgress?: TaskProgressSink,
+  { onProgress, secondLanguage }: CollectDeliveryOptions,
 ): Promise<void> {
   // Reading a cloud-only file would download it; its dimensions and device stay null.
   const files = collected.filter((file) => !file.dataless);
@@ -147,7 +154,7 @@ async function readMetadata(
     );
     for (const file of files) {
       const record = records.get(path.resolve(file.fsPath));
-      if (record) applyRecord(file, record);
+      if (record) applyRecord(file, record, secondLanguage);
     }
   } catch {
     // A single unreadable file must never fail the collect; dimensions and device stay null.
@@ -255,7 +262,7 @@ export async function collectDelivery(
     }
   }
 
-  await readMetadata(files, onProgress);
+  await readMetadata(files, options);
 
   files.sort((left, right) => {
     if (left.relativePath === right.relativePath) return 0;

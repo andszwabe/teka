@@ -791,10 +791,14 @@ medium risk mostly in release workflows and two-feed selection.
 
 - **Owner rule (2026-12-28), app-wide:** a value the photo's file already carries is always prefilled in the text field
   for it, so the user sees it is there and can correct it. Nothing in a file changes without being visible first.
-- **Which value a field starts with:** facts about the photo or the work (photographer, credit, copyright, title, year,
-  size, medium, type, notes, variant) come from the file before the import's defaults. Facts about the event (name,
-  place, curator, text author) come from the import's first step, because it names a folder many photos share; the file
-  fills only what that step left blank. A studio shot has no such event, so there the file wins.
+- **Which value a field starts with:** facts about the photo or the work (photographer, credit, copyright, title, in both
+  vault languages, year, size, medium, type, notes, variant) come from the file before the import's defaults. Facts about
+  the event (name, place, curator, text author) come from the import's first step, because it names a folder many photos
+  share; the file fills only what that step left blank. A studio shot has no such event, so there the file wins.
+- **Visible works:** A visible work without a number is shown by title; it is matched or numbered at planning. The review
+  lists every visible work an import removes, also one the file names only by number.
+- **Camera originals:** Prefill reads the delivered image, never the camera original or its sidecar. Edit-first copies
+  sidecars unchanged beside their originals.
 - **Writing:** a field decided blank is removed from the file. A field nobody decided (no form, or a file that could not
   be read) keeps the delivered photographer, credit and copyright. Destinations are not in the form and always stay.
   The review lists, per field, every delivered value that will change or be removed.

@@ -145,6 +145,8 @@ export interface DeriveIncomingGroupsOptions {
   /** Refuse a delivery that holds cloud-only files; without it they are listed, unread and unverified. */
   refuseCloudOnly?: boolean;
   concurrency?: number;
+  /** The vault's second title language; without it a file's second title is not read. */
+  secondLanguage?: string | null;
 }
 
 /**
@@ -162,7 +164,9 @@ export async function deriveIncomingGroups(
   platform.disableDatalessMaterializationForThread();
   const root = path.resolve(inputFolderRaw);
 
-  const collected = await collectDelivery(root, platform);
+  const collected = await collectDelivery(root, platform, {
+    secondLanguage: options.secondLanguage,
+  });
   // Text and unrelated files stay out of the delivery, as the old walk had it.
   const files = collected.filter(
     (file) => file.family === 'raw' || file.family === 'raster' || file.family === 'sidecar',
@@ -1232,15 +1236,16 @@ export async function planIngest(
         typeof provided?.creator === 'string' && isDefaultUserDisplayName(provided.creator)
           ? null
           : provided?.creator;
+      const secondTitle = provided?.titleSecondary?.trim();
+      const secondTitleLang = provided?.titleSecondaryLang;
       const artwork: ArtworkObjectEntry = {
         invNo: provided?.invNo?.trim() || '',
         title: providedTitle || untitledWord,
-        ...(provided?.titleSecondary?.trim()
+        // Blank with its language removes the second title the file was delivered with.
+        ...(secondTitle || (secondTitle === '' && secondTitleLang)
           ? {
-              titleSecondary: provided.titleSecondary.trim(),
-              ...(provided.titleSecondaryLang
-                ? { titleSecondaryLang: provided.titleSecondaryLang }
-                : {}),
+              titleSecondary: secondTitle,
+              ...(secondTitleLang ? { titleSecondaryLang: secondTitleLang } : {}),
             }
           : {}),
         creator: providedCreator ?? (batchArtistName || null),
@@ -1486,14 +1491,26 @@ export async function planIngest(
         continue;
       }
 
+      // Dated works first, so an undated one joins the dated work with its title and not the reverse.
+      const namedWorks = decision.visibleArtworks ?? [];
+      const resolvedWorks = new Map<ArtworkObjectEntry, ArtworkObjectEntry>();
+      for (const work of [...namedWorks].sort((a, b) => Number(!a.year) - Number(!b.year))) {
+        resolvedWorks.set(work, resolveOrRegisterArtwork(work, work.year || showYear));
+      }
+      const visibleByInvNo = new Map<string, ArtworkObjectEntry>();
+      for (const work of namedWorks) {
+        const resolved = resolvedWorks.get(work);
+        if (resolved && !visibleByInvNo.has(resolved.invNo)) {
+          visibleByInvNo.set(resolved.invNo, resolved);
+        }
+      }
+
       const metadata: DualLayerMetadata = {
         assetType: 'view',
         shotVariant: viewKind,
         ...itemImageVariant,
         ...itemShotNote,
-        artworks: (decision.visibleArtworks ?? []).map((a) =>
-          resolveOrRegisterArtwork(a, a.year || showYear),
-        ),
+        artworks: [...visibleByInvNo.values()],
         eventTitle: showTitle,
         eventId: eventIdFor(showTitle, showYear, venue),
         eventYear: showYear,

@@ -1,7 +1,26 @@
 import type { CardDraft } from './ingest-draft';
 import { mediumPartLabel, renderMediumParts } from './medium-parts';
 import { personNames } from './person-names';
-import type { BatchIngestDefaults, EmbeddedFileFields, IngestCard } from './types';
+import type {
+  ArtworkObjectEntry,
+  BatchIngestDefaults,
+  EmbeddedFileFields,
+  IngestCard,
+} from './types';
+
+const FILE_WORK_PREFIX = 'file::';
+
+/**
+ * A visible work the file names without an inventory number is held in the form under its title and
+ * year. The key never reaches a file: planning matches the work or gives it a number.
+ */
+function fileWorkKey(work: Pick<ArtworkObjectEntry, 'title' | 'year'>): string {
+  return `${FILE_WORK_PREFIX}${work.title}::${work.year ?? ''}`;
+}
+
+export function isFileWorkKey(invNo: string): boolean {
+  return invNo.startsWith(FILE_WORK_PREFIX);
+}
 
 /**
  * S6-13: what a delivered file already says is shown in the import form, never replaced out of sight.
@@ -74,6 +93,12 @@ export function prefillDraftFromFile(
     next.workTitle = embedded.workTitle;
     auto.workTitle = true;
   }
+  // A language on the draft means the title was decided, a blank one included.
+  if (embedded.titleSecondary && !next.titleSecondary?.trim() && !next.titleSecondaryLang) {
+    next.titleSecondary = embedded.titleSecondary;
+    next.titleSecondaryLang = embedded.titleSecondaryLang ?? null;
+    auto.titleSecondary = true;
+  }
   if (embedded.dimensions && !next.heightStr && !next.widthStr && !next.depthStr) {
     const { heightCm, widthCm, depthCm } = embedded.dimensions;
     next.heightStr = String(heightCm);
@@ -91,8 +116,13 @@ export function prefillDraftFromFile(
     if (embedded.shotVariant) next.shotVariant = embedded.shotVariant;
     if (embedded.viewKind) next.viewKind = embedded.viewKind;
     if (embedded.visibleWorks) {
-      next.visibleArtworkInvNos = embedded.visibleWorks.map((work) => work.invNo);
-      next.createdWorks = embedded.visibleWorks;
+      const works = new Map<string, ArtworkObjectEntry>();
+      for (const work of embedded.visibleWorks) {
+        const invNo = work.invNo || fileWorkKey(work);
+        if (!works.has(invNo)) works.set(invNo, { ...work, invNo });
+      }
+      next.visibleArtworkInvNos = [...works.keys()];
+      next.createdWorks = [...works.values()];
     }
   }
 

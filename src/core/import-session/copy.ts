@@ -201,6 +201,24 @@ function compareByRelativePath(left: StackFile, right: StackFile): number {
   return left.fsPath < right.fsPath ? -1 : 1;
 }
 
+/**
+ * The `.xmp` sidecars that belong to one of the camera originals: same folder and same name, written
+ * as `foo.xmp` or `foo.CR3.xmp`.
+ */
+function sidecarsOfRaws(files: readonly StackFile[]): Set<StackFile> {
+  const keyOf = (file: StackFile, name: string): string =>
+    [...file.directorySegments, name].join('/').toLowerCase();
+  const rawKeys = new Set<string>();
+  for (const file of files) {
+    if (file.family !== 'raw') continue;
+    rawKeys.add(keyOf(file, file.stem));
+    rawKeys.add(keyOf(file, file.name));
+  }
+  return new Set(
+    files.filter((file) => file.family === 'sidecar' && rawKeys.has(keyOf(file, file.stem))),
+  );
+}
+
 /** What a copy set out to place: the sorted delivery listing with sizes, as one digest. */
 function deliveryFingerprint(files: readonly StackFile[]): string {
   const hash = crypto.createHash('sha256');
@@ -407,12 +425,15 @@ export async function confirmImport(
     );
   }
 
-  // Spec §4 branch A: edit-first copies only the camera originals into `raw/` and creates an empty
-  // `edited/` for the artist's export. A delivery with no originals has nothing to wait for, so it
+  // Spec §4 branch A: edit-first copies only the camera originals into `raw/`, with the sidecars an
+  // external editor reads beside them, and creates an empty `edited/` for the artist's export. A delivery with no originals has nothing to wait for, so it
   // takes the ordinary copy instead of stopping forever at `awaiting-edits`.
   const raws = files.filter((file) => file.family === 'raw');
   const editFirst = record.rawsDecision === 'edit-first' && raws.length > 0;
-  const filesToPlace = editFirst ? raws : files;
+  const rawSidecars = editFirst ? sidecarsOfRaws(files) : new Set<StackFile>();
+  const filesToPlace = editFirst
+    ? files.filter((file) => file.family === 'raw' || rawSidecars.has(file))
+    : files;
   const doorPlan = planDoorDelivery(filesToPlace);
 
   // Every file this run may read, asked before anything is written: the delivery, and what the
@@ -475,7 +496,8 @@ export async function confirmImport(
       await assertFilesLocal(platform, [file.fsPath]);
       emitCopyProgress({ phase: 'copying', done: index, total });
 
-      const destinationRoot = file.family === 'raw' ? rawDir : editedDir;
+      const isRawSidecar = rawSidecars.has(file);
+      const destinationRoot = file.family === 'raw' || isRawSidecar ? rawDir : editedDir;
       const relativeIndexKey = `${destinationRoot}\0${effectiveRelative}`;
       const relativeIndex = perRelativePathIndex.get(relativeIndexKey) ?? 0;
       perRelativePathIndex.set(relativeIndexKey, relativeIndex + 1);
@@ -608,6 +630,18 @@ export async function confirmImport(
         if (await isFile(targetPath)) {
           await assertFilesLocal(platform, [targetPath]);
           const stat = await fs.promises.stat(targetPath);
+          if (isRawSidecar) {
+            // The editor may have saved its work here since the first copy, so it is never replaced.
+            skippedCount += 1;
+            remember({
+              fsPath: targetPath,
+              relativePath: targetRelative,
+              size: stat.size,
+              sha256: await hashFile(targetPath),
+            });
+            emitCopyProgress({ phase: 'verifying', done: ordinal, total });
+            continue;
+          }
           const sourceHash = await shaOfSource();
           if (stat.size === file.size && (await hashFile(targetPath)) === sourceHash) {
             skippedCount += 1;
@@ -682,7 +716,8 @@ export async function confirmImport(
       }
 
       // Identical bytes delivered twice are one asset: one placed file, both source entries counted.
-      if (placedShaToPath.has(copied.sha256)) {
+      // Sidecars are the exception: two originals with equal edits each need their own.
+      if (!isRawSidecar && placedShaToPath.has(copied.sha256)) {
         await fs.promises.rm(temporaryPath, { force: true });
         const keptRelativePath = placedPathToRelative.get(placedShaToPath.get(copied.sha256)!) ?? '';
         doorLog.push({

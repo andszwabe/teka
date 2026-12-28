@@ -712,6 +712,9 @@ export interface EmbeddedFileFields {
   credit?: string;
   copyright?: string;
   workTitle?: string;
+  /** The title in the vault's second language, and that language. Both or neither. */
+  titleSecondary?: string;
+  titleSecondaryLang?: string;
   year?: string;
   dimensions?: { heightCm: number; widthCm: number; depthCm: number | null };
   mediumParts?: MediumPart[];
@@ -719,8 +722,10 @@ export interface EmbeddedFileFields {
   shotVariant?: string;
   imageVariant?: string;
   viewKind?: string;
-  /** Works a view names, with the inventory numbers they already have. */
+  /** Titled works a view names; `invNo` is blank when the file gives no number. */
   visibleWorks?: ArtworkObjectEntry[];
+  /** Numbers of works a view names without a title. The form has no title to show for them. */
+  untitledVisibleWorks?: string[];
   shotNote?: string;
   /** The caption note; for a file TEKA did not write, also the description it was delivered with. */
   captionExtra?: string;
