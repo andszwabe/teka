@@ -261,9 +261,13 @@ export function planEventCorrection(
     if (file.isDataless) continue;
     const raw = rawTagsByFileId.get(file.fileId);
     if (!raw) continue;
+    const parsed = parseDualLayerMetadata(raw, { secondLanguage: options.secondLanguage });
+    // Metadata without a type tag reads as an artwork; keep a path-classified Other as Other.
     parsedById.set(
       file.fileId,
-      parseDualLayerMetadata(raw, { secondLanguage: options.secondLanguage }),
+      file.assetRole === 'other' && parsed.assetType !== 'other'
+        ? { ...parsed, assetType: 'other' }
+        : parsed,
     );
   }
 
