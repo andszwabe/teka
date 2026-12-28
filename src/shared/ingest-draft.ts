@@ -2,6 +2,7 @@ import {
   cardEmbeddedFields,
   isFileWorkKey,
   prefillDraftFromFile,
+  prefillViewWorks,
   syncEventFieldsWithFile,
 } from './embedded-fields';
 import { deriveEventComposition } from './event-participants';
@@ -273,6 +274,7 @@ export function defaultShotNoteForCard(_card?: IngestCard | null): string {
 export function createInitialCardDraft(
   defaults: BatchIngestDefaults,
   card?: IngestCard,
+  classification: IngestClassification = 'unassigned',
 ): CardDraft {
   const defaultBranch: CardCaptureBranch =
     defaults.captureType === 'studio' ? 'studio' : 'exhibition';
@@ -292,7 +294,7 @@ export function createInitialCardDraft(
     : [];
   const draft: CardDraft = {
     // Import is a two-pass flow: every card is undecided until the artist classifies it.
-    classification: 'unassigned',
+    classification,
     cardBranch: defaultBranch,
     artworkInvNo: '',
     workTitle: '',
@@ -329,7 +331,10 @@ export function createInitialCardDraft(
     autofilledFields: {},
     autofilledChips: {},
   };
-  return prefillDraftFromFile(draft, cardEmbeddedFields(card), defaults, true);
+  return prefillViewWorks(
+    prefillDraftFromFile(draft, cardEmbeddedFields(card), defaults, true),
+    card,
+  );
 }
 
 export function initializeCardDrafts(

@@ -799,6 +799,8 @@ medium risk mostly in release workflows and two-feed selection.
   lists every visible work an import removes, also one the file names only by number.
 - **Accepted edge case (owner, 2026-12-28):** Two visible works with the same title and year in one file count as one
   work. This applies to works without a number; the first one's details are kept. Different numbers are different works.
+- **Works of a shot the user calls a view:** the list is read from the file also when the file has no view tag (D-167).
+- **EXIF:** photographer and copyright fall back to the camera's EXIF tags when XMP and IPTC have none (D-166).
 - **Camera originals:** Prefill reads the delivered image, never the camera original or its sidecar. Edit-first copies
   sidecars unchanged beside their originals.
 - **Writing:** a field decided blank is removed from the file. A field nobody decided (no form, or a file that could not
@@ -885,6 +887,28 @@ medium risk mostly in release workflows and two-feed selection.
   bookmark is needed; a folder that Drive created anew may have lost its identity, which has to be tested on a Mac.
 - **Always:** whatever is returned is offered only if its `vault.json` holds the right id. Nothing returned, an error or
   Linux: the previous places and the folders beside them (D-164), then "Locate the folder…".
+
+## D-166 · EXIF Artist and Copyright are a fallback, and clearing the field clears the tag
+
+- **Owner decision (2026-12-28):** "Exactly, I agree with all."
+- **Prefill:** Photographer starts with EXIF `Artist` and Copyright with EXIF `Copyright` only when the delivered files
+  have nothing for that field in XMP (or its IPTC mirror). When both exist and differ, XMP is used and no clash is shown.
+- **Hint:** it names the source, "Already in the file (EXIF)." or "The file says (EXIF): …", because a camera wrote it.
+- **Text:** EXIF text is ASCII. It is used as it is, with no guessing at encodings and no folding. A value that is empty
+  or only spaces is ignored.
+- **Writing:** a kept value goes to the XMP and IPTC fields TEKA writes. A cleared field removes those and the EXIF tag, so
+  neither is left behind. A field nobody decided keeps all of them. Pixels are never touched.
+- **Only on import:** saving a file that is already in the vault does not change its EXIF `Artist` or `Copyright`.
+
+## D-167 · Visible works follow the user's classification, not only the file's tag
+
+- **Owner decision (2026-12-28):** "Ok, proceed with the fix."
+- **Decision:** when the user classifies a shot as a view, its visible works are prefilled from the file's works list, also
+  when the file has no view tag. Another program can drop that tag while the list survives.
+- **Same rules as a tagged view (D-163):** works without a number are shown by title, and the review lists every work the
+  import would remove.
+- **Any other classification** is unchanged: the list is not read as visible works.
+- **Once per shot:** the list is filled in when the shot first becomes a view. A list the user emptied stays empty.
 
 ## Open questions
 

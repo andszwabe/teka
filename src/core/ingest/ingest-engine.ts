@@ -1977,6 +1977,7 @@ export async function executeIngestPlan(
         keywordPatch,
         existingRawTags,
         keepEmbedded: op.keepEmbedded,
+        clearExifRights: true,
       });
       const roMasterName =
         op.imageRole === 'web' && op.cardId ? readOnlyMasterBaseByCardId.get(op.cardId) : undefined;
@@ -2029,6 +2030,7 @@ export async function executeIngestPlan(
         await fs.promises.rename(stagedPath, preEmbedPath);
         const writePlan = buildDualLayerWritePlan(op.metadata, {
           keepEmbedded: op.keepEmbedded,
+          clearExifRights: true,
         });
         await ctx.exiftool.writeMetadataToStaging(
           preEmbedPath,

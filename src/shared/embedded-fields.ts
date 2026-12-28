@@ -6,6 +6,7 @@ import type {
   BatchIngestDefaults,
   EmbeddedFileFields,
   IngestCard,
+  IngestClassification,
 } from './types';
 
 const FILE_WORK_PREFIX = 'file::';
@@ -35,8 +36,32 @@ export function isFileWorkKey(invNo: string): boolean {
 
 const ROLE_ORDER = ['master', 'web', 'other'];
 
-/** The card's files read as one: the master first, then the web image; the first value found is used. */
-export function cardEmbeddedFields(card: IngestCard | null | undefined): EmbeddedFileFields | null {
+/** One file's fields; for a shot classified as a view, its works list counts without a view tag too. */
+function fieldsOfFile(
+  embedded: EmbeddedFileFields,
+  classification: IngestClassification | undefined,
+): EmbeddedFileFields {
+  const { asView, ...fields } = embedded;
+  if (classification !== 'view' || !asView) return fields;
+  const described = asView.visibleWorks?.find((work) => work.title === fields.workTitle);
+  if (described) {
+    // Without a view tag the first listed work was read as the shot's own; these facts are that work's.
+    delete fields.workTitle;
+    delete fields.year;
+    delete fields.dimensions;
+    if (described.medium) delete fields.mediumParts;
+  }
+  return { ...fields, ...asView };
+}
+
+/**
+ * The card's files read as one: the master first, then the web image; the first value found is used.
+ * An EXIF value counts only when none of the files has the field in XMP or IPTC.
+ */
+export function cardEmbeddedFields(
+  card: IngestCard | null | undefined,
+  classification?: IngestClassification,
+): EmbeddedFileFields | null {
   const rank = (role: string): number => {
     const index = ROLE_ORDER.indexOf(role);
     return index < 0 ? ROLE_ORDER.length : index;
@@ -46,10 +71,45 @@ export function cardEmbeddedFields(card: IngestCard | null | undefined): Embedde
     .sort((a, b) => rank(a.imageRole) - rank(b.imageRole));
   if (sources.length === 0) return null;
   // Later spreads win, so the least important file goes first.
-  return sources.reduceRight<EmbeddedFileFields>(
-    (merged, file) => ({ ...merged, ...file.embedded }),
-    {},
-  );
+  const { exif, ...fields } = sources.reduceRight<EmbeddedFileFields>((merged, file) => {
+    const own = fieldsOfFile(file.embedded ?? {}, classification);
+    return { ...merged, ...own, exif: { ...merged.exif, ...own.exif } };
+  }, {});
+  const fromExif: NonNullable<EmbeddedFileFields['exif']> = {};
+  for (const key of ['photographer', 'copyright'] as const) {
+    const value = exif?.[key];
+    if (value && !fields[key]) fromExif[key] = value;
+  }
+  return Object.keys(fromExif).length > 0 ? { ...fields, ...fromExif, exif: fromExif } : fields;
+}
+
+function withVisibleWorks(draft: CardDraft, fileWorks: readonly ArtworkObjectEntry[]): CardDraft {
+  const works = new Map<string, ArtworkObjectEntry>();
+  for (const work of fileWorks) {
+    const invNo = work.invNo || fileWorkKey(work);
+    if (!works.has(invNo)) works.set(invNo, { ...work, invNo });
+  }
+  const created = (draft.createdWorks ?? []).filter((work) => !works.has(work.invNo));
+  return {
+    ...draft,
+    visibleArtworkInvNos: [...works.keys()],
+    createdWorks: [...created, ...works.values()],
+  };
+}
+
+/**
+ * A shot classified as a view starts with the works its file lists, also when the file has lost its
+ * view tag. Done once per shot, so a list the user emptied stays empty.
+ */
+export function prefillViewWorks(draft: CardDraft, card: IngestCard | null | undefined): CardDraft {
+  if (draft.classification !== 'view' || draft.committedAt) return draft;
+  if (draft.autofilledFields?.visibleWorks) return draft;
+  // A file with its view tag filled the draft when the draft was made.
+  if (cardEmbeddedFields(card)?.visibleWorks) return draft;
+  const works = cardEmbeddedFields(card, 'view')?.visibleWorks;
+  if (!works) return draft;
+  const next = draft.visibleArtworkInvNos.length > 0 ? draft : withVisibleWorks(draft, works);
+  return { ...next, autofilledFields: { ...next.autofilledFields, visibleWorks: true } };
 }
 
 /**
@@ -66,7 +126,7 @@ export function prefillDraftFromFile(
   const dirty = { ...(draft.dirtyFields ?? {}) };
   const auto: Record<string, boolean> = { ...(draft.autofilledFields ?? {}) };
   const chips = { ...(draft.autofilledChips ?? {}) };
-  const next: CardDraft = { ...draft };
+  let next: CardDraft = { ...draft };
 
   for (const key of ['photographer', 'credit', 'copyright', 'year'] as const) {
     const value = embedded[key];
@@ -115,15 +175,7 @@ export function prefillDraftFromFile(
   if (fresh) {
     if (embedded.shotVariant) next.shotVariant = embedded.shotVariant;
     if (embedded.viewKind) next.viewKind = embedded.viewKind;
-    if (embedded.visibleWorks) {
-      const works = new Map<string, ArtworkObjectEntry>();
-      for (const work of embedded.visibleWorks) {
-        const invNo = work.invNo || fileWorkKey(work);
-        if (!works.has(invNo)) works.set(invNo, { ...work, invNo });
-      }
-      next.visibleArtworkInvNos = [...works.keys()];
-      next.createdWorks = [...works.values()];
-    }
+    if (embedded.visibleWorks) next = withVisibleWorks(next, embedded.visibleWorks);
   }
 
   next.dirtyFields = dirty;
@@ -239,14 +291,21 @@ export function syncEventFieldsWithFile(
   );
 }
 
-/** The line under a field: that the file already has this value, or what it says when the form differs. */
+/**
+ * The line under a field: that the file already has this value, or what it says when the form differs.
+ * It names EXIF when the value came from there, because a camera wrote it.
+ */
 export function embeddedFieldHint(
   embedded: string | readonly string[] | null | undefined,
   shown: string | readonly string[],
+  isFromExif = false,
 ): string | null {
   const text = (value: string | readonly string[]): string =>
     (typeof value === 'string' ? value : value.join(', ')).normalize('NFC').trim();
   const inFile = embedded ? text(embedded) : '';
   if (!inFile) return null;
-  return inFile === text(shown) ? 'Already in the file.' : `The file says: ${inFile}`;
+  const source = isFromExif ? ' (EXIF)' : '';
+  return inFile === text(shown)
+    ? `Already in the file${source}.`
+    : `The file says${source}: ${inFile}`;
 }

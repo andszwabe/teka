@@ -1,4 +1,4 @@
-import { cardEmbeddedFields, prefillDraftFromFile } from './embedded-fields';
+import { cardEmbeddedFields, prefillDraftFromFile, prefillViewWorks } from './embedded-fields';
 import {
   createInitialCardDraft,
   type BatchOverrideKey,
@@ -190,7 +190,12 @@ export function cardDraftFromSession(
   // archived shot is history and stays as it was recorded.
   const isOlderForm = describe.dirtyFieldsJson !== undefined && describe.copyright === undefined;
   const startsPlain = isOlderForm || source.committedAt !== undefined;
-  const initial = createInitialCardDraft(defaults, startsPlain ? undefined : card);
+  const classification = toDraftClassification(source.classification);
+  const initial = createInitialCardDraft(
+    defaults,
+    startsPlain ? undefined : card,
+    classification,
+  );
   const dirtyFields = dirtyFieldsFrom(describe, initial);
   const medium = stringValue(describe.medium, initial.medium);
   const artworkType = stringValue(describe.artworkType, initial.artworkType);
@@ -199,7 +204,7 @@ export function cardDraftFromSession(
 
   const draft: CardDraft = {
     ...initial,
-    classification: toDraftClassification(source.classification),
+    classification,
     cardBranch: branchValue(describe.cardBranch, initial.cardBranch),
     artworkInvNo: stringValue(describe.artworkInvNo, initial.artworkInvNo),
     workTitle: stringValue(describe.workTitle, initial.workTitle),
@@ -265,9 +270,12 @@ export function cardDraftFromSession(
     autofilledChips: jsonValue(describe.autofilledChipsJson, initial.autofilledChips ?? {}),
     ...(source.committedAt ? { committedAt: source.committedAt } : {}),
   };
-  return isOlderForm
+  const filled = isOlderForm
     ? prefillDraftFromFile(draft, cardEmbeddedFields(card), defaults, false)
     : draft;
+  // The wizard can save a form before the shot is classified. In a record written by an agent, a list
+  // it names is decided, an empty one included.
+  return describe.dirtyFieldsJson === undefined ? filled : prefillViewWorks(filled, card);
 }
 
 /** Re-entry hydration: every card starts from the typed defaults, then the record overlays it. */

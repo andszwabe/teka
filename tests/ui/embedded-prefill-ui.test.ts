@@ -147,6 +147,17 @@ describe('Describe shows what the file already says (S6-13)', () => {
     expect(html).toContain('The file says: Delivered Photographer');
   });
 
+  it('says that a value came from EXIF (S6-23)', () => {
+    const embedded: EmbeddedFileFields = { exif: { photographer: 'Camera Owner' } };
+    const activeCard = { ...CARD, files: [{ ...CARD.files[0], embedded }] };
+    expect(render({ photographer: 'Camera Owner' }, { activeCard })).toContain(
+      'Already in the file (EXIF).',
+    );
+    expect(render({ photographer: '' }, { activeCard })).toContain(
+      'The file says (EXIF): Camera Owner',
+    );
+  });
+
   it('shows the delivered second-language title, also after it is cleared (S6-20)', () => {
     const embedded = { ...EMBEDDED, titleSecondary: 'Czerwone muszle', titleSecondaryLang: 'pl' };
     const activeCard = { ...CARD, files: [{ ...CARD.files[0], embedded }] };

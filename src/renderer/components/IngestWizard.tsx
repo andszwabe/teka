@@ -84,7 +84,11 @@ import {
   cardDraftToDescribePatch,
   hydrateDraftsFromSession,
 } from '../../shared/card-draft-session';
-import { cardEmbeddedFields, syncEventFieldsWithFile } from '../../shared/embedded-fields';
+import {
+  cardEmbeddedFields,
+  prefillViewWorks,
+  syncEventFieldsWithFile,
+} from '../../shared/embedded-fields';
 import { cardMasterCandidates, swapCardMaster } from '../../shared/ingest-cards';
 import { CardRail } from './ingest/CardRail';
 import { useAdvanceShortcut } from './advance-shortcut';
@@ -1127,13 +1131,26 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
           ? { cardBranch: 'exhibition' as CardCaptureBranch }
           : {}),
       };
-      setDrafts((prev) => updateCardDraft(prev, cardId, patch));
+      const card = cardsRef.current.find((entry) => entry.cardId === cardId);
+      const classify = (prev: Record<string, CardDraft>): Record<string, CardDraft> => {
+        const next = updateCardDraft(prev, cardId, patch);
+        return next[cardId] ? { ...next, [cardId]: prefillViewWorks(next[cardId], card) } : next;
+      };
+      const prospective = classify(draftsRef.current);
+      setDrafts(classify);
+      // The works a view takes from its file are works of this session, like the ones typed into it.
+      const draftWorks = prospective[cardId]?.createdWorks ?? [];
+      setSessionWorks((prev) => {
+        const added = draftWorks.filter(
+          (work) => !prev.some((known) => known.invNo === work.invNo),
+        );
+        return added.length > 0 ? [...prev, ...added] : prev;
+      });
       persistClassification(cardId, classification);
 
       if (stepRef.current !== 'classify' || classification === 'unassigned') return;
       const from = cardsRef.current.findIndex((card) => card.cardId === cardId);
       if (from < 0) return;
-      const prospective = updateCardDraft(draftsRef.current, cardId, patch);
       const nextIdx = nextUndecidedCardIndex(cardsRef.current, prospective, from);
       if (nextIdx !== from) setActiveCardIdx(nextIdx);
     },

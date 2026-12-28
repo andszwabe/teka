@@ -1,6 +1,6 @@
 import { personNames } from '../../shared/person-names';
 import { normalizeLanguageTagForXmp } from '../../shared/title-languages';
-import type { EmbeddedFileFields } from '../../shared/types';
+import type { ArtworkObjectEntry, EmbeddedFileFields } from '../../shared/types';
 import { resolveEntryMediumParts, resolveEntryTypes } from '../../shared/vocabularies';
 import { toNfc } from '../naming/unicode';
 import type { RawTagRecord } from './exiftool-adapter';
@@ -18,6 +18,25 @@ const CAMERA_NAME_RE = /^_?[A-Z]{1,4}[_-]?\d{3,}$/i;
 /** ExifTool prints a full date as `1965:01:01`; the form asks for the year. */
 function yearOf(date: string | null): string | null {
   return date?.trim().replace(/^(\d{4})[:-]\d{2}.*$/, '$1') || null;
+}
+
+/** EXIF text exactly as ExifTool returns it, without folding. Cameras fill an unset field with spaces. */
+function exifTextOf(value: unknown): string {
+  return typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
+}
+
+/** The works a file names, for a shot that is a view. */
+function visibleWorksOf(
+  artworks: readonly ArtworkObjectEntry[],
+): Pick<EmbeddedFileFields, 'visibleWorks' | 'untitledVisibleWorks'> {
+  const titled = artworks
+    .filter((work) => work.title)
+    .map((work) => ({ ...work, year: yearOf(work.year) }));
+  const untitled = artworks.filter((work) => !work.title).map((work) => work.invNo);
+  return {
+    ...(titled.length > 0 ? { visibleWorks: titled } : {}),
+    ...(untitled.length > 0 ? { untitledVisibleWorks: untitled } : {}),
+  };
 }
 
 /**
@@ -43,6 +62,15 @@ export function embeddedFileFields(
   if (photographer) out.photographer = photographer;
   if (meta.credit) out.credit = meta.credit;
   if (meta.copyright) out.copyright = meta.copyright;
+  // Read with `-G1`, the EXIF tags are in the group of their directory, IFD0.
+  const exifPhotographer = photographer ? '' : exifTextOf(raw['IFD0:Artist']);
+  const exifCopyright = meta.copyright ? '' : exifTextOf(raw['IFD0:Copyright']);
+  if (exifPhotographer || exifCopyright) {
+    out.exif = {
+      ...(exifPhotographer ? { photographer: exifPhotographer } : {}),
+      ...(exifCopyright ? { copyright: exifCopyright } : {}),
+    };
+  }
   if (meta.shotNote) out.shotNote = meta.shotNote;
   if (meta.imageVariant) out.imageVariant = meta.imageVariant;
 
@@ -57,12 +85,7 @@ export function embeddedFileFields(
 
   if (meta.assetType === 'view') {
     if (meta.shotVariant) out.viewKind = meta.shotVariant;
-    const works = meta.artworks.filter((work) => work.title);
-    if (works.length > 0) {
-      out.visibleWorks = works.map((work) => ({ ...work, year: yearOf(work.year) }));
-    }
-    const untitled = meta.artworks.filter((work) => !work.title).map((work) => work.invNo);
-    if (untitled.length > 0) out.untitledVisibleWorks = untitled;
+    Object.assign(out, visibleWorksOf(meta.artworks));
   } else if (meta.assetType === 'artwork') {
     const work = meta.artworks[0];
     if (writtenByTeka && meta.shotVariant) out.shotVariant = meta.shotVariant;
@@ -95,6 +118,12 @@ export function embeddedFileFields(
       const types = resolveEntryTypes(work);
       if (types.length > 0) out.artworkTypes = types;
     }
+  }
+
+  if (meta.assetType !== 'view' && raw['XMP-iptcExt:ArtworkOrObject'] !== undefined) {
+    const { artworks } = parseDualLayerMetadata({ ...raw, 'XMP-teka:AssetType': 'view' });
+    const asView = visibleWorksOf(artworks);
+    if (Object.keys(asView).length > 0) out.asView = asView;
   }
 
   if (meta.eventTitle) {

@@ -128,9 +128,10 @@ export function fileChangeLines(
 
   const lines: FileChangeLine[] = [];
   for (const card of cards) {
-    const file = cardEmbeddedFields(card);
     const operation = operationByCard.get(card.cardId);
-    if (!file || !operation?.metadata) continue;
+    if (!operation?.metadata) continue;
+    const file = cardEmbeddedFields(card, operation.metadata.assetType);
+    if (!file) continue;
     const kept = new Set((operation.keepEmbedded ?? []).map((field) => KEPT_LABELS[field]));
     for (const { label, before, after } of comparedFields(file, operation.metadata)) {
       const was = before.normalize('NFC').trim();

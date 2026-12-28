@@ -153,8 +153,9 @@ const sizeText = (parts: ReadonlyArray<number | string | null>): string =>
 const FileHint: React.FC<{
   inFile: string | readonly string[] | null | undefined;
   shown: string | readonly string[];
-}> = ({ inFile, shown }) => {
-  const hint = embeddedFieldHint(inFile, shown);
+  isFromExif?: boolean;
+}> = ({ inFile, shown, isFromExif = false }) => {
+  const hint = embeddedFieldHint(inFile, shown, isFromExif);
   return hint ? (
     <span
       data-testid="ingest-file-hint"
@@ -948,7 +949,11 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                     }}
                     className={inputClass}
                   />
-                  <FileHint inFile={embedded?.photographer} shown={activeDraft.photographer} />
+                  <FileHint
+                    inFile={embedded?.photographer}
+                    shown={activeDraft.photographer}
+                    isFromExif={Boolean(embedded?.exif?.photographer)}
+                  />
                   {sessionWideChoice('photographer')}
                 </div>
                 <div className="flex flex-col gap-1 text-[11px]">
@@ -1002,7 +1007,11 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                       }
                     />
                   </label>
-                  <FileHint inFile={embedded?.copyright} shown={shownCopyright} />
+                  <FileHint
+                    inFile={embedded?.copyright}
+                    shown={shownCopyright}
+                    isFromExif={Boolean(embedded?.exif?.copyright)}
+                  />
                   {sessionWideChoice('copyright')}
                 </div>
 

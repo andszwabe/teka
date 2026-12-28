@@ -726,6 +726,16 @@ export interface EmbeddedFileFields {
   visibleWorks?: ArtworkObjectEntry[];
   /** Numbers of works a view names without a title. The form has no title to show for them. */
   untitledVisibleWorks?: string[];
+  /**
+   * The works list of a file without a view tag, which another program can lose (D-167). Used only
+   * when the user classifies the shot as a view; `cardEmbeddedFields` applies it.
+   */
+  asView?: Pick<EmbeddedFileFields, 'visibleWorks' | 'untitledVisibleWorks'>;
+  /**
+   * Camera-written EXIF values for fields the file's XMP and IPTC leave blank (D-166). After
+   * `cardEmbeddedFields` it holds only the values that are also shown in the field itself.
+   */
+  exif?: { photographer?: string; copyright?: string };
   shotNote?: string;
   /** The caption note; for a file TEKA did not write, also the description it was delivered with. */
   captionExtra?: string;

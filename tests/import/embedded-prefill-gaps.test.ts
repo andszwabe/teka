@@ -16,12 +16,16 @@ import {
 } from '../../src/core/import-session/service';
 import { PersistentExifToolEngine, type RawTagRecord } from '../../src/core/metadata/exiftool-adapter';
 import { embeddedFileFields } from '../../src/core/metadata/embedded-fields';
+import { parseDualLayerMetadata } from '../../src/core/metadata/reader';
+import { buildDualLayerWritePlan } from '../../src/core/metadata/write-plan';
 import { writeVaultProfile } from '../../src/core/profile/vault-profile';
+import { imageDataHash } from '../../src/core/provenance/identity';
 import {
   cardDraftFromSession,
   cardDraftToDescribePatch,
   hydrateDraftsFromSession,
 } from '../../src/shared/card-draft-session';
+import { cardEmbeddedFields } from '../../src/shared/embedded-fields';
 import type { ImportContext } from '../../src/shared/import-context';
 import {
   buildIngestItemDecisions,
@@ -315,6 +319,228 @@ describe('Visible works without an inventory number (S6-20)', () => {
       },
     ]);
   });
+});
+
+describe('Visible works of a shot the user classifies as a view (S6-23)', () => {
+  const list =
+    '-XMP-iptcExt:ArtworkOrObject=[{AOTitle=Red Mussels,AODateCreated=1965},{AOTitle=White Cabinet,AOSourceInvNo=EX-1},{AOSourceInvNo=EX-9}]';
+
+  it('come from a file without a view tag, and the review names what is removed', async () => {
+    const { importsRoot, id, cards } = await startImport({
+      name: 'untagged-view',
+      captureType: 'exhibition',
+      secondLanguage: null,
+      files: { 'a_room.jpg': [list], 'b_work.jpg': [list] },
+    });
+    const room = cards.find((card) => card.files[0].fileNameNfc === 'a_room.jpg');
+    const work = cards.find((card) => card.files[0].fileNameNfc === 'b_work.jpg');
+    if (!room || !work) throw new Error('The delivery did not derive two shots.');
+    decideShot(importsRoot, id, room.cardId, 'view');
+    decideShot(importsRoot, id, work.cardId, 'artwork');
+
+    const drafts = hydrateDraftsFromSession(
+      cards,
+      createDefaultBatchDefaults(),
+      getSession(importsRoot, id).shots,
+    );
+    expect(drafts[room.cardId].visibleArtworkInvNos).toHaveLength(2);
+    expect(drafts[room.cardId].createdWorks?.map((entry) => [entry.title, entry.year])).toEqual([
+      ['Red Mussels', '1965'],
+      ['White Cabinet', null],
+    ]);
+    expect(drafts[work.cardId]).toMatchObject({
+      workTitle: 'Red Mussels',
+      visibleArtworkInvNos: [],
+      createdWorks: [],
+    });
+
+    setStage(importsRoot, id, 'describe');
+    const { planId, summary } = await planImport(importsRoot, id);
+    expect(summary.failedCards).toEqual([]);
+    const planned = getPlannedImport(planId)?.operations.find((op) => op.cardId === room.cardId);
+    expect(planned?.metadata?.artworks.map((entry) => entry.title)).toEqual([
+      'Red Mussels',
+      'White Cabinet',
+    ]);
+    expect(
+      summary.fileChanges?.map(({ field, before, after }) => [field, before, after]),
+    ).toEqual([['Works visible', 'EX-9', '']]);
+  }, 120000);
+
+  it('are read as before from a file with its view tag', () => {
+    const fields = embeddedFileFields(
+      {
+        'XMP-teka:AssetType': 'view',
+        'XMP-iptcExt:ArtworkOrObject': [{ AOTitle: 'Red Mussels' }],
+      } as unknown as RawTagRecord,
+      'room',
+    );
+    expect(fields?.visibleWorks).toHaveLength(1);
+    expect(fields).not.toHaveProperty('asView');
+  });
+
+  it('are filled in once, also in a form saved before the shot was classified', () => {
+    const defaults = createDefaultBatchDefaults();
+    const card = makeCard('room', {
+      workTitle: 'Red Mussels',
+      year: '1965',
+      asView: { visibleWorks: [makeWork({ year: '1965' })], untitledVisibleWorks: ['EX-9'] },
+    });
+    const reload = (classification: 'view' | 'artwork' | 'other', draft: CardDraft): CardDraft =>
+      cardDraftFromSession(
+        defaults,
+        { classification, describe: cardDraftToDescribePatch(draft) },
+        card,
+      );
+    const undecided = createInitialCardDraft(defaults, card);
+    expect(undecided.visibleArtworkInvNos).toEqual([]);
+    expect(reload('artwork', undecided).visibleArtworkInvNos).toEqual([]);
+    expect(reload('other', undecided).visibleArtworkInvNos).toEqual([]);
+
+    const view = reload('view', undecided);
+    expect(view.visibleArtworkInvNos).toHaveLength(1);
+    expect(reload('view', { ...view, visibleArtworkInvNos: [] }).visibleArtworkInvNos).toEqual([]);
+
+    const agentCleared = cardDraftFromSession(
+      defaults,
+      { classification: 'view', describe: { visibleArtworkInvNos: [] } },
+      card,
+    );
+    expect(agentCleared.visibleArtworkInvNos).toEqual([]);
+  });
+
+  it('are all listed in the review when the user removes them', () => {
+    const card = makeCard('room', {
+      workTitle: 'Red Mussels',
+      year: '1965',
+      asView: { visibleWorks: [makeWork({ year: '1965' })], untitledVisibleWorks: ['EX-9'] },
+    });
+    const operation = (assetType: 'view' | 'other'): IngestOperation =>
+      ({
+        cardId: 'room',
+        metadata: { assetType, artworks: [], destinations: [] },
+      }) as unknown as IngestOperation;
+    expect(fileChangeLines([card], [operation('view')], () => 'shot 001')).toEqual([
+      { shot: 'shot 001', field: 'Works visible', before: 'Red Mussels (1965), EX-9', after: '' },
+    ]);
+    expect(
+      fileChangeLines([card], [operation('other')], () => 'shot 001').map((line) => line.field),
+    ).toEqual(['Title', 'Year']);
+  });
+});
+
+describe('Photographer and copyright from EXIF (S6-23)', () => {
+  it('fill the form only without an XMP value, and a cleared field removes the EXIF tag', async () => {
+    const { vault, importsRoot, id, cards } = await startImport({
+      name: 'exif-rights',
+      captureType: 'studio',
+      secondLanguage: null,
+      files: {
+        'shot_001.jpg': [
+          '-XMP-dc:Title=Red Mussels',
+          '-EXIF:Artist=Camera Owner',
+          '-EXIF:Copyright=Camera Notice',
+        ],
+        'shot_002.jpg': [
+          '-XMP-dc:Title=White Cabinet',
+          '-EXIF:Artist=Camera Owner',
+          '-XMP-dc:Creator=Delivered Photographer',
+        ],
+      },
+    });
+    const drafts = hydrateDraftsFromSession(
+      cards,
+      createDefaultBatchDefaults(),
+      getSession(importsRoot, id).shots,
+    );
+    const cardOf = (title: string): IngestCard => {
+      const card = cards.find((entry) => drafts[entry.cardId].workTitle === title);
+      if (!card) throw new Error(`No shot is titled ${title}.`);
+      return card;
+    };
+    const exifOnly = cardOf('Red Mussels');
+    const both = cardOf('White Cabinet');
+    expect(drafts[exifOnly.cardId]).toMatchObject({
+      photographer: 'Camera Owner',
+      copyright: 'Camera Notice',
+    });
+    expect(drafts[both.cardId].photographer).toBe('Delivered Photographer');
+    expect(cardEmbeddedFields(both)).not.toHaveProperty('exif');
+
+    for (const card of cards) decideShot(importsRoot, id, card.cardId, 'artwork');
+    describeShot(importsRoot, id, exifOnly.cardId, { photographer: '' });
+    setStage(importsRoot, id, 'describe');
+    const { planId, summary } = await planImport(importsRoot, id);
+    expect(summary.fileChanges?.map(({ field, before, after }) => [field, before, after])).toEqual([
+      ['Photographer', 'Camera Owner', ''],
+    ]);
+    const targetOf = (card: IngestCard): string => {
+      const op = getPlannedImport(planId)?.operations.find(
+        (entry) => entry.cardId === card.cardId && entry.action === 'embed_and_copy',
+      );
+      if (!op) throw new Error('The import planned no embedded copy.');
+      return op.targetPath;
+    };
+    const exifOnlyTarget = targetOf(exifOnly);
+    const bothTarget = targetOf(both);
+    await commitImport(importsRoot, id, planId);
+
+    const cleared = await engine.readRawTags(exifOnlyTarget);
+    expect(cleared['XMP-dc:Creator']).toBeUndefined();
+    expect(cleared['IPTC:By-line']).toBeUndefined();
+    expect(cleared['IFD0:Artist']).toBeUndefined();
+    expect(cleared['XMP-dc:Rights']).toBe('Camera Notice');
+    const kept = await engine.readRawTags(bothTarget);
+    expect([kept['XMP-dc:Creator']].flat()).toEqual(['Delivered Photographer']);
+
+    const delivered = path.join(path.dirname(vault), 'delivery', 'shot_001.jpg');
+    const pixels = await imageDataHash(delivered);
+    expect(pixels).toBeTruthy();
+    expect(await imageDataHash(exifOnlyTarget)).toBe(pixels);
+  }, 120000);
+
+  it('ignore blank EXIF text, and give way to XMP in another file of the shot', () => {
+    expect(
+      embeddedFileFields({ 'IFD0:Artist': '   ', 'IFD0:Copyright': '' } as RawTagRecord, 'a'),
+    ).toBeNull();
+    const card = makeCard('a', { exif: { photographer: 'Camera Owner', copyright: 'Notice' } });
+    const web = {
+      ...card.files[0],
+      imageRole: 'web' as const,
+      embedded: { photographer: 'Delivered Photographer' },
+    };
+    expect(cardEmbeddedFields({ ...card, files: [...card.files, web] })).toEqual({
+      photographer: 'Delivered Photographer',
+      copyright: 'Notice',
+      exif: { copyright: 'Notice' },
+    });
+  });
+
+  it('are left alone by a save in the vault, and a file with neither gets neither', async () => {
+    const meta = parseDualLayerMetadata({});
+    const write = async (
+      name: string,
+      tags: string[],
+      clearExifRights: boolean,
+    ): Promise<RawTagRecord> => {
+      const blank = path.join(root, `${name}-blank.jpg`);
+      const source = path.join(root, `${name}-source.jpg`);
+      const target = path.join(root, `${name}-target.jpg`);
+      fs.writeFileSync(blank, await makeJpegBuffer(240, 180));
+      await engine.writeMetadataToStaging(blank, source, ['-EXIF:Make=Example', ...tags]);
+      const plan = buildDualLayerWritePlan(meta, { clearExifRights });
+      await engine.writeMetadataToStaging(source, target, plan.args, plan.jsonPayload);
+      expect(await imageDataHash(target)).toBe(await imageDataHash(source));
+      return engine.readRawTags(target);
+    };
+    const saved = await write('saved', ['-EXIF:Artist=Camera Owner'], false);
+    expect(saved['IFD0:Artist']).toBe('Camera Owner');
+
+    const neither = await write('neither', [], true);
+    expect(neither['IFD0:Make']).toBe('Example');
+    expect(neither['IFD0:Artist']).toBeUndefined();
+    expect(neither['IFD0:Copyright']).toBeUndefined();
+  }, 120000);
 });
 
 describe('The title in the second language (S6-20)', () => {
