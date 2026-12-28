@@ -184,6 +184,13 @@
   font-weight: 500;
 }
 
+.onboarding__note {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
 .onboarding__error {
   margin: 8px 0 0;
   color: var(--alert);

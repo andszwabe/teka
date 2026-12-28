@@ -39,10 +39,11 @@ import '../../src/electron/preload';
 import type { CreateVaultInput, TekaApi } from '../../src/shared/ipc';
 import { normalizeVaultNameParts, type VaultProfile } from '../../src/shared/profile';
 import type { UserRole } from '../../src/shared/types';
+import { vaultNameProblem } from '../../src/shared/vault-folder-name';
 import { cleanupTempDir, createTempDir } from '../fixtures/helpers';
 
-function folderName(name: CreateVaultInput['name']): string | null {
-  return buildVaultFolderName(normalizeVaultNameParts(name));
+function folderName(name: CreateVaultInput['name'], birthDate?: string): string | null {
+  return buildVaultFolderName(normalizeVaultNameParts(name), birthDate);
 }
 
 function readProfile(vaultRoot: string): VaultProfile {
@@ -50,27 +51,36 @@ function readProfile(vaultRoot: string): VaultProfile {
 }
 
 describe('vault folder name', () => {
-  it('joins the name parts, keeps capitals and folds accents', () => {
-    expect(folderName({ firstName: 'Marcel', surname: 'Broodthaers' })).toBe(
-      'Marcel-Broodthaers_teka',
+  it('joins the name parts and the date of birth, keeping capitals', () => {
+    expect(folderName({ firstName: 'Marcel', surname: 'Broodthaers' }, '1987-05-12')).toBe(
+      'Marcel-Broodthaers_870512_teka',
     );
-    expect(folderName({ firstName: ' Łucja ', secondName: 'Żaneta', surname: 'Ćwik-Østby' })).toBe(
-      'Lucja-Zaneta-Cwik-Ostby_teka',
+    expect(folderName({ firstName: ' Lukasz ', surname: 'Zak' }, '1987-05-12')).toBe(
+      'Lukasz-Zak_870512_teka',
     );
-    // Decomposed input (macOS) names the same folder as composed input.
-    expect(folderName({ firstName: 'Józef'.normalize('NFD'), surname: "O'Neil" })).toBe(
-      'Jozef-O-Neil_teka',
+    expect(folderName({ firstName: 'Marcel', secondName: 'Louis', surname: "O'Neil" })).toBe(
+      'Marcel-Louis-O-Neil_teka',
     );
   });
 
-  it('uses the pseudonym in place of the name', () => {
-    expect(folderName({ pseudonym: 'Pseudonym' })).toBe('Pseudonym_teka');
-    expect(folderName({ firstName: 'Marcel', pseudonym: 'Pseudonym' })).toBe('Pseudonym_teka');
+  it('uses the pseudonym in place of the name and keeps the date', () => {
+    expect(folderName({ pseudonym: 'Nike' }, '1987-05-12')).toBe('Nike_870512_teka');
+    expect(folderName({ firstName: 'Marcel', pseudonym: 'Nike' })).toBe('Nike_teka');
   });
+
+  it.each(['Łukasz', 'Józef'.normalize('NFD'), '山田', 'a/b', 'Marcel.', 'O’Neil'])(
+    'refuses %s without folding it',
+    (surname) => {
+      expect(folderName({ firstName: 'Marcel', surname })).toBeNull();
+      expect(
+        vaultNameProblem(normalizeVaultNameParts({ firstName: 'Marcel', surname })),
+      ).toEqual({ code: 'NAME_NOT_USABLE', message: 'Use Latin letters only.' });
+    },
+  );
 
   it('gives no name rather than dropping a part it cannot write', () => {
     expect(folderName({ firstName: 'Marcel', surname: '山田' })).toBeNull();
-    expect(folderName({ firstName: 'Marcel', secondName: '...', surname: 'Broodthaers' })).toBeNull();
+    expect(folderName({ firstName: 'Marcel', secondName: '-', surname: 'Broodthaers' })).toBeNull();
   });
 });
 
@@ -146,6 +156,7 @@ describe('createVault', () => {
     ['FIRST_NAME_REQUIRED', { name: { firstName: '  ', surname: 'Broodthaers' } }],
     ['SURNAME_REQUIRED', { name: { firstName: 'Marcel', surname: ' ' } }],
     ['NAME_NOT_USABLE', { name: { firstName: 'Marcel', surname: '山田' } }],
+    ['NAME_NOT_USABLE', { name: { firstName: 'Łukasz', surname: 'Zak' } }],
     ['NAME_NOT_USABLE', { name: { firstName: 'Marcel', surname: 'B'.repeat(100) } }],
     ['ROLE_REQUIRED', { role: 'admin' as unknown as UserRole }],
     ['BIRTH_DATE_INVALID', { birthDate: '1924-02-31' }],
@@ -235,20 +246,20 @@ describe('createVault', () => {
     it('asks before renaming the folder, then renames it and follows the name', async () => {
       const created = await svc.createVault(input({ birthDate: '1924-01-28' }));
       const oldPath = created.vault.path;
-      const newPath = path.join(parent, 'Marcel-Louis-Broodthaers_teka');
+      const newPath = path.join(parent, 'Marcel-Louis-Broodthaers_240128_teka');
       fs.writeFileSync(path.join(oldPath, 'notes.txt'), 'mine', 'utf8');
       const before = readProfile(oldPath);
 
       await expect(svc.saveVaultName({ name: newName })).rejects.toMatchObject({
         code: 'RENAME_NOT_CONFIRMED',
-        folderName: 'Marcel-Louis-Broodthaers_teka',
+        folderName: 'Marcel-Louis-Broodthaers_240128_teka',
       });
-      expect(fs.readdirSync(parent)).toEqual(['Marcel-Broodthaers_teka']);
+      expect(fs.readdirSync(parent)).toEqual(['Marcel-Broodthaers_240128_teka']);
       expect(readProfile(oldPath)).toEqual(before);
 
       const saved = await svc.saveVaultName({ name: newName, renameFolder: true });
       expect(saved.folder).toBe('renamed');
-      expect(fs.readdirSync(parent)).toEqual(['Marcel-Louis-Broodthaers_teka']);
+      expect(fs.readdirSync(parent)).toEqual(['Marcel-Louis-Broodthaers_240128_teka']);
       expect(fs.readFileSync(path.join(newPath, 'notes.txt'), 'utf8')).toBe('mine');
       expect(svc.getOpenVaultRoot()).toBe(newPath.normalize('NFC'));
       expect(svc.getLastArchivePath()).toBe(newPath);
@@ -256,7 +267,7 @@ describe('createVault', () => {
         {
           id: saved.vault.id,
           path: newPath,
-          label: 'Marcel-Louis-Broodthaers_teka',
+          label: 'Marcel-Louis-Broodthaers_240128_teka',
           artistName: 'Marcel Louis Broodthaers',
         },
       ]);
@@ -266,6 +277,20 @@ describe('createVault', () => {
         birthDate: '1924-01-28',
         artistProfile: { artistName: 'Marcel Louis Broodthaers' },
       });
+    });
+
+    it('keeps the date segment and refuses a name that is not Latin', async () => {
+      await svc.createVault(
+        input({ name: { firstName: 'Lukasz', surname: 'Zak' }, birthDate: '1987-05-12' }),
+      );
+      expect(fs.readdirSync(parent)).toEqual(['Lukasz-Zak_870512_teka']);
+
+      await expect(
+        svc.saveVaultName({ name: { pseudonym: 'Łukasz' }, renameFolder: true }),
+      ).rejects.toMatchObject({ code: 'NAME_NOT_USABLE', message: 'Use Latin letters only.' });
+
+      await svc.saveVaultName({ name: { pseudonym: 'Nowak' }, renameFolder: true });
+      expect(fs.readdirSync(parent)).toEqual(['Nowak_870512_teka']);
     });
 
     it('leaves a folder renamed by hand alone and still saves the name', async () => {

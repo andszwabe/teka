@@ -9,7 +9,13 @@ import {
 } from '../../shared/profile';
 import type { UserRole } from '../../shared/types';
 import { DateField } from './DateField';
-import { buildVaultFolderName, vaultNameProblem } from '../../shared/vault-folder-name';
+import {
+  LATIN_NAME_MESSAGE,
+  buildVaultFolderName,
+  isLatinNamePart,
+  vaultNameProblem,
+} from '../../shared/vault-folder-name';
+import { FolderName } from './FolderName';
 
 export type OnboardingStep = 'greeting' | 'name' | 'birth-date' | 'role' | 'folder';
 
@@ -47,7 +53,7 @@ export function onboardingNameError(draft: OnboardingNameDraft): string | null {
   return vaultNameProblem(name)?.message ?? null;
 }
 
-/** `/home/me` + `Marcel-Broodthaers_teka`, with the separator the chosen folder already uses. */
+/** `/home/me` + `Marcel-Broodthaers_870512_teka`, with the separator the chosen folder already uses. */
 export function previewVaultPath(parentFolder: string, folderName: string): string {
   const separator = parentFolder.includes('\\') && !parentFolder.includes('/') ? '\\' : '/';
   return `${parentFolder.replace(/[\\/]+$/, '')}${separator}${folderName}`;
@@ -282,6 +288,17 @@ export const Onboarding: React.FC<OnboardingProps> = ({
     );
   } else if (step === 'name') {
     const lastLabel = name.usesPseudonym ? 'Pseudonym' : 'Surname';
+    // Said while typing. The fields hidden by the pseudonym switch do not count.
+    const invalid = (value: string) => (isLatinNamePart(value) ? undefined : true);
+    const notLatin = (
+      name.usesPseudonym ? [name.surname] : [name.firstName, name.secondName, name.surname]
+    ).some(invalid);
+    // The date is known here only after coming back from a later question.
+    const knownDate = normalizeBirthDate(birthDate);
+    const namedFolder =
+      knownDate && !onboardingNameError(name)
+        ? buildVaultFolderName(onboardingNameParts(name), knownDate)
+        : null;
     question = (
       <Question
         key={step}
@@ -302,6 +319,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
               placeholder="First name"
               autoComplete="off"
               spellCheck={false}
+              aria-invalid={invalid(name.firstName)}
               value={name.firstName}
               onChange={(e) => editName({ firstName: e.target.value })}
             />
@@ -312,6 +330,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
               placeholder="Second name (optional)"
               autoComplete="off"
               spellCheck={false}
+              aria-invalid={invalid(name.secondName)}
               value={name.secondName}
               onChange={(e) => editName({ secondName: e.target.value })}
             />
@@ -326,9 +345,18 @@ export const Onboarding: React.FC<OnboardingProps> = ({
           placeholder={lastLabel}
           autoComplete="off"
           spellCheck={false}
+          aria-invalid={invalid(name.surname)}
           value={name.surname}
           onChange={(e) => editName({ surname: e.target.value })}
         />
+        <ErrorLine message={notLatin ? LATIN_NAME_MESSAGE : error} />
+        {namedFolder && (
+          <FolderName
+            testId="onboarding-folder-preview"
+            className="onboarding__path"
+            name={namedFolder}
+          />
+        )}
         <button
           type="button"
           role="switch"
@@ -340,7 +368,6 @@ export const Onboarding: React.FC<OnboardingProps> = ({
           <span aria-hidden="true" className="onboarding__track" />
           Use a pseudonym
         </button>
-        <ErrorLine message={error} />
         <Next />
       </Question>
     );
@@ -367,6 +394,10 @@ export const Onboarding: React.FC<OnboardingProps> = ({
             placeholder="Date of birth"
           />
         </div>
+        <p data-testid="onboarding-birth-date-notice" className="onboarding__note font-editorial">
+          It cannot be changed later. It becomes part of your vault folder’s name and is kept in the
+          vault profile.
+        </p>
         <ErrorLine message={error} />
         <Next />
       </Question>
@@ -393,7 +424,9 @@ export const Onboarding: React.FC<OnboardingProps> = ({
     );
   } else {
     // Never null here: the name question refuses a name that cannot be a folder.
-    const folderName = buildVaultFolderName(onboardingNameParts(name)) ?? '';
+    const folderName =
+      buildVaultFolderName(onboardingNameParts(name), normalizeBirthDate(birthDate) ?? undefined) ??
+      '';
     const previewPath = previewVaultPath(parentFolder ?? '…', folderName);
     question = (
       <Question key={step} text={text} onSubmit={() => void create()}>
@@ -406,10 +439,16 @@ export const Onboarding: React.FC<OnboardingProps> = ({
         >
           {parentFolder ? 'Choose another folder' : 'Choose a folder'}
         </button>
-        <p data-testid="onboarding-vault-path" className="onboarding__path">
-          {previewPath.slice(0, previewPath.length - folderName.length)}
-          <strong>{folderName}</strong>
-        </p>
+        <FolderName
+          testId="onboarding-folder-preview"
+          className="onboarding__path"
+          name={folderName}
+        />
+        {parentFolder && (
+          <p data-testid="onboarding-vault-path" className="onboarding__path">
+            {previewPath}
+          </p>
+        )}
         <ErrorLine message={error ?? openError} />
         {existingPath && (
           <button

@@ -1,46 +1,38 @@
-import { canonicalNameKey } from './name-key';
-import type { VaultNameParts } from './profile';
+import { normalizeBirthDate, type VaultNameParts } from './profile';
+
+export const LATIN_NAME_MESSAGE = 'Use Latin letters only.';
 
 /**
- * A vault-name ASCII stem: `canonicalNameKey` first, then hyphens for the spaces and everything non-ASCII dropped.
- * Vault-folder only — the filename slugger stays in `src/core/naming/engine.ts` (free-text guard).
+ * Whether a name part can go into the folder name as typed: A–Z, a–z, digits, spaces, `-` and `'`.
+ * Nothing is transliterated or dropped; anything else is refused and the person rewrites it.
  */
-function vaultStem(input: string): string {
-  return canonicalNameKey(input)
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/-{2,}/g, '-')
-    .replace(/^-+|-+$/g, '');
+export function isLatinNamePart(value: string): boolean {
+  return /^[A-Za-z0-9 '-]*$/.test(value.normalize('NFC').replace(/\s+/g, ' '));
 }
 
-/**
- * The same ASCII fold as `vaultStem`, keeping the capitals as typed: `Łukasz Żak` → `Lukasz-Zak`.
- * Only the vault folder uses it, because that name is a person's name.
- */
-function sanitizeNameAscii(input: string): string {
-  let out = '';
-  for (const ch of input.normalize('NFC')) {
-    const slug = vaultStem(ch);
-    if (!slug) out += /\p{M}/u.test(ch) ? '' : '-';
-    else out += ch === ch.toLowerCase() ? slug : slug.charAt(0).toUpperCase() + slug.slice(1);
-  }
-  return out.replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '');
+/** Spaces, apostrophes and hyphens separate words: `O'Neil` → `O-Neil`. */
+function folderSlug(part: string): string {
+  return part.split(/[ '-]+/).filter(Boolean).join('-');
 }
 
 const VAULT_FOLDER_SUFFIX = '_teka';
 
 /**
- * `First-Second-Surname_teka`, or `Pseudonym_teka` when there is a pseudonym. Null when a part has no
- * letters a folder name can carry: the caller refuses, because dropping the part would misname the person.
+ * `First-Second-Surname_YYMMDD_teka`, or `Pseudonym_YYMMDD_teka` when there is a pseudonym. Without a
+ * date of birth there is no date segment. Null when a part cannot be written as typed: the caller
+ * refuses.
  *
  * Shared, so the path a window previews is the path the engine creates.
  */
-export function buildVaultFolderName(name: VaultNameParts): string | null {
+export function buildVaultFolderName(name: VaultNameParts, birthDate?: string): string | null {
   const parts = name.pseudonym
     ? [name.pseudonym]
     : [name.firstName, name.secondName, name.surname].filter((part) => part !== '');
-  const slugs = parts.map(sanitizeNameAscii);
+  const slugs = parts.map((part) => (isLatinNamePart(part) ? folderSlug(part) : ''));
   if (slugs.length === 0 || slugs.includes('')) return null;
-  return `${slugs.join('-')}${VAULT_FOLDER_SUFFIX}`;
+  const iso = normalizeBirthDate(birthDate);
+  const date = iso ? `_${iso.slice(2).replace(/-/g, '')}` : '';
+  return `${slugs.join('-')}${date}${VAULT_FOLDER_SUFFIX}`;
 }
 
 export interface VaultNameProblem {
@@ -57,17 +49,17 @@ export function vaultNameProblem(name: VaultNameParts): VaultNameProblem | null 
     return { code: 'SURNAME_REQUIRED', message: 'Enter a surname or a pseudonym.' };
   }
   if (!buildVaultFolderName(name)) {
-    return {
-      code: 'NAME_NOT_USABLE',
-      message:
-        'The vault folder is named in Latin letters. Write each part of the name in Latin letters.',
-    };
+    return { code: 'NAME_NOT_USABLE', message: LATIN_NAME_MESSAGE };
   }
   return null;
 }
 
 /** Whether the folder still carries the name TEKA gave it; false once somebody renamed it by hand. */
-export function isVaultFolderNamedAfter(folderPath: string, name: VaultNameParts): boolean {
+export function isVaultFolderNamedAfter(
+  folderPath: string,
+  name: VaultNameParts,
+  birthDate?: string,
+): boolean {
   const base = folderPath.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '';
-  return base.normalize('NFC') === buildVaultFolderName(name);
+  return base.normalize('NFC') === buildVaultFolderName(name, birthDate);
 }

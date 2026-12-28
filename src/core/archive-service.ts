@@ -1051,7 +1051,7 @@ export class ArchiveService {
       throw new CreateVaultError('LANGUAGE_INVALID', errorText(err), { cause: err });
     }
     // Not null: `vaultNameProblem` has refused a name without a folder name.
-    const folderName = buildVaultFolderName(name)!;
+    const folderName = buildVaultFolderName(name, input.birthDate)!;
 
     let parent: string;
     let siblings: string[];
@@ -1129,11 +1129,12 @@ export class ArchiveService {
       );
     }
 
-    const handNamed = !isVaultFolderNamedAfter(oldRoot, previous.nameParts);
+    const { birthDate } = previous;
+    const handNamed = !isVaultFolderNamedAfter(oldRoot, previous.nameParts, birthDate);
     // Not null: `vaultNameProblem` has refused a name without a folder name.
     const newRoot = handNamed
       ? oldRoot
-      : path.join(path.dirname(oldRoot), buildVaultFolderName(name)!);
+      : path.join(path.dirname(oldRoot), buildVaultFolderName(name, birthDate)!);
     const moves = newRoot !== oldRoot;
     // Only a value that still says the old name follows; one the user typed is theirs.
     const oldName = vaultNameDisplay(previous.nameParts);

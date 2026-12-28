@@ -63,7 +63,7 @@ export function normalizeBirthDate(input: unknown, now: Date = new Date()): stri
 export type CreateVaultRefusalCode =
   | 'FIRST_NAME_REQUIRED'
   | 'SURNAME_REQUIRED'
-  /** A part has no Latin letters or digits, or the folder name or path is too long. */
+  /** A part is not written in Latin letters, or the folder name or path is too long. */
   | 'NAME_NOT_USABLE'
   | 'ROLE_REQUIRED'
   | 'BIRTH_DATE_INVALID'
@@ -104,7 +104,7 @@ export interface VaultProfile {
   artistProfile: ArtistProfile;
   /** Set when TEKA created the vault folder; absent for a vault opened from an existing folder. */
   nameParts?: VaultNameParts;
-  /** ISO `YYYY-MM-DD`. Stays in the vault profile; never written into an image file. */
+  /** ISO `YYYY-MM-DD`. Kept in the vault profile and folder name; never written into an image file. */
   birthDate?: string;
   initializedAt?: string;
 }
@@ -132,6 +132,8 @@ export interface VaultIdentityStatus {
   secondLanguage?: string | null;
   /** The name the vault folder was made from; absent for a vault opened from an existing folder. */
   nameParts?: VaultNameParts;
+  /** Part of that folder name. */
+  birthDate?: string;
 }
 
 export function isValidProfileRole(value: unknown): value is UserRole {

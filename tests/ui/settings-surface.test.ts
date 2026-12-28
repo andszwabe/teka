@@ -105,6 +105,7 @@ interface SettingsDrawerModule {
     initialData?: SettingsDrawerInitialData;
     identityLocked?: boolean;
     vaultNameParts?: VaultNameParts;
+    vaultBirthDate?: string;
     onSaveVaultName?: (input: SaveVaultNameInput) => Promise<SaveVaultNameResult>;
   }>;
   settingsNameProblem: (input: {
@@ -2113,6 +2114,7 @@ describe('SettingsDrawer surface & defaults', () => {
         saveUserProfile: ReturnType<typeof vi.fn>;
         onSaveVaultName: ReturnType<typeof vi.fn>;
       }) => Promise<void>,
+      vaultBirthDate?: string,
     ): Promise<void> {
       const saveUserProfile = vi.fn(async (u: UserProfile) => u);
       const onSaveVaultName = vi.fn(
@@ -2139,6 +2141,7 @@ describe('SettingsDrawer surface & defaults', () => {
               onRemoveVault: async () => {},
               initialData: makeInitialData(),
               vaultNameParts,
+              vaultBirthDate,
               onSaveVaultName,
             }),
           );
@@ -2195,6 +2198,18 @@ describe('SettingsDrawer surface & defaults', () => {
           expectedVaultId: 'vault-1',
         });
       });
+    });
+
+    it('shows the new folder name with its icon and the date kept', async () => {
+      await saveOtherFirstName(
+        '/vaults/Marcel-Broodthaers_870512_teka',
+        async (page) => {
+          const preview = page.container.querySelector('[data-testid="settings-folder-preview"]')!;
+          expect(preview.textContent).toBe('Maria-Broodthaers_870512_teka');
+          expect(preview.querySelector('[data-testid="folder-icon"]')).not.toBeNull();
+        },
+        '1987-05-12',
+      );
     });
 
     it('says that a folder renamed by hand stays as it is, and saves only the name', async () => {
