@@ -1435,7 +1435,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
       try {
         await applyOpenedVault(res.summary, res.state, {
           identityStatus: res.identityStatus,
-          notice: `The vault folder is now ${res.vault.path}. Undo history was cleared.`,
+          notice: relocationNotice(res) ?? undefined,
         });
       } catch (err) {
         setErrorMessage(err instanceof Error ? err.message : 'Failed to open vault');
@@ -1530,6 +1530,10 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
     [applyOpenedVault, resetMetadataHistoryState, updateSelectedShotKeys],
   );
 
+  const lookForVault = useCallback(async (vaultId: string) => {
+    setFoundVaultPaths(await window.teka.findVault(vaultId).catch(() => []));
+  }, []);
+
   useEffect(() => {
     const settleStartup = (phase: StartupPhase) =>
       setStartup((prev) => (prev === 'checking' ? phase : prev));
@@ -1540,7 +1544,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
         const phase = resolveStartupPhase(lastPath, state);
         if (phase === 'locate' && state.activeVaultId) {
           setVaultState(state);
-          setFoundVaultPaths(await window.teka.findVault(state.activeVaultId).catch(() => []));
+          await lookForVault(state.activeVaultId);
         }
         settleStartup(phase);
         return;
@@ -1552,7 +1556,14 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
       openedPathRef.current = lastPathNfc;
       void openVaultAtPath(lastPath, false, { announceHistoryCleared: false });
     })().catch(() => settleStartup('app'));
-  }, [openVaultAtPath]);
+  }, [openVaultAtPath, lookForVault]);
+
+  /** From the questions for a new vault. The folder may be back by now, so it is looked for again. */
+  const handleBackToLocate = async (vaultId: string) => {
+    setErrorMessage(null);
+    setStartup('locate');
+    await lookForVault(vaultId);
+  };
 
   useEffect(() => {
     void refreshStacks();
@@ -2095,6 +2106,8 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
           onOpenPath={(vaultPath) => openChosenFolder(vaultPath)}
           onPickParentFolder={() => window.teka.pickVaultParentFolder()}
           onCreate={handleCreateVault}
+          // A first run has no vault at all, so a missing one means the locate screen led here.
+          onBack={activeVault?.missing ? () => void handleBackToLocate(activeVault.id) : undefined}
           busy={loading}
           openError={errorMessage}
         />

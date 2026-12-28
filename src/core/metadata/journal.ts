@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { HistoryCorruptError } from '../../shared/history';
 import type { OpsDb } from '../db/ops-db';
 import { resolveMetadataJournalPath, resolveVaultJournalPath } from '../db/paths';
@@ -17,7 +16,6 @@ import {
   type MetadataRetirementRecordV2,
   type MetadataSessionRecordV2,
 } from '../history/journal-records';
-import { normalizePathNfc } from '../naming/unicode';
 import type { RawTagRecord } from './exiftool-adapter';
 
 export { resolveMetadataJournalPath, resolveVaultJournalPath };
@@ -55,6 +53,7 @@ export interface MetadataJournalEntry {
   documentId: string;
   instanceIdBefore: string | null;
   instanceIdAfter: string | null;
+  /** Relative to the vault, like `MetadataFileRecordV2.filePath`. */
   filePath: string;
   before: MetadataJournalSnapshot;
   after: MetadataJournalSnapshot;
@@ -660,12 +659,6 @@ export class MetadataJournal {
     if (!documentId) return [];
     const all = await this.readAll();
     return all.filter((e) => e.documentId === documentId);
-  }
-
-  async findByPath(filePath: string): Promise<MetadataJournalEntry[]> {
-    const normTarget = normalizePathNfc(path.resolve(filePath));
-    const all = await this.readAll();
-    return all.filter((e) => normalizePathNfc(path.resolve(e.filePath)) === normTarget);
   }
 
   async findByTxId(txId: string): Promise<MetadataJournalEntry[]> {

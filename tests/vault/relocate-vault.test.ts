@@ -129,6 +129,66 @@ describe('finding a vault again', () => {
     }
   }
 
+  interface StoredRecord {
+    filePath?: string;
+    fileOps?: Array<{ from: string; to: string; kind: string }>;
+  }
+
+  /** The stored file and command records. */
+  const historyRows = (vaultId: string): Array<{ seq: number; type: string; record: StoredRecord }> =>
+    withOps(vaultId, (ops) => {
+      const rows = ops.db
+        .prepare(
+          `SELECT seq, record_type, payload_json FROM journal_entries
+           WHERE record_type IN ('file', 'command') ORDER BY seq`,
+        )
+        .all() as Array<{ seq: number; record_type: string; payload_json: string }>;
+      return rows.map((row) => ({
+        seq: row.seq,
+        type: row.record_type,
+        record: JSON.parse(row.payload_json) as StoredRecord,
+      }));
+    });
+
+  const storedPaths = (vaultId: string): string[] =>
+    historyRows(vaultId).flatMap(({ record }) => [
+      ...(record.filePath === undefined ? [] : [record.filePath]),
+      ...(record.fileOps ?? []).flatMap((op) => [op.from, op.to]),
+    ]);
+
+  /** Rewrites the paths of the one stored command and its files, digests included. */
+  function editHistoryPaths(
+    vaultId: string,
+    editFile: (stored: string) => string,
+    editMove: (stored: string) => string = (stored) => stored,
+  ): void {
+    const rows = historyRows(vaultId);
+    const files = rows
+      .filter((row) => row.type === 'file')
+      .map(({ seq, record }) => ({ seq, record: { ...record, filePath: editFile(record.filePath!) } }));
+    const commands = rows.filter((row) => row.type === 'command');
+    expect(files.length).toBeGreaterThan(0);
+    expect(commands).toHaveLength(1);
+    const command = {
+      ...commands[0].record,
+      snapshotDigest: canonicalRecordSetDigest(files.map((file) => file.record)),
+      fileOps: commands[0].record.fileOps!.map((op) => ({
+        ...op,
+        from: editMove(op.from),
+        to: editMove(op.to),
+      })),
+    };
+    withOps(vaultId, (ops) => {
+      const update = ops.db.prepare(
+        'UPDATE journal_entries SET payload_json = ?, self_digest = ? WHERE seq = ?',
+      );
+      for (const { seq, record } of [...files, { seq: commands[0].seq, record: command }]) {
+        const selfDigest = computeSelfDigest(record);
+        update.run(JSON.stringify({ ...record, selfDigest }), selfDigest, seq);
+      }
+    });
+  }
+
   const listTree = (dir: string): string[] =>
     (fs.readdirSync(dir, { recursive: true }) as string[]).sort();
 
@@ -166,27 +226,89 @@ describe('finding a vault again', () => {
     expect(fs.existsSync(vault)).toBe(false);
   });
 
-  it('stores the moved history under the new folder and still trusts it after a restart', async () => {
+  it('stores history relative to the vault, so a move rewrites none of it (D-165)', async () => {
     const id = await openWithHistory();
     await restart();
+    const before = historyRows(id);
+    const paths = storedPaths(id);
+    expect(paths.length).toBeGreaterThan(0);
+    expect(paths.filter((stored) => !stored.startsWith('2026/'))).toEqual([]);
+
     const moved = path.join(root, 'atelier');
     fs.renameSync(vault, moved);
     await svc.addVault({ path: moved });
     await restart();
-
-    const payloads = withOps(
-      id,
-      (ops) =>
-        ops.db.prepare('SELECT payload_json FROM journal_entries').all() as Array<{
-          payload_json: string;
-        }>,
-    ).map((row) => row.payload_json);
-    expect(payloads.some((payload) => payload.includes(moved))).toBe(true);
-    expect(payloads.some((payload) => payload.includes(vault))).toBe(false);
+    expect(historyRows(id)).toEqual(before);
 
     await svc.addVault({ path: moved });
     expect(await svc.getHistoryHealth()).toMatchObject({ corrupt: false });
     expect(await svc.undoMetadataSave()).toMatchObject({ ok: true });
+  });
+
+  it.each([
+    ['where it was', 'studio'],
+    ['after a move', 'atelier'],
+  ])('makes the absolute paths of an older history relative, %s', async (_when, folder) => {
+    const id = await openWithHistory();
+    await restart();
+    const paths = storedPaths(id);
+    const absolute = (stored: string): string => path.join(vault, stored);
+    editHistoryPaths(id, absolute, absolute);
+    withOps(id, (ops) => ops.db.prepare("DELETE FROM ops_meta WHERE key = 'relative_paths'").run());
+    expect(storedPaths(id)).toEqual(paths.map(absolute));
+
+    const now = path.join(root, folder);
+    if (now !== vault) fs.renameSync(vault, now);
+    await svc.addVault({ path: now });
+
+    expect(await svc.getHistoryHealth()).toMatchObject({ corrupt: false });
+    expect(await svc.undoMetadataSave()).toMatchObject({ ok: true });
+    expect(await titleAt(webFile(now))).toBe('Nowy obraz');
+    await restart();
+    expect(storedPaths(id).slice(0, paths.length)).toEqual(paths);
+  });
+
+  it('keeps undo when TEKA itself renames the vault folder', async () => {
+    const created = await svc.createVault({
+      parentFolder: root,
+      name: { firstName: 'Marcel', surname: 'Broodthaers' },
+      role: 'artist',
+    });
+    vault = created.vault.path;
+    const id = await openWithHistory();
+
+    const saved = await svc.saveVaultName({
+      name: { firstName: 'Marcel', secondName: 'Louis', surname: 'Broodthaers' },
+      renameFolder: true,
+    });
+
+    const renamed = saved.vault.path;
+    expect(renamed).not.toBe(vault);
+    expect(saved.relocated).toEqual({ from: vault, historyCleared: false });
+    expect((await svc.getMetadataHistoryStatus()).canUndo).toBe(true);
+    const [filePath] = historyRows(id).flatMap(({ record }) => record.filePath ?? []);
+    expect(fs.existsSync(path.join(renamed, filePath))).toBe(true);
+    expect(await svc.undoMetadataSave()).toMatchObject({ ok: true });
+    expect(await titleAt(webFile(renamed))).toBe('Nowy obraz');
+    expect(fs.existsSync(vault)).toBe(false);
+  });
+
+  it('does not share undo history with a copy that is kept beside the original', async () => {
+    const id = await openWithHistory();
+    const copy = path.join(root, 'studio copy');
+    fs.cpSync(vault, copy, { recursive: true });
+    const original = listTree(path.join(vault, '2026'));
+
+    const added = await svc.addVault({ path: copy, copy: 'separate' });
+
+    expect(added.vault.id).not.toBe(id);
+    expect(await svc.getMetadataHistoryStatus()).toMatchObject({ canUndo: false, canRedo: false });
+    expect(await svc.undoMetadataSave()).toMatchObject({ ok: false, code: 'HISTORY_EMPTY' });
+    expect(listTree(path.join(vault, '2026'))).toEqual(original);
+    expect(listTree(path.join(copy, '2026'))).toEqual(original);
+    await svc.closeArchive();
+    expect(storedPaths(added.vault.id)).toEqual([]);
+    expect(storedPaths(id).length).toBeGreaterThan(0);
   });
 
   it('never touches another folder that now sits at the old path', async () => {
@@ -204,38 +326,15 @@ describe('finding a vault again', () => {
     expect(fs.existsSync(path.join(vault, '.teka'))).toBe(false);
   });
 
-  it('clears the history, touching no file, when a record names a path outside the vault', async () => {
+  it.each([
+    ['an absolute path', (r: string) => path.join(r, 'somebody-else.jpg')],
+    ['a relative path', () => '../somebody-else.jpg'],
+  ])('clears the history, touching no file, when %s leads out of the vault', async (_kind, stored) => {
     const id = await openWithHistory();
     await restart();
     const outside = path.join(root, 'somebody-else.jpg');
     fs.writeFileSync(outside, 'not ours');
-    withOps(id, (ops) => {
-      const rows = ops.db
-        .prepare(
-          "SELECT seq, record_type, payload_json FROM journal_entries WHERE record_type IN ('file', 'command') ORDER BY seq",
-        )
-        .all() as Array<{ seq: number; record_type: string; payload_json: string }>;
-      const update = ops.db.prepare(
-        'UPDATE journal_entries SET payload_json = ?, self_digest = ? WHERE seq = ?',
-      );
-      const save = (seq: number, record: Record<string, unknown>) => {
-        const selfDigest = computeSelfDigest(record);
-        update.run(JSON.stringify({ ...record, selfDigest }), selfDigest, seq);
-      };
-      const files = rows
-        .filter((row) => row.record_type === 'file')
-        .map((row) => ({
-          seq: row.seq,
-          record: { ...(JSON.parse(row.payload_json) as object), filePath: outside },
-        }));
-      expect(files.length).toBeGreaterThan(0);
-      files.forEach(({ seq, record }) => save(seq, record));
-      const command = rows.find((row) => row.record_type === 'command')!;
-      save(command.seq, {
-        ...(JSON.parse(command.payload_json) as object),
-        snapshotDigest: canonicalRecordSetDigest(files.map((file) => file.record)),
-      });
-    });
+    editHistoryPaths(id, () => stored(root));
     const moved = path.join(root, 'atelier');
     fs.renameSync(vault, moved);
     const before = listTree(path.join(moved, '2026'));
@@ -261,7 +360,10 @@ describe('finding a vault again', () => {
     expect(listTree(elsewhere)).toEqual(before);
   });
 
-  it('refuses to recover an interrupted write outside the vault', async () => {
+  it.each([
+    ['absolute', (r: string, name: string) => path.join(r, name)],
+    ['relative', (_r: string, name: string) => `../${name}`],
+  ])('refuses to recover an interrupted write outside the vault (%s)', async (_kind, stored) => {
     const { vault: entry } = await svc.addVault({ path: vault });
     await svc.closeArchive();
     const outside = path.join(root, 'outside.jpg');
@@ -279,7 +381,7 @@ describe('finding a vault again', () => {
           `INSERT INTO tx_ops (op_id, tx_id, op_order, op_type, source_path, target_path, status)
            VALUES ('op-1', 'tx-1', 0, 'rename', ?, ?, 'PENDING')`,
         )
-        .run(outside, taken);
+        .run(stored(root, 'outside.jpg'), stored(root, 'taken.jpg'));
     });
 
     await svc.addVault({ path: vault });
@@ -289,7 +391,10 @@ describe('finding a vault again', () => {
     expect(fs.existsSync(taken)).toBe(false);
   });
 
-  it('moves an interrupted write with the vault', async () => {
+  it.each([
+    ['absolute, from before D-165', (v: string, name: string) => path.join(v, name)],
+    ['relative', (_v: string, name: string) => name],
+  ])('finishes an interrupted write after a move (%s)', async (_kind, stored) => {
     const { vault: entry } = await svc.addVault({ path: vault });
     await svc.closeArchive();
     withOps(entry.id, (ops) => {
@@ -304,7 +409,7 @@ describe('finding a vault again', () => {
           `INSERT INTO tx_ops (op_id, tx_id, op_order, op_type, source_path, target_path, status)
            VALUES ('op-1', 'tx-1', 0, 'rename', ?, ?, 'PENDING')`,
         )
-        .run(path.join(vault, 'a.txt'), path.join(vault, 'b.txt'));
+        .run(stored(vault, 'a.txt'), stored(vault, 'b.txt'));
     });
     fs.writeFileSync(path.join(vault, 'a.txt'), 'note');
     const moved = path.join(root, 'atelier');

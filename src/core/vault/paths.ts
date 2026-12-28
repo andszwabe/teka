@@ -29,6 +29,14 @@ export function toVaultRelativePath(vaultRoot: string, target: string): string {
 }
 
 /**
+ * How `ops.sqlite` stores a path (D-165): relative when it is in the vault, so it stays true when the vault
+ * moves, and unchanged when it is not (an import's source, staging in the app's cache).
+ */
+export function toStoredPath(vaultRoot: string, target: string): string {
+  return segmentsBelow(vaultRoot, target)?.join('/') ?? target;
+}
+
+/**
  * The absolute path a stored one names in this vault, or null when it escapes. Older records hold absolute
  * paths; they are held to the same rule.
  */

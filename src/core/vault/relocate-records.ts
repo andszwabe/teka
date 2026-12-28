@@ -7,20 +7,20 @@ import {
   canonicalRecordSetDigest,
   computeSelfDigest,
   parseJournalLine,
-  type HistoryFileOp,
   type JournalRecordV2,
   type MetadataFileRecordV2,
 } from '../history/journal-records';
 import type { MetadataJournalEntry } from '../metadata/journal';
 import { normalizePathNfc } from '../naming/unicode';
-import { resolveVaultPath } from './paths';
+import { resolveVaultPath, toVaultRelativePath } from './paths';
 
 /**
- * `ops.sqlite` is found by the vault's id, so it survives a move, but the paths in it are absolute. The
- * folder they belong to is recorded beside them (`ops_meta.vault_root`); when the vault opens anywhere else
- * they are rewritten for the new folder before anything can use them (D-164).
+ * `ops.sqlite` is found by the vault's id, and the paths in it are relative to the vault (D-165), so a move
+ * changes none of them. Records from before D-165 hold absolute paths; they are made relative once, when the
+ * vault is next opened. `ops_meta.vault_root` says which folder those belong to, and that a vault has moved.
  */
 const VAULT_ROOT_KEY = 'vault_root';
+const RELATIVE_PATHS_KEY = 'relative_paths';
 
 /** Where this vault was last open on this computer, or null. Never creates a database. */
 export function readRecordedVaultRoot(paths: ArchiveCachePaths): string | null {
@@ -46,27 +46,18 @@ export function readRecordedVaultRoot(paths: ArchiveCachePaths): string | null {
   return null;
 }
 
-type MovePath = (stored: string) => string | null;
+type RelativePath = (stored: string) => string | null;
 
-/** Maps a stored path from the old folder to the new one; null when it belongs to neither. */
-function pathMover(from: string, to: string): MovePath {
+/** The vault-relative form of a stored path; null when it is in none of the vault's folders. */
+function relativeTo(root: string, recordedRoot: string | null): RelativePath {
   return (stored) => {
-    if (!path.isAbsolute(stored)) return resolveVaultPath(to, stored) === null ? null : stored;
-    const before = resolveVaultPath(from, stored);
-    if (before !== null) return path.join(to, path.relative(path.resolve(from), before));
-    return resolveVaultPath(to, stored) === null ? null : stored;
+    if (!path.isAbsolute(stored)) return resolveVaultPath(root, stored) === null ? null : stored;
+    // The recorded folder first: that is where an absolute path was written.
+    for (const base of recordedRoot === null ? [root] : [recordedRoot, root]) {
+      if (resolveVaultPath(base, stored) !== null) return toVaultRelativePath(base, stored);
+    }
+    return null;
   };
-}
-
-function moveFileOps(ops: readonly HistoryFileOp[], move: MovePath): HistoryFileOp[] | null {
-  const moved: HistoryFileOp[] = [];
-  for (const op of ops) {
-    const from = move(op.from);
-    const to = move(op.to);
-    if (from === null || to === null) return null;
-    moved.push({ from, to, kind: op.kind });
-  }
-  return moved;
 }
 
 function sealed<T extends JournalRecordV2>(record: T): T {
@@ -74,28 +65,32 @@ function sealed<T extends JournalRecordV2>(record: T): T {
 }
 
 /**
- * Rewrites the undo history. Returns false, having changed nothing, when a record names a path outside
- * both folders. A command is bound to its file records by a digest: it is renewed only where it was right
- * before, so a damaged history stays recognisably damaged.
+ * Makes the paths of the undo history relative. A path outside the vault stays as it is, and undo refuses
+ * it; with `refuseOutside` such a path makes this return false, having changed nothing. A command is bound
+ * to its file records by a digest: it is renewed only where it was right before, so a damaged history stays
+ * recognisably damaged.
  */
-function moveHistory(ops: OpsDb, move: MovePath): boolean {
+function makeHistoryRelative(ops: OpsDb, relative: RelativePath, refuseOutside: boolean): boolean {
   const rows = ops.db
     .prepare('SELECT seq, payload_json FROM journal_entries ORDER BY seq ASC')
     .all() as Array<{ seq: number; payload_json: string }>;
-  const lines = rows.map((row) => ({ seq: row.seq, line: parseJournalLine(row.payload_json) }));
+  const lines = rows.map((row) => ({ ...row, line: parseJournalLine(row.payload_json) }));
   const files = new Map<string, { before: MetadataFileRecordV2; after: MetadataFileRecordV2 }>();
   const next: Array<{ seq: number; record: JournalRecordV2 | MetadataJournalEntry }> = [];
+  let outside = false;
+  const convert = (stored: string): string => {
+    const converted = relative(stored);
+    if (converted === null) outside = true;
+    return converted ?? stored;
+  };
 
   for (const { seq, line } of lines) {
     if (line.kind === 'v1') {
       // Never blocks: undoing an old keyword cleanup finds a file by its DocumentID when the path is no use.
-      const filePath = move(line.record.filePath);
-      if (filePath === null) continue;
-      next.push({ seq, record: { ...line.record, filePath: normalizePathNfc(filePath) } });
+      const filePath = relative(line.record.filePath) ?? line.record.filePath;
+      next.push({ seq, record: { ...line.record, filePath } });
     } else if (line.kind === 'v2' && line.record.recordType === 'file') {
-      const filePath = move(line.record.filePath);
-      if (filePath === null) return false;
-      const after = sealed({ ...line.record, filePath: normalizePathNfc(filePath) });
+      const after = sealed({ ...line.record, filePath: convert(line.record.filePath) });
       files.set(line.record.opId, { before: line.record, after });
       next.push({ seq, record: after });
     }
@@ -103,10 +98,13 @@ function moveHistory(ops: OpsDb, move: MovePath): boolean {
   for (const { seq, line } of lines) {
     if (line.kind !== 'v2' || line.record.recordType !== 'command') continue;
     const command = line.record;
-    const fileOps = command.fileOps ? moveFileOps(command.fileOps, move) : undefined;
-    if (fileOps === null) return false;
     const own = command.opIds.flatMap((opId) => files.get(opId) ?? []);
     const intact = canonicalRecordSetDigest(own.map((f) => f.before)) === command.snapshotDigest;
+    const fileOps = command.fileOps?.map((op) => ({
+      from: convert(op.from),
+      to: convert(op.to),
+      kind: op.kind,
+    }));
     next.push({
       seq,
       record: sealed({
@@ -116,12 +114,16 @@ function moveHistory(ops: OpsDb, move: MovePath): boolean {
       }),
     });
   }
+  if (outside && refuseOutside) return false;
 
+  const stored = new Map(rows.map((row) => [row.seq, row.payload_json]));
   const update = ops.db.prepare(
     'UPDATE journal_entries SET payload_json = ?, self_digest = ? WHERE seq = ?',
   );
   for (const { seq, record } of next) {
-    update.run(JSON.stringify(record), 'selfDigest' in record ? record.selfDigest : null, seq);
+    const payload = JSON.stringify(record);
+    if (payload === stored.get(seq)) continue;
+    update.run(payload, 'selfDigest' in record ? record.selfDigest : null, seq);
   }
   return true;
 }
@@ -154,11 +156,11 @@ interface InterruptedOp {
 }
 
 /**
- * Rewrites an interrupted write that still waits for Resume or Roll back. A path that belongs to neither
- * folder (an import's source, staging in the cache) stays as it is; recovery itself refuses a target
+ * Makes the paths of an interrupted write that still waits for Resume or Roll back relative. A path outside
+ * the vault (an import's source, staging in the cache) stays as it is; recovery itself refuses a target
  * outside the vault.
  */
-function moveInterruptedWrites(ops: OpsDb, move: MovePath): void {
+function makeInterruptedWritesRelative(ops: OpsDb, relative: RelativePath): void {
   const rows = ops.db
     .prepare(
       `SELECT o.op_id, o.source_path, o.target_path, o.staging_path, o.journal_json
@@ -168,32 +170,38 @@ function moveInterruptedWrites(ops: OpsDb, move: MovePath): void {
   const update = ops.db.prepare(
     'UPDATE tx_ops SET source_path = ?, target_path = ?, staging_path = ?, journal_json = ? WHERE op_id = ?',
   );
-  const moved = (stored: string): string => move(stored) ?? stored;
+  const convert = (stored: string): string => relative(stored) ?? stored;
   for (const row of rows) {
     let journalJson = row.journal_json;
     if (journalJson !== null) {
       try {
         const payload = JSON.parse(journalJson) as { filePath: string };
-        const filePath = normalizePathNfc(moved(payload.filePath));
-        journalJson = JSON.stringify({ ...payload, filePath });
+        journalJson = JSON.stringify({ ...payload, filePath: convert(payload.filePath) });
       } catch {
         // Unreadable recovery facts are judged by recovery, not here.
       }
     }
     update.run(
-      moved(row.source_path),
-      moved(row.target_path),
-      row.staging_path === null ? null : moved(row.staging_path),
+      convert(row.source_path),
+      convert(row.target_path),
+      row.staging_path === null ? null : convert(row.staging_path),
       journalJson,
       row.op_id,
     );
   }
 }
 
+/** For records imported from the vault's own old journal, which hold absolute paths. */
+export function storeHistoryPathsRelative(ops: OpsDb, root: string): void {
+  ops.db
+    .transaction(() => makeHistoryRelative(ops, relativeTo(path.resolve(root), null), false))
+    .immediate();
+}
+
 /**
- * Makes the stored paths belong to `root`, all in one transaction. Returns null when the vault is where it
- * was. When the undo history names files outside the vault, all of it is cleared: half a history would undo
- * steps out of order.
+ * Readies the records for the folder the vault is in now, all in one transaction. Returns null when that is
+ * where it was. After a move, undo history that names files outside the vault is cleared, all of it: half a
+ * history would undo steps out of order.
  */
 export function relocateVaultRecords(
   ops: OpsDb,
@@ -201,23 +209,27 @@ export function relocateVaultRecords(
   root: string,
 ): { from: string; historyCleared: boolean } | null {
   const rootNfc = normalizePathNfc(path.resolve(root));
+  const movedFrom =
+    recordedRoot !== null && normalizePathNfc(recordedRoot) !== rootNfc ? recordedRoot : null;
   return ops.db
     .transaction((): { from: string; historyCleared: boolean } | null => {
-      let result: { from: string; historyCleared: boolean } | null = null;
-      if (recordedRoot !== null && normalizePathNfc(recordedRoot) !== rootNfc) {
-        const move = pathMover(recordedRoot, path.resolve(root));
-        const historyCleared = !moveHistory(ops, move);
+      const converted = ops.db
+        .prepare('SELECT 1 FROM ops_meta WHERE key = ?')
+        .get(RELATIVE_PATHS_KEY);
+      let historyCleared = false;
+      if (movedFrom !== null || converted === undefined) {
+        const relative = relativeTo(path.resolve(root), recordedRoot);
+        historyCleared = !makeHistoryRelative(ops, relative, movedFrom !== null);
         if (historyCleared) setHistoryAside(ops);
-        moveInterruptedWrites(ops, move);
-        result = { from: recordedRoot, historyCleared };
+        makeInterruptedWritesRelative(ops, relative);
       }
-      ops.db
-        .prepare(
-          `INSERT INTO ops_meta (key, value) VALUES (?, ?)
-           ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-        )
-        .run(VAULT_ROOT_KEY, rootNfc);
-      return result;
+      const setMeta = ops.db.prepare(
+        `INSERT INTO ops_meta (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      );
+      setMeta.run(VAULT_ROOT_KEY, rootNfc);
+      setMeta.run(RELATIVE_PATHS_KEY, '1');
+      return movedFrom === null ? null : { from: movedFrom, historyCleared };
     })
     .immediate();
 }

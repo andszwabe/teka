@@ -174,6 +174,8 @@ export interface OnboardingProps {
   onPickParentFolder: () => Promise<string | null>;
   /** Creates the vault and, when that works, leaves this screen for it. */
   onCreate: (input: CreateVaultInput) => Promise<CreateVaultResult>;
+  /** Leads back to the screen for a missing vault; given only when the user came from there. */
+  onBack?: () => void;
   /** A vault is being opened. */
   busy?: boolean;
   /** Why the last attempt to open a vault failed. */
@@ -182,13 +184,15 @@ export interface OnboardingProps {
 
 /**
  * What a person without a vault sees instead of the app: a greeting, then one question at a time, then
- * the folder the vault is created in. Escape goes back one question.
+ * the folder the vault is created in. Escape goes back one question, and from the first one to where the
+ * user came from.
  */
 export const Onboarding: React.FC<OnboardingProps> = ({
   onOpenExisting,
   onOpenPath,
   onPickParentFolder,
   onCreate,
+  onBack,
   busy = false,
   openError = null,
 }) => {
@@ -218,10 +222,11 @@ export const Onboarding: React.FC<OnboardingProps> = ({
       if (e.key !== 'Escape' || e.defaultPrevented || locked) return;
       const previous = STEPS[STEPS.indexOf(step) - 1];
       if (previous) goTo(previous);
+      else onBack?.();
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [step, locked, goTo]);
+  }, [step, locked, goTo, onBack]);
 
   const editName = (patch: Partial<OnboardingNameDraft>) => {
     setError(null);
@@ -469,6 +474,17 @@ export const Onboarding: React.FC<OnboardingProps> = ({
 
   return (
     <main data-testid="onboarding" data-step={step} className="onboarding">
+      {onBack && (
+        <button
+          type="button"
+          data-testid="onboarding-back"
+          className="onboarding__back"
+          disabled={locked}
+          onClick={onBack}
+        >
+          Back to the missing vault
+        </button>
+      )}
       {question}
     </main>
   );

@@ -7,6 +7,7 @@
   --ink-soft: #66718a;
   --alert: #8c2323;
 
+  position: relative;
   color-scheme: light;
   width: 100%;
   height: 100%;
@@ -130,6 +131,13 @@
   font-family: var(--font-serif);
   font-size: 26px;
   line-height: 1.4;
+}
+
+/* Out of the page's flow, so the question starts at the same height with and without it. */
+.onboarding .onboarding__back {
+  position: absolute;
+  top: 32px;
+  left: 32px;
 }
 
 .onboarding .onboarding__next {

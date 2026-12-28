@@ -70,6 +70,7 @@ export interface MetadataFileRecordV2 {
   originalDocumentId: string | null;
   instanceIdBefore: string | null;
   instanceIdAfter: string;
+  /** Relative to the vault (D-165); resolve it with `resolveVaultPath`. A hint: `documentId` finds the file. */
   filePath: string;
   before: MetadataSnapshotV2;
   after: MetadataSnapshotV2;

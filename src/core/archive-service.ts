@@ -272,7 +272,11 @@ import {
   VaultFolderError,
   type StoredVault,
 } from './vault/registry';
-import { readRecordedVaultRoot, relocateVaultRecords } from './vault/relocate-records';
+import {
+  readRecordedVaultRoot,
+  relocateVaultRecords,
+  storeHistoryPathsRelative,
+} from './vault/relocate-records';
 import { readOrCreateVaultId, replaceVaultId } from './vault/vault-id';
 import {
   ConcurrentFileModificationError,
@@ -1265,9 +1269,11 @@ export class ArchiveService {
       ...(previousPaths.length > 0 ? { previousPaths } : {}),
     };
 
+    let historyCleared = false;
     if (moves) {
       this.assertVaultFolderCanMove(oldRoot, newRoot, input.renameFolder === true);
       summary = await this.moveOpenVaultFolder(oldRoot, nextEntry);
+      historyCleared = this.openedElsewhere?.historyCleared ?? false;
     } else {
       this.updateVault(entry.id, { artistName: nextEntry.artistName });
     }
@@ -1284,6 +1290,7 @@ export class ArchiveService {
       state: this.getVaultState(),
       summary,
       identityStatus: this.getVaultIdentityStatus(),
+      ...(moves ? { relocated: { from: oldRoot, historyCleared } } : {}),
       folder: handNamed ? 'kept-hand-named' : moves ? 'renamed' : 'unchanged',
     };
   }
@@ -1330,7 +1337,7 @@ export class ArchiveService {
 
   /**
    * Renames the open vault's folder and opens it at the new path. The index follows, because it is keyed
-   * by the vault's own id; undo history starts again, as the user was told before agreeing.
+   * by the vault's own id, and so does undo, whose paths are relative to the vault (D-165).
    */
   private async moveOpenVaultFolder(oldRoot: string, next: StoredVault): Promise<ArchiveSummary> {
     const before = {
@@ -1349,7 +1356,7 @@ export class ArchiveService {
         lastArchivePath: next.path,
         exportDestinations: this.exportDestinationsAfterMove(oldRoot, next.path),
       });
-      return await this.openArchive(next.path, { historyMode: 'reset' });
+      return await this.openArchive(next.path, { historyMode: 'resume' });
     } catch (err) {
       let undoFailure = '';
       try {
@@ -2711,9 +2718,11 @@ export class ArchiveService {
       const ops = new OpsDb(this.cachePaths.opsDbPath);
       this.ops = ops;
       this.openVaultUuid = vaultId;
-      // Before anything reads them: the undo and recovery records name files by absolute path (D-164).
+      // Before anything reads the undo and recovery records: those from before D-165 hold absolute paths.
       this.openedElsewhere = relocateVaultRecords(ops, recordedRoot, resolvedRaw);
-      migrateLegacyVaultJournalOnce(ops, resolvedRaw);
+      if (migrateLegacyVaultJournalOnce(ops, resolvedRaw).migrated) {
+        storeHistoryPathsRelative(ops, resolvedRaw);
+      }
       this.journal = new MetadataJournal(ops);
       this.db = new CacheDb(this.cachePaths.dbPath, this.cachePaths.archiveCacheDir, (covers) =>
         carryRetiredShotCovers(resolvedRaw, covers, ops),
@@ -4459,15 +4468,20 @@ export class ArchiveService {
       if (targetFile !== null) {
         targetPath = targetFile.rawFsPath;
       } else {
-        const fallbackPath = latestDocRecord.filePath;
-        if (!isReallyInside(vaultRoot, fallbackPath) || !fs.existsSync(fallbackPath)) {
+        const storedPath = latestDocRecord.filePath;
+        const fallbackPath = resolveVaultPath(vaultRoot, storedPath);
+        if (
+          fallbackPath === null ||
+          !isReallyInside(vaultRoot, fallbackPath) ||
+          !fs.existsSync(fallbackPath)
+        ) {
           return {
             ok: false,
             code: 'HISTORY_FILE_MISSING',
-            message: `Cannot ${direction}: target file is missing (${path.basename(fallbackPath)}).`,
+            message: `Cannot ${direction}: target file is missing (${path.basename(storedPath)}).`,
             nextSteps: 'Restore the missing file or retire this history entry.',
             commandTxId: entry.saveCommand.txId,
-            affectedPaths: [fallbackPath],
+            affectedPaths: [fallbackPath ?? storedPath],
           };
         }
         const normFallback = normalizePathNfc(path.resolve(fallbackPath));
@@ -5317,7 +5331,8 @@ export class ArchiveService {
    * for the latest (or specified) `legacy_cleanup` batch, resolving moved files via `xmpMM:DocumentID`.
    */
   async undoLegacyKeywordCleanup(txId?: string): Promise<LegacyUndoResult> {
-    if (!this.journal) {
+    const vaultRoot = this.archiveRootRaw;
+    if (!this.journal || vaultRoot === null) {
       return { txId: txId ?? '', restoredFiles: 0, skippedFiles: [] };
     }
     const batch = await this.journal.findLatestLegacyCleanupBatch(txId);
@@ -5342,25 +5357,22 @@ export class ArchiveService {
     }
 
     for (const entry of batch) {
-      let targetPath = entry.filePath;
+      const recordedPath = resolveVaultPath(vaultRoot, entry.filePath);
+      let targetPath = recordedPath ?? entry.filePath;
       let dbRecord = dbByPath.get(normalizePathNfc(path.resolve(targetPath)));
 
-      const outside = this.archiveRootRaw !== null && !isReallyInside(this.archiveRootRaw, targetPath);
+      const outside = recordedPath === null || !isReallyInside(vaultRoot, recordedPath);
       if (outside || !fs.existsSync(targetPath)) {
         const byDoc =
           entry.documentId && !entry.documentId.startsWith('path:')
             ? dbByDocId.get(entry.documentId)
             : undefined;
-        if (
-          byDoc &&
-          fs.existsSync(byDoc.rawFsPath) &&
-          (this.archiveRootRaw === null || isReallyInside(this.archiveRootRaw, byDoc.rawFsPath))
-        ) {
+        if (byDoc && fs.existsSync(byDoc.rawFsPath) && isReallyInside(vaultRoot, byDoc.rawFsPath)) {
           targetPath = byDoc.rawFsPath;
           dbRecord = byDoc;
         } else {
           skippedFiles.push({
-            filePath: entry.filePath,
+            filePath: targetPath,
             reason: 'File not found (moved or deleted)',
           });
           continue;

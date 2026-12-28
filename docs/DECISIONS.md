@@ -797,6 +797,8 @@ medium risk mostly in release workflows and two-feed selection.
   share; the file fills only what that step left blank. A studio shot has no such event, so there the file wins.
 - **Visible works:** A visible work without a number is shown by title; it is matched or numbered at planning. The review
   lists every visible work an import removes, also one the file names only by number.
+- **Accepted edge case (owner, 2026-12-28):** Two visible works with the same title and year in one file count as one
+  work. This applies to works without a number; the first one's details are kept. Different numbers are different works.
 - **Camera originals:** Prefill reads the delivered image, never the camera original or its sidecar. Edit-first copies
   sidecars unchanged beside their originals.
 - **Writing:** a field decided blank is removed from the file. A field nobody decided (no form, or a file that could not
@@ -831,8 +833,58 @@ medium risk mostly in release workflows and two-feed selection.
   the vault's place unnoticed); merging copies or giving them a new id silently; searching the whole disk (slow, and it
   wakes cloud folders); a second marker file (`vault.json` already is one); clearing undo on every move; keeping part of a
   history (it would undo steps out of order).
-- **Later:** following folders with macOS bookmarks or file and volume ids; storing journal file paths relative to the
-  vault; keeping undo when TEKA itself renames the vault folder; noticing a move while the vault is open.
+- **Later:** noticing a move while the vault is open. Relative journal paths, undo after TEKA's own rename and following
+  folders with the operating system are settled in D-165, which replaces the path rewriting described above.
+
+## D-165 · Undo and recovery paths are relative to the vault
+
+- **Owner request (2026-12-28):** undo survives TEKA's own rename of the vault folder; how paths are stored was left to
+  be thought through and decided here.
+- **What a stored path is for:**
+  - *Undo and redo of moves:* each move's source and target. Here the path is an instruction, so it must be right.
+  - *Undo and redo of metadata:* a file is found by its DocumentID; the path is a fallback and is used only when it leads
+    to a file with the same DocumentID and content hash.
+  - *Recovery of an interrupted write:* source, target and staging paths, read when the user picks Resume or Roll back.
+- **Decision:** a path in the vault is stored relative to it, `/`-separated, and joined to the open vault's folder when
+  it is used. This holds for undo records and for interrupted writes. A path outside the vault (an import's source, staging
+  in the app's cache) stays absolute, because it does not move with the vault.
+- **What that removes:** a renamed, moved, synced or restored folder needs no rewriting, however it moved and whether TEKA
+  was running or not. A stale path cannot point into another folder that has since taken the vault's old place.
+- **What it must not weaken:** a relative path always resolves somewhere, so it proves less than an absolute one.
+  - It is resolved in one place (`resolveVaultPath`), which refuses `..` that leaves the vault and an absolute path
+    outside it. The D-164 checks stay: links followed, every path of the action checked before the first is touched.
+  - A path alone never decides what is overwritten: DocumentID, InstanceID and content hash must match as before. A
+    restored older copy of the vault therefore refuses an undo that does not fit it.
+  - A copy kept beside the original gets a new id, and with it an empty `ops.sqlite`: the two never share a history.
+  - Recovery only runs in the vault the record belongs to, so there is always a folder to resolve against. An import into
+    a vault that is not open passes that vault's folder.
+- **Older records:** on the next open, absolute paths are made relative in one transaction, from the folder they were
+  written for, and record digests are renewed. This happens once (`ops_meta.relative_paths`). A path in neither folder is
+  left as it is and refused when used; if the vault has also moved, the whole undo history is cleared with a notice and
+  kept in `journal_checkpoints`, as in D-164.
+- **TEKA's own rename** (Settings, vault name) is now a move like any other: the undo session goes on.
+- **Rejected:** *absolute paths, rewritten on every move*: correct only while every way a folder can move is noticed
+  before the paths are used, and each rewrite touches the whole history and its digests. *Both, relative with the last
+  absolute path as a hint*: two sources of truth for one fact; the hint would only be read when the relative path fails,
+  which is when an old absolute path is most dangerous. The one useful hint, the last folder, is kept once per vault.
+
+### Following a folder with the operating system (design; not built)
+
+- **Goal:** when a vault is missing, offer the folder the operating system says it moved to. A suggestion on the locate
+  screen, like the folders D-164 already finds; never opened unasked.
+- **macOS:** store an ordinary bookmark (`NSURL bookmarkDataWithOptions:`, no security scope) per vault in
+  `preferences.json`. Electron's own bookmarks (`securityScopedBookmarks` in `dialog`) are for sandboxed Mac App Store
+  builds, which TEKA is not, so this needs two small functions in `native/macos/`: create and resolve.
+- **Not a bare inode and volume id:** they can confirm a folder but not find one, and the vault id already confirms it
+  better. Inodes are reused and device numbers change between mounts. Linux has no lookup from an inode to a path for an
+  ordinary program. Recording them would add stored data and find nothing, so no part of this is built now.
+- **Cost:** the bookmark is made after the vault has opened, in the background, and resolved only when the vault is
+  missing, without mounting a drive or showing a dialog, and with a time limit. Opening a vault does no extra work.
+- **Copied to another disk:** the bookmark follows the original, not the copy. If the original is gone it finds nothing,
+  and the user locates the copy by hand. **Drive offline, then online:** the path is normally the same again and no
+  bookmark is needed; a folder that Drive created anew may have lost its identity, which has to be tested on a Mac.
+- **Always:** whatever is returned is offered only if its `vault.json` holds the right id. Nothing returned, an error or
+  Linux: the previous places and the folders beside them (D-164), then "Locate the folder…".
 
 ## Open questions
 

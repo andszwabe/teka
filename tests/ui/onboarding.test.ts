@@ -130,6 +130,8 @@ describe('onboarding', () => {
     expect(html).toContain('data-testid="onboarding"');
     expect(html).not.toContain('data-testid="topbar-shell"');
     expect(html).not.toContain('data-testid="view-tab-artworks"');
+    // There is no missing vault to go back to.
+    expect(html).not.toContain('data-testid="onboarding-back"');
   });
 
   it('opens an existing vault from the greeting', async () => {

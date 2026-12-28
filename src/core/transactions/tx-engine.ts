@@ -69,7 +69,7 @@ import { validateDestinationPaths } from '../naming/engine';
 import { normalizePathNfc, toNfc } from '../naming/unicode';
 import type { FsEntryStat, PlatformAdapter } from '../platform/types';
 import { classifyImageRole } from '../scanner/classify';
-import { isReallyInside } from '../vault/paths';
+import { isReallyInside, resolveVaultPath, toStoredPath } from '../vault/paths';
 import { DiskSpaceNeeds, entryBytes, METADATA_GROWTH_BYTES } from './disk-space';
 
 export interface RenamePair {
@@ -547,6 +547,37 @@ export class WalTransactionEngine {
     return run;
   }
 
+  /** Paths in the vault are recorded relative to it, so an interrupted write moves with it (D-165). */
+  private toStored(target: string): string {
+    return this.vaultRoot === undefined ? target : toStoredPath(this.vaultRoot, target);
+  }
+
+  /** The absolute path of a recorded one; null for a relative one that leaves the vault. */
+  private fromStored(stored: string): string | null {
+    if (path.isAbsolute(stored)) return stored;
+    return this.vaultRoot === undefined ? null : resolveVaultPath(this.vaultRoot, stored);
+  }
+
+  /** The recorded steps in order, with absolute paths. Throws when one of them has none. */
+  private readTxOps(txId: string): TxOpRow[] {
+    const resolve = (stored: string): string => {
+      const target = this.fromStored(stored);
+      if (target === null) {
+        throw new Error(`Recovery refused: ${stored} is outside the open vault; nothing was changed.`);
+      }
+      return target;
+    };
+    const rows = this.ops.db
+      .prepare('SELECT * FROM tx_ops WHERE tx_id = ? ORDER BY op_order ASC')
+      .all(txId) as TxOpRow[];
+    return rows.map((row) => ({
+      ...row,
+      source_path: resolve(row.source_path),
+      target_path: resolve(row.target_path),
+      staging_path: row.staging_path === null ? null : resolve(row.staging_path),
+    }));
+  }
+
   private updateTxState(txId: string, state: TransactionState, errorMessage?: string | null): void {
     this.ops.db
       .prepare(
@@ -579,7 +610,7 @@ export class WalTransactionEngine {
       )
       .run(
         patch.status ?? null,
-        patch.stagingPath ?? null,
+        patch.stagingPath ? this.toStored(patch.stagingPath) : null,
         patch.backupPath ?? null,
         patch.expectedInstanceId ?? null,
         patch.errorMessage ?? null,
@@ -758,8 +789,8 @@ export class WalTransactionEngine {
             txId,
             idx,
             op.opType,
-            op.sourcePath,
-            op.targetPath,
+            this.toStored(op.sourcePath),
+            this.toStored(op.targetPath),
           );
         });
       })();
@@ -1024,7 +1055,7 @@ export class WalTransactionEngine {
                 originalDocumentId,
                 instanceIdBefore,
                 instanceIdAfter,
-                filePath: normalizePathNfc(path.resolve(op.targetPath)),
+                filePath: this.toStored(normalizePathNfc(path.resolve(op.targetPath))),
                 before: extractRestorableSnapshot(rawBefore),
                 after: extractRestorableSnapshot(verified.rawTags),
                 beforeStat: toFingerprint(preStat),
@@ -1214,7 +1245,7 @@ export class WalTransactionEngine {
                 documentId: stagedInfo.journalRecord.documentId,
                 instanceIdBefore: stagedInfo.journalRecord.instanceIdBefore,
                 instanceIdAfter: stagedInfo.journalRecord.instanceIdAfter,
-                filePath: normalizePathNfc(path.resolve(op.targetPath)),
+                filePath: this.toStored(normalizePathNfc(path.resolve(op.targetPath))),
                 before: stagedInfo.journalRecord.before,
                 after: stagedInfo.journalRecord.after,
               });
@@ -1339,7 +1370,7 @@ export class WalTransactionEngine {
          WHERE t.state = 'COMMITTING' AND o.staging_path IS NOT NULL`,
       )
       .all() as Array<{ stagingPath: string }>;
-    return rows.some((row) => row.stagingPath.startsWith(prefix));
+    return rows.some((row) => this.fromStored(row.stagingPath)?.startsWith(prefix));
   }
 
   listRecentTransactions(limit = 20): PendingTransactionInfo[] {
@@ -1399,9 +1430,7 @@ export class WalTransactionEngine {
         | undefined;
       if (!tx || tx.state !== 'COMMITTING') return;
 
-      const ops = this.ops.db
-        .prepare('SELECT * FROM tx_ops WHERE tx_id = ? ORDER BY op_order ASC')
-        .all(txId) as TxOpRow[];
+      const ops = this.readTxOps(txId);
       this.assertRecoveryStaysInside(ops);
       const stagedSha256 = (JSON.parse(tx.payload_json) as TxPayload).stagedSha256 ?? {};
       const conflicts: string[] = [];

@@ -56,9 +56,11 @@ left untouched; until that succeeds (a marker in `ops_meta`), every open looks f
 content hash (`afterContentSha256`, falling back to `afterStat` on legacy records without a hash) rather than inode or
 mtime, and `batch_tx`/`tx_ops` crash recovery never depends on `journal_entries`/`journal_checkpoints`.
 
-Paths in `ops.sqlite` belong to the folder recorded in `ops_meta.vault_root`. When the vault opens in another folder they
-are rewritten for it first, in one transaction; undo history that names a path outside the vault is cleared and kept in
-one `journal_checkpoints` row (D-164). Code: `src/core/vault/relocate-records.ts`.
+Paths in `ops.sqlite` that are in the vault are stored relative to it and resolved against the open vault when used, so a
+move changes none of them (D-165). Paths outside it (an import's source, staging in the cache) stay absolute. Records
+from before D-165 are made relative once, in one transaction, using the folder in `ops_meta.vault_root`. When the vault
+opens in another folder and its undo history names a path outside the vault, the history is cleared and kept in one
+`journal_checkpoints` row (D-164). Code: `src/core/vault/relocate-records.ts`, `src/core/vault/paths.ts`.
 
 ## Covers and shot order: `.teka/presentation.json`
 

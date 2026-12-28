@@ -878,8 +878,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               style={{ color: 'var(--text-secondary)' }}
             >
               This will rename your vault folder and may break links to it: shortcuts, shared links and
-              other programs that use the old path will no longer find it. Undo history for this vault
-              is cleared. The files inside do not change.
+              other programs that use the old path will no longer find it. The files inside do not
+              change, and Undo keeps working.
             </p>
             <div
               data-testid="rename-vault-paths"

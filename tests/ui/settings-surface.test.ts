@@ -2187,6 +2187,7 @@ describe('SettingsDrawer surface & defaults', () => {
         const dialog = () => page.container.querySelector('[data-testid="rename-vault-dialog"]');
         expect(dialog()!.textContent).toContain('This will rename your vault folder');
         expect(dialog()!.textContent).toContain('may break links to it');
+        expect(dialog()!.textContent).toContain('Undo keeps working');
         expect(dialog()!.textContent).toContain('/vaults/Marcel-Broodthaers_teka');
         expect(dialog()!.textContent).toContain('Maria-Broodthaers_teka');
 

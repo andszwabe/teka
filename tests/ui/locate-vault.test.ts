@@ -158,6 +158,19 @@ describe('locating a missing vault', () => {
     expect(find('locate-vault')).toBeNull();
   });
 
+  it('comes back from the questions for a new vault, still offering what it found', async () => {
+    const teka = await startApp({ found: ['/disk/atelier'] });
+    await click('locate-vault-create');
+    await click('onboarding-new-user');
+    await click('onboarding-back');
+    expect(find('onboarding')).toBeNull();
+    expect(find('locate-vault')!.textContent).toContain('studio');
+    expect(find('locate-vault-path')!.textContent).toBe('/disk/studio');
+    expect(find('locate-vault-found')!.textContent).toContain('/disk/atelier');
+    expect(teka.findVault).toHaveBeenCalledTimes(2);
+    expect(teka.addVault).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['vault-copy-use', 'use-this'],
     ['vault-copy-separate', 'separate'],
