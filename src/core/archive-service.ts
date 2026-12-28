@@ -57,6 +57,7 @@ import type {
   ThumbnailVariant,
   UserProfile,
   VaultEntry,
+  VaultFolderCheck,
   VaultMutationResult,
   VaultRemoveResult,
   VaultState,
@@ -261,7 +262,18 @@ import {
   saveShotCover,
   saveShotOrders,
 } from './vault/presentation';
-import { readOrCreateVaultId } from './vault/vault-id';
+import {
+  checkVaultFolder,
+  findVaultFolders,
+  isSamePath,
+  isVaultId,
+  isVaultMissing,
+  previousPathsAfterMove,
+  VaultFolderError,
+  type StoredVault,
+} from './vault/registry';
+import { readRecordedVaultRoot, relocateVaultRecords } from './vault/relocate-records';
+import { readOrCreateVaultId, replaceVaultId } from './vault/vault-id';
 import {
   ConcurrentFileModificationError,
   MetadataValidationError,
@@ -324,7 +336,7 @@ import { syncDraftSuggestions as syncDraftSuggestionsForImports } from './import
 interface StoredPreferences {
   lastArchivePath?: string;
   userProfile?: UserProfile;
-  vaults?: VaultEntry[];
+  vaults?: StoredVault[];
   activeVaultId?: string | null;
   exportDestinations?: Record<string, string>;
   artistProfile?: ArtistProfile;
@@ -369,6 +381,17 @@ function normalizeEventFolderPath(value: string): string {
   return slash.length > 1 ? slash.replace(/\/+$/, '') : slash;
 }
 
+/** An entry without what only the stored list needs. */
+function toVaultEntry(vault: StoredVault): VaultEntry {
+  return {
+    id: vault.id,
+    path: vault.path,
+    label: vault.label,
+    artistName: vault.artistName ?? null,
+  };
+}
+
+/** The id of an entry that was saved without one; opening the vault replaces it with the vault's own. */
 function makeVaultId(folderPath: string): string {
   const norm = normalizePathNfc(path.resolve(folderPath));
   return `v_${crypto.createHash('sha256').update(norm, 'utf8').digest('hex').slice(0, 12)}`;
@@ -713,6 +736,10 @@ export class ArchiveService {
   protected txEngine: WalTransactionEngine | null = null;
   protected archiveRootRaw: string | null = null;
   protected archiveRootNfc: string | null = null;
+  /** The open vault's id, from its own `vault.json`. */
+  private openVaultUuid: string | null = null;
+  /** Set when this open found the vault in another folder than the last one. */
+  private openedElsewhere: { from: string; historyCleared: boolean } | null = null;
   protected cachedStacks: ImageStack[] = [];
   /** `shotKey -> stack`, rebuilt with the array: three call sites used to scan for a key inside loops. */
   protected stackIndex: Map<string, ImageStack> = new Map();
@@ -881,13 +908,10 @@ export class ArchiveService {
   }
 
   getLastArchivePath(): string | null {
-    const vaultState = this.getVaultState();
-    const active = vaultState.activeVaultId
-      ? vaultState.vaults.find((v) => v.id === vaultState.activeVaultId)
-      : null;
-    if (active && fs.existsSync(active.path)) {
-      return active.path;
-    }
+    const { vaults, activeVaultId } = this.readVaultRegistry();
+    const active = vaults.find((v) => v.id === activeVaultId);
+    // A missing vault is asked about, never replaced by whatever else was open once (D-164).
+    if (active) return isVaultMissing(active) ? null : active.path;
     const parsed = this.readPreferences();
     if (parsed.lastArchivePath && fs.existsSync(parsed.lastArchivePath)) {
       return parsed.lastArchivePath;
@@ -900,10 +924,45 @@ export class ArchiveService {
   }
 
   getVaultState(): VaultState {
+    const { vaults, activeVaultId } = this.readVaultRegistry();
+    return {
+      vaults: vaults.map((vault) => ({
+        ...toVaultEntry(vault),
+        ...(isVaultMissing(vault) ? { missing: true as const } : {}),
+      })),
+      activeVaultId,
+    };
+  }
+
+  /** What a folder is to the list of vaults; reads only. */
+  checkVaultFolder(folderPath: string): VaultFolderCheck {
+    const { status, vault } = this.matchVaultFolder(path.resolve(folderPath));
+    return vault ? { status, vault: toVaultEntry(vault) } : { status };
+  }
+
+  /** Folders that hold this vault now, at or beside the places it was before; reads only. */
+  findVault(vaultId: string): string[] {
+    const vault = this.readVaultRegistry().vaults.find((v) => v.id === vaultId);
+    return vault ? findVaultFolders(vault) : [];
+  }
+
+  private matchVaultFolder(folder: string): VaultFolderCheck<StoredVault> {
+    return checkVaultFolder(this.readVaultRegistry().vaults, folder, (vaultId) =>
+      readRecordedVaultRoot(
+        resolveArchiveCachePaths(this.platform.getCacheBaseDir(), folder, {
+          dataBaseDir: this.platform.getDataBaseDir(),
+          vaultId,
+        }),
+      ),
+    );
+  }
+
+  /** The list as stored. Its paths are where each vault was last seen, not proof that it is there. */
+  private readVaultRegistry(): { vaults: StoredVault[]; activeVaultId: string | null } {
     const prefs = this.readPreferences();
     if (Array.isArray(prefs.vaults)) {
       const seen = new Set<string>();
-      const vaults: VaultEntry[] = [];
+      const vaults: StoredVault[] = [];
       for (const raw of prefs.vaults) {
         if (!raw || typeof raw.path !== 'string' || !raw.path.trim()) continue;
         const resolved = path.resolve(raw.path);
@@ -918,7 +977,16 @@ export class ArchiveService {
           typeof raw.artistName === 'string' && raw.artistName.trim()
             ? raw.artistName.trim()
             : null;
-        vaults.push({ id, path: resolved, label, artistName });
+        const previousPaths = Array.isArray(raw.previousPaths)
+          ? raw.previousPaths.filter((p) => typeof p === 'string' && path.isAbsolute(p))
+          : [];
+        vaults.push({
+          id,
+          path: resolved,
+          label,
+          artistName,
+          ...(previousPaths.length > 0 ? { previousPaths } : {}),
+        });
       }
       const activeVaultId =
         typeof prefs.activeVaultId === 'string' && vaults.some((v) => v.id === prefs.activeVaultId)
@@ -948,51 +1016,99 @@ export class ArchiveService {
   }
 
   async addVault(input: AddVaultInput): Promise<VaultMutationResult> {
-    const resolvedPath = path.resolve(input.path);
-    const normTarget = normalizePathNfc(resolvedPath);
-    const currentState = this.getVaultState();
-    const isSwitchingOpenVault = this.archiveRootRaw !== null;
-    const existing = currentState.vaults.find(
-      (v) => normalizePathNfc(path.resolve(v.path)) === normTarget,
-    );
-
-    if (existing) {
-      const updatedVault: VaultEntry = {
-        ...existing,
-        label: input.label?.trim() || existing.label,
-        artistName:
-          input.artistName !== undefined
-            ? input.artistName?.trim() || null
-            : (existing.artistName ?? null),
-      };
-      const historyMode = isSwitchingOpenVault || input.replaceExisting ? 'reset' : 'resume';
-      const summary = await this.openArchive(updatedVault.path, { historyMode });
-      const nextVaults = input.replaceExisting
-        ? [updatedVault]
-        : currentState.vaults.map((v) => (v.id === existing.id ? updatedVault : v));
-      this.writePreferences({
-        vaults: nextVaults,
-        activeVaultId: updatedVault.id,
-        lastArchivePath: updatedVault.path,
-      });
-      return { vault: updatedVault, state: this.getVaultState(), summary, identityStatus: this.getVaultIdentityStatus() };
+    const folder = path.resolve(input.path);
+    // Read before the open, which already saves the new path as the last one.
+    const listed = this.readVaultRegistry().vaults;
+    const { status, vault: match } = this.matchVaultFolder(folder);
+    if (status === 'not-a-vault' && input.requireVault) {
+      throw new VaultFolderError(
+        'NOT_A_VAULT',
+        `This folder is not a TEKA vault, so nothing was changed: ${folder}`,
+      );
     }
+    if (status === 'copy' && !input.copy) {
+      throw new VaultFolderError(
+        'VAULT_COPY',
+        `This folder is a copy of the vault at ${match!.path}. Choose whether to use it instead or as a separate vault.`,
+      );
+    }
+    if (status === 'copy' && input.copy === 'separate') replaceVaultId(folder);
+    const existing = status === 'copy' && input.copy === 'separate' ? undefined : match;
+    const moved = status === 'moved' || (status === 'copy' && existing !== undefined);
+    // The same folder reached through a link keeps the path the list already has.
+    const target = existing && !moved ? existing.path : folder;
 
-    // Open target vault safely first; if it fails, previous vault stays open and preferences stay untouched
-    const summary = await this.openArchive(resolvedPath, { historyMode: 'reset' });
-    const newVault: VaultEntry = {
-      id: makeVaultId(resolvedPath),
-      path: resolvedPath,
-      label: input.label?.trim() || defaultVaultLabel(resolvedPath),
-      artistName: input.artistName?.trim() || null,
+    // A vault that was found again goes on with its own history; D-76's boundary is for switching vaults.
+    const historyMode =
+      moved || (existing && this.archiveRootRaw === null && !input.replaceExisting)
+        ? 'resume'
+        : 'reset';
+    // Open it first: if that fails, the previous vault stays open and preferences stay untouched.
+    const summary = await this.openArchive(target, { historyMode });
+
+    const keptLabel =
+      existing && !(moved && existing.label === defaultVaultLabel(existing.path))
+        ? existing.label
+        : defaultVaultLabel(target);
+    const previousPaths = existing ? previousPathsAfterMove(existing, target) : [];
+    const vault: StoredVault = {
+      id: this.requireOpenVaultUuid(),
+      path: target,
+      label: input.label?.trim() || keptLabel,
+      artistName:
+        input.artistName !== undefined
+          ? input.artistName?.trim() || null
+          : (existing?.artistName ?? null),
+      ...(previousPaths.length > 0 ? { previousPaths } : {}),
     };
-    const nextVaults = input.replaceExisting ? [newVault] : [...currentState.vaults, newVault];
+    this.rememberOpenVault(input.replaceExisting ? [] : listed, vault, existing?.id ?? null);
+    if (existing && moved) {
+      this.writePreferences({
+        exportDestinations: this.exportDestinationsAfterMove(existing.path, target),
+      });
+    }
+    const historyCleared = this.openedElsewhere?.historyCleared ?? false;
+    return {
+      vault: toVaultEntry(vault),
+      state: this.getVaultState(),
+      summary,
+      identityStatus: this.getVaultIdentityStatus(),
+      ...(moved || historyCleared
+        ? { relocated: { from: existing?.path ?? this.openedElsewhere!.from, historyCleared } }
+        : {}),
+    };
+  }
+
+  /** The id of the vault that has just been opened. */
+  private requireOpenVaultUuid(): string {
+    if (this.openVaultUuid === null) throw new Error(CLOSED_MESSAGE);
+    return this.openVaultUuid;
+  }
+
+  /** Saves the open vault's entry in `vaults`, in place of the one with `replacedId`; one entry per id. */
+  private rememberOpenVault(
+    vaults: readonly StoredVault[],
+    vault: StoredVault,
+    replacedId: string | null,
+  ): void {
+    const next = vaults.some((v) => v.id === replacedId)
+      ? vaults.map((v) => (v.id === replacedId ? vault : v))
+      : [...vaults, vault];
     this.writePreferences({
-      vaults: nextVaults,
-      activeVaultId: newVault.id,
-      lastArchivePath: newVault.path,
+      vaults: next.filter((v) => v === vault || v.id !== vault.id),
+      activeVaultId: vault.id,
+      lastArchivePath: vault.path,
     });
-    return { vault: newVault, state: this.getVaultState(), summary, identityStatus: this.getVaultIdentityStatus() };
+  }
+
+  /** Remembered export folders inside a vault move with it. */
+  private exportDestinationsAfterMove(from: string, to: string): Record<string, string> {
+    return Object.fromEntries(
+      Object.entries(this.getExportDestinations()).map(([key, dir]) => [
+        key,
+        dir === from || dir.startsWith(from + path.sep) ? to + dir.slice(from.length) : dir,
+      ]),
+    );
   }
 
   /**
@@ -1008,7 +1124,7 @@ export class ArchiveService {
 
     const previousRoot = this.archiveRootRaw;
     const previousPreferences = {
-      ...this.getVaultState(),
+      ...this.readVaultRegistry(),
       lastArchivePath: this.readPreferences().lastArchivePath ?? '',
     };
 
@@ -1120,7 +1236,7 @@ export class ArchiveService {
     const oldRoot = this.archiveRootRaw;
     const previous = oldRoot ? readVaultProfile(oldRoot, DEFAULT_ARTIST_PROFILE) : null;
     const openVaultId = this.getOpenVaultId();
-    const entry = this.getVaultState().vaults.find((v) => v.id === openVaultId);
+    const entry = this.readVaultRegistry().vaults.find((v) => v.id === openVaultId);
     let summary = this.getSummary();
     if (!oldRoot || !previous?.nameParts || !entry || !summary) {
       throw new SaveVaultNameError(
@@ -1140,16 +1256,18 @@ export class ArchiveService {
     const oldName = vaultNameDisplay(previous.nameParts);
     const follow = (value: string): string =>
       value.trim() === oldName ? vaultNameDisplay(name) : value;
-    const nextEntry: VaultEntry = {
-      id: moves ? makeVaultId(newRoot) : entry.id,
+    const previousPaths = previousPathsAfterMove(entry, newRoot);
+    const nextEntry: StoredVault = {
+      id: entry.id,
       path: newRoot,
       label: entry.label === defaultVaultLabel(oldRoot) ? defaultVaultLabel(newRoot) : entry.label,
       artistName: entry.artistName ? follow(entry.artistName) : null,
+      ...(previousPaths.length > 0 ? { previousPaths } : {}),
     };
 
     if (moves) {
       this.assertVaultFolderCanMove(oldRoot, newRoot, input.renameFolder === true);
-      summary = await this.moveOpenVaultFolder(oldRoot, entry.id, nextEntry);
+      summary = await this.moveOpenVaultFolder(oldRoot, nextEntry);
     } else {
       this.updateVault(entry.id, { artistName: nextEntry.artistName });
     }
@@ -1162,7 +1280,7 @@ export class ArchiveService {
       nameParts: name,
     });
     return {
-      vault: nextEntry,
+      vault: toVaultEntry(nextEntry),
       state: this.getVaultState(),
       summary,
       identityStatus: this.getVaultIdentityStatus(),
@@ -1212,34 +1330,24 @@ export class ArchiveService {
 
   /**
    * Renames the open vault's folder and opens it at the new path. The index follows, because it is keyed
-   * by the vault's own id; undo history starts again, because its records hold absolute paths.
+   * by the vault's own id; undo history starts again, as the user was told before agreeing.
    */
-  private async moveOpenVaultFolder(
-    oldRoot: string,
-    oldVaultId: string,
-    next: VaultEntry,
-  ): Promise<ArchiveSummary> {
+  private async moveOpenVaultFolder(oldRoot: string, next: StoredVault): Promise<ArchiveSummary> {
     const before = {
-      ...this.getVaultState(),
+      ...this.readVaultRegistry(),
       lastArchivePath: oldRoot,
       exportDestinations: this.getExportDestinations(),
     };
-    const followFolder = (folder: string): string =>
-      folder === oldRoot || folder.startsWith(oldRoot + path.sep)
-        ? next.path + folder.slice(oldRoot.length)
-        : folder;
     let moved = false;
     try {
       await this.closeArchive();
       fs.renameSync(oldRoot, next.path);
       moved = true;
       this.writePreferences({
-        vaults: before.vaults.map((v) => (v.id === oldVaultId ? next : v)),
+        vaults: before.vaults.map((v) => (v.id === next.id ? next : v)),
         activeVaultId: next.id,
         lastArchivePath: next.path,
-        exportDestinations: Object.fromEntries(
-          Object.entries(before.exportDestinations).map(([key, dir]) => [key, followFolder(dir)]),
-        ),
+        exportDestinations: this.exportDestinationsAfterMove(oldRoot, next.path),
       });
       return await this.openArchive(next.path, { historyMode: 'reset' });
     } catch (err) {
@@ -1263,18 +1371,21 @@ export class ArchiveService {
   }
 
   async switchVault(vaultId: string): Promise<VaultSwitchResult> {
-    const currentState = this.getVaultState();
-    const target = currentState.vaults.find((v) => v.id === vaultId);
+    const { vaults } = this.readVaultRegistry();
+    const target = vaults.find((v) => v.id === vaultId);
     if (!target) {
       throw new Error(`Vault not found: ${vaultId}`);
     }
+    // Opening gives a folder without an id a new one, so whatever is at the old place is left alone.
+    if (fs.existsSync(target.path) && isVaultMissing(target)) {
+      throw new VaultFolderError(
+        'VAULT_MISSING',
+        `The vault "${target.label}" is no longer at ${target.path}. Nothing was changed.`,
+      );
+    }
 
     const summary = await this.openArchive(target.path, { historyMode: 'reset' });
-    this.writePreferences({
-      vaults: currentState.vaults,
-      activeVaultId: target.id,
-      lastArchivePath: target.path,
-    });
+    this.rememberOpenVault(vaults, { ...target, id: this.requireOpenVaultUuid() }, target.id);
     return { state: this.getVaultState(), summary, identityStatus: this.getVaultIdentityStatus() };
   }
 
@@ -1282,7 +1393,7 @@ export class ArchiveService {
     vaultId: string,
     patch: { label?: string; artistName?: string | null },
   ): VaultState {
-    const currentState = this.getVaultState();
+    const currentState = this.readVaultRegistry();
     const nextVaults = currentState.vaults.map((v) => {
       if (v.id !== vaultId) return v;
       return {
@@ -1300,7 +1411,7 @@ export class ArchiveService {
   }
 
   async removeVault(vaultId: string): Promise<VaultRemoveResult> {
-    const currentState = this.getVaultState();
+    const currentState = this.readVaultRegistry();
     const nextVaults = currentState.vaults.filter((v) => v.id !== vaultId);
     const wasActive = currentState.activeVaultId === vaultId;
 
@@ -1320,23 +1431,21 @@ export class ArchiveService {
     }
 
     await this.closeArchive();
-    const fallback = nextVaults[0] ?? null;
+    const fallback = nextVaults.find((v) => !isVaultMissing(v));
     let summary: ArchiveSummary | null = null;
-    let nextActiveId: string | null = null;
-    if (fallback && fs.existsSync(fallback.path)) {
+    if (fallback) {
       try {
         summary = await this.openArchive(fallback.path, { historyMode: 'reset' });
-        nextActiveId = fallback.id;
       } catch {
         summary = null;
-        nextActiveId = null;
       }
     }
-    this.writePreferences({
-      vaults: nextVaults,
-      activeVaultId: nextActiveId,
-      lastArchivePath: nextActiveId && fallback ? fallback.path : '',
-    });
+    if (fallback && summary) {
+      const opened = { ...fallback, id: this.requireOpenVaultUuid() };
+      this.rememberOpenVault(nextVaults, opened, fallback.id);
+    } else {
+      this.writePreferences({ vaults: nextVaults, activeVaultId: null, lastArchivePath: '' });
+    }
     return { state: this.getVaultState(), summary, identityStatus: this.getVaultIdentityStatus() };
   }
 
@@ -1494,12 +1603,13 @@ export class ArchiveService {
   }
 
   private getOpenVaultId(): string | null {
-    if (!this.archiveRootRaw || !this.archiveRootNfc) return null;
-    const state = this.getVaultState();
-    const match = state.vaults.find(
-      (v) => normalizePathNfc(path.resolve(v.path)) === this.archiveRootNfc,
-    );
-    return match ? match.id : makeVaultId(this.archiveRootRaw);
+    const root = this.archiveRootRaw;
+    const uuid = this.openVaultUuid;
+    if (root === null || uuid === null) return null;
+    const { vaults } = this.readVaultRegistry();
+    if (vaults.some((v) => v.id === uuid)) return uuid;
+    // Opened directly, without the list: an entry with a path-derived id may still stand for it.
+    return vaults.find((v) => !isVaultId(v.id) && isSamePath(v.path, root))?.id ?? uuid;
   }
 
   private assertExpectedVaultId(expectedVaultId?: string | null): void {
@@ -2517,6 +2627,8 @@ export class ArchiveService {
     this.txEngine = null;
     this.archiveRootRaw = null;
     this.archiveRootNfc = null;
+    this.openVaultUuid = null;
+    this.openedElsewhere = null;
     this.cachedStacks = [];
     this.stackIndex = new Map();
     this.eventShotCounts = null;
@@ -2595,8 +2707,12 @@ export class ArchiveService {
         );
       }
 
+      const recordedRoot = readRecordedVaultRoot(this.cachePaths);
       const ops = new OpsDb(this.cachePaths.opsDbPath);
       this.ops = ops;
+      this.openVaultUuid = vaultId;
+      // Before anything reads them: the undo and recovery records name files by absolute path (D-164).
+      this.openedElsewhere = relocateVaultRecords(ops, recordedRoot, resolvedRaw);
       migrateLegacyVaultJournalOnce(ops, resolvedRaw);
       this.journal = new MetadataJournal(ops);
       this.db = new CacheDb(this.cachePaths.dbPath, this.cachePaths.archiveCacheDir, (covers) =>
@@ -2612,7 +2728,7 @@ export class ArchiveService {
         stagingRootDir: this.cachePaths.stagingRootDir,
         backupRootDir: this.cachePaths.backupRootDir,
         journal: this.journal,
-        vaultRoot: this.archiveRootNfc,
+        vaultRoot: this.archiveRootRaw,
       });
 
       // Clean up any aborted PLANNED/STAGING artifacts on startup before scanning
@@ -4550,6 +4666,13 @@ export class ArchiveService {
       needsFallbackRescan = true;
     }
 
+    // D-164: the last gate. Whatever the journal or the index said, every file this action would write or
+    // move is inside the open vault with links followed, or none of it runs.
+    const escaping = txOps
+      .flatMap((op) => [op.sourcePath, op.targetPath])
+      .find((entry) => !isReallyInside(vaultRoot, entry));
+    if (escaping !== undefined) return refuseOutside(escaping);
+
     if (options?.beforeEngineExecute) {
       await options.beforeEngineExecute();
     }
@@ -5228,7 +5351,11 @@ export class ArchiveService {
           entry.documentId && !entry.documentId.startsWith('path:')
             ? dbByDocId.get(entry.documentId)
             : undefined;
-        if (byDoc && fs.existsSync(byDoc.rawFsPath)) {
+        if (
+          byDoc &&
+          fs.existsSync(byDoc.rawFsPath) &&
+          (this.archiveRootRaw === null || isReallyInside(this.archiveRootRaw, byDoc.rawFsPath))
+        ) {
           targetPath = byDoc.rawFsPath;
           dbRecord = byDoc;
         } else {

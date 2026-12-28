@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  AddVaultInput,
   AppSettings,
   AppStage,
   ArchiveSummary,
@@ -18,6 +19,9 @@ import type {
   RecordDisagreement,
   ImageStack,
   UserProfile,
+  VaultEntry,
+  VaultFolderCheck,
+  VaultMutationResult,
   VaultState,
   VenueFilter,
   VenueSummary,
@@ -62,7 +66,9 @@ import {
 } from './components/DetailsPanel';
 import { EmptyState } from './components/EmptyState';
 import { FirstRunIdentityGate } from './components/FirstRunIdentityGate';
+import { LocateVault } from './components/LocateVault';
 import { Onboarding } from './components/Onboarding';
+import { VaultCopyDialog } from './components/VaultCopyDialog';
 import { DEFAULT_USER_DISPLAY_NAME, type VaultIdentityStatus } from '../shared/profile';
 import { EventsView } from './components/EventsView';
 import { SelectionDock } from './components/SelectionDock';
@@ -667,14 +673,26 @@ export function resolveActiveVaultRawPath(
  * `checking` paints a blank page until TEKA knows whether there is a vault, so a new person never sees
  * the app flash by before the questions.
  */
-export type StartupPhase = 'checking' | 'onboarding' | 'app';
+export type StartupPhase = 'checking' | 'onboarding' | 'locate' | 'app';
 
-/** Only somebody without a single vault is new; a listed vault that is offline still opens the app. */
+/** Only somebody without a single vault is new; a listed vault that is not at its folder is asked about. */
 export function resolveStartupPhase(
   lastArchivePath: string | null,
   vaultState: VaultState,
 ): StartupPhase {
-  return !lastArchivePath && vaultState.vaults.length === 0 ? 'onboarding' : 'app';
+  if (lastArchivePath) return 'app';
+  if (vaultState.vaults.length === 0) return 'onboarding';
+  const active = vaultState.vaults.find((v) => v.id === vaultState.activeVaultId);
+  return active?.missing ? 'locate' : 'app';
+}
+
+/** What the user is told when a vault opened in another folder than before; null when it did not. */
+export function relocationNotice(res: Pick<VaultMutationResult, 'vault' | 'relocated'>): string | null {
+  if (!res.relocated) return null;
+  const place = `The vault “${res.vault.label}” is now at ${res.vault.path}.`;
+  return res.relocated.historyCleared
+    ? `${place} Undo history was cleared, because it named files outside the vault. No files were changed.`
+    : place;
 }
 
 export interface AppInitialState {
@@ -827,6 +845,11 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
   );
   const openedPathRef = useRef<string | null>(null);
   const [pendingArtistReplacePath, setPendingArtistReplacePath] = useState<string | null>(null);
+  const [pendingVaultCopy, setPendingVaultCopy] = useState<{
+    original: VaultEntry;
+    copyPath: string;
+  } | null>(null);
+  const [foundVaultPaths, setFoundVaultPaths] = useState<string[]>([]);
   const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
   const [gridColumns, setGridColumns] = useState<number>(GRID_COLUMNS_DEFAULT);
   const gridColumnsRef = useRef<number>(GRID_COLUMNS_DEFAULT);
@@ -987,6 +1010,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
     showSettings ||
     needsFirstRunIdentity ||
     Boolean(pendingArtistReplacePath) ||
+    pendingVaultCopy !== null ||
     pendingRecovery.length > 0;
   const modalOpenRef = useRef<boolean>(false);
   modalOpenRef.current = isModalOrGateOpen;
@@ -1348,14 +1372,24 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
     async (
       folderPath: string,
       replaceExisting = false,
-      options?: { announceHistoryCleared?: boolean },
+      options?: {
+        announceHistoryCleared?: boolean;
+        requireVault?: boolean;
+        copy?: AddVaultInput['copy'];
+      },
     ) => {
       setLoading(true);
       setErrorMessage(null);
       try {
-        const res = await window.teka.addVault({ path: folderPath, replaceExisting });
+        const res = await window.teka.addVault({
+          path: folderPath,
+          replaceExisting,
+          ...(options?.requireVault ? { requireVault: true } : {}),
+          ...(options?.copy ? { copy: options.copy } : {}),
+        });
         await applyOpenedVault(res.summary, res.state, {
           showHistoryClearedNotice: options?.announceHistoryCleared,
+          notice: relocationNotice(res) ?? undefined,
           identityStatus: res.identityStatus,
         });
       } catch (err) {
@@ -1411,6 +1445,18 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
     [applyOpenedVault],
   );
 
+  /** A vault can go missing at any time, so the list is read again whenever it is about to be shown. */
+  const refreshVaultState = useCallback(async () => {
+    try {
+      setVaultState(await window.teka.getVaultState());
+    } catch {
+      // The list as last read stays.
+    }
+  }, []);
+  useEffect(() => {
+    if (showSettings) void refreshVaultState();
+  }, [showSettings, refreshVaultState]);
+
   const handleSwitchVault = useCallback(
     async (vaultId: string) => {
       setLoading(true);
@@ -1423,11 +1469,12 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
         });
       } catch (err) {
         setErrorMessage(err instanceof Error ? err.message : 'Failed to switch vault');
+        await refreshVaultState();
       } finally {
         setLoading(false);
       }
     },
-    [applyOpenedVault],
+    [applyOpenedVault, refreshVaultState],
   );
 
   const handleUpdateVault = useCallback(
@@ -1489,7 +1536,13 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
     void (async () => {
       const lastPath = await window.teka.getLastArchivePath();
       if (!lastPath) {
-        settleStartup(resolveStartupPhase(lastPath, await window.teka.getVaultState()));
+        const state = await window.teka.getVaultState();
+        const phase = resolveStartupPhase(lastPath, state);
+        if (phase === 'locate' && state.activeVaultId) {
+          setVaultState(state);
+          setFoundVaultPaths(await window.teka.findVault(state.activeVaultId).catch(() => []));
+        }
+        settleStartup(phase);
         return;
       }
       settleStartup('app');
@@ -1505,18 +1558,47 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
     void refreshStacks();
   }, [refreshStacks]);
 
-  const handlePickAndAddVault = async () => {
-    const picked = await window.teka.pickArchiveFolder();
-    if (!picked) return;
-
-    const alreadyListed = vaultState.vaults.some((v) => v.path === picked);
-    if (userProfile.role === 'artist' && vaultState.vaults.length >= 1 && !alreadyListed) {
-      setPendingArtistReplacePath(picked);
+  /** Opens a folder the user pointed at. The id inside it says whether TEKA knows the vault, not its path. */
+  const openChosenFolder = async (folderPath: string, options?: { requireVault?: boolean }) => {
+    let check: VaultFolderCheck;
+    try {
+      check = await window.teka.checkVaultFolder(folderPath);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to open vault');
       return;
     }
-    await openVaultAtPath(picked, false, {
+    if (check.status === 'copy' && check.vault) {
+      setPendingVaultCopy({ original: check.vault, copyPath: folderPath });
+      return;
+    }
+    if (check.status === 'not-a-vault' && options?.requireVault) {
+      setErrorMessage(`This folder is not a TEKA vault. Nothing was changed: ${folderPath}`);
+      return;
+    }
+    // A missing vault is not replaced: it may only be on a drive that is not connected.
+    const replaces =
+      startup === 'app' &&
+      userProfile.role === 'artist' &&
+      check.vault === undefined &&
+      vaultState.vaults.some((v) => !v.missing);
+    if (replaces) {
+      setPendingArtistReplacePath(folderPath);
+      return;
+    }
+    await openVaultAtPath(folderPath, false, {
       announceHistoryCleared: openedPathRef.current !== null,
+      requireVault: options?.requireVault,
     });
+  };
+
+  const handlePickAndAddVault = async () => {
+    const picked = await window.teka.pickArchiveFolder();
+    if (picked) await openChosenFolder(picked);
+  };
+
+  const handleLocateVault = async () => {
+    const picked = await window.teka.pickArchiveFolder();
+    if (picked) await openChosenFolder(picked, { requireVault: true });
   };
 
   const handleRescan = useCallback(async () => {
@@ -1991,16 +2073,55 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
   };
 
   if (startup === 'checking') return <div className="h-screen w-screen bg-white" />;
+  const vaultCopyDialog = pendingVaultCopy && (
+    <VaultCopyDialog
+      original={pendingVaultCopy.original}
+      copyPath={pendingVaultCopy.copyPath}
+      onCancel={() => setPendingVaultCopy(null)}
+      onChoose={(copy) => {
+        setPendingVaultCopy(null);
+        void openVaultAtPath(pendingVaultCopy.copyPath, false, {
+          announceHistoryCleared: openedPathRef.current !== null,
+          copy,
+        });
+      }}
+    />
+  );
   if (startup === 'onboarding') {
     return (
-      <Onboarding
-        onOpenExisting={handlePickAndAddVault}
-        onOpenPath={(vaultPath) => openVaultAtPath(vaultPath)}
-        onPickParentFolder={() => window.teka.pickVaultParentFolder()}
-        onCreate={handleCreateVault}
-        busy={loading}
-        openError={errorMessage}
-      />
+      <>
+        <Onboarding
+          onOpenExisting={handlePickAndAddVault}
+          onOpenPath={(vaultPath) => openChosenFolder(vaultPath)}
+          onPickParentFolder={() => window.teka.pickVaultParentFolder()}
+          onCreate={handleCreateVault}
+          busy={loading}
+          openError={errorMessage}
+        />
+        {vaultCopyDialog}
+      </>
+    );
+  }
+  if (startup === 'locate' && activeVault) {
+    return (
+      <>
+        <LocateVault
+          vault={activeVault}
+          found={foundVaultPaths}
+          others={vaultState.vaults.filter((v) => v.id !== activeVault.id && !v.missing)}
+          onOpenFound={(folderPath) => void openChosenFolder(folderPath, { requireVault: true })}
+          onLocate={() => void handleLocateVault()}
+          onOpenAnother={() => void handlePickAndAddVault()}
+          onOpenListed={(vaultId) => void handleSwitchVault(vaultId)}
+          onCreate={() => {
+            setErrorMessage(null);
+            setStartup('onboarding');
+          }}
+          busy={loading}
+          error={errorMessage}
+        />
+        {vaultCopyDialog}
+      </>
     );
   }
 
@@ -2329,6 +2450,9 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
               userRole={userProfile.role}
               onSwitchVault={(id) => void handleSwitchVault(id)}
               onAddVault={() => void handlePickAndAddVault()}
+              onLocateVault={() => void handleLocateVault()}
+              onRemoveVault={(id) => void handleRemoveVault(id)}
+              onShowVaults={() => void refreshVaultState()}
             />
 
             {!summary ? (
@@ -2598,7 +2722,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
             pendingResumeId={pendingImportResumeId}
             onPendingResumeConsumed={() => setPendingImportResumeId(null)}
             onOpenVault={async (vaultPath) => {
-              await openVaultAtPath(vaultPath, false, { announceHistoryCleared: true });
+              await openChosenFolder(vaultPath);
               handleStageChange('browse');
             }}
           />
@@ -2691,6 +2815,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
           vaultState={vaultState}
           onAddVault={() => void handlePickAndAddVault()}
           onSwitchVault={(id) => void handleSwitchVault(id)}
+          onLocateVault={() => void handleLocateVault()}
           onUpdateVault={handleUpdateVault}
           vaultNameParts={vaultIdentityStatus?.nameParts}
           vaultBirthDate={vaultIdentityStatus?.birthDate}
@@ -2755,6 +2880,8 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
           </div>
         </div>
       )}
+
+      {vaultCopyDialog}
 
       <CrashRecoveryModal
         transactions={pendingRecovery}

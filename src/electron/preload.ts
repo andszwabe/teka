@@ -243,6 +243,8 @@ const api: TekaApi = {
     ipcRenderer.invoke('teka:completeFirstRunIdentity', input),
   getVaultState: () => ipcRenderer.invoke('teka:getVaultState'),
   addVault: (input: AddVaultInput) => ipcRenderer.invoke('teka:addVault', input),
+  checkVaultFolder: (folderPath: string) => ipcRenderer.invoke('teka:checkVaultFolder', folderPath),
+  findVault: (vaultId: string) => ipcRenderer.invoke('teka:findVault', vaultId),
   createVault: (input: CreateVaultInput) => ipcRenderer.invoke('teka:createVault', input),
   saveVaultName: (input: SaveVaultNameInput) => ipcRenderer.invoke('teka:saveVaultName', input),
   switchVault: (vaultId: string) => ipcRenderer.invoke('teka:switchVault', vaultId),

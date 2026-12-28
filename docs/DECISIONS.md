@@ -801,6 +801,35 @@ medium risk mostly in release workflows and two-feed selection.
 - **"All other shots":** changing photographer, credit, copyright or curator on one shot changes that shot only, and then
   offers to repeat it on the other shots of the session. Archived and rejected shots are never changed.
 
+## D-164 · A vault is its id; its folder is only where it was last seen
+
+- **Owner request (2026-12-28):** vaults must be found reliably when their folders change name or place.
+- **Decision:** a vault is the `vaultId` in its own `.teka/vault.json`. The vault list in `preferences.json` is keyed by
+  that id; `path` and up to five `previousPaths` are hints. Older entries with a path-derived id get the vault's own id
+  when it is next opened. Index and undo history were already stored by vault id, so they follow.
+- **Missing:** a listed vault is opened only when its folder answers with its id. A deleted folder, an unplugged drive, an
+  empty mount point or another vault at the old path all mean *missing*: nothing is written there, and the entry stays
+  until the user removes it. A damaged `vault.json` is not missing; opening it reports the damage.
+- **Finding it:** if the last vault is missing at startup, TEKA asks: locate the folder, open another, or create one. It
+  also offers folders with the right id at the previous paths and directly beside them. It never opens one unasked.
+- **Copies:** the same id in a second folder while the first still answers is a copy (a link to the same folder is not).
+  Opening it is refused until the user chooses: use it instead, or keep both, which gives the copy a new id and its own
+  history. If the first folder is missing, the second simply is the vault: moved, or restored from a backup.
+- **Undo after a move:** `ops_meta.vault_root` records the folder the stored paths belong to. Opening the vault elsewhere
+  rewrites undo and interrupted-write paths to the new folder in one database transaction. If any undo record names a path
+  outside the vault, the whole undo history is cleared with a notice; a copy stays in `journal_checkpoints`.
+- **Undo safety rule:** immediately before an undo or redo runs, every source and target path must be inside the open
+  vault with links followed, or none of it runs. Recovery of an interrupted write checks every path it would change in the
+  vault the same way before it touches the first file.
+- **Why:** core rule 1, identity is content and the path is a location. The id is already in the folder, survives rename,
+  move, sync and backup, and is the same on another computer, while the list and undo history stay per computer (D-148).
+- **Rejected:** the path as identity (breaks on the first rename); opening or re-attaching silently (a backup could take
+  the vault's place unnoticed); merging copies or giving them a new id silently; searching the whole disk (slow, and it
+  wakes cloud folders); a second marker file (`vault.json` already is one); clearing undo on every move; keeping part of a
+  history (it would undo steps out of order).
+- **Later:** following folders with macOS bookmarks or file and volume ids; storing journal file paths relative to the
+  vault; keeping undo when TEKA itself renames the vault folder; noticing a move while the vault is open.
+
 ## Open questions
 
 - Where profile and app preference data live, and exactly what they include.

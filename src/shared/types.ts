@@ -522,6 +522,18 @@ export interface VaultEntry {
   path: string;
   label: string;
   artistName?: string | null;
+  /** Computed on read, never stored: the remembered folder does not answer as this vault right now. */
+  missing?: true;
+}
+
+/**
+ * What a folder is to the list of vaults, judged by the id inside it: `listed` at its known place, `moved`
+ * away from it, a `copy` of a vault that is still there, `new` to TEKA, or `not-a-vault`.
+ */
+export interface VaultFolderCheck<Entry extends VaultEntry = VaultEntry> {
+  status: 'listed' | 'moved' | 'copy' | 'new' | 'not-a-vault';
+  /** The entry the folder belongs to; for a copy, the original. */
+  vault?: Entry;
 }
 
 export interface VaultState {
@@ -534,12 +546,21 @@ export interface AddVaultInput {
   label?: string;
   artistName?: string | null;
   replaceExisting?: boolean;
+  /** The user is looking for a vault: a folder without one is refused instead of becoming one. */
+  requireVault?: boolean;
+  /**
+   * The answer for a copy of a listed vault; without it a copy is refused. `use-this` moves the entry to
+   * this folder, `separate` gives the copy its own id and history.
+   */
+  copy?: 'use-this' | 'separate';
 }
 
 export interface VaultMutationResult {
   vault: VaultEntry;
   state: VaultState;
   summary: ArchiveSummary;
+  /** The vault opened in another folder than before. */
+  relocated?: { from: string; historyCleared: boolean };
   identityStatus?: VaultIdentityStatus;
 }
 

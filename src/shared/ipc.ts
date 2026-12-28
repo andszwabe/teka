@@ -47,6 +47,7 @@ import type {
   TextSnippetResult,
   UserProfile,
   UserRole,
+  VaultFolderCheck,
   VaultMutationResult,
   VaultRemoveResult,
   VaultState,
@@ -323,6 +324,10 @@ export interface TekaApi {
   ): Promise<CompleteFirstRunIdentityResult>;
   getVaultState(): Promise<VaultState>;
   addVault(input: AddVaultInput): Promise<VaultMutationResult>;
+  /** Reads only: what this folder is to the list of vaults. */
+  checkVaultFolder(folderPath: string): Promise<VaultFolderCheck>;
+  /** Reads only: folders at or beside its known places that hold this vault. */
+  findVault(vaultId: string): Promise<string[]>;
   createVault(input: CreateVaultInput): Promise<CreateVaultResult>;
   saveVaultName(input: SaveVaultNameInput): Promise<SaveVaultNameResult>;
   switchVault(vaultId: string): Promise<VaultSwitchResult>;

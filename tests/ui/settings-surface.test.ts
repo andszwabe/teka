@@ -788,6 +788,20 @@ describe('SettingsDrawer surface & defaults', () => {
     expect(input).toMatch(/readonly/i);
   });
 
+  it('marks a vault that is not at its folder as missing and offers Locate (D-164)', () => {
+    const there = { id: 'there', path: '/vaults/there', label: 'there', artistName: null };
+    const gone = { id: 'gone', path: '/vaults/gone', label: 'gone', artistName: null };
+    const listed = (missing: boolean): VaultState => ({
+      vaults: [there, missing ? { ...gone, missing: true } : gone],
+      activeVaultId: 'there',
+    });
+    const html = renderDrawer(makeInitialData(), listed(true));
+    expect(html.match(/data-testid="settings-vault-missing"/g)).toHaveLength(1);
+    expect(html.match(/data-testid="settings-vault-locate"/g)).toHaveLength(1);
+    expect(html).not.toContain('Set active');
+    expect(renderDrawer(makeInitialData(), listed(false))).toContain('Set active');
+  });
+
   it('shows a partial past import with its totals, reason, failures and unreadable reports', async () => {
     const { PastImportRow } = (await server.ssrLoadModule(
       '/src/renderer/components/SettingsDiagnostics.tsx',

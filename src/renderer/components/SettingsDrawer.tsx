@@ -497,6 +497,8 @@ interface SettingsDrawerProps {
   vaultState: VaultState;
   onAddVault: () => void;
   onSwitchVault: (vaultId: string) => void;
+  /** Lets the user point at the folder of a missing vault. */
+  onLocateVault?: () => void;
   onUpdateVault: (
     vaultId: string,
     patch: { label?: string; artistName?: string | null },
@@ -524,6 +526,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   vaultState,
   onAddVault,
   onSwitchVault,
+  onLocateVault,
   onUpdateVault,
   onRemoveVault,
   initialData,
@@ -1301,7 +1304,30 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                         </div>
                       ) : (
                         <div className="flex items-center justify-between gap-2 pt-0.5">
-                          {isActive ? (
+                          {vault.missing ? (
+                            <span className="flex items-center gap-2">
+                              <span
+                                data-testid="settings-vault-missing"
+                                className="text-[10px] uppercase tracking-[0.06em]"
+                                style={{ color: 'var(--text-muted)' }}
+                              >
+                                Missing
+                              </span>
+                              <button
+                                type="button"
+                                data-testid="settings-vault-locate"
+                                onClick={() => onLocateVault?.()}
+                                className="h-6 px-2 text-[11px] border cursor-pointer"
+                                style={{
+                                  backgroundColor: 'var(--surface-panel)',
+                                  borderColor: 'var(--border-hairline)',
+                                  color: 'var(--text-primary)',
+                                }}
+                              >
+                                Locate…
+                              </button>
+                            </span>
+                          ) : isActive ? (
                             <span
                               className="text-[10px] uppercase tracking-[0.06em] font-medium"
                               style={{ color: 'var(--text-primary)' }}

@@ -69,6 +69,7 @@ import { validateDestinationPaths } from '../naming/engine';
 import { normalizePathNfc, toNfc } from '../naming/unicode';
 import type { FsEntryStat, PlatformAdapter } from '../platform/types';
 import { classifyImageRole } from '../scanner/classify';
+import { isReallyInside } from '../vault/paths';
 import { DiskSpaceNeeds, entryBytes, METADATA_GROWTH_BYTES } from './disk-space';
 
 export interface RenamePair {
@@ -1401,6 +1402,7 @@ export class WalTransactionEngine {
       const ops = this.ops.db
         .prepare('SELECT * FROM tx_ops WHERE tx_id = ? ORDER BY op_order ASC')
         .all(txId) as TxOpRow[];
+      this.assertRecoveryStaysInside(ops);
       const stagedSha256 = (JSON.parse(tx.payload_json) as TxPayload).stagedSha256 ?? {};
       const conflicts: string[] = [];
 
@@ -1761,6 +1763,25 @@ export class WalTransactionEngine {
         await fs.promises.rm(tx.backup_dir, { recursive: true, force: true }).catch(() => undefined);
       }
     });
+  }
+
+  /**
+   * The recorded paths are as old as the interruption: the vault may have moved since, and another folder
+   * may be at its old place (D-164). Checked before the first file is touched.
+   */
+  private assertRecoveryStaysInside(ops: readonly TxOpRow[]): void {
+    const vaultRoot = this.vaultRoot;
+    if (vaultRoot === undefined) return;
+    const outside = ops
+      .flatMap((op) =>
+        op.op_type === 'rename' || op.op_type === 'rename_dir'
+          ? [op.source_path, op.target_path]
+          : [op.target_path],
+      )
+      .find((entry) => !isReallyInside(vaultRoot, entry));
+    if (outside !== undefined) {
+      throw new Error(`Recovery refused: ${outside} is outside the open vault; nothing was changed.`);
+    }
   }
 
   /** False for anything that cannot be proven: no recorded hash, cloud-only, unreadable, a directory. */

@@ -89,6 +89,16 @@ export function readOrCreateVaultId(vaultRoot: string): string {
     throw new Error(`${statePath} holds an invalid vaultId; it was not overwritten.`);
   }
 
+  return writeNewVaultId(statePath, parsed);
+}
+
+/** Gives a copied vault its own identity; everything else in its vault.json stays. */
+export function replaceVaultId(vaultRoot: string): string {
+  const statePath = vaultStatePath(vaultRoot);
+  return writeNewVaultId(statePath, readJsonObjectForUpdate(statePath));
+}
+
+function writeNewVaultId(statePath: string, parsed: Record<string, unknown>): string {
   const vaultId = crypto.randomUUID();
   const next = { ...parsed, vaultId };
   const tmpPath = path.join(

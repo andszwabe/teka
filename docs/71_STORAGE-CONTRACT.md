@@ -31,7 +31,7 @@ audit test `tests/audit/storage-contract.test.ts` enforces it mechanically.*
 | Thumbnails | `<cache>/teka/archives/<vaultId>/thumbs/` | derived, bulky, worthless after rescan | yes |
 | Staging, backup, locks | `<cache>/teka/{staging,backup,locks}/` | transient working state; an import stages one group at a time (`docs/61_WRITE-SAFETY.md` §3) | yes |
 | Ingest session provenance DB | `<cache>/teka/sessions/<id>/` | derived from the session's own files | yes |
-| Preferences (`userProfile`, last vaults, grid, JPEG edge) | `<app config>/teka/preferences.json` | app-wide taste, machine-local; losing it costs one folder-pick (§3 pointer test) | no (but loss is cheap) |
+| Preferences (`userProfile`, vault list, grid, JPEG edge) | `<app config>/teka/preferences.json` | app-wide taste, machine-local; losing it costs one folder-pick (§3 pointer test). The list is keyed by `vaultId`; its paths are only where each vault was last seen (D-164) | no (but loss is cheap) |
 | App log | `<app config>/teka/logs/teka.log` | diagnostics, machine-local | — |
 
 ## Known bends of the letter, stated
@@ -55,6 +55,10 @@ written under `<vault>/.teka/journal/`; a legacy `.teka/journal/metadata-journal
 left untouched; until that succeeds (a marker in `ops_meta`), every open looks for it again. Undo/redo matches files by
 content hash (`afterContentSha256`, falling back to `afterStat` on legacy records without a hash) rather than inode or
 mtime, and `batch_tx`/`tx_ops` crash recovery never depends on `journal_entries`/`journal_checkpoints`.
+
+Paths in `ops.sqlite` belong to the folder recorded in `ops_meta.vault_root`. When the vault opens in another folder they
+are rewritten for it first, in one transaction; undo history that names a path outside the vault is cleared and kept in
+one `journal_checkpoints` row (D-164). Code: `src/core/vault/relocate-records.ts`.
 
 ## Covers and shot order: `.teka/presentation.json`
 

@@ -21,7 +21,7 @@ interface OnboardingProps {
 
 interface AppModule {
   App: React.FC<{
-    initialState?: { startup?: 'checking' | 'onboarding' | 'app'; vaultState?: VaultState };
+    initialState?: { startup?: 'checking' | 'onboarding' | 'locate' | 'app'; vaultState?: VaultState };
   }>;
   resolveStartupPhase: (lastArchivePath: string | null, vaultState: VaultState) => string;
 }
@@ -117,7 +117,9 @@ describe('onboarding', () => {
     };
     expect(appMod.resolveStartupPhase(null, NO_VAULTS)).toBe('onboarding');
     expect(appMod.resolveStartupPhase('/vault', NO_VAULTS)).toBe('app');
-    expect(appMod.resolveStartupPhase(null, listed)).toBe('app');
+    // A listed vault that is not at its folder is asked about, never greeted as new (D-164).
+    const missing = { ...listed, vaults: [{ ...listed.vaults[0], missing: true as const }] };
+    expect(appMod.resolveStartupPhase(null, missing)).toBe('locate');
 
     (dom.win as unknown as { teka: object }).teka = {};
     const html = renderToStaticMarkup(

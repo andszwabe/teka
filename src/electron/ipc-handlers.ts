@@ -1311,6 +1311,12 @@ export function registerIpcHandlers(
     requireNonEmptyString(input?.path, 'vault.path');
     return archiveService.addVault(input);
   });
+  handleSafe('teka:checkVaultFolder', async (_e, folderPath: string) =>
+    archiveService.checkVaultFolder(requireNonEmptyString(folderPath, 'folderPath')),
+  );
+  handleSafe('teka:findVault', async (_e, vaultId: string) =>
+    archiveService.findVault(requireNonEmptyString(vaultId, 'vaultId')),
+  );
   handleSafe('teka:createVault', async (_e, input: CreateVaultInput): Promise<CreateVaultResult> => {
     const raw = (isPlainObject(input) ? input : {}) as Record<string, unknown>;
     try {

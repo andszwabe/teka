@@ -36,6 +36,12 @@ interface LeftSidebarProps {
   userRole: UserRole;
   onSwitchVault: (vaultId: string) => void;
   onAddVault: () => void;
+  /** Lets the user point at the folder of a missing vault. */
+  onLocateVault?: () => void;
+  /** Takes a missing vault off the list; no files are touched. */
+  onRemoveVault?: (vaultId: string) => void;
+  /** The list is about to be shown, so it should be read again. */
+  onShowVaults?: () => void;
 }
 
 const PRIMARY_TABS: Array<{ id: 'artworks' | 'events' | 'venues' | 'people'; label: string }> = [
@@ -88,9 +94,13 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   userRole,
   onSwitchVault,
   onAddVault,
+  onLocateVault,
+  onRemoveVault,
+  onShowVaults,
 }) => {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [vaultPopoverOpen, setVaultPopoverOpen] = useState(false);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [railWidth, setRailWidth] = useState(256);
   const switcherRef = useRef<HTMLDivElement | null>(null);
 
@@ -664,6 +674,68 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 ) : (
                   vaultState.vaults.map((vault) => {
                     const isActive = vault.id === vaultState.activeVaultId;
+                    if (vault.missing) {
+                      const confirming = confirmRemoveId === vault.id;
+                      const action = (testId: string, label: string, onClick: () => void) => (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid={testId}
+                          onClick={onClick}
+                          className="h-6 px-2 text-[11px] border cursor-pointer"
+                          style={{
+                            backgroundColor: 'var(--surface-panel)',
+                            borderColor: 'var(--border-hairline)',
+                            color: 'var(--text-primary)',
+                          }}
+                        >
+                          {label}
+                        </button>
+                      );
+                      return (
+                        <div
+                          key={vault.id}
+                          data-testid="vault-switcher-missing"
+                          data-vault-id={vault.id}
+                          title={vault.path}
+                          className="px-3 py-2 border-b flex flex-col gap-1.5"
+                          style={{ borderColor: 'var(--border-hairline)' }}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className="text-[12px] truncate"
+                              style={{ color: 'var(--text-secondary)' }}
+                            >
+                              {vault.label}
+                            </span>
+                            <span
+                              className="text-[10px] uppercase tracking-[0.06em] shrink-0"
+                              style={{ color: 'var(--text-muted)' }}
+                            >
+                              Missing
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {action('vault-switcher-locate', 'Locate…', () => {
+                              setVaultPopoverOpen(false);
+                              onLocateVault?.();
+                            })}
+                            {action(
+                              'vault-switcher-remove',
+                              confirming ? 'Remove from the list?' : 'Remove',
+                              () => {
+                                if (!confirming) {
+                                  setConfirmRemoveId(vault.id);
+                                  return;
+                                }
+                                setVaultPopoverOpen(false);
+                                onRemoveVault?.(vault.id);
+                              },
+                            )}
+                          </div>
+                        </div>
+                      );
+                    }
                     return (
                       <button
                         key={vault.id}
@@ -738,7 +810,11 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             data-testid="vault-switcher-trigger"
             aria-expanded={vaultPopoverOpen}
             aria-haspopup="menu"
-            onClick={() => setVaultPopoverOpen((open) => !open)}
+            onClick={() => {
+              if (!vaultPopoverOpen) onShowVaults?.();
+              setConfirmRemoveId(null);
+              setVaultPopoverOpen((open) => !open);
+            }}
             className="w-full px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer text-left border-0 bg-transparent hover:bg-[var(--surface-subtle)] transition-colors"
           >
             <div className="min-w-0 flex flex-col">
