@@ -61,6 +61,10 @@ decision and a communicated migration plan.
 - **"The files are all yours, all the time."** Plain files in ordinary folders; zero proprietary library lock-in.
 - **Google Drive Survival:** every file, folder, and embedded metadata block must survive Google Drive upload and Google
   Drive for Desktop sync (both Mirror and Stream files modes).
+- **Files change outside TEKA:** the user is not technical and syncs the vault with Google Drive or similar; treat
+  renames, moves, copies, sync restores, offline edits and unplugged drives made outside TEKA as normal. Explain a
+  missing path in plain words and change nothing until the user answers; safety beats speed on anything that writes,
+  undoes or deletes. Full rule: `docs/67_PHILOSOPHY-AND-PITFALLS.md` §6.
 - **Zero Sidecars on Finished Media:** never create `.xmp` sidecars for finished masters (`.tif`, `.png`, etc.) or web
   JPEGs. Sidecars are tolerated strictly for pre-edit proprietary camera RAW files.
 - **Never Touch Original Pixels on Tagging:** embedding metadata must leave image pixel data byte-for-byte identical.

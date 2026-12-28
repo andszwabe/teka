@@ -113,7 +113,45 @@ stored as a choice, recomputed whenever the order or the shot kinds change — s
 
 "Stack" always means a grouping, qualified by what is stacked: images, or shots. It is never used bare.
 
-## 6. Pitfalls already paid for
+## 6. The user is not an engineer — files change outside TEKA
+
+**The rule.** Assume the person using TEKA is not technical, keeps the vault in a folder synced by Google Drive or a
+similar service, and changes it through those services, through mobile apps, or through the Finder/Explorer as often as
+through TEKA. TEKA is never the only thing that renames, moves, copies or restores files. A vault folder renamed or
+moved, a file renamed by hand, a duplicate on another path, a restored backup, a vault on an unplugged drive, an edit
+arriving from a phone — all of that is **normal operation, not an error**. The app must survive it without losing
+identity, index, undo history or data, and without ever writing to the wrong file.
+
+**How the rule shows up in the design.**
+
+- **Identity travels inside the folder** (`.teka/vault.json`), never only in the app's preferences; locations are
+  recorded as a history and a vault is re-attached by identity when the user points at it (D-164, S6-18).
+- **Missing or moved things are explained, not thrown.** A missing vault opens a quiet locate screen — Locate the
+  folder… / Open another folder… / Create a new vault — and nothing is opened, renamed or deleted until the user answers.
+- **Safety beats completeness when the two conflict.** An operation that cannot prove every source and target is inside
+  the open vault (links followed) does not run — that is the undo rule and the write rule. Better to refuse with one
+  plain sentence than to touch the wrong folder.
+- **Hidden changes are assumed.** A rename, a move or a sync restore may happen between two clicks or while the app is
+  open. Re-read from disk at every boundary (open, rescan, commit, undo), never trust that the index is still in step
+  with the filesystem, and re-derive what can be re-derived instead of storing a second source of truth (rule 2).
+- **The tradeoff is explicit.** Efficiency shortcuts are welcome where a wrong answer can do no harm: caches keyed by
+  `(size, mtime)`, lazy re-reads, skipped re-hashing. They are never allowed to weaken the two that matter — content
+  identity (rule 1) and the inside-the-vault check before any write or undo. When the choice is speed versus safety on
+  anything that writes, undoes or deletes, **safety wins**; speed is recovered with a cache, not with a risky guess.
+- **Plain words at the boundary.** The message says what happened, what TEKA did or will do, and offers one obvious
+  action ("The vault folder may have been renamed or moved. Locate the folder…"). No error codes, no raw paths on
+  their own, never a dead end.
+
+**Why it is not optional.** The owner's users are artists and curators, not engineers; a sync client will rename a
+conflicted folder, a phone will move a file, a restored Drive version will rewrite a folder while TEKA is open. Any
+design that ends at "the path is gone" ends at a support call the user cannot solve.
+
+**The benchmark task (not yet run).** Keep a checklist of the outside-TEKA events each new feature must survive —
+folder renamed while closed, folder renamed while open, file moved by hand, duplicate copy, sync restore, unplugged
+drive — and cover the ones the feature can touch with a test. Add the checklist to the slice gate rather than trusting
+review to remember.
+
+## 7. Pitfalls already paid for
 
 - **"CV" is ambiguous — computer vision or curriculum vitae.** In an art context both are plausible in the same
   conversation. Resolve from context; **ask when it is not clear**. In writing, spell out "computer vision".
