@@ -89,7 +89,7 @@ import type {
 import type { DateFormatPreference } from '../../shared/date-format';
 import { LARGE_UNDO_FILE_OPS } from '../../shared/history';
 import { DraftStore } from '../lib/draft-store';
-import { DateField } from './DateField';
+import { DateField, INCOMPLETE_DATE_SAVE_MESSAGE } from './DateField';
 import {
   DisagreementsNotice,
   disagreementsForStack,
@@ -3291,7 +3291,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   className="text-[11px]"
                   style={{ color: 'var(--alert-error)' }}
                 >
-                  A date isn’t complete yet. Finish it or clear it, then save.
+                  {INCOMPLETE_DATE_SAVE_MESSAGE}
                 </div>
               )}
 

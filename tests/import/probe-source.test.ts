@@ -375,7 +375,7 @@ describe('probeSource & extractZipSource — runtime folder/zip detection (S4-04
       );
       expect(extractErr).toBeInstanceOf(Error);
       expect((extractErr as Error).message).toContain('fake.zip');
-      expect((extractErr as Error).message).toContain('missing ZIP signature');
+      expect((extractErr as Error).message).toContain('is not a zip file');
       expect(fs.existsSync(markerPath)).toBe(false);
 
       process.env.PATH = emptyBinDir;
@@ -385,7 +385,7 @@ describe('probeSource & extractZipSource — runtime folder/zip detection (S4-04
       }).catch((caught) => caught);
       expect(missingErr).toBeInstanceOf(Error);
       expect((missingErr as Error).message).toBe(
-        'The "unzip" command is not available on this system.',
+        'TEKA cannot open zip files on this computer. Unpack the zip file yourself, then choose the folder.',
       );
     } finally {
       process.env.PATH = prevPath;

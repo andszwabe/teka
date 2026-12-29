@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ArchiveService } from '../../src/core/archive-service';
 import { PersistentExifToolEngine } from '../../src/core/metadata/exiftool-adapter';
 import { createDefaultPlatformAdapter } from '../../src/core/platform';
+import { resolveDeliveryRoot } from '../../src/core/import-session/probe';
 import { validateZipEntryPath } from '../../src/core/ingest/zip';
 import { cleanupTempDir, createTempDir, makeJpegBuffer } from '../fixtures/helpers';
 
@@ -98,10 +99,47 @@ describe('ZIP ingest source', () => {
 
   it('rejects zip entries that would escape the staging directory', () => {
     const staging = path.join(tmpRoot, 'staging');
-    expect(() => validateZipEntryPath('../../etc/passwd', staging)).toThrow(/traversal/i);
-    expect(() => validateZipEntryPath('/etc/passwd', staging)).toThrow(/absolute/i);
-    expect(() => validateZipEntryPath('C:\\Windows\\system32', staging)).toThrow(/absolute/i);
+    for (const entry of ['../../etc/passwd', '/etc/passwd', 'C:\\Windows\\system32']) {
+      expect(() => validateZipEntryPath(entry, staging)).toThrow(/not safe to open/);
+    }
     expect(() => validateZipEntryPath('delivery/sub/photo.jpg', staging)).not.toThrow();
+  });
+
+  it('says in plain words why a zip file cannot be opened', async () => {
+    const dir = path.join(tmpRoot, 'broken');
+    fs.mkdirSync(dir, { recursive: true });
+    const text = 'marker '.repeat(20);
+    fs.writeFileSync(path.join(dir, 'photo.txt'), text);
+    const zipPath = path.join(dir, 'good.zip');
+    // Stored, not compressed, so the content can be changed under its checksum.
+    execFileSync('zip', ['-q0', zipPath, 'photo.txt'], { cwd: dir });
+    const good = fs.readFileSync(zipPath);
+
+    const changed = Buffer.from(good);
+    changed[changed.indexOf('marker')] ^= 0xff;
+    const emptyZip = Buffer.alloc(22);
+    emptyZip.set([0x50, 0x4b, 0x05, 0x06]);
+    const lockedPath = path.join(dir, 'locked.zip');
+    execFileSync('zip', ['-q', '-P', 'secret', lockedPath, 'photo.txt'], { cwd: dir });
+
+    const cases: Array<[string, Buffer, RegExp]> = [
+      ['changed.zip', changed, /^The zip file is damaged or incomplete\./],
+      ['cut.zip', good.subarray(0, 60), /^The zip file is damaged or incomplete\./],
+      ['empty.zip', emptyZip, /^The zip file is empty\./],
+      ['locked.zip', fs.readFileSync(lockedPath), /^The zip file is locked with a password\./],
+    ];
+    const platform = createDefaultPlatformAdapter({
+      cacheBaseDirOverride: path.join(tmpRoot, 'cache-broken'),
+    });
+    for (const [name, bytes, expected] of cases) {
+      const broken = path.join(dir, name);
+      fs.writeFileSync(broken, bytes);
+      // The sentence reaches the artist through the refusal unchanged.
+      const err = await resolveDeliveryRoot(broken, 'zip', platform).catch((caught: unknown) => caught);
+      expect(err, name).toBeInstanceOf(Error);
+      expect((err as Error).message, name).toMatch(expected);
+      expect((err as Error).message, name).not.toMatch(/CRC|archive|unzip|ZIP|exit/);
+    }
   });
 
   it('treats a .zip path as a zip source even when the kind argument is omitted', async () => {

@@ -93,6 +93,10 @@ export function resolveCalendarInitialMonth(
 /** Shown when text kept as a draft comes back; it is not a date, so nothing was saved from it. */
 export const INCOMPLETE_DATE_MESSAGE = "This date isn't complete yet.";
 
+/** Shown beside a Save that waits for a date. */
+export const INCOMPLETE_DATE_SAVE_MESSAGE =
+  'A date isn’t complete yet. Finish it or clear it, then save.';
+
 export interface DateFieldProps {
   /** ISO `YYYY-MM-DD`, or empty. */
   value: string;

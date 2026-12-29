@@ -77,7 +77,7 @@ import { VaultLinkBanner } from './components/VaultLinkBanner';
 import { LINKED_VAULT_STATUS, type VaultLinkStatus } from '../shared/vault-link';
 import { DEFAULT_USER_DISPLAY_NAME, type VaultIdentityStatus } from '../shared/profile';
 import type { CorrectEventReply, EventCorrection } from '../shared/event-fields';
-import { EventEditDialog } from './components/EventEditDialog';
+import { EventEditDialog, type EventDatesDraft } from './components/EventEditDialog';
 import { EventsView } from './components/EventsView';
 import { SelectionDock } from './components/SelectionDock';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
@@ -428,6 +428,8 @@ export function describeUnsavedWork(input: {
   /** Titles of the photos that have a new name typed but not applied. */
   renamedTitles: readonly string[];
   batch: boolean;
+  /** Titles of the events that have an unfinished date typed in Edit event. */
+  eventTitles: readonly string[];
   settings: boolean;
 }): string | null {
   const nameOf = (title: string) => (title.trim() ? `“${title.trim()}”` : 'an untitled photo');
@@ -435,6 +437,9 @@ export function describeUnsavedWork(input: {
     ...input.shotTitles.map(nameOf),
     ...input.renamedTitles.map((title) => `a new name for ${nameOf(title)}`),
     ...(input.batch ? ['the edit for several photos'] : []),
+    ...input.eventTitles.map((title) =>
+      title.trim() ? `an unfinished date for “${title.trim()}”` : 'an unfinished date for an event',
+    ),
     ...(input.settings ? ['Settings'] : []),
   ];
   return places.length > 0 ? `Unsaved changes: ${places.join(', ')}.` : null;
@@ -919,6 +924,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   // Typed text outlives the screen it was typed on.
   const [detailsDrafts] = useState(createDetailsDrafts);
   const [settingsDrafts] = useState(() => new DraftStore<SettingsDraft>());
+  const [eventDateDrafts] = useState(() => new DraftStore<EventDatesDraft>());
   const historyEpochRef = useRef(0);
   const stageRef = useRef<NavigationStage>(stage);
   stageRef.current = stage;
@@ -1064,6 +1070,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         shotTitles: detailsDrafts.shots.unsaved().map((entry) => entry.draft.title),
         renamedTitles: detailsDrafts.renames.unsaved().map((entry) => entry.shownTitle),
         batch: detailsDrafts.batch.unsaved().length > 0,
+        eventTitles: eventDateDrafts.unsaved().map((entry) => entry.eventTitle),
         settings: settingsDrafts.unsaved().length > 0,
       });
       if (!unsaved) return;
@@ -1073,7 +1080,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [detailsDrafts, settingsDrafts]);
+  }, [detailsDrafts, eventDateDrafts, settingsDrafts]);
 
   // Finishing an interrupted write needs the vault folder, so finding the folder comes first.
   const offeredRecovery = vaultLinked ? pendingRecovery : [];
@@ -3217,6 +3224,8 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         <EventEditDialog
           key={editingEventId}
           eventId={editingEventId}
+          drafts={eventDateDrafts}
+          draftKey={`${summary?.archiveHash ?? ''}:${editingEventId}`}
           onSave={handleCorrectEvent}
           onClose={() => setEditingEventId(null)}
         />

@@ -73,6 +73,11 @@ export function isZipJunkName(name: string): boolean {
   return false;
 }
 
+const unsafeEntryError = (entryPath: string): Error =>
+  new Error(
+    `This zip file is not safe to open: “${entryPath}” would be saved outside its own folder. Nothing was unpacked. Ask for a new zip file.`,
+  );
+
 /**
  * Validates that a ZIP archive entry path cannot escape `stagingDir`.
  * Rejects absolute POSIX/Windows paths and any `..` path traversal segment.
@@ -82,12 +87,12 @@ export function validateZipEntryPath(entryPath: string, stagingDir: string): voi
   if (!trimmed) return;
 
   if (trimmed.startsWith('/') || trimmed.startsWith('\\') || /^[a-zA-Z]:/.test(trimmed)) {
-    throw new Error(`Unsafe ZIP entry path (absolute path rejected): "${entryPath}"`);
+    throw unsafeEntryError(entryPath);
   }
 
   const segments = trimmed.split(/[/\\]+/);
   if (segments.some((seg) => seg === '..')) {
-    throw new Error(`Unsafe ZIP entry path (directory traversal rejected): "${entryPath}"`);
+    throw unsafeEntryError(entryPath);
   }
 
   const resolvedStaging = path.resolve(stagingDir);
@@ -97,7 +102,7 @@ export function validateZipEntryPath(entryPath: string, stagingDir: string): voi
     : `${resolvedStaging}${path.sep}`;
 
   if (resolvedEntry !== resolvedStaging && !resolvedEntry.startsWith(stagingPrefix)) {
-    throw new Error(`Unsafe ZIP entry path (escapes staging directory): "${entryPath}"`);
+    throw unsafeEntryError(entryPath);
   }
 }
 
@@ -151,13 +156,25 @@ async function detectDeliveryRoot(
   };
 }
 
+const ZIP_UNSUPPORTED_MESSAGE =
+  'TEKA cannot open zip files on this computer. Unpack the zip file yourself, then choose the folder.';
+const ZIP_EMPTY_MESSAGE = 'The zip file is empty. Choose another one.';
+const ZIP_PASSWORD_MESSAGE =
+  'The zip file is locked with a password. Unpack it yourself, then choose the folder.';
+const ZIP_DAMAGED_MESSAGE =
+  'The zip file is damaged or incomplete. Nothing was imported. Download or copy it again, then try once more.';
+const ZIP_UNPACK_MESSAGE =
+  'The zip file could not be unpacked. Nothing was imported. Check that this computer has enough free space, then try again.';
+
+/** The artist reads the sentence; what `unzip` said stays in `cause`. */
 function formatUnzipError(err: unknown, fallback: string): Error {
-  const e = err as { code?: string | number; stderr?: string; message?: string };
-  if (e?.code === 'ENOENT') {
-    return new Error('The "unzip" command is not available on this system.');
-  }
-  const detail = (e?.stderr || e?.message || '').trim();
-  return new Error(detail ? `${fallback}: ${detail}` : fallback);
+  const e = err as { code?: string | number; syscall?: string; stderr?: string; stdout?: string } | null;
+  const output = `${e?.stderr ?? ''}\n${e?.stdout ?? ''}`;
+  let message = fallback;
+  if (e?.code === 'ENOENT' && e.syscall?.startsWith('spawn')) message = ZIP_UNSUPPORTED_MESSAGE;
+  else if (/unable to get password|incorrect password/i.test(output)) message = ZIP_PASSWORD_MESSAGE;
+  else if (/^(?:empty zipfile|.*zipfile is empty)/im.test(output)) message = ZIP_EMPTY_MESSAGE;
+  return new Error(message, { cause: err });
 }
 
 function readCachedEntryCount(readyMarker: string): number {
@@ -264,29 +281,33 @@ export async function extractZipSource(
 ): Promise<ZipExtractionResult> {
   const platform = options.platform ?? process.platform;
   if (platform === 'win32') {
-    throw new Error('zip source not supported on this platform yet');
+    throw new Error(ZIP_UNSUPPORTED_MESSAGE);
   }
 
   const zipPath = path.resolve(zipPathRaw);
+  const unreadable = (err: unknown): Error =>
+    new Error(
+      `TEKA cannot open the zip file at ${zipPath}. Check that it is still there and that you can open it.`,
+      { cause: err },
+    );
+  const notAZip = (): Error =>
+    new Error(`“${path.basename(zipPath)}” is not a zip file. Choose a zip file or a folder.`);
+
   let st: fs.Stats;
   try {
     st = await fs.promises.stat(zipPath);
-  } catch {
-    throw new Error(`ZIP file not found or unreadable: ${zipPath}`);
+  } catch (err) {
+    throw unreadable(err);
   }
-  if (!st.isFile()) {
-    throw new Error(`Selected ZIP source is not a file: ${zipPath}`);
-  }
+  if (!st.isFile()) throw notAZip();
 
   let magicOk: boolean;
   try {
     magicOk = isZipFileByMagic(zipPath);
-  } catch {
-    throw new Error(`ZIP file not found or unreadable: ${zipPath}`);
+  } catch (err) {
+    throw unreadable(err);
   }
-  if (!magicOk) {
-    throw new Error(`"${path.basename(zipPath)}" is not a valid .zip archive (missing ZIP signature).`);
-  }
+  if (!magicOk) throw notAZip();
 
   const fingerprint = computeZipFingerprint(zipPath, st.size, st.mtimeMs);
   const workRoot = path.join(path.resolve(cacheBaseDir), 'ingest', fingerprint);
@@ -319,7 +340,7 @@ export async function extractZipSource(
     });
     listingStdout = res.stdout;
   } catch (err) {
-    throw formatUnzipError(err, 'Invalid or unreadable ZIP archive');
+    throw formatUnzipError(err, ZIP_DAMAGED_MESSAGE);
   }
 
   const entryPaths = listingStdout
@@ -328,7 +349,7 @@ export async function extractZipSource(
     .filter((line) => line.length > 0);
 
   if (entryPaths.length === 0) {
-    throw new Error('ZIP archive is empty.');
+    throw new Error(ZIP_EMPTY_MESSAGE);
   }
 
   for (const entry of entryPaths) {
@@ -344,14 +365,13 @@ export async function extractZipSource(
       maxBuffer: 16 * 1024 * 1024,
     });
   } catch (err) {
-    throw formatUnzipError(err, 'ZIP archive failed integrity check (corrupted or bad CRC)');
+    throw formatUnzipError(err, ZIP_DAMAGED_MESSAGE);
   }
 
   // Step 3: Extract cleanly into cache staging directory
-  await fs.promises.rm(workRoot, { recursive: true, force: true });
-  await fs.promises.mkdir(stagingDir, { recursive: true });
-
   try {
+    await fs.promises.rm(workRoot, { recursive: true, force: true });
+    await fs.promises.mkdir(stagingDir, { recursive: true });
     await runUnzipWithProgress(zipPath, stagingDir, totalEntries, options.onProgress);
     await pruneJunkAndSymlinks(stagingDir);
 
@@ -376,7 +396,7 @@ export async function extractZipSource(
       reusedCache: false,
     };
   } catch (err) {
-    await fs.promises.rm(workRoot, { recursive: true, force: true });
-    throw formatUnzipError(err, 'Failed to extract ZIP archive');
+    await fs.promises.rm(workRoot, { recursive: true, force: true }).catch(() => undefined);
+    throw formatUnzipError(err, ZIP_UNPACK_MESSAGE);
   }
 }

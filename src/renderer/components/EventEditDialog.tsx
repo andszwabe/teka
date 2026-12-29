@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { DateFormatPreference } from '../../shared/date-format';
 import {
   eventCorrectionFromFields,
@@ -9,13 +9,26 @@ import {
   type EventFields,
 } from '../../shared/event-fields';
 import { personNames } from '../../shared/person-names';
-import { DateField } from './DateField';
+import type { DraftStore } from '../lib/draft-store';
+import { DateField, INCOMPLETE_DATE_SAVE_MESSAGE } from './DateField';
 import { FieldLabel } from './FieldLabel';
 import { SmartCombobox, type ComboboxOption } from './SmartCombobox';
 import { EVENT_KIND_OPTIONS, inputClass } from './import/StepContext';
 
+/** Text in the date fields of one event that is not a date yet. */
+export interface EventDatesDraft {
+  eventTitle: string;
+  openingDate: string;
+  closingDate: string;
+}
+
+const NO_UNFINISHED_DATES: EventDatesDraft = { eventTitle: '', openingDate: '', closingDate: '' };
+
 export interface EventEditDialogProps {
   eventId: string;
+  /** Unfinished dates outlive the dialog here, under `draftKey` (the event id when not given). */
+  drafts?: DraftStore<EventDatesDraft>;
+  draftKey?: string;
   onSave: (eventId: string, correction: EventCorrection) => Promise<CorrectEventReply>;
   onClose: () => void;
   /** Overrides the Settings date format; dates are always saved as ISO. */
@@ -39,6 +52,8 @@ async function suggestPeople(field: 'curator' | 'person', query: string): Promis
 /** Corrects an event once, for every photo of it. */
 export const EventEditDialog: React.FC<EventEditDialogProps> = ({
   eventId,
+  drafts,
+  draftKey = eventId,
   onSave,
   onClose,
   dateFormat,
@@ -47,7 +62,7 @@ export const EventEditDialog: React.FC<EventEditDialogProps> = ({
   const [fields, setFields] = useState<EventFields | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ message: string; files: readonly string[] } | null>(null);
-  const formRef = useRef<HTMLDivElement | null>(null);
+  const [unfinished, setUnfinished] = useState(() => drafts?.get(draftKey) ?? NO_UNFINISHED_DATES);
 
   useEffect(() => {
     let active = true;
@@ -73,12 +88,20 @@ export const EventEditDialog: React.FC<EventEditDialogProps> = ({
   const update = (patch: Partial<EventFields>): void =>
     setFields((prev) => (prev ? { ...prev, ...patch } : prev));
 
-  const problem = fields ? eventFieldsProblem(fields) : null;
+  const keepUnfinished = (patch: Partial<EventDatesDraft>): void => {
+    const next = { ...unfinished, ...patch, eventTitle: saved?.title ?? unfinished.eventTitle };
+    setUnfinished(next);
+    if (next.openingDate || next.closingDate) drafts?.set(draftKey, next);
+    else drafts?.delete(draftKey);
+  };
+
+  const hasUnfinishedDate = Boolean(unfinished.openingDate || unfinished.closingDate);
+  const problem = fields
+    ? (eventFieldsProblem(fields) ?? (hasUnfinishedDate ? INCOMPLETE_DATE_SAVE_MESSAGE : null))
+    : null;
 
   const save = async (): Promise<void> => {
     if (!saved || !fields || problem || busy) return;
-    // A date the field could not read is still on screen with its message; saving would drop it.
-    if (formRef.current?.querySelector('[aria-invalid="true"]')) return;
     setBusy(true);
     setFailure(null);
     const reply = await onSave(eventId, eventCorrectionFromFields(saved, fields));
@@ -134,7 +157,6 @@ export const EventEditDialog: React.FC<EventEditDialogProps> = ({
       style={{ backgroundColor: 'rgba(20, 20, 20, 0.5)' }}
     >
       <div
-        ref={formRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="event-edit-title"
@@ -173,6 +195,8 @@ export const EventEditDialog: React.FC<EventEditDialogProps> = ({
                 data-testid="event-edit-opening-date"
                 dateFormat={dateFormat}
                 value={fields.openingDate}
+                invalidText={unfinished.openingDate}
+                onInvalidTextChange={(text) => keepUnfinished({ openingDate: text })}
                 onChange={(iso) => setFields((prev) => (prev ? withOpeningDate(prev, iso) : prev))}
                 className={`${inputClass} tabular-nums`}
               />
@@ -186,6 +210,8 @@ export const EventEditDialog: React.FC<EventEditDialogProps> = ({
                 data-testid="event-edit-closing-date"
                 dateFormat={dateFormat}
                 value={fields.closingDate}
+                invalidText={unfinished.closingDate}
+                onInvalidTextChange={(text) => keepUnfinished({ closingDate: text })}
                 onChange={(iso) => update({ closingDate: iso })}
                 className={`${inputClass} tabular-nums`}
               />

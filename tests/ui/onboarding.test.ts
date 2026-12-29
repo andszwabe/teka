@@ -364,6 +364,48 @@ describe('onboarding', () => {
     expect(find('onboarding-surname')!.value).toBe('Broodthaers');
   });
 
+  it('keeps an unfinished date of birth between the questions, flags it and never uses it', async () => {
+    const onCreate = vi.fn(async (_input: CreateVaultInput): Promise<CreateVaultResult> => created);
+    const escape = () =>
+      act(async () => {
+        dom.win.dispatchEvent(new dom.FakeEvent('keydown', { key: 'Escape', cancelable: true }));
+      });
+    const expectKept = () => {
+      expect(step()).toBe('birth-date');
+      expect(find('onboarding-birth-date')!.value).toBe('19');
+      expect(find('onboarding-birth-date-error')!.textContent).toBe("This date isn't complete yet.");
+    };
+    await open(makeProps({ onCreate }));
+    await click('onboarding-new-user');
+    await type('onboarding-first-name', 'Marcel');
+    await type('onboarding-surname', 'Broodthaers');
+    await click('onboarding-next');
+    // The unfinished text replaces a whole date typed first, which must not come back.
+    await type('onboarding-birth-date', '1924-01-28');
+    await type('onboarding-birth-date', '19');
+
+    await click('onboarding-next');
+    expect(step()).toBe('birth-date');
+    expect(find('onboarding-error')!.textContent).toContain('skip this question');
+
+    await escape();
+    expect(step()).toBe('name');
+    expect(find('onboarding-folder-preview')!.textContent).toBe('Marcel-Broodthaers_…_teka');
+    await click('onboarding-next');
+    expectKept();
+
+    await click('onboarding-skip-birth-date');
+    await escape();
+    expectKept();
+
+    await click('onboarding-skip-birth-date');
+    await click('onboarding-role-artist');
+    expect(find('onboarding-folder-preview')!.textContent).toBe('Marcel-Broodthaers_teka');
+    await click('onboarding-pick-folder');
+    await click('onboarding-next');
+    expect(onCreate.mock.calls[0][0].birthDate).toBeUndefined();
+  });
+
   it('types the question in, and shows it at once when motion is reduced or a key is pressed', async () => {
     const win = dom.win as unknown as { matchMedia?: (query: string) => { matches: boolean } };
     const shown = () =>

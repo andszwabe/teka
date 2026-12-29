@@ -1100,6 +1100,85 @@ describe('StepContext event-name searchable autofill (S4-10)', () => {
     }
   });
 
+  it('Edit event dialog: an unfinished date comes back for its event, flagged, and is never saved', async () => {
+    const { EventEditDialog } = (await server.ssrLoadModule(
+      '/src/renderer/components/EventEditDialog.tsx',
+    )) as unknown as { EventEditDialog: React.FC<Record<string, unknown>> };
+    const dom = createMinimalDom(async () => [], {
+      getEventFields: async () => ({
+        title: 'Quiet Room',
+        kind: 'gallery',
+        year: '2026',
+        yearFromFolder: false,
+        openingDate: '2026-03-01',
+        closingDate: '',
+        venue: 'Example Gallery',
+        city: '',
+        country: '',
+        curators: [],
+        textAuthors: [],
+      }),
+    });
+    const root = createRoot(dom.container as unknown as Element);
+    const { DraftStore } = (await server.ssrLoadModule('/src/renderer/lib/draft-store.ts')) as unknown as {
+      DraftStore: new () => { unsaved: () => Array<{ eventTitle: string }> };
+    };
+    const drafts = new DraftStore();
+    const onSave = vi.fn(async () => ({ ok: true, eventId: 'ev-1', updatedFiles: 1 }));
+    const get = (testId: string) => dom.container.querySelector(`[data-testid="${testId}"]`)!;
+    const close = () => act(async () => root.render(null));
+    const open = (eventId: string) =>
+      act(async () => {
+        root.render(
+          React.createElement(EventEditDialog, {
+            key: eventId,
+            eventId,
+            drafts,
+            onSave,
+            onClose: () => undefined,
+            dateFormat: 'YYYY-MM-DD',
+          }),
+        );
+      });
+
+    try {
+      await open('ev-1');
+      await dom.changeInput(get('event-edit-opening-date'), '2026-0');
+      await dom.changeInput(get('event-edit-closing-date'), '2026-1');
+      await dom.clickButton(get('event-edit-save'));
+      expect(onSave).not.toHaveBeenCalled();
+      expect(get('event-edit-problem').textContent).toContain('A date isn’t complete yet.');
+      await close();
+      expect(drafts.unsaved().map((entry) => entry.eventTitle)).toEqual(['Quiet Room']);
+
+      await open('ev-2');
+      expect(get('event-edit-opening-date').value).toBe('2026-03-01');
+      await close();
+
+      await open('ev-1');
+      expect(get('event-edit-opening-date').value).toBe('2026-0');
+      expect(get('event-edit-closing-date').value).toBe('2026-1');
+      expect(get('event-edit-opening-date-error').textContent).toBe("This date isn't complete yet.");
+      await dom.clickButton(get('event-edit-save'));
+      expect(onSave).not.toHaveBeenCalled();
+
+      await dom.changeInput(get('event-edit-opening-date'), '2026-04-02');
+      await dom.changeInput(get('event-edit-closing-date'), '');
+      expect(drafts.unsaved()).toEqual([]);
+      await dom.clickButton(get('event-edit-save'));
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(onSave).toHaveBeenCalledWith(
+        'ev-1',
+        expect.objectContaining({ openingDate: '2026-04-02', closingDate: '' }),
+      );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      dom.restore();
+    }
+  });
+
   it('6. Tab without highlighting keeps a new substring event name instead of overwriting it with an existing show', async () => {
     const dom = createMinimalDom(async () => ARCHIVE_EVENTS);
     const root = createRoot(dom.container as unknown as Element);

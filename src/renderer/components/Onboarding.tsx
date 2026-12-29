@@ -8,7 +8,7 @@ import {
   type VaultNameParts,
 } from '../../shared/profile';
 import type { UserRole } from '../../shared/types';
-import { DateField } from './DateField';
+import { DateField, INCOMPLETE_DATE_MESSAGE } from './DateField';
 import {
   buildVaultFolderName,
   nameCharacterProblem,
@@ -212,6 +212,11 @@ export const Onboarding: React.FC<OnboardingProps> = ({
     usesPseudonym: false,
   });
   const [birthDate, setBirthDate] = useState('');
+  /** Typed text that is not a date yet; kept between the questions, never used as the date. */
+  const [unfinishedBirthDate, setUnfinishedBirthDate] = useState('');
+  const knownBirthDate = unfinishedBirthDate
+    ? undefined
+    : (normalizeBirthDate(birthDate) ?? undefined);
   const [role, setRole] = useState<UserRole | null>(null);
   const [parentFolder, setParentFolder] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -257,7 +262,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
       const result = await onCreate({
         parentFolder,
         name: onboardingNameParts(name),
-        birthDate: normalizeBirthDate(birthDate) ?? undefined,
+        birthDate: knownBirthDate,
         role,
       });
       if (!result.ok) {
@@ -307,12 +312,11 @@ export const Onboarding: React.FC<OnboardingProps> = ({
     )
       .map(nameCharacterProblem)
       .find(Boolean);
-    const knownDate = normalizeBirthDate(birthDate) ?? undefined;
     const folder = onboardingNameError(name)
       ? null
-      : buildVaultFolderName(onboardingNameParts(name), knownDate);
+      : buildVaultFolderName(onboardingNameParts(name), knownBirthDate);
     // The date is asked next; until then its place in the folder name is left open.
-    const namedFolder = knownDate ? folder : (folder?.replace(/_teka$/, '_…_teka') ?? null);
+    const namedFolder = knownBirthDate ? folder : (folder?.replace(/_teka$/, '_…_teka') ?? null);
     question = (
       <Question
         key={step}
@@ -391,13 +395,20 @@ export const Onboarding: React.FC<OnboardingProps> = ({
         key={step}
         text={text}
         onSubmit={() => {
-          if (normalizeBirthDate(birthDate)) goTo('role');
-          else setError('Enter your date of birth, or skip this question.');
+          if (knownBirthDate) goTo('role');
+          else if (unfinishedBirthDate) {
+            setError(`${INCOMPLETE_DATE_MESSAGE} Finish it, or skip this question.`);
+          } else setError('Enter your date of birth, or skip this question.');
         }}
       >
-        <div data-empty={!birthDate}>
+        <div data-empty={!birthDate && !unfinishedBirthDate}>
           <DateField
             value={birthDate}
+            invalidText={unfinishedBirthDate}
+            onInvalidTextChange={(text) => {
+              setError(null);
+              setUnfinishedBirthDate(text);
+            }}
             onChange={(iso) => {
               setError(null);
               setBirthDate(iso);
@@ -418,6 +429,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
           data-testid="onboarding-skip-birth-date"
           onClick={() => {
             // Also forgets a date typed before, so a skipped date is never in the folder name.
+            // Unfinished text is never in it, so it stays for when the user comes back.
             setBirthDate('');
             goTo('role');
           }}
@@ -451,9 +463,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
     );
   } else {
     // Never null here: the name question refuses a name that cannot be a folder.
-    const folderName =
-      buildVaultFolderName(onboardingNameParts(name), normalizeBirthDate(birthDate) ?? undefined) ??
-      '';
+    const folderName = buildVaultFolderName(onboardingNameParts(name), knownBirthDate) ?? '';
     const previewPath = previewVaultPath(parentFolder ?? '…', folderName);
     question = (
       <Question key={step} text={text} onSubmit={() => void create()}>

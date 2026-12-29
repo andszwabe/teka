@@ -131,8 +131,11 @@ export async function resolveDeliveryRoot(
       });
       return extraction.deliveryRoot;
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      throw unreadable(resolved, detail);
+      // Already a whole sentence that says what to do next.
+      throw new ImportRefusalError(
+        'SOURCE_UNREADABLE',
+        error instanceof Error ? error.message : 'The zip file could not be opened.',
+      );
     }
   }
 
