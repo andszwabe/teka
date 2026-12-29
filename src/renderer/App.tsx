@@ -69,6 +69,8 @@ import { FirstRunIdentityGate } from './components/FirstRunIdentityGate';
 import { LocateVault } from './components/LocateVault';
 import { Onboarding } from './components/Onboarding';
 import { VaultCopyDialog } from './components/VaultCopyDialog';
+import { VaultLinkBanner } from './components/VaultLinkBanner';
+import { LINKED_VAULT_STATUS, type VaultLinkStatus } from '../shared/vault-link';
 import { DEFAULT_USER_DISPLAY_NAME, type VaultIdentityStatus } from '../shared/profile';
 import { EventsView } from './components/EventsView';
 import { SelectionDock } from './components/SelectionDock';
@@ -709,6 +711,7 @@ export interface AppInitialState {
   selectedShotKeys?: string[];
   showSettings?: boolean;
   settingsInitialData?: SettingsDrawerInitialData;
+  vaultLink?: VaultLinkStatus;
 }
 
 export interface AppProps {
@@ -755,6 +758,13 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
     canForward: false,
   });
   const [historyNotice, setHistoryNotice] = useState<string | null>(null);
+  // Not linked: the last view stays, and nothing is written. The engine refuses by itself; this only shows it.
+  const [vaultLink, setVaultLink] = useState<VaultLinkStatus>(
+    initialState?.vaultLink ?? LINKED_VAULT_STATUS,
+  );
+  const vaultLinked = vaultLink.state === 'ok';
+  const vaultLinkedRef = useRef(vaultLinked);
+  vaultLinkedRef.current = vaultLinked;
   const summaryRef = useRef<ArchiveSummary | null>(initialState?.summary ?? null);
   const navQueueRef = useRef<Promise<void>>(Promise.resolve());
   const navEpochRef = useRef<number>(0);
@@ -969,6 +979,10 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
   const handleStageChange = useCallback(
     (nextStage: AppStage) => {
       if (!canSwitchStage(needsFirstRunIdentityRef.current)) return;
+      if (nextStage === 'ingest' && !vaultLinkedRef.current) {
+        setHistoryNotice('Import is available again when the vault folder is back.');
+        return;
+      }
       commitNavigation((prev) => ({
         ...prev,
         stage: nextStage,
@@ -1004,6 +1018,8 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, []);
 
+  // Finishing an interrupted write needs the vault folder, so finding the folder comes first.
+  const offeredRecovery = vaultLinked ? pendingRecovery : [];
   const isModalOrGateOpen =
     startup !== 'app' ||
     showExportModal ||
@@ -1011,7 +1027,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
     needsFirstRunIdentity ||
     Boolean(pendingArtistReplacePath) ||
     pendingVaultCopy !== null ||
-    pendingRecovery.length > 0;
+    offeredRecovery.length > 0;
   const modalOpenRef = useRef<boolean>(false);
   modalOpenRef.current = isModalOrGateOpen;
   const handleNavigateBackRef = useRef(handleNavigateBack);
@@ -1301,11 +1317,18 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
         showHistoryClearedNotice?: boolean;
         notice?: string;
         identityStatus?: VaultIdentityStatus;
+        /** The same vault at another folder: the view and unsaved changes stay as they are. */
+        keepPlace?: boolean;
       },
     ) => {
       setStartup('app');
       const epoch = ++navEpochRef.current;
+      const unsavedChanges = detailsDirtyRef.current;
       resetMetadataHistoryState();
+      if (options?.keepPlace) detailsDirtyRef.current = unsavedChanges;
+      setVaultLink(LINKED_VAULT_STATUS);
+      // It may have opened with the last complete view, because a folder in it could not be read.
+      void window.teka.getVaultLinkStatus?.().then(setVaultLink, () => undefined);
       resetVaultRenderCaches();
       externalChangeQueueRef.current?.clear();
       // Track the actually-open vault so the reopen effect never re-fires for it.
@@ -1324,10 +1347,14 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
         setVaultIdentityStatus(null);
         void window.teka.getUserProfile().then(setUserProfile);
       }
-      setArtworkDetail(null);
-      setEventDetail(null);
-      updateSelectedShotKeys([]);
-      const initial = createDefaultNavigationLocation();
+      const initial = options?.keepPlace
+        ? navLocationRef.current
+        : createDefaultNavigationLocation();
+      if (!options?.keepPlace) {
+        setArtworkDetail(null);
+        setEventDetail(null);
+        updateSelectedShotKeys([]);
+      }
       navLocationRef.current = initial;
       setNavLocation(initial);
       setNavStatus({ canBack: false, canForward: false });
@@ -1376,6 +1403,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
         announceHistoryCleared?: boolean;
         requireVault?: boolean;
         copy?: AddVaultInput['copy'];
+        keepPlace?: boolean;
       },
     ) => {
       setLoading(true);
@@ -1391,6 +1419,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
           showHistoryClearedNotice: options?.announceHistoryCleared,
           notice: relocationNotice(res) ?? undefined,
           identityStatus: res.identityStatus,
+          keepPlace: options?.keepPlace,
         });
       } catch (err) {
         setErrorMessage(err instanceof Error ? err.message : 'Failed to open vault');
@@ -1612,7 +1641,43 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
     if (picked) await openChosenFolder(picked, { requireVault: true });
   };
 
+  /** The open vault, found at another folder. The user pointed at it, so it is not asked about again. */
+  const relocateOpenVault = (folderPath: string) =>
+    openVaultAtPath(folderPath, false, { requireVault: true, copy: 'use-this', keepPlace: true });
+
+  /** From the banner only this vault is looked for; another one is opened from the vault list. */
+  const handleLocateOpenVault = async () => {
+    const picked = await window.teka.pickArchiveFolder();
+    if (!picked) return;
+    try {
+      const check = await window.teka.checkVaultFolder(picked);
+      if (!check.vault || check.vault.id !== vaultState.activeVaultId) {
+        const name = activeVault ? `“${activeVault.label}”` : 'that is open';
+        setErrorMessage(`This folder is not the vault ${name}. Nothing was changed: ${picked}`);
+        return;
+      }
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to open vault');
+      return;
+    }
+    await relocateOpenVault(picked);
+  };
+
+  const answerVaultLink = async (answer: () => Promise<VaultLinkStatus>) => {
+    setErrorMessage(null);
+    try {
+      setVaultLink(await answer());
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'The vault folder could not be used');
+    }
+  };
+
   const handleRescan = useCallback(async () => {
+    if (!vaultLinkedRef.current) {
+      // Nothing to read; looking again is what helps, and a folder that is back continues by itself.
+      await window.teka.checkVaultLink().catch(() => undefined);
+      return;
+    }
     setLoading(true);
     try {
       await performArchiveRescan(
@@ -1636,10 +1701,28 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
           }
         },
       );
+    } catch (err) {
+      // When the vault folder is the reason, the banner says so.
+      const link = await window.teka.getVaultLinkStatus?.().catch(() => null);
+      if (!link || (link.state === 'ok' && link.scanProblem === null)) {
+        setErrorMessage(err instanceof Error ? err.message : 'The archive could not be read');
+      }
     } finally {
       setLoading(false);
     }
   }, [refreshArchiveViews, refreshStacks, refreshMetadataHistoryStatus, enqueueNav]);
+
+  useEffect(() => {
+    if (typeof window.teka.onVaultLinkStatus !== 'function') return;
+    return window.teka.onVaultLinkStatus((status) => {
+      const isBack = status.state === 'ok' && !vaultLinkedRef.current;
+      setVaultLink(status);
+      if (!isBack) return;
+      // A write that the missing folder interrupted can be finished or undone now.
+      void window.teka.listPendingRecoveryTransactions().then(setPendingRecovery);
+      void refreshMetadataHistoryStatus();
+    });
+  }, [refreshMetadataHistoryStatus]);
 
   useEffect(() => {
     return attachStageShortcutListener(window, {
@@ -1891,7 +1974,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
         stage: stageRef.current,
         isEditableTarget: isEditableEventTarget(e.target),
         modalOpen: modalOpenRef.current || hasOpenDialog(),
-        busy: historyBusyRef.current,
+        busy: historyBusyRef.current || !vaultLinkedRef.current,
         isDirty: detailsDirtyRef.current,
         canUndo: metadataHistoryStatusRef.current.canUndo,
         canRedo: metadataHistoryStatusRef.current.canRedo,
@@ -1919,7 +2002,9 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
 
   const metadataHistoryContextValue = useMemo<MetadataHistoryUiContext>(
     () => ({
-      status: metadataHistoryStatus,
+      status: vaultLinked
+        ? metadataHistoryStatus
+        : { ...metadataHistoryStatus, canUndo: false, canRedo: false },
       busy: historyBusy,
       refusal: historyRefusal,
       dirtyDraftNotice,
@@ -1934,6 +2019,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
       onRetireMetadataHistoryCommand: handleRetireMetadataHistoryCommand,
     }),
     [
+      vaultLinked,
       metadataHistoryStatus,
       historyBusy,
       historyRefusal,
@@ -2233,13 +2319,24 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
           }))
         }
         onRescan={() => void handleRescan()}
-        onOpenExport={needsFirstRunIdentity ? undefined : () => setShowExportModal(true)}
+        onOpenExport={
+          needsFirstRunIdentity || !vaultLinked ? undefined : () => setShowExportModal(true)
+        }
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
         loading={loading}
         onOpenSettings={needsFirstRunIdentity ? undefined : handleOpenSettings}
       />
       </div>
+
+      <VaultLinkBanner
+        status={vaultLink}
+        busy={loading}
+        onUseFound={(folderPath) => void relocateOpenVault(folderPath)}
+        onLocate={() => void handleLocateOpenVault()}
+        onRestoreIdentity={() => void answerVaultLink(() => window.teka.restoreVaultIdentity())}
+        onKeepFolder={() => void answerVaultLink(() => window.teka.keepVaultFolder())}
+      />
 
       {historyNotice && (
         <div
@@ -2770,7 +2867,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
         />
       )}
 
-      {!needsFirstRunIdentity && showExportModal && summary && (
+      {!needsFirstRunIdentity && vaultLinked && showExportModal && summary && (
         <ExportModal
           activeVaultRoot={activeVaultRawPath ?? summary.archiveRootNfc}
           selectedShotKeys={activeSelectedShotKeys}
@@ -2897,7 +2994,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
       {vaultCopyDialog}
 
       <CrashRecoveryModal
-        transactions={pendingRecovery}
+        transactions={offeredRecovery}
         onRecover={async (txId, action) => {
           await window.teka.recoverTransaction(txId, action);
           setPendingRecovery(await window.teka.listPendingRecoveryTransactions());

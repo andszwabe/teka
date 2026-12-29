@@ -42,6 +42,17 @@ export class ThumbnailService {
     fs.mkdirSync(this.thumbsDir, { recursive: true });
   }
 
+  private cacheKey(file: FileRecord, variant: ThumbnailVariant): string {
+    return `${file.fileId}_${file.stMtimeMs}_${file.stSize}_${variant}.jpg`;
+  }
+
+  /** A preview made earlier, without touching the photo; null when there is none. */
+  getCached(file: FileRecord, variant: ThumbnailVariant): ThumbnailResult | null {
+    const cachedPath = path.join(this.thumbsDir, this.cacheKey(file, variant));
+    if (!fs.existsSync(cachedPath)) return null;
+    return { status: 'ready', path: cachedPath, mimeType: 'image/jpeg' };
+  }
+
   async getOrGenerate(file: FileRecord, variant: ThumbnailVariant): Promise<ThumbnailResult> {
     if (file.isDataless) {
       return { status: 'cloud_only' };
@@ -51,12 +62,10 @@ export class ThumbnailService {
       return { status: 'unsupported', reason: `No image preview for ${file.imageRole}` };
     }
 
-    const cacheKey = `${file.fileId}_${file.stMtimeMs}_${file.stSize}_${variant}.jpg`;
+    const cached = this.getCached(file, variant);
+    if (cached) return cached;
+    const cacheKey = this.cacheKey(file, variant);
     const cachedPath = path.join(this.thumbsDir, cacheKey);
-
-    if (fs.existsSync(cachedPath)) {
-      return { status: 'ready', path: cachedPath, mimeType: 'image/jpeg' };
-    }
 
     const existingPromise = this.inFlight.get(cacheKey);
     if (existingPromise) return existingPromise;

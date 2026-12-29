@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CacheDb } from '../../src/core/db/database';
@@ -192,6 +193,8 @@ describe('S-1: reused inode never transfers identity when content differs', () =
       });
       db.syncScannedFiles([fileA]);
       const vaultRoot = path.join(tmpRoot, 'vault');
+      // S6-25: a save never creates a missing vault folder, so it must exist first.
+      fs.mkdirSync(vaultRoot);
       const indexedA = db.getAllFiles();
       saveShotCover(vaultRoot, indexedA, indexedA, indexedA[0]);
 

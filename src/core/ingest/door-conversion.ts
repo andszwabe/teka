@@ -490,14 +490,14 @@ export function formatDoorLogLine(entry: DoorLogEntry): string {
 
 /**
  * Appends formatted door-conversion log lines to `session.log` inside `sessionDir`.
- * Returns the log file path, or `null` when `entries` is empty.
+ * Returns the log file path, or `null` when `entries` is empty. The folder is never created: a missing one
+ * means the vault was moved away.
  */
 export async function appendSessionLog(
   sessionDir: string,
   entries: readonly DoorLogEntry[],
 ): Promise<string | null> {
   if (entries.length === 0) return null;
-  await fs.promises.mkdir(sessionDir, { recursive: true });
   const logPath = path.join(sessionDir, SESSION_LOG_FILENAME);
   await fs.promises.appendFile(logPath, `${entries.map(formatDoorLogLine).join('\n')}\n`, 'utf8');
   return logPath;

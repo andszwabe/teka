@@ -31,6 +31,7 @@ import {
 } from '../core/import-session/types';
 import { normalizePathNfc } from '../core/naming/unicode';
 import { CreateVaultError, SaveVaultNameError } from '../core/profile/vault-profile';
+import { VaultLinkError } from '../core/vault/root-guard';
 import type {
   ImportCreateInput,
   ImportRefusalReply,
@@ -410,6 +411,14 @@ async function importReply<T>(run: () => Promise<T> | T): Promise<ImportReply<T>
         vaultPath: error.vaultPath,
       };
     }
+    if (error instanceof VaultLinkError) {
+      return {
+        schemaVersion: 2,
+        ok: false,
+        code: 'VAULT_NOT_AVAILABLE',
+        message: error.message,
+      };
+    }
     throw error;
   }
 }
@@ -549,6 +558,13 @@ export function registerIpcHandlers(
       // Disposable cache: a failed refresh never fails the verb; the next rescan repairs it.
     }
   };
+
+  /** For the import verbs that write into the vault: is its folder still the one that was opened? */
+  const importWriteReply = <T>(run: () => Promise<T> | T): Promise<ImportReply<T>> =>
+    importReply(async () => {
+      await archiveService.assertVaultWritable();
+      return run();
+    });
 
   const approvedImportSources = new Set<string>();
   const normalizeFsPath = (targetPath: string): string => normalizePathNfc(path.resolve(targetPath));
@@ -694,6 +710,11 @@ export function registerIpcHandlers(
     return archiveService.rescanArchive();
   });
 
+  handleSafe('teka:getVaultLinkStatus', async () => archiveService.getVaultLinkStatus());
+  handleSafe('teka:checkVaultLink', async () => archiveService.checkVaultLink());
+  handleSafe('teka:restoreVaultIdentity', async () => archiveService.restoreVaultIdentity());
+  handleSafe('teka:keepVaultFolder', async () => archiveService.keepVaultFolder());
+
   handleSafe(
     'teka:navigationCommit',
     async (_event, location: NavigationLocation, options?: NavigationCommitOptions) =>
@@ -729,7 +750,7 @@ export function registerIpcHandlers(
     if (input.branch !== 'event' && input.branch !== 'studio') {
       throw new Error('Invalid IPC argument: branch must be "event" or "studio"');
     }
-    return importReply(() => {
+    return importWriteReply(() => {
       const vault = requireOpenVaultPath(requireNonEmptyString(input?.vault, 'vault'));
       return createSession({
         vault,
@@ -789,7 +810,7 @@ export function registerIpcHandlers(
     'teka:setImportSource',
     async (_event, importsRoot: string, id: string, sourcePath: string, kind: 'folder' | 'zip') => {
       const kindArg = kind === 'zip' ? 'zip' : 'folder';
-      return importReply(() =>
+      return importWriteReply(() =>
         setSource(
           resolveOpenVaultImportsRoot(requireNonEmptyString(importsRoot, 'importsRoot')),
           requireNonEmptyString(id, 'id'),
@@ -803,7 +824,7 @@ export function registerIpcHandlers(
   handleSafe(
     'teka:setImportStage',
     async (_event, importsRoot: string, id: string, to: ImportStage) => {
-      const reply = await importReply(() =>
+      const reply = await importWriteReply(() =>
         setStage(
           resolveOpenVaultImportsRoot(requireNonEmptyString(importsRoot, 'importsRoot')),
           requireNonEmptyString(id, 'id'),
@@ -818,7 +839,7 @@ export function registerIpcHandlers(
   handleSafe(
     'teka:setImportRawsDecision',
     async (_event, importsRoot: string, id: string, decision: RawsDecision) =>
-      importReply(() =>
+      importWriteReply(() =>
         setRawsDecision(
           resolveOpenVaultImportsRoot(requireNonEmptyString(importsRoot, 'importsRoot')),
           requireNonEmptyString(id, 'id'),
@@ -830,7 +851,7 @@ export function registerIpcHandlers(
   handleSafe('teka:confirmImportCopy', async (_event, importsRoot: string, id: string) => {
     const rawRoot = requireNonEmptyString(importsRoot, 'importsRoot');
     const sessionId = requireNonEmptyString(id, 'id');
-    return importReply(() => {
+    return importWriteReply(() => {
       const root = resolveOpenVaultImportsRoot(rawRoot);
       return confirmImport(root, sessionId, {
         onProgress: (progress) => {
@@ -906,7 +927,7 @@ export function registerIpcHandlers(
       cardId: string,
       classification: 'artwork' | 'view' | 'other' | 'reject',
     ) =>
-      importReply(() =>
+      importWriteReply(() =>
         decideShot(
           resolveOpenVaultImportsRoot(requireNonEmptyString(importsRoot, 'importsRoot')),
           requireNonEmptyString(id, 'id'),
@@ -925,7 +946,7 @@ export function registerIpcHandlers(
       cardId: string,
       patch: Record<string, string | string[]>,
     ) => {
-      const reply = await importReply(() =>
+      const reply = await importWriteReply(() =>
         describeShot(
           resolveOpenVaultImportsRoot(requireNonEmptyString(importsRoot, 'importsRoot')),
           requireNonEmptyString(id, 'id'),
@@ -941,7 +962,7 @@ export function registerIpcHandlers(
   handleSafe(
     'teka:pickImportMaster',
     async (_event, importsRoot: string, id: string, cardId: string, fsPath: string) =>
-      importReply(() => {
+      importWriteReply(() => {
         const root = resolveOpenVaultImportsRoot(requireNonEmptyString(importsRoot, 'importsRoot'));
         const sessionId = requireNonEmptyString(id, 'id');
         const targetFsPath = requireNonEmptyString(fsPath, 'fsPath');
@@ -975,7 +996,7 @@ export function registerIpcHandlers(
           'Invalid IPC argument: fsPaths must be a non-empty array of non-empty strings',
         );
       }
-      return importReply(() => {
+      return importWriteReply(() => {
         const root = resolveOpenVaultImportsRoot(requireNonEmptyString(importsRoot, 'importsRoot'));
         const sessionId = requireNonEmptyString(id, 'id');
         const view = getSessionWithContext(root, sessionId);
@@ -1023,7 +1044,7 @@ export function registerIpcHandlers(
       const sessionId = requireNonEmptyString(id, 'id');
       let archiveChanged = false;
       let finished = false;
-      const reply = await importReply(async () => {
+      const reply = await importWriteReply(async () => {
         const root = resolveOpenVaultImportsRoot(rawRoot);
         const result = await commitImport(
           root,
@@ -1056,7 +1077,7 @@ export function registerIpcHandlers(
   );
 
   handleSafe('teka:cleanupImportEdited', async (_event, importsRoot: string, id: string) => {
-    const reply = await importReply(() =>
+    const reply = await importWriteReply(() =>
       cleanupEditedCopies(
         resolveOpenVaultImportsRoot(requireNonEmptyString(importsRoot, 'importsRoot')),
         requireNonEmptyString(id, 'id'),

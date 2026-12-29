@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CacheDb } from '../../src/core/db/database';
@@ -224,6 +225,8 @@ describe('P-11: in-place file replacement updates identity, resets PDQ, and re-d
     const db = new CacheDb(path.join(tmpRoot, 'cover.sqlite'), tmpRoot);
     try {
       const vaultRoot = path.join(tmpRoot, 'cover-vault');
+      // S6-25: a save never creates a missing vault folder, so it must exist first.
+      fs.mkdirSync(vaultRoot);
       const filePath = '/vault/2026/work/work_master.jpg';
       // No DocumentID on either side: neither the id nor the content links the two versions.
       const meta = { ...META, documentId: null };

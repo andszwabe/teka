@@ -169,6 +169,17 @@ app.whenReady().then(() => {
       mainWindow.webContents.send('teka:archiveExternalChange');
     }
   });
+  archiveService.setVaultLinkListener((status) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('teka:vaultLinkStatus', status);
+    }
+  });
+  // Folders are renamed in the file manager, so coming back to the window is when to look.
+  app.on('browser-window-focus', () => {
+    void archiveService.checkVaultLink().catch((err: unknown) => {
+      console.warn('[TEKA] Could not check the vault folder:', err);
+    });
+  });
   mainWindow = createWindow();
   scheduleUpdateStartup(mainWindow, updateService);
 

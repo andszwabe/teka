@@ -23,6 +23,8 @@ import {
   resolveEntryMediumParts,
   resolveEntryTypes,
 } from '../../shared/vocabularies';
+import { ensureDirInVault, VaultLinkError } from '../vault/root-guard';
+import { isVaultId } from '../vault/vault-id';
 
 export const VOCABULARY_DIR_NAME = '.teka';
 /** One synced file per vault holds vocabulary, defaults and recents. */
@@ -221,9 +223,9 @@ function mergeSeedsIntoMap(fieldsMap: FieldsMap): void {
   }
 }
 
-function atomicWriteJsonSync(targetPath: string, payload: unknown): void {
+function atomicWriteJsonSync(vaultRoot: string, targetPath: string, payload: unknown): void {
   const dir = path.dirname(targetPath);
-  fs.mkdirSync(dir, { recursive: true });
+  ensureDirInVault(vaultRoot, dir);
   const tmpPath = path.join(dir, `.vault.tmp-${process.pid}-${crypto.randomUUID()}`);
   const fd = fs.openSync(tmpPath, 'w');
   try {
@@ -258,8 +260,20 @@ interface LoadedState {
   recent: Record<string, string[]>;
   extras: Record<string, unknown>;
   migratedLegacy: boolean;
-  /** False when `vault.json` is missing or was quarantined, so the empty state means "unknown". */
-  stateFileRead: boolean;
+  /** Unless it is `read`, the empty state means "unknown". */
+  file: 'read' | 'missing' | 'damaged';
+}
+
+type PendingDeltas = Map<
+  VocabularyField,
+  Map<string, { value: string; delta: number; lastUsed: number }>
+>;
+
+/** Keeps the bytes of a file that is not JSON instead of overwriting user data. */
+function keepDamagedFile(statePath: string, how: 'move' | 'copy'): void {
+  const keptPath = `${statePath}.corrupt-${Date.now()}`;
+  if (how === 'move') fs.renameSync(statePath, keptPath);
+  else fs.copyFileSync(statePath, keptPath);
 }
 
 /**
@@ -284,8 +298,16 @@ export class VaultVocabularyService {
   private changedDefaults: Set<keyof VaultDefaults> = new Set();
   /** Recents this instance added since the last flush, most recent first. */
   private pendingRecent: Map<VocabularyField, string[]> = new Map();
-  private pendingDeltas: Map<VocabularyField, Map<string, { value: string; delta: number; lastUsed: number }>> =
-    new Map();
+  private pendingDeltas: PendingDeltas = new Map();
+  /** Changes of vaults that were closed while their folder was not there, by vault id. */
+  private readonly unsavedByVault = new Map<
+    string,
+    {
+      deltas: PendingDeltas;
+      recent: Map<VocabularyField, string[]>;
+      defaults: Partial<VaultDefaults>;
+    }
+  >();
   private sessionValues: Map<SuggestField, Array<{ value: string; seq: number }>> = new Map();
   private sessionSeq = 0;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -294,8 +316,17 @@ export class VaultVocabularyService {
     this.debounceMs = options.debounceMs ?? VOCABULARY_DEBOUNCE_MS;
   }
 
-  openVault(vaultRoot: string): void {
+  /**
+   * Reads the vault's state. With `vaultId`, a folder that is not that vault, or a file that cannot be
+   * read, throws and is left alone.
+   */
+  openVault(vaultRoot: string, options: { vaultId?: string } = {}): void {
     this.cancelTimer();
+    const loaded = this.loadState(path.resolve(vaultRoot), options.vaultId ?? null);
+    if (loaded.file === 'damaged') {
+      if (options.vaultId !== undefined) throw new VaultLinkError('identity-missing');
+      keepDamagedFile(resolveVaultStatePath(vaultRoot), 'move');
+    }
     const carriedDefaults = this.pendingDeltas.size > 0 || this.stateDirty ? this.defaults : null;
     this.vaultRoot = path.resolve(vaultRoot);
     this.pendingDeltas.clear();
@@ -305,7 +336,6 @@ export class VaultVocabularyService {
     this.sessionSeq = 0;
     this.stateDirty = false;
 
-    const loaded = this.loadState(this.vaultRoot);
     this.fieldsMap = loaded.fieldsMap;
     this.defaults = loaded.defaults;
     this.recent = loaded.recent;
@@ -331,6 +361,7 @@ export class VaultVocabularyService {
         this.scheduleFlush();
       }
     }
+    this.replayUnsaved();
 
     // A legacy `.teka/vocabulary.json` is merged once and then removed, so exactly one file remains.
     if (loaded.migratedLegacy) {
@@ -343,7 +374,46 @@ export class VaultVocabularyService {
     }
   }
 
-  private loadState(vaultRoot: string): LoadedState {
+  /** The id of the open vault; null for a folder that has none yet. */
+  private get vaultId(): string | null {
+    const id = this.extras.vaultId;
+    return typeof id === 'string' && isVaultId(id) ? id : null;
+  }
+
+  /** What the last visit to this vault could not save, because its folder was not there. */
+  private replayUnsaved(): void {
+    const id = this.vaultId;
+    const unsaved = id === null ? undefined : this.unsavedByVault.get(id);
+    if (id === null || !unsaved) return;
+    this.unsavedByVault.delete(id);
+    for (const [field, deltas] of unsaved.deltas) {
+      for (const [key, { value, delta, lastUsed }] of deltas) {
+        const current = this.fieldsMap[field].get(key);
+        this.fieldsMap[field].set(key, {
+          value,
+          count: (current?.count ?? 0) + delta,
+          lastUsed: Math.max(current?.lastUsed ?? 0, lastUsed),
+        });
+      }
+    }
+    this.pendingDeltas = unsaved.deltas;
+    for (const [field, values] of unsaved.recent) {
+      this.recent[field] = mergeRecentList(field, values, this.recent[field] ?? []);
+    }
+    this.pendingRecent = unsaved.recent;
+    const defaults = { ...this.defaults, ...unsaved.defaults };
+    this.markChangedDefaults(defaults);
+    this.defaults = defaults;
+    this.stateDirty = true;
+    this.scheduleFlush();
+  }
+
+  /**
+   * Reads the state file and, once, the legacy one. A file that cannot be read throws: it says nothing
+   * about what is in it. With `expectedId`, so does a folder that no longer holds that id; both before
+   * anything is touched.
+   */
+  private loadState(vaultRoot: string, expectedId: string | null): LoadedState {
     const statePath = resolveVaultStatePath(vaultRoot);
     const legacyPath = resolveLegacyVocabularyPath(vaultRoot);
     let fieldsMap = createEmptyFieldsMap();
@@ -351,27 +421,25 @@ export class VaultVocabularyService {
     let recent: Record<string, string[]> = {};
     let extras: Record<string, unknown> = {};
     let migratedLegacy = false;
-    let stateFileRead = false;
+    let file: LoadedState['file'] = 'missing';
 
-    if (fs.existsSync(statePath)) {
+    let content: string | null = null;
+    try {
+      content = fs.readFileSync(statePath, 'utf8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    }
+    if (content !== null) {
       let parsed: unknown;
       try {
-        parsed = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+        parsed = JSON.parse(content);
       } catch {
         parsed = null;
       }
-      const readable =
-        Boolean(parsed) && typeof parsed === 'object' && !Array.isArray(parsed);
-      if (!readable) {
-        // Corrupt file: quarantine it instead of silently overwriting user data.
-        const quarantinePath = `${statePath}.corrupt-${Date.now()}`;
-        try {
-          fs.renameSync(statePath, quarantinePath);
-        } catch {
-          // keep going; the next write replaces it
-        }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        file = 'damaged';
       } else {
-        stateFileRead = true;
+        file = 'read';
         const rec = parsed as Record<string, unknown>;
         extras = Object.fromEntries(
           Object.entries(rec).filter(
@@ -382,6 +450,10 @@ export class VaultVocabularyService {
         defaults = parseDefaults(rec.defaults);
         recent = parseRecent(rec.recent);
       }
+    }
+    if (expectedId !== null && file !== 'damaged' && extras.vaultId !== expectedId) {
+      const isAnotherVault = extras.vaultId !== undefined || !fs.existsSync(vaultRoot);
+      throw new VaultLinkError(isAnotherVault ? 'unlinked' : 'identity-missing');
     }
 
     if (fs.existsSync(legacyPath)) {
@@ -405,20 +477,7 @@ export class VaultVocabularyService {
       }
     }
 
-    return { fieldsMap, defaults, recent, extras, migratedLegacy, stateFileRead };
-  }
-
-  /** Writes `.teka/vault.json` on vault creation, merging seeds without clobbering values. */
-  seedVaultOnCreate(vaultRoot: string): void {
-    const resolvedRoot = path.resolve(vaultRoot);
-    const statePath = resolveVaultStatePath(resolvedRoot);
-    const loaded = this.loadState(resolvedRoot);
-    mergeSeedsIntoMap(loaded.fieldsMap);
-    const payload = this.buildPayload(loaded.fieldsMap, loaded.defaults, loaded.recent, loaded.extras);
-    atomicWriteJsonSync(statePath, payload);
-    if (this.vaultRoot && path.resolve(this.vaultRoot) === resolvedRoot) {
-      this.fieldsMap = loaded.fieldsMap;
-    }
+    return { fieldsMap, defaults, recent, extras, migratedLegacy, file };
   }
 
   getDefaults(): VaultDefaults {
@@ -622,8 +681,10 @@ export class VaultVocabularyService {
     const statePath = resolveVaultStatePath(this.vaultRoot);
 
     // Start from memory (it already holds this session's counted deltas) and fold in the disk
-    // so a parallel session or a synced copy does not lose entries.
-    const disk = this.loadState(this.vaultRoot);
+    // so a parallel session or a synced copy does not lose entries. It throws, with everything still
+    // pending, when the folder is no longer this vault.
+    const disk = this.loadState(this.vaultRoot, this.vaultId);
+    if (disk.file === 'damaged') keepDamagedFile(statePath, 'copy');
     const merged: FieldsMap = this.fieldsMap;
     for (const field of VOCABULARY_FIELDS) {
       for (const [key, entry] of disk.fieldsMap[field].entries()) {
@@ -643,20 +704,21 @@ export class VaultVocabularyService {
 
     // Defaults and recents start from the disk and take only what this instance changed. Without a
     // readable file there is nothing newer to respect, so memory is the best state left.
-    let defaults: VaultDefaults = disk.stateFileRead ? disk.defaults : this.defaults;
+    let defaults: VaultDefaults = disk.file === 'read' ? disk.defaults : this.defaults;
     for (const key of this.changedDefaults) {
       defaults = { ...defaults, [key]: this.defaults[key] };
     }
-    const recent = { ...(disk.stateFileRead ? disk.recent : this.recent) };
+    const recent = { ...(disk.file === 'read' ? disk.recent : this.recent) };
     for (const [field, values] of this.pendingRecent) {
       recent[field] = mergeRecentList(field, values, recent[field] ?? []);
     }
 
-    const payload = this.buildPayload(merged, defaults, recent, {
-      ...disk.extras,
-      ...this.extras,
-    });
-    atomicWriteJsonSync(statePath, payload);
+    // Keys this service does not know belong to the disk. From a damaged file memory restores them, the
+    // vault's id first of all.
+    const extras = { ...this.extras, ...disk.extras };
+    const payload = this.buildPayload(merged, defaults, recent, extras);
+    atomicWriteJsonSync(this.vaultRoot, statePath, payload);
+    this.extras = extras;
 
     // Refresh in-memory capped map
     this.fieldsMap = parseVocabularyMap(payload.vocabulary);
@@ -670,12 +732,42 @@ export class VaultVocabularyService {
     return true;
   }
 
+  /** After the vault's own file was lost: the next flush writes all that is in memory, not only changes. */
+  saveEverythingAgain(): void {
+    if (!this.vaultRoot) return;
+    for (const key of Object.keys(this.defaults) as Array<keyof VaultDefaults>) {
+      if (this.defaults[key].length > 0) this.changedDefaults.add(key);
+    }
+    for (const field of VOCABULARY_FIELDS) {
+      const values = this.recent[field];
+      if (values) this.pendingRecent.set(field, [...values]);
+    }
+    this.stateDirty = true;
+    this.scheduleFlush();
+  }
+
   async flush(): Promise<boolean> {
     return this.flushSync();
   }
 
   closeVault(): void {
     this.cancelTimer();
+    const { vaultId } = this;
+    if (vaultId !== null && (this.stateDirty || this.pendingDeltas.size > 0)) {
+      // The last flush could not write. This belongs to that vault, never to the one opened next.
+      this.unsavedByVault.set(vaultId, {
+        deltas: this.pendingDeltas,
+        recent: this.pendingRecent,
+        defaults: Object.fromEntries(
+          [...this.changedDefaults].map((key) => [key, this.defaults[key]]),
+        ),
+      });
+      this.pendingDeltas = new Map();
+      this.pendingRecent = new Map();
+      this.changedDefaults.clear();
+      this.defaults = { ...EMPTY_VAULT_DEFAULTS };
+      this.stateDirty = false;
+    }
     this.vaultRoot = null;
     this.fieldsMap = createEmptyFieldsMap();
     // Defaults and the dirty flag survive a close so a profile saved before/while switching

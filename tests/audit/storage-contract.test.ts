@@ -74,6 +74,10 @@ describe('Storage contract (D-113 / docs/71)', () => {
         configBaseDirOverride: path.join(tmp, 'data'),
       });
       const vaultRoot = path.join(tmp, 'vault');
+      // Only `.teka` is ever created: a vault folder that is not there was moved away (S6-25).
+      expect(() => readOrCreateVaultId(vaultRoot)).toThrow(/vault folder is not there/);
+      expect(fs.existsSync(vaultRoot)).toBe(false);
+      fs.mkdirSync(vaultRoot);
 
       const first = readOrCreateVaultId(vaultRoot);
       expect(first).toMatch(/^[0-9a-f-]{36}$/);
@@ -100,6 +104,7 @@ describe('Storage contract (D-113 / docs/71)', () => {
     const tmp = fs.mkdtempSync(path.join(process.env.TMPDIR ?? '/tmp', 'teka-storage-'));
     try {
       const vaultRoot = path.join(tmp, 'vault');
+      fs.mkdirSync(vaultRoot);
       const vaultId = readOrCreateVaultId(vaultRoot);
       const movedRoot = path.join(tmp, 'renamed-vault');
       fs.renameSync(vaultRoot, movedRoot);
@@ -128,6 +133,7 @@ describe('Storage contract (D-113 / docs/71)', () => {
         configBaseDirOverride: path.join(tmp, 'data'),
       });
       const vaultRoot = path.join(tmp, 'vault');
+      fs.mkdirSync(vaultRoot);
       const vaultId = readOrCreateVaultId(vaultRoot);
       const paths = resolveArchiveCachePaths(adapter.getCacheBaseDir(), vaultRoot, {
         dataBaseDir: adapter.getDataBaseDir(),

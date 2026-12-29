@@ -64,6 +64,8 @@ const IGNORED_FILENAMES = new Set([
   'desktop.ini',
   'icon\r',
   '__macosx',
+  // At the top of every ext4 drive and readable only by root: it would refuse the scan of such a vault.
+  'lost+found',
 ]);
 
 export function shouldIgnoreFsEntry(fileName: string): boolean {

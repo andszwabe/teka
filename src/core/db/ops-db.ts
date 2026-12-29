@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import type { PlatformAdapter } from '../platform/types';
+import { VaultRootGuard } from '../vault/root-guard';
 import { readOrCreateVaultId } from '../vault/vault-id';
 import { INDEX_DB_FILE, resolveArchiveCachePaths, type ArchiveCachePaths } from './paths';
 import { DamagedDatabaseError, openCheckedConnection, setAsideDatabase } from './sqlite-driver';
@@ -215,10 +216,12 @@ export class OpsDb {
 export function openVaultOps(
   platform: PlatformAdapter,
   vaultRoot: string,
-): { ops: OpsDb; paths: ArchiveCachePaths } {
+): { ops: OpsDb; paths: ArchiveCachePaths; guard: VaultRootGuard } {
+  const vaultId = readOrCreateVaultId(vaultRoot);
+  const guard = new VaultRootGuard(vaultRoot, vaultId, { platform });
   const paths = resolveArchiveCachePaths(platform.getCacheBaseDir(), vaultRoot, {
     dataBaseDir: platform.getDataBaseDir(),
-    vaultId: readOrCreateVaultId(vaultRoot),
+    vaultId,
   });
-  return { ops: new OpsDb(paths.opsDbPath), paths };
+  return { ops: new OpsDb(paths.opsDbPath), paths, guard };
 }

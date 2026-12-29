@@ -90,6 +90,7 @@ import type {
   VaultNameParts,
 } from './profile';
 import type { VaultLanguages } from './title-languages';
+import type { VaultLinkStatus } from './vault-link';
 
 export interface CompleteFirstRunIdentityInput extends FirstRunArchiveDefaults {
   displayName?: string;
@@ -268,6 +269,15 @@ export interface TekaApi {
   ): Promise<string | null>;
   openArchive(folderPath: string, options?: OpenArchiveIpcOptions): Promise<ArchiveSummary>;
   rescanArchive(): Promise<ArchiveSummary | null>;
+  /** Whether the open vault's folder is still the one that was opened, as last answered. */
+  getVaultLinkStatus(): Promise<VaultLinkStatus>;
+  /** Asks the disk again. */
+  checkVaultLink(): Promise<VaultLinkStatus>;
+  /** Writes the vault's id back after its `.teka` folder was lost. */
+  restoreVaultIdentity(): Promise<VaultLinkStatus>;
+  /** Of two folders that are this vault, go on with the one at the open path. */
+  keepVaultFolder(): Promise<VaultLinkStatus>;
+  onVaultLinkStatus(listener: (status: VaultLinkStatus) => void): () => void;
   navigationCommit(
     location: NavigationLocation,
     options?: NavigationCommitOptions,

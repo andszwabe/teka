@@ -9,6 +9,7 @@ import {
 } from '../../shared/import-context';
 import { sanitizeSlugAscii } from '../naming/engine';
 import { normalizePathNfc, toNfc } from '../naming/unicode';
+import { ensureDirInVault } from '../vault/root-guard';
 import { JsonRecordError, readJson, writeJsonAtomic } from './atomic-json';
 import { allocateImportFolderName, eventFolderName, nextStudioName } from './names';
 import { NON_TERMINAL_STAGES, assertTransition } from './stage-machine';
@@ -202,7 +203,7 @@ function mutateSession(
   const { filePath, record } = findSessionRecord(importsRoot, id);
   apply(record);
   record.updatedAt = advanceIso(record.updatedAt);
-  writeJsonAtomic(filePath, record);
+  writeJsonAtomic(filePath, record, { createDir: false });
   return record;
 }
 
@@ -264,7 +265,7 @@ export function createSession(input: CreateSessionInput): SessionRecord {
         : nextStudioName(dateIso, new Set(listSessionDirNames(importsRoot)));
 
   const folderPath = path.join(importsRoot, folderName);
-  fs.mkdirSync(folderPath, { recursive: true });
+  ensureDirInVault(vault, folderPath);
 
   const contextFile: ImportContextFile = {
     ...context,
@@ -275,7 +276,7 @@ export function createSession(input: CreateSessionInput): SessionRecord {
     fileCount: 0,
     totalBytes: 0,
   };
-  writeJsonAtomic(path.join(folderPath, IMPORT_CONTEXT_FILE), contextFile);
+  writeJsonAtomic(path.join(folderPath, IMPORT_CONTEXT_FILE), contextFile, { createDir: false });
 
   const record: SessionRecord = {
     schemaVersion: 2,
@@ -292,7 +293,7 @@ export function createSession(input: CreateSessionInput): SessionRecord {
     splits: [],
     joins: [],
   };
-  writeJsonAtomic(path.join(folderPath, SESSION_RECORD_FILE), record);
+  writeJsonAtomic(path.join(folderPath, SESSION_RECORD_FILE), record, { createDir: false });
 
   return record;
 }

@@ -207,12 +207,10 @@ describe('P-9 & P-10: scan hash reuse, late self-write suppression, watcher path
   it('re-marks the archive when a scan is discarded due to indexGeneration mismatch and catches drain rejections', async () => {
     const vault = path.join(tmpRoot, 'vault-p10-rescan');
     fs.mkdirSync(vault, { recursive: true });
-    const svc = new ArchiveService(
-      createDefaultPlatformAdapter({
-        cacheBaseDirOverride: path.join(tmpRoot, 'cache-p10-rescan'),
-      }),
-      engine,
-    );
+    const platform = createDefaultPlatformAdapter({
+      cacheBaseDirOverride: path.join(tmpRoot, 'cache-p10-rescan'),
+    });
+    const svc = new ArchiveService(platform, engine);
     try {
       await svc.openArchive(vault);
       const checkPass = (
@@ -223,9 +221,15 @@ describe('P-9 & P-10: scan hash reuse, late self-write suppression, watcher path
       checkPass.take();
 
       // Bump indexGeneration mid-scan so rescanArchive discards its snapshot.
-      const rescanPromise = svc.rescanArchive();
-      (svc as unknown as { indexGeneration: number }).indexGeneration += 1;
-      await rescanPromise;
+      // S6-25: the vault folder is checked before the scan begins, so bump from the scan's first call.
+      const scanStart = vi
+        .spyOn(platform, 'disableDatalessMaterializationForThread')
+        .mockImplementationOnce(() => {
+          (svc as unknown as { indexGeneration: number }).indexGeneration += 1;
+        });
+      await svc.rescanArchive();
+      expect(scanStart).toHaveBeenCalled();
+      scanStart.mockRestore();
       expect(checkPass.pendingCount()).toBeGreaterThan(0);
       checkPass.take();
 

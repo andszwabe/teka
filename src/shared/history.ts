@@ -156,6 +156,7 @@ export class HistoryUnsupportedError extends Error {
 
 export type MetadataHistoryRefusalCode =
   | 'HISTORY_EMPTY'
+  | 'VAULT_NOT_AVAILABLE'
   | 'HISTORY_RECOVERY_REQUIRED'
   | 'HISTORY_CORRUPT'
   | 'HISTORY_CONFLICT'

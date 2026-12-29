@@ -16,6 +16,7 @@ import {
 import { collectDelivery, type StackFile } from '../ingest/stacking';
 import { toNfc } from '../naming/unicode';
 import { createDefaultPlatformAdapter } from '../platform';
+import { ensureDirInVault, guardVaultFolder, VaultLinkError } from '../vault/root-guard';
 import { assertFilesLocal, cloudOnlyRefusal } from './cloud-only';
 import { resolveDeliveryRoot } from './probe';
 import { buildSessionProvenance, collectSessionFiles } from './provenance';
@@ -241,6 +242,21 @@ export async function confirmImport(
 ): Promise<CopyResult> {
   const { record, sessionDir } = getSessionWithContext(importsRoot, sessionId);
   const platform = createDefaultPlatformAdapter();
+  // Its own guard: the copy also runs headlessly, with no vault open.
+  const vaultRoot = path.dirname(path.resolve(importsRoot));
+  const guard = guardVaultFolder(vaultRoot, { platform });
+  const assertStillThere = async (): Promise<void> => {
+    try {
+      await guard?.assertWritable();
+    } catch (error) {
+      if (!(error instanceof VaultLinkError)) throw error;
+      throw new VaultLinkError(
+        error.state,
+        'The vault folder went away during the copy. The source was not touched. Find the folder again, then continue this import.',
+      );
+    }
+  };
+  await guard?.assertWritable();
   const rawDir = sessionSubfolder(sessionDir, 'raw');
   const editedDir = sessionSubfolder(sessionDir, 'edited');
   const emitCopyProgress = (progress: CopyProgress): void => {
@@ -444,7 +460,8 @@ export async function confirmImport(
 
   if (editFirst) {
     // The export folder must exist before the artist is told where to export; nothing is placed in it.
-    await fs.promises.mkdir(editedDir, { recursive: true });
+    await assertStillThere();
+    ensureDirInVault(vaultRoot, editedDir);
   }
 
   // A delivery that no longer matches the completed copy (new files, another decision) is
@@ -494,6 +511,7 @@ export async function confirmImport(
       const ordinal = index + 1;
       // A long copy leaves Drive time to offload a file that was local when the run started.
       await assertFilesLocal(platform, [file.fsPath]);
+      await assertStillThere();
       emitCopyProgress({ phase: 'copying', done: index, total });
 
       const isRawSidecar = rawSidecars.has(file);
@@ -524,7 +542,7 @@ export async function confirmImport(
         }
 
         await assertFilesLocal(platform, [targetPath]);
-        await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
+        ensureDirInVault(vaultRoot, path.dirname(targetPath));
         const temporaryPath = path.join(
           path.dirname(targetPath),
           `.teka-tmp-convert-${crypto.randomUUID()}.jpg`,
@@ -701,7 +719,7 @@ export async function confirmImport(
 
       if (targetPath === '') continue;
 
-      await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
+      ensureDirInVault(vaultRoot, path.dirname(targetPath));
       const temporaryPath = path.join(
         path.dirname(targetPath),
         `.teka-tmp-copy-${crypto.randomUUID()}`,
@@ -763,13 +781,18 @@ export async function confirmImport(
       }
       emitCopyProgress({ phase: 'verifying', done: ordinal, total });
     }
+  } catch (error) {
+    // A copy fails too when the vault went away under it; that is then the reason, not the source file.
+    if (!(error instanceof VaultLinkError)) await assertStillThere();
+    throw error;
   } finally {
     const placedInEdited: Array<{ relativePath: string; sha256: string }> = [];
     for (const entry of placedByPath.values()) {
       const rel = editedRelativePosix(editedDir, entry.fsPath);
       if (rel) placedInEdited.push({ relativePath: rel, sha256: entry.sha256 });
     }
-    if (placedInEdited.length > 0) {
+    // Without the vault there is no record to write to; the next run reads the files that are there again.
+    if (placedInEdited.length > 0 && (guard?.link.state ?? 'ok') === 'ok') {
       recordPlacedEditedFiles(importsRoot, sessionId, placedInEdited);
     }
   }

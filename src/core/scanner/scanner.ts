@@ -41,7 +41,28 @@ export interface ScanArchiveOptions {
 }
 
 /**
+ * A folder of the vault could not be read. It is not an empty folder: the scan has no result, because the
+ * index would drop every row the result does not list.
+ */
+export class ScanRefusedError extends Error {
+  constructor(
+    readonly folder: string,
+    cause?: unknown,
+  ) {
+    super(
+      `The folder ${folder} could not be read, so the list was not updated. It shows what TEKA last read. Nothing was changed.`,
+      { cause },
+    );
+    this.name = 'ScanRefusedError';
+  }
+}
+
+const isNotThere = (err: unknown): boolean => (err as NodeJS.ErrnoException).code === 'ENOENT';
+
+/**
  * Recursively scans an archive root using non-materializing lstat() via PlatformAdapter.
+ * - Throws `ScanRefusedError` when the root or anything below it cannot be read; an entry that was removed
+ *   while the scan ran is simply gone.
  * - Never follows symlinks.
  * - Skips files and folders whose name contains a line break and reports each to `onSkippedEntry`:
  *   such a path cannot be passed to ExifTool as one argument.
@@ -64,12 +85,22 @@ export async function scanArchiveDirectory(
   const indexedAt = Date.now();
   const rawRecords: FileRecord[] = [];
 
+  async function rootIdentity(): Promise<string> {
+    try {
+      const { dev, ino } = await fs.promises.stat(resolvedRootRaw);
+      return `${dev}:${ino}`;
+    } catch (err) {
+      throw new ScanRefusedError(resolvedRootRaw, err);
+    }
+  }
+
   async function walk(currentDirRaw: string): Promise<void> {
     let entries: fs.Dirent[];
     try {
       entries = await fs.promises.readdir(currentDirRaw, { withFileTypes: true });
-    } catch {
-      return;
+    } catch (err) {
+      if (isNotThere(err) && currentDirRaw !== resolvedRootRaw) return;
+      throw new ScanRefusedError(currentDirRaw, err);
     }
 
     for (const entry of entries) {
@@ -94,8 +125,9 @@ export async function scanArchiveDirectory(
       let stat;
       try {
         stat = await platform.statEntry(fullRawPath);
-      } catch {
-        continue;
+      } catch (err) {
+        if (isNotThere(err)) continue;
+        throw new ScanRefusedError(fullRawPath, err);
       }
 
       // Never traverse symlinks
@@ -203,7 +235,10 @@ export async function scanArchiveDirectory(
     }
   }
 
+  const rootBefore = await rootIdentity();
   await walk(resolvedRootRaw);
+  // Entries that were "gone" one by one may mean that the whole folder went away or was replaced.
+  if ((await rootIdentity()) !== rootBefore) throw new ScanRefusedError(resolvedRootRaw);
 
   // Assign format-agnostic Master / Derivative roles per folder-scoped stack by measured pixel area
   const byStack = new Map<string, FileRecord[]>();

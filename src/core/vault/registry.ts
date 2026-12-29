@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { VaultEntry, VaultFolderCheck } from '../../shared/types';
 import { normalizePathNfc } from '../naming/unicode';
-import { readVaultId, vaultStatePath } from './vault-id';
+import { isVaultId, readVaultId, vaultStatePath } from './vault-id';
 
 /**
  * Finding vaults again (D-164). A vault is its id in `<vault>/.teka/vault.json`; the paths TEKA remembers
@@ -29,11 +29,6 @@ export class VaultFolderError extends Error {
 const MAX_PREVIOUS_PATHS = 5;
 /** A folder with more entries than this is not a place vaults are kept side by side. */
 const MAX_SIBLINGS = 1000;
-
-/** False for the path-derived ids (`v_…`) of lists written before D-164; opening the vault replaces them. */
-export function isVaultId(id: string): boolean {
-  return /^[0-9a-f-]{36}$/i.test(id);
-}
 
 export function isSamePath(a: string, b: string): boolean {
   return normalizePathNfc(path.resolve(a)) === normalizePathNfc(path.resolve(b));

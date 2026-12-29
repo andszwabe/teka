@@ -4,6 +4,7 @@ import type { DualLayerMetadata, FileRecord } from '../../shared/types';
 import type { OpsDb } from '../db/ops-db';
 import { readJson, writeJsonAtomic } from '../import-session/atomic-json';
 import { driveConflictMarker } from '../naming/patterns';
+import { ensureDirInVault } from './root-guard';
 import { readJsonObjectForUpdate } from './vault-id';
 
 /**
@@ -83,11 +84,12 @@ function updatePresentation(
   const kept = photos.filter((p) => p.order !== undefined || p.coverChosenAt !== undefined);
   if (JSON.stringify(kept) === before) return;
   kept.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
-  writeJsonAtomic(filePath, {
-    ...current,
-    schemaVersion: PRESENTATION_SCHEMA_VERSION,
-    photos: kept,
-  });
+  ensureDirInVault(vaultRoot, path.dirname(filePath));
+  writeJsonAtomic(
+    filePath,
+    { ...current, schemaVersion: PRESENTATION_SCHEMA_VERSION, photos: kept },
+    { createDir: false },
+  );
 }
 
 /** Camera RAW has no image hash; its bytes never change, so the head/tail sample identifies it. */

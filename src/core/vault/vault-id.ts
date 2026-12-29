@@ -20,19 +20,27 @@ export function vaultStatePath(vaultRoot: string): string {
   return path.join(path.resolve(vaultRoot), VAULT_STATE_DIR, VAULT_STATE_FILE);
 }
 
+/** False for the path-derived ids (`v_…`) of lists written before D-164; opening the vault replaces them. */
+export function isVaultId(id: string): boolean {
+  return /^[0-9a-f-]{36}$/i.test(id);
+}
+
 /** Reads the vault id without creating anything; null when the vault has no state file yet. */
 export function readVaultId(vaultRoot: string): string | null {
   const statePath = vaultStatePath(vaultRoot);
   try {
     const raw = fs.readFileSync(statePath, 'utf8');
     const parsed = JSON.parse(raw) as { vaultId?: unknown };
-    return typeof parsed.vaultId === 'string' && /^[0-9a-f-]{36}$/i.test(parsed.vaultId)
+    return typeof parsed.vaultId === 'string' && isVaultId(parsed.vaultId)
       ? parsed.vaultId
       : null;
   } catch {
     return null;
   }
 }
+
+/** The file was read and is not a JSON object. A file that could not be read is never called damaged. */
+export class DamagedJsonError extends Error {}
 
 /**
  * Reads a JSON object that is about to be merged into and written back. A missing file is `{}`; a
@@ -65,7 +73,7 @@ export function readJsonObjectForUpdate(filePath: string): Record<string, unknow
   const digest = crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 12);
   const copyPath = `${filePath}.corrupt-${digest}`;
   if (!fs.existsSync(copyPath)) fs.writeFileSync(copyPath, bytes);
-  throw new Error(
+  throw new DamagedJsonError(
     `${filePath} is damaged and was not overwritten; a copy was kept at ${copyPath}. ` +
       'Restore the file from a backup, or delete it to start with a new one.',
     { cause },
@@ -74,32 +82,69 @@ export function readJsonObjectForUpdate(filePath: string): Record<string, unknow
 
 /**
  * Reads the vault id, minting one only when there is no vault.json or it is valid JSON without an id.
- * Anything else throws: a new id would orphan the index and any pending recovery record.
+ * Anything else throws: a new id would orphan the index and any pending recovery record. So does a vault
+ * folder that is not there: only `.teka` is ever created.
  */
 export function readOrCreateVaultId(vaultRoot: string): string {
   const statePath = vaultStatePath(vaultRoot);
-  fs.mkdirSync(path.dirname(statePath), { recursive: true });
-
   const parsed = readJsonObjectForUpdate(statePath);
   const existing = parsed.vaultId;
-  if (typeof existing === 'string' && /^[0-9a-f-]{36}$/i.test(existing)) {
+  if (typeof existing === 'string' && isVaultId(existing)) {
     return existing;
   }
   if (existing !== undefined && existing !== null) {
     throw new Error(`${statePath} holds an invalid vaultId; it was not overwritten.`);
   }
 
-  return writeNewVaultId(statePath, parsed);
+  createStateDir(vaultRoot);
+  return writeVaultId(statePath, parsed, crypto.randomUUID());
 }
 
 /** Gives a copied vault its own identity; everything else in its vault.json stays. */
 export function replaceVaultId(vaultRoot: string): string {
   const statePath = vaultStatePath(vaultRoot);
-  return writeNewVaultId(statePath, readJsonObjectForUpdate(statePath));
+  return writeVaultId(statePath, readJsonObjectForUpdate(statePath), crypto.randomUUID());
 }
 
-function writeNewVaultId(statePath: string, parsed: Record<string, unknown>): string {
-  const vaultId = crypto.randomUUID();
+/**
+ * Writes the id of the open vault back into its folder after `.teka` or `vault.json` was lost. The bytes of
+ * a damaged file are kept beside it; a folder that says it is another vault is refused.
+ */
+export function restoreVaultId(vaultRoot: string, vaultId: string): void {
+  const statePath = vaultStatePath(vaultRoot);
+  let parsed: Record<string, unknown> = {};
+  try {
+    parsed = readJsonObjectForUpdate(statePath);
+  } catch (err) {
+    if (!(err instanceof DamagedJsonError)) throw err;
+  }
+  const existing = parsed.vaultId;
+  if (typeof existing === 'string' && isVaultId(existing) && existing !== vaultId) {
+    throw new Error(`Another vault is at ${path.resolve(vaultRoot)}. Nothing was changed.`);
+  }
+  createStateDir(vaultRoot);
+  writeVaultId(statePath, parsed, vaultId);
+}
+
+/** Not recursive: a vault folder that was moved away must not come back empty. */
+function createStateDir(vaultRoot: string): void {
+  try {
+    fs.mkdirSync(path.dirname(vaultStatePath(vaultRoot)));
+  } catch (err) {
+    const { code } = err as NodeJS.ErrnoException;
+    if (code === 'EEXIST') return;
+    if (code !== 'ENOENT') throw err;
+    throw new Error(`The vault folder is not there: ${path.resolve(vaultRoot)}. Nothing was changed.`, {
+      cause: err,
+    });
+  }
+}
+
+function writeVaultId(
+  statePath: string,
+  parsed: Record<string, unknown>,
+  vaultId: string,
+): string {
   const next = { ...parsed, vaultId };
   const tmpPath = path.join(
     path.dirname(statePath),

@@ -54,11 +54,19 @@ function removeStaleTemps(dir: string, base: string): void {
 const SWEPT_TARGETS_LIMIT = 1024;
 const sweptTargets = new Set<string>();
 
-function openTempFile(dir: string, tmpPath: string): number {
+export interface WriteJsonOptions {
+  /**
+   * False for a record inside a vault: its folder is there, or the vault was moved away, and then a
+   * recursive `mkdir` would bring the old folder back.
+   */
+  createDir?: boolean;
+}
+
+function openTempFile(dir: string, tmpPath: string, createDir: boolean): number {
   try {
     return fs.openSync(tmpPath, 'w');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+    if (!createDir || (error as NodeJS.ErrnoException).code !== 'ENOENT') {
       throw error;
     }
     fs.mkdirSync(dir, { recursive: true });
@@ -66,7 +74,11 @@ function openTempFile(dir: string, tmpPath: string): number {
   }
 }
 
-export function writeJsonAtomic(filePath: string, value: unknown): void {
+export function writeJsonAtomic(
+  filePath: string,
+  value: unknown,
+  options: WriteJsonOptions = {},
+): void {
   const dir = path.dirname(filePath);
   const base = path.basename(filePath);
   // The temp lives in the same directory: rename is only atomic within one filesystem.
@@ -76,7 +88,7 @@ export function writeJsonAtomic(filePath: string, value: unknown): void {
   let fd: number | null = null;
   let renamed = false;
   try {
-    fd = openTempFile(dir, tmpPath);
+    fd = openTempFile(dir, tmpPath, options.createDir ?? true);
     fs.writeFileSync(fd, content, 'utf8');
     fs.fsyncSync(fd);
     fs.closeSync(fd);

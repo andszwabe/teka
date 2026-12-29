@@ -18,6 +18,7 @@ import { PersistentExifToolEngine } from '../metadata/exiftool-adapter';
 import { toNfc } from '../naming/unicode';
 import { createDefaultPlatformAdapter, type PlatformAdapter } from '../platform';
 import { WalTransactionEngine } from '../transactions/tx-engine';
+import { VaultLinkError } from '../vault/root-guard';
 import { VaultVocabularyService } from '../vocab/vault-vocabulary';
 import { readJson, writeJsonAtomic } from './atomic-json';
 import { isCloudOnly } from './cloud-only';
@@ -252,7 +253,7 @@ function writeImportReport(
     warnings: plan.warnings ?? [],
     summary,
   };
-  writeJsonAtomic(reportPath, report);
+  writeJsonAtomic(reportPath, report, { createDir: false });
   return { reportPath, resumed };
 }
 
@@ -482,11 +483,11 @@ export async function commitImport(
   // vocabulary. recordFromMetadata only merges counts and recents; it never writes `defaults` and
   // never replaces an existing entry, so nothing is applied backwards. Disposable state: a
   // learning failure must never fail a successful archive write.
-  const learnVocabulary = async (): Promise<void> => {
+  const learnVocabulary = async (vaultId: string): Promise<void> => {
     if (placedOperations.length === 0) return;
     try {
       const vocabulary = new VaultVocabularyService();
-      vocabulary.openVault(targetArchiveRoot);
+      vocabulary.openVault(targetArchiveRoot, { vaultId });
       for (const operation of placedOperations) {
         if (operation.metadata) vocabulary.recordFromMetadata(operation.metadata);
       }
@@ -511,7 +512,7 @@ export async function commitImport(
   );
   let reportPath: string | null = null;
   // Its own connection: the commit also runs headlessly, with no vault open.
-  const { ops, paths } = openVaultOps(platform, targetArchiveRoot);
+  const { ops, paths, guard } = openVaultOps(platform, targetArchiveRoot);
   try {
     const txEngine = new WalTransactionEngine({
       ops,
@@ -520,6 +521,7 @@ export async function commitImport(
       stagingRootDir: paths.stagingRootDir,
       backupRootDir: paths.backupRootDir,
       vaultRoot: targetArchiveRoot,
+      guard,
     });
     let doneBefore = 0;
     for (const [index, group] of groups.entries()) {
@@ -541,6 +543,14 @@ export async function commitImport(
         const reason = err instanceof Error ? err.message : String(err);
         const interrupted = txEngine.listPendingRecoveryTransactions().length > 0;
         const earlierGroupsPlaced = placedOperations.length > 0;
+        // The report lives in the folder that went away, so there is nothing to save it to.
+        if (err instanceof VaultLinkError) {
+          if (interrupted || !earlierGroupsPlaced) throw err;
+          throw new VaultLinkError(
+            err.state,
+            'The vault folder went away during the import. What was already written stays there. Find the folder again, then commit this import again.',
+          );
+        }
         if (earlierGroupsPlaced) {
           stoppedReason = reason;
           for (const cardId of group.cardIds) {
@@ -552,7 +562,7 @@ export async function commitImport(
           reportPath = saveReport();
         }
         if (interrupted) {
-          await learnVocabulary();
+          await learnVocabulary(guard.vaultId);
           throw new Error(`The import was interrupted while writing: ${reason}. ${RECOVERY_HINT}`, {
             cause: err,
           });
@@ -592,7 +602,7 @@ export async function commitImport(
   reportPath ??= await settle([], []);
   if (!stoppedReason) progress.finish(committedPlan.operations.length, 'Archive written');
 
-  await learnVocabulary();
+  await learnVocabulary(guard.vaultId);
 
   const final = outcome();
   transitionCommitStage(importsRoot, id, final.partial ? 'describe' : 'committed');

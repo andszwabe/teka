@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { normalizePathNfc } from '../naming/unicode';
+import { ensureDirInVault } from '../vault/root-guard';
 import {
   DEFAULT_MAIN_LANGUAGE, DEFAULT_USER_DISPLAY_NAME, VAULT_PROFILE_SCHEMA_VERSION, isValidProfileRole, normalizeBirthDate,
   normalizeProfileRole, normalizeRepresentedGalleries, normalizeUserProfile, normalizeVaultLanguages, normalizeVaultNameParts,
@@ -69,7 +70,8 @@ function pickArtistProfileFields(raw: Partial<ArtistProfile> | undefined, fallba
 }
 
 export function vaultProfilePath(vaultRoot: string): string {
-  return path.join(normalizePathNfc(path.resolve(vaultRoot)), '.teka', 'profile.json');
+  // As spelled on disk: normalized to NFC, a vault with an NFD name would get a second folder on Linux.
+  return path.join(path.resolve(vaultRoot), '.teka', 'profile.json');
 }
 
 export function isVaultDirectoryEmpty(vaultRoot: string): boolean {
@@ -113,7 +115,7 @@ export function readVaultSecondLanguage(vaultRoot: string): string | null {
 
 export function writeVaultProfile(vaultRoot: string, profile: VaultProfile, fallbackArtist: ArtistProfile): VaultProfile {
   const target = vaultProfilePath(vaultRoot);
-  fs.mkdirSync(path.dirname(target), { recursive: true });
+  ensureDirInVault(path.dirname(path.dirname(target)), path.dirname(target));
   // D-143: an invalid language is refused, not silently stored or replaced by the default.
   const mainLanguage = requireLanguageTag(profile.mainLanguage, 'mainLanguage');
   const secondLanguage =

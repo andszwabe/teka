@@ -102,9 +102,10 @@ import {
   type VaultProfile,
 } from '../shared/profile';
 import { isVaultFolderNamedAfter, vaultNameProblem } from '../shared/vault-folder-name';
+import { LINKED_VAULT_STATUS, type VaultLinkStatus } from '../shared/vault-link';
 import type { CompleteFirstRunIdentityInput, CreateVaultInput, SaveVaultNameInput } from '../shared/ipc';
 import { DEFAULT_MAIN_LANGUAGE, requireLanguageTag, type VaultLanguages } from '../shared/title-languages';
-import { CreateVaultError, SaveVaultNameError, computeVaultIdentityStatus, isVaultDirectoryEmpty, migrateLegacyProfileToVaultOnce, readVaultProfile, writeVaultProfile } from './profile/vault-profile';
+import { CreateVaultError, SaveVaultNameError, computeVaultIdentityStatus, isVaultDirectoryEmpty, migrateLegacyProfileToVaultOnce, readVaultProfile, vaultProfilePath, writeVaultProfile } from './profile/vault-profile';
 import { deriveEventComposition, matchPeopleSuggestions } from '../shared/event-participants';
 import { clampGridColumns, GRID_COLUMNS_DEFAULT } from '../shared/grid-density';
 import { INTERFACE_SCALE_DEFAULT, normalizeInterfaceScale } from '../shared/interface-scale';
@@ -266,7 +267,6 @@ import {
   checkVaultFolder,
   findVaultFolders,
   isSamePath,
-  isVaultId,
   isVaultMissing,
   previousPathsAfterMove,
   VaultFolderError,
@@ -277,7 +277,16 @@ import {
   relocateVaultRecords,
   storeHistoryPathsRelative,
 } from './vault/relocate-records';
-import { readOrCreateVaultId, replaceVaultId } from './vault/vault-id';
+import { ensureDirInVault, VaultLinkError, VaultRootGuard, type VaultLink } from './vault/root-guard';
+import {
+  isVaultId,
+  readJsonObjectForUpdate,
+  readOrCreateVaultId,
+  readVaultId,
+  replaceVaultId,
+  restoreVaultId,
+  vaultStatePath,
+} from './vault/vault-id';
 import {
   ConcurrentFileModificationError,
   MetadataValidationError,
@@ -308,7 +317,7 @@ import {
   isReadOnlyMasterExtension,
   isWritableMetadataExtension,
 } from './scanner/classify';
-import { scanArchiveDirectory } from './scanner/scanner';
+import { scanArchiveDirectory, ScanRefusedError } from './scanner/scanner';
 import { buildImageStacks, shotNeedsWebImage } from './scanner/stacker';
 import { buildStackIndex } from './stack-index';
 import {
@@ -726,6 +735,11 @@ function shotVariantsFromFiles(files: readonly FileRecord[]): {
 
 export const INCOMING_PREVIEW_CACHE_MAX_ENTRIES = 24;
 
+/** The vault folder, or a folder in it, could not be read: the view stays as it was. */
+function isVaultUnavailable(err: unknown): boolean {
+  return err instanceof VaultLinkError || err instanceof ScanRefusedError;
+}
+
 export class ArchiveService {
   protected readonly platform: PlatformAdapter;
   protected readonly exiftool: ExifToolEngine;
@@ -755,6 +769,17 @@ export class ArchiveService {
   private readonly watcher = new ArchiveWatcher(750);
   private readonly vocabulary = new VaultVocabularyService();
   private externalChangeListener: (() => void) | null = null;
+  /** Answers whether the folder at `archiveRootRaw` is still the vault that was opened. */
+  private guard: VaultRootGuard | null = null;
+  private vaultLinkListener: ((status: VaultLinkStatus) => void) | null = null;
+  /** Runs only while the vault folder does not answer as this vault. */
+  private linkRetryTimer: ReturnType<typeof setInterval> | null = null;
+  private static readonly LINK_RETRY_MS = 5000;
+  /** Why the last scan was refused; null after a complete one. */
+  private scanProblem: string | null = null;
+  /** The open vault's profile as last read, shown and restored while its folder is not there. */
+  private lastVaultProfile: VaultProfile | null = null;
+  private lastIdentityStatus: VaultIdentityStatus | null = null;
   private internalMutationDepth = 0;
   private readonly recentSelfWrites = new Map<
     string,
@@ -800,6 +825,7 @@ export class ArchiveService {
       this.refreshInMemoryStacks();
     } catch (err) {
       if (err instanceof Error && err.message === CLOSED_MESSAGE) return;
+      if (isVaultUnavailable(err)) return; // The link status tells the user; the return rescans.
       throw err;
     }
   });
@@ -1127,6 +1153,7 @@ export class ArchiveService {
       input.artistName?.trim() || (input.role === 'artist' ? vaultNameDisplay(name) : '');
 
     const previousRoot = this.archiveRootRaw;
+    const previousId = this.openVaultUuid;
     const previousPreferences = {
       ...this.readVaultRegistry(),
       lastArchivePath: this.readPreferences().lastArchivePath ?? '',
@@ -1147,7 +1174,9 @@ export class ArchiveService {
       );
       return { ...added, identityStatus };
     } catch (err) {
-      await this.undoVaultCreation(target, previousRoot, previousPreferences);
+      // Reopened only when it still is that vault: opening would give another folder an id.
+      const reopens = previousRoot !== null && readVaultId(previousRoot) === previousId;
+      await this.undoVaultCreation(target, reopens ? previousRoot : null, previousPreferences);
       throw vaultCreateFailed(err);
     }
   }
@@ -1236,9 +1265,10 @@ export class ArchiveService {
     const name = normalizeVaultNameParts(input.name);
     const problem = vaultNameProblem(name);
     if (problem) throw new SaveVaultNameError(problem.code, problem.message);
+    await this.assertVaultWritable();
 
     const oldRoot = this.archiveRootRaw;
-    const previous = oldRoot ? readVaultProfile(oldRoot, DEFAULT_ARTIST_PROFILE) : null;
+    const previous = this.readOpenVaultProfile();
     const openVaultId = this.getOpenVaultId();
     const entry = this.readVaultRegistry().vaults.find((v) => v.id === openVaultId);
     let summary = this.getSummary();
@@ -1433,9 +1463,7 @@ export class ArchiveService {
     if (this.internalMutationDepth > 0 || this.pendingMetadataCommands > 0) {
       throw new Error('Cannot switch archives while a metadata write is in flight.');
     }
-    if (this.txEngine && this.txEngine.listPendingRecoveryTransactions().length > 0) {
-      throw new Error('Cannot switch archives while a transaction requires recovery.');
-    }
+    await this.assertNoRecoveryLeftBehind();
 
     await this.closeArchive();
     const fallback = nextVaults.find((v) => !isVaultMissing(v));
@@ -1458,8 +1486,19 @@ export class ArchiveService {
 
   /** D-143: the vault profile is the only source that tells a secondary title from a foreign one. */
   private readVaultSecondLanguage(): string | null {
-    if (!this.archiveRootRaw) return null;
-    return readVaultProfile(this.archiveRootRaw, DEFAULT_ARTIST_PROFILE)?.secondLanguage ?? null;
+    return this.readOpenVaultProfile()?.secondLanguage ?? null;
+  }
+
+  /** The open vault's profile; as last read while the folder is not there or is somebody else's. */
+  private readOpenVaultProfile(): VaultProfile | null {
+    const root = this.archiveRootRaw;
+    if (root === null) return null;
+    const linked = this.guard === null || this.guard.link.state === 'ok';
+    if (!linked || (this.lastVaultProfile && !fs.existsSync(vaultStatePath(root)))) {
+      return this.lastVaultProfile;
+    }
+    this.lastVaultProfile = readVaultProfile(root, DEFAULT_ARTIST_PROFILE);
+    return this.lastVaultProfile;
   }
 
   private readGlobalUserProfile(): UserProfile {
@@ -1476,7 +1515,10 @@ export class ArchiveService {
     birthDate?: string;
   }): VaultProfile | null {
     if (!this.archiveRootRaw) return null;
-    const existing = readVaultProfile(this.archiveRootRaw, DEFAULT_ARTIST_PROFILE);
+    this.guard?.assertWritableSync();
+    // Refuses a profile that is there but cannot be read: defaults would replace what it holds.
+    readJsonObjectForUpdate(vaultProfilePath(this.archiveRootRaw));
+    const existing = this.readOpenVaultProfile();
     const user = patch.userProfile ?? (existing ? { displayName: existing.displayName, role: existing.role } : this.readGlobalUserProfile());
     const artistProfile: ArtistProfile = patch.artistProfile
       ? patch.artistProfile
@@ -1508,7 +1550,13 @@ export class ArchiveService {
   }
 
   getVaultIdentityStatus(vaultRootOverride?: string): VaultIdentityStatus {
-    return computeVaultIdentityStatus(vaultRootOverride ? path.resolve(vaultRootOverride) : this.archiveRootRaw, this.readGlobalUserProfile(), DEFAULT_ARTIST_PROFILE);
+    // A folder that is not there has no profile either; that is no reason to ask who the artist is.
+    if (!vaultRootOverride && this.lastIdentityStatus && this.guard && this.guard.link.state !== 'ok') {
+      return this.lastIdentityStatus;
+    }
+    const status = computeVaultIdentityStatus(vaultRootOverride ? path.resolve(vaultRootOverride) : this.archiveRootRaw, this.readGlobalUserProfile(), DEFAULT_ARTIST_PROFILE);
+    if (!vaultRootOverride) this.lastIdentityStatus = status;
+    return status;
   }
 
   completeFirstRunIdentity(
@@ -1518,7 +1566,7 @@ export class ArchiveService {
     const validated = validateFirstRunIdentity(input);
     if (!validated.ok) throw new Error(validated.error);
     if (!this.archiveRootRaw) throw new Error('Open a vault before setting its identity.');
-    const existing = readVaultProfile(this.archiveRootRaw, DEFAULT_ARTIST_PROFILE);
+    const existing = this.readOpenVaultProfile();
     const baseArtist: ArtistProfile = existing ? existing.artistProfile : { ...DEFAULT_ARTIST_PROFILE };
     let artistProfile: ArtistProfile = baseArtist;
     const defaults = validated.archiveDefaults;
@@ -1600,12 +1648,8 @@ export class ArchiveService {
 
   /** D-143: the active vault's title languages (main drives names, second is display-only). */
   getVaultLanguages(): VaultLanguages {
-    if (this.archiveRootRaw) {
-      const vp = readVaultProfile(this.archiveRootRaw, DEFAULT_ARTIST_PROFILE);
-      if (vp) {
-        return { mainLanguage: vp.mainLanguage, secondLanguage: vp.secondLanguage };
-      }
-    }
+    const vp = this.readOpenVaultProfile();
+    if (vp) return { mainLanguage: vp.mainLanguage, secondLanguage: vp.secondLanguage };
     return { mainLanguage: DEFAULT_MAIN_LANGUAGE, secondLanguage: null };
   }
 
@@ -1647,11 +1691,8 @@ export class ArchiveService {
   }
 
   getUserProfile(): UserProfile {
-    if (this.archiveRootRaw) {
-      const vp = readVaultProfile(this.archiveRootRaw, DEFAULT_ARTIST_PROFILE);
-      if (vp) return { displayName: vp.displayName, role: vp.role };
-    }
-    return this.readGlobalUserProfile();
+    const vp = this.readOpenVaultProfile();
+    return vp ? { displayName: vp.displayName, role: vp.role } : this.readGlobalUserProfile();
   }
 
   saveUserProfile(profile: UserProfile): UserProfile {
@@ -1713,6 +1754,7 @@ export class ArchiveService {
         `Export destination cannot be inside the vault's artwork folders (${resolvedNfc}). Choose "${exportsRoot}" or a folder outside the vault.`,
       );
     }
+    this.guard?.assertWritableSync();
   }
 
   private getPreferredCountry(): string | null {
@@ -1902,7 +1944,7 @@ export class ArchiveService {
   }
 
   getArtistProfile(): ArtistProfile {
-    const vp = this.archiveRootRaw ? readVaultProfile(this.archiveRootRaw, DEFAULT_ARTIST_PROFILE) : null;
+    const vp = this.readOpenVaultProfile();
     const stored = vp ? vp.artistProfile : this.readPreferences().artistProfile;
     const merged = { ...DEFAULT_ARTIST_PROFILE, ...(stored ?? {}) };
     const userProfile = this.getUserProfile();
@@ -1931,8 +1973,10 @@ export class ArchiveService {
     const creditFields = migrateProfileCreditFields(stored);
     if (stored && creditFields.migratedFromLegacy) {
       const migratedArtist = { ...stored, defaultPhotographer: creditFields.defaultPhotographer, defaultCreditLine: creditFields.defaultCreditLine };
-      if (vp && this.archiveRootRaw) this.writeActiveVaultProfile({ artistProfile: migratedArtist });
-      else this.writePreferences({ artistProfile: migratedArtist });
+      if (vp && this.archiveRootRaw) {
+        // This is a read: it answers without a vault folder too, and migrates another time.
+        if (this.isVaultWritable()) this.writeActiveVaultProfile({ artistProfile: migratedArtist });
+      } else this.writePreferences({ artistProfile: migratedArtist });
     }
     return {
       ...merged,
@@ -2032,6 +2076,7 @@ export class ArchiveService {
       ...(patch.requiredFields !== undefined ? { requiredFields: patch.requiredFields } : {}),
       ...(patch.viewKinds !== undefined ? { viewKinds: patch.viewKinds } : {}),
     };
+    this.guard?.assertWritableSync();
     this.vocabulary.setDefaults(vocabPatch);
     if (explicitCredit !== undefined && explicitCredit.trim() === '') {
       const current = this.getArtistProfile();
@@ -2497,11 +2542,17 @@ export class ArchiveService {
     this.indexGeneration += 1;
     this.checkPass.beginMutation(); // P-5: our own writes are identified and dropped at drain
     let tempOps: OpsDb | null = null;
+    let targetVaultId: string | undefined;
     try {
       let txEngineForIngest = sameArchive ? this.txEngine ?? undefined : undefined;
+      if (sameArchive) await this.assertVaultWritable();
       if (!txEngineForIngest) {
-        const { ops, paths: targetPaths } = openVaultOps(this.platform, plan.targetArchiveRoot);
+        const { ops, paths: targetPaths, guard } = openVaultOps(
+          this.platform,
+          plan.targetArchiveRoot,
+        );
         tempOps = ops;
+        targetVaultId = guard.vaultId;
         txEngineForIngest = new WalTransactionEngine({
           ops,
           platform: this.platform,
@@ -2510,6 +2561,7 @@ export class ArchiveService {
           backupRootDir: targetPaths.backupRootDir,
           journal: new MetadataJournal(ops),
           vaultRoot: plan.targetArchiveRoot,
+          guard,
         });
       }
 
@@ -2525,10 +2577,10 @@ export class ArchiveService {
             this.vocabulary.recordFromMetadata(op.metadata);
           }
         }
-        await this.rescanArchive();
+        await this.rescanAfterWrite();
       } else {
         const targetVocab = new VaultVocabularyService();
-        targetVocab.openVault(plan.targetArchiveRoot);
+        targetVocab.openVault(plan.targetArchiveRoot, { vaultId: targetVaultId });
         for (const op of plan.operations) {
           if (op.metadata) {
             targetVocab.recordFromMetadata(op.metadata);
@@ -2616,8 +2668,125 @@ export class ArchiveService {
     return { hasConflict: conflicted.length > 0, files: conflicted };
   }
 
+  /** Changes to the vault's link status, also those nobody asked about (a write, a retry, the watcher). */
+  setVaultLinkListener(listener: ((status: VaultLinkStatus) => void) | null): void {
+    this.vaultLinkListener = listener;
+  }
+
+  /** As last answered; see `checkVaultLink` for asking the disk. */
+  getVaultLinkStatus(): VaultLinkStatus {
+    const link = this.guard?.link;
+    if (!link) return LINKED_VAULT_STATUS;
+    return {
+      state: link.state,
+      path: this.archiveRootRaw,
+      found: link.found,
+      scanProblem: this.scanProblem,
+    };
+  }
+
+  /** Asks the disk whether the open vault is still at its folder, and goes on where it was if so. */
+  async checkVaultLink(): Promise<VaultLinkStatus> {
+    const link = await this.guard?.check();
+    if (link?.state === 'ok' && this.scanProblem !== null) {
+      await this.rescanArchive().catch((err: unknown) => {
+        if (!isVaultUnavailable(err)) throw err;
+      });
+    }
+    return this.getVaultLinkStatus();
+  }
+
+  /** Throws `VaultLinkError` unless the open vault may be written. Without an open vault it does nothing. */
+  async assertVaultWritable(): Promise<void> {
+    await this.guard?.assertWritable();
+  }
+
+  private isVaultWritable(): boolean {
+    try {
+      this.guard?.assertWritableSync();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Puts the open vault's id, and what TEKA still remembers of `.teka`, back into the same folder. */
+  async restoreVaultIdentity(): Promise<VaultLinkStatus> {
+    const { guard } = this;
+    if (!guard) throw new Error(CLOSED_MESSAGE);
+    const { state } = await guard.check();
+    if (state === 'ok') return this.getVaultLinkStatus();
+    if (state !== 'identity-missing') throw new VaultLinkError(state);
+    restoreVaultId(guard.root, guard.vaultId);
+    if (this.lastVaultProfile && !fs.existsSync(vaultProfilePath(guard.root))) {
+      writeVaultProfile(guard.root, this.lastVaultProfile, DEFAULT_ARTIST_PROFILE);
+    }
+    this.vocabulary.saveEverythingAgain();
+    guard.acceptFolder();
+    return this.getVaultLinkStatus();
+  }
+
+  /** The answer to `two-folders`: go on with the folder at the old place. */
+  async keepVaultFolder(): Promise<VaultLinkStatus> {
+    const link = await this.guard?.check();
+    if (link?.state === 'two-folders') this.guard?.acceptFolder();
+    else if (link && link.state !== 'ok') throw new VaultLinkError(link.state);
+    return this.getVaultLinkStatus();
+  }
+
+  private onVaultLinkChange(guard: VaultRootGuard, link: VaultLink): void {
+    if (this.guard !== guard) return;
+    this.vaultLinkListener?.(this.getVaultLinkStatus());
+    if (link.state !== 'ok') {
+      this.linkRetryTimer ??= setInterval(() => void guard.check(), ArchiveService.LINK_RETRY_MS);
+      this.linkRetryTimer.unref();
+      return;
+    }
+    this.stopLinkRetry();
+    void this.resumeVault();
+  }
+
+  private stopLinkRetry(): void {
+    if (this.linkRetryTimer) clearInterval(this.linkRetryTimer);
+    this.linkRetryTimer = null;
+  }
+
+  /** The vault folder is back, or was replaced by the same vault: nothing observed before counts. */
+  private async resumeVault(): Promise<void> {
+    if (this.archiveRootRaw === null) return;
+    this.startWatching(this.archiveRootRaw);
+    try {
+      await this.rescanArchive();
+      await this.vocabulary.flush();
+      this.externalChangeListener?.();
+    } catch (err) {
+      if (isVaultUnavailable(err) || errorText(err) === CLOSED_MESSAGE) return;
+      console.error('[TEKA] The vault is back, but could not be read again:', err);
+    }
+  }
+
+  private startWatching(root: string): void {
+    this.watcher.start(root, (changedPaths) => this.notifyExternalChange(root, changedPaths));
+  }
+
+  /**
+   * An interrupted write is finished before its vault is left. When the folder is not there it cannot be:
+   * the record stays, and is offered again wherever the vault opens next.
+   */
+  private async assertNoRecoveryLeftBehind(): Promise<void> {
+    if (!this.txEngine || this.txEngine.listPendingRecoveryTransactions().length === 0) return;
+    if (this.guard && (await this.guard.check()).state !== 'ok') return;
+    throw new Error('Cannot switch archives while a transaction requires recovery.');
+  }
+
   async closeArchive(): Promise<void> {
     this.watcher.stop();
+    this.guard?.close();
+    this.guard = null;
+    this.stopLinkRetry();
+    this.scanProblem = null;
+    this.lastVaultProfile = null;
+    this.lastIdentityStatus = null;
     await this.vocabulary.flush().catch(() => false);
     this.vocabulary.closeVault();
     if (this.db) {
@@ -2661,9 +2830,7 @@ export class ArchiveService {
     if (this.internalMutationDepth > 0 || this.pendingMetadataCommands > 0) {
       throw new Error('Cannot switch archives while a metadata write is in flight.');
     }
-    if (this.txEngine && this.txEngine.listPendingRecoveryTransactions().length > 0) {
-      throw new Error('Cannot switch archives while a transaction requires recovery.');
-    }
+    await this.assertNoRecoveryLeftBehind();
 
     if (!fs.existsSync(resolvedRaw)) {
       throw new Error(`Archive folder does not exist: ${resolvedRaw}`);
@@ -2690,6 +2857,7 @@ export class ArchiveService {
     }
 
     const previousRootRaw = this.archiveRootRaw;
+    const previousId = this.openVaultUuid;
     await this.closeArchive();
 
     try {
@@ -2699,6 +2867,12 @@ export class ArchiveService {
       // first open. The index and `ops.sqlite` (crash recovery + metadata journal/undo history) live
       // in app data keyed by `vaultId`. Nothing is written under `<vault>/.teka/journal/`.
       const vaultId = readOrCreateVaultId(resolvedRaw);
+      const guard: VaultRootGuard = new VaultRootGuard(resolvedRaw, vaultId, {
+        platform: this.platform,
+        previousPaths: this.readVaultRegistry().vaults.find((v) => v.id === vaultId)?.previousPaths,
+        onChange: (link) => this.onVaultLinkChange(guard, link),
+      });
+      this.guard = guard;
       this.cachePaths = resolveArchiveCachePaths(cacheBaseDir, resolvedRaw, {
         dataBaseDir: this.platform.getDataBaseDir(),
         vaultId,
@@ -2738,25 +2912,25 @@ export class ArchiveService {
         backupRootDir: this.cachePaths.backupRootDir,
         journal: this.journal,
         vaultRoot: this.archiveRootRaw,
+        guard,
       });
 
       // Clean up any aborted PLANNED/STAGING artifacts on startup before scanning
       await this.txEngine.cleanupAbortedStagingTransactions();
 
-      this.vocabulary.openVault(resolvedRaw);
+      this.vocabulary.openVault(resolvedRaw, { vaultId });
       this.saveLastArchivePath(resolvedRaw);
-      const summary = await this.rescanArchive();
+      const summary = await this.firstScan(resolvedRaw);
       // §2.1: the target vault is open now, so activate/resume its history session. This never
       // fails the open on journal corruption — browsing stays available and the health getter
       // reports HISTORY_CORRUPT.
       await this.activateHistorySession(historyMode);
-      this.watcher.start(resolvedRaw, (changedPaths) =>
-        this.notifyExternalChange(resolvedRaw, changedPaths),
-      );
+      this.startWatching(resolvedRaw);
       return summary;
     } catch (err) {
       await this.closeArchive();
-      if (previousRootRaw && fs.existsSync(previousRootRaw)) {
+      // Only when it still is that vault: opening would give another folder an id.
+      if (previousRootRaw && previousId !== null && readVaultId(previousRootRaw) === previousId) {
         try {
           await this.openArchive(previousRootRaw);
         } catch {
@@ -2764,6 +2938,17 @@ export class ArchiveService {
         }
       }
       throw err;
+    }
+  }
+
+  /** One folder in the vault that cannot be read does not close the vault: the last index is shown instead. */
+  private async firstScan(root: string): Promise<ArchiveSummary> {
+    try {
+      return await this.rescanArchive();
+    } catch (err) {
+      if (!(err instanceof ScanRefusedError) || isSamePath(err.folder, root)) throw err;
+      this.refreshInMemoryStacks();
+      return this.getSummary()!;
     }
   }
 
@@ -2990,6 +3175,10 @@ export class ArchiveService {
 
   private sanitizeNavigationLocation(location: NavigationLocation): NavigationLocation {
     if (!this.db || !this.archiveRootNfc) return location;
+    // While the vault folder is not there no file is live, and the user keeps browsing what was read.
+    if (this.guard && !(this.guard.link.state === 'ok' && fs.existsSync(this.guard.root))) {
+      return location;
+    }
     const sel = location.selection;
     const needsEntityCheck =
       sel.artworkInvNo !== null ||
@@ -3175,9 +3364,50 @@ export class ArchiveService {
     }
   }
 
+  /**
+   * Reads the vault again and updates the index. When the vault folder, or a folder in it, cannot be read
+   * it throws and the index stays as it was: missing is not empty.
+   */
   async rescanArchive(): Promise<ArchiveSummary> {
+    try {
+      const summary = await this.scanIntoIndex();
+      this.setScanProblem(null);
+      return summary;
+    } catch (err) {
+      if (err instanceof ScanRefusedError) {
+        // A folder that vanished during the scan is the guard's to explain.
+        await this.guard?.check();
+        this.setScanProblem(err.message);
+      }
+      throw err;
+    }
+  }
+
+  private setScanProblem(problem: string | null): void {
+    if (problem === this.scanProblem) return;
+    this.scanProblem = problem;
+    if (this.guard) this.vaultLinkListener?.(this.getVaultLinkStatus());
+  }
+
+  /** After a write that succeeded: a folder that went away since does not turn it into a failure. */
+  private async rescanAfterWrite(): Promise<void> {
+    try {
+      await this.rescanArchive();
+    } catch (err) {
+      if (!isVaultUnavailable(err)) throw err;
+    }
+  }
+
+  private async assertVaultReadable(): Promise<void> {
+    const link = await this.guard?.check();
+    if (link && link.state !== 'ok') throw new VaultLinkError(link.state);
+  }
+
+  private async scanIntoIndex(): Promise<ArchiveSummary> {
     const db = this.db;
-    if (!db || !this.archiveRootRaw || !this.archiveRootNfc || !this.cachePaths) {
+    if (!db) throw new Error(CLOSED_MESSAGE);
+    await this.assertVaultReadable();
+    if (this.db !== db || !this.archiveRootRaw || !this.archiveRootNfc || !this.cachePaths) {
       throw new Error(CLOSED_MESSAGE);
     }
 
@@ -3243,6 +3473,9 @@ export class ArchiveService {
     }
 
     if (this.db !== db) throw new Error(CLOSED_MESSAGE);
+    // What was scanned must still be this vault, or its rows would be replaced by those of another folder.
+    await this.assertVaultReadable();
+    if (this.db !== db) throw new Error(CLOSED_MESSAGE);
     if (this.indexGeneration !== generation) {
       // A rename, save or ingest committed while this scan was reading: the scan describes an
       // archive that no longer exists. Keep the newer truth and re-mark so the next drain re-indexes.
@@ -3298,7 +3531,9 @@ export class ArchiveService {
     void this.checkPass
       .drain()
       .then(() => {
-        if (notifyListener) this.externalChangeListener?.();
+        if (notifyListener && this.getVaultLinkStatus().state === 'ok') {
+          this.externalChangeListener?.();
+        }
         if (
           this.db &&
           this.internalMutationDepth === 0 &&
@@ -3334,6 +3569,8 @@ export class ArchiveService {
     before: readonly FileRecord[] = this.cachedStacks.flatMap((stack) => stack.files),
   ): void {
     if (!this.db || !this.archiveRootNfc || !this.archiveRootRaw) return;
+    // Covers and shot order are read from the vault, and may be written back: the last view stays instead.
+    if (!this.isVaultWritable()) return;
     const persisted = this.db.getAllFiles();
     const { orderByFileId, coverByShotKey } = loadShotPresentation(
       this.archiveRootRaw,
@@ -3390,6 +3627,18 @@ export class ArchiveService {
   private async checkHistoryCommandGate(): Promise<MetadataHistoryRefusal | null> {
     if (!this.db || !this.cachePaths || !this.archiveRootNfc || !this.txEngine || !this.journal || !this.historySessionId) {
       throw new Error('No archive is currently open.');
+    }
+
+    try {
+      await this.assertVaultWritable();
+    } catch (err) {
+      if (!(err instanceof VaultLinkError)) throw err;
+      return {
+        ok: false,
+        code: 'VAULT_NOT_AVAILABLE',
+        message: err.message,
+        nextSteps: 'Your unsaved changes stay here until the vault folder is found.',
+      };
     }
 
     if (this.txEngine.listPendingRecoveryTransactions().length > 0) {
@@ -4183,7 +4432,7 @@ export class ArchiveService {
       if (renameOps.length > 0) {
         // The index still points at the pre-move paths; a full rescan is the honest refresh and records the row at
         // the new path the journal already holds.
-        await this.rescanArchive();
+        await this.rescanAfterWrite();
       } else {
         await this.refreshDbFilesFromDisk(targets.map((t) => t.file));
       }
@@ -4756,7 +5005,7 @@ export class ArchiveService {
 
       this.historyNextSequence += txOps.length + 1;
       if (needsFallbackRescan) {
-        await this.rescanArchive();
+        await this.rescanAfterWrite();
       } else {
         await this.refreshDbFilesFromDisk(resolvedDbFiles);
         this.refreshInMemoryStacks();
@@ -5078,6 +5327,7 @@ export class ArchiveService {
         throw new Error(`File ${fileId} cannot present a shot (sidecars are not images).`);
       }
     }
+    this.guard?.assertWritableSync();
     saveShotCover(this.archiveRootRaw, this.db.getAllFiles(), files, cover);
 
     this.refreshInMemoryStacks();
@@ -5100,6 +5350,7 @@ export class ArchiveService {
     const files = this.db.getFilesByShotKey(shotKey);
     if (files.length === 0) return null;
 
+    this.guard?.assertWritableSync();
     saveShotOrders(this.archiveRootRaw, this.db.getAllFiles(), [{ files, order }]);
     this.refreshInMemoryStacks();
     return this.stackIndex.get(shotKey) ?? null;
@@ -5114,6 +5365,7 @@ export class ArchiveService {
     if (uniqueKeys.length === 0) return;
 
     const { db } = this;
+    this.guard?.assertWritableSync();
     saveShotOrders(
       this.archiveRootRaw,
       db.getAllFiles(),
@@ -5509,7 +5761,7 @@ export class ArchiveService {
     this.checkPass.beginMutation(); // P-5: our own writes are identified and dropped at drain
     try {
       const result = await this.txEngine.execute('shot_rename', txOps, options);
-      await this.rescanArchive();
+      await this.rescanAfterWrite();
       return { txId: result.txId, leftUntouched };
     } finally {
       this.internalMutationDepth = Math.max(0, this.internalMutationDepth - 1);
@@ -5916,9 +6168,9 @@ export class ArchiveService {
 
     // The folder's target parent may not exist yet (first work of a new year); create it only after
     // all pre-checks (cloud-only views, fresh disk reads, history gate) have passed.
-    if (targetYearDir && !fs.existsSync(targetYearDir)) {
-      fs.mkdirSync(targetYearDir, { recursive: true });
-    }
+    await this.assertVaultWritable();
+    if (!this.archiveRootRaw) throw new Error(CLOSED_MESSAGE);
+    if (targetYearDir) ensureDirInVault(this.archiveRootRaw, targetYearDir);
 
     this.internalMutationDepth += 1;
     this.indexGeneration += 1;
@@ -5932,7 +6184,7 @@ export class ArchiveService {
       const metadataTxId = metadataOpCount > 0 ? result.txId : '';
       if (historyContext) this.historyNextSequence += txOps.length + 1;
 
-      await this.rescanArchive();
+      await this.rescanAfterWrite();
       return {
         txId: result.txId,
         metadataTxId,
@@ -6293,7 +6545,7 @@ export class ArchiveService {
           },
         ]);
         this.db.updateEventDefaultFolderPath(eventId, preview.targetFolderPath);
-        await this.rescanArchive();
+        await this.rescanAfterWrite();
         return {
           txId: result.txId,
           eventId,
@@ -6368,7 +6620,7 @@ export class ArchiveService {
       if (!(err instanceof RollbackConflictError)) throw err;
       conflict = err;
     }
-    await this.rescanArchive();
+    await this.rescanAfterWrite();
     if (this.historySessionId && this.journal) {
       try {
         const read = await this.journal.readHistoryRecords();
@@ -6537,6 +6789,7 @@ export class ArchiveService {
       : `${masterStem}_${TIER_TOKENS.web}.jpg`;
     const outputJpegPath = path.join(outputDir, outputFileName);
 
+    await this.assertVaultWritable();
     let masterPreservedFileName: string | null = null;
     try {
       const rawMasterTags = await this.exiftool.readRawTags(master.rawFsPath);
@@ -6568,7 +6821,7 @@ export class ArchiveService {
         stagingRootDir: this.cachePaths?.stagingRootDir,
       });
 
-      await this.rescanArchive();
+      await this.rescanAfterWrite();
       return res;
     } finally {
       this.internalMutationDepth = Math.max(0, this.internalMutationDepth - 1);
@@ -7030,6 +7283,15 @@ export class ArchiveService {
     const file = this.db.getFileById(fileId);
     if (!file) {
       return { status: 'unsupported', reason: 'File not found in index' };
+    }
+    if (this.guard && this.guard.link.state !== 'ok') {
+      // Another folder may be at this path: a new preview could show, and keep, somebody else's photo.
+      return (
+        this.thumbnails.getCached(file, variant) ?? {
+          status: 'unsupported',
+          reason: 'The vault folder is not available',
+        }
+      );
     }
     return this.thumbnails.getOrGenerate(file, variant);
   }

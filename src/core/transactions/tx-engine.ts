@@ -70,6 +70,7 @@ import { normalizePathNfc, toNfc } from '../naming/unicode';
 import type { FsEntryStat, PlatformAdapter } from '../platform/types';
 import { classifyImageRole } from '../scanner/classify';
 import { isReallyInside, resolveVaultPath, toStoredPath } from '../vault/paths';
+import { ensureDirInVault, VaultLinkError, type VaultRootGuard } from '../vault/root-guard';
 import { DiskSpaceNeeds, entryBytes, METADATA_GROWTH_BYTES } from './disk-space';
 
 export interface RenamePair {
@@ -506,6 +507,7 @@ export class WalTransactionEngine {
   private readonly backupRootDir: string;
   private readonly journal?: MetadataJournal;
   private readonly vaultRoot?: string;
+  private readonly guard?: Pick<VaultRootGuard, 'assertWritable'>;
   /**
    * One queue per recovery record, shared by every engine in the process: the import commit opens its
    * own connection to the vault's record, and it must not interleave with the open vault's engine.
@@ -524,6 +526,8 @@ export class WalTransactionEngine {
     backupRootDir: string;
     journal?: MetadataJournal;
     vaultRoot?: string;
+    /** Asked before the transaction and before each file, so nothing is written into a folder that moved. */
+    guard?: Pick<VaultRootGuard, 'assertWritable'>;
   }) {
     this.ops = params.ops;
     this.platform = params.platform;
@@ -532,6 +536,29 @@ export class WalTransactionEngine {
     this.backupRootDir = params.backupRootDir;
     this.journal = params.journal;
     this.vaultRoot = params.vaultRoot;
+    this.guard = params.guard;
+  }
+
+  /** Creates a target's folder, but never the vault folder itself. */
+  private async ensureTargetDir(target: string): Promise<void> {
+    if (this.vaultRoot !== undefined && resolveVaultPath(this.vaultRoot, target) !== null) {
+      ensureDirInVault(this.vaultRoot, path.dirname(target));
+    } else {
+      await fs.promises.mkdir(path.dirname(target), { recursive: true });
+    }
+  }
+
+  /** Before each file of a transaction that has begun, so "nothing was changed" may no longer be true. */
+  private async assertStillWritable(): Promise<void> {
+    try {
+      await this.guard?.assertWritable();
+    } catch (err) {
+      if (!(err instanceof VaultLinkError)) throw err;
+      throw new VaultLinkError(
+        err.state,
+        'The vault folder went away while TEKA was writing. Find the folder again, then choose Resume or Roll back.',
+      );
+    }
   }
 
   private enqueueExclusive<T>(fn: () => Promise<T>): Promise<T> {
@@ -751,6 +778,7 @@ export class WalTransactionEngine {
     try {
       return await this.enqueueExclusive(async () => {
       this.ops.assertNoUnresolvedRecord();
+      await this.guard?.assertWritable();
       const history = options.historyContext;
       if (history) {
         if (!this.journal) {
@@ -1161,6 +1189,7 @@ export class WalTransactionEngine {
         const stagedInfo = opMetaMap.get(idx);
 
         try {
+          await this.assertStillWritable();
           if (
             (op.opType === 'metadata_write' ||
               op.opType === 'exif_args_write' ||
@@ -1194,7 +1223,7 @@ export class WalTransactionEngine {
               // reaching here is a race; refusing beats a silent rename-over.
               throw new Error(`Refusing to commit over an existing file: ${op.targetPath}`);
             }
-            await fs.promises.mkdir(path.dirname(op.targetPath), { recursive: true });
+            await this.ensureTargetDir(op.targetPath);
             await retryOnTransientFsError(
               () => this.platform.coordinatedReplace(stagedInfo.stagingPath!, op.targetPath),
               {
@@ -1429,6 +1458,7 @@ export class WalTransactionEngine {
         | TxRow
         | undefined;
       if (!tx || tx.state !== 'COMMITTING') return;
+      await this.guard?.assertWritable();
 
       const ops = this.readTxOps(txId);
       this.assertRecoveryStaysInside(ops);
@@ -1495,6 +1525,7 @@ export class WalTransactionEngine {
         }
 
         for (const op of ops) {
+          await this.assertStillWritable();
           const payload = payloads.get(op.op_id);
           if (payload !== undefined) {
             if (op.op_type !== 'metadata_write' && op.op_type !== 'exif_args_write') {
@@ -1646,7 +1677,7 @@ export class WalTransactionEngine {
                   `Recovery conflict: the staged file for ${path.basename(op.target_path)} is missing.`,
                 );
               }
-              await fs.promises.mkdir(path.dirname(op.target_path), { recursive: true });
+              await this.ensureTargetDir(op.target_path);
               await retryOnTransientFsError(() =>
                 this.platform.coordinatedReplace(op.staging_path!, op.target_path),
               );
@@ -1735,6 +1766,7 @@ export class WalTransactionEngine {
         // Rollback in reverse order using backup/<tx_id>/. Only what this transaction committed is
         // undone, and only while it is still what the transaction left there.
         for (const op of [...ops].reverse()) {
+          await this.assertStillWritable();
           const conflict =
             op.op_type === 'rename' || op.op_type === 'rename_dir'
               ? await this.rollbackRename(op)

@@ -1786,7 +1786,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
 
         {blockedOrRefusal && (
           <div data-testid="metadata-history-refusal" role="alert" className="p-2.5 border flex flex-col gap-1.5 text-[11px]" style={{ borderColor: 'var(--alert-error)', backgroundColor: 'var(--surface-app)', color: 'var(--text-primary)' }}>
-            {displayCode && (
+            {displayCode && displayCode !== 'VAULT_NOT_AVAILABLE' && (
               <div className="text-[10px] font-mono uppercase tracking-[0.06em]" style={{ color: 'var(--alert-error)' }}>
                 {displayCode}
               </div>

@@ -101,6 +101,8 @@ export type RefusalCode =
   | 'SESSION_RECORD_CORRUPT'
   | 'SESSION_UNSUPPORTED_SCHEMA'
   | 'PROJECT_NOT_FOUND'
+  /** The open vault's folder is gone, replaced, or does not answer; nothing may be written into it. */
+  | 'VAULT_NOT_AVAILABLE'
   /** The chosen source is a TEKA vault (or lies inside the open one): importing it would duplicate an archive. */
   | 'source_is_vault'
   | 'SOURCE_EMPTY'

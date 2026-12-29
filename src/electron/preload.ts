@@ -16,6 +16,7 @@ import type {
 import type { VaultLanguages } from '../shared/title-languages';
 import type { TaskProgress } from '../shared/progress';
 import type { UpdateState } from '../shared/updates';
+import type { VaultLinkStatus } from '../shared/vault-link';
 import type {
   ImportCopyProgress,
   ImportCreateInput,
@@ -192,6 +193,18 @@ const api: TekaApi = {
   openArchive: (folderPath: string, options?: OpenArchiveIpcOptions) =>
     ipcRenderer.invoke('teka:openArchive', folderPath, options),
   rescanArchive: () => ipcRenderer.invoke('teka:rescanArchive'),
+  getVaultLinkStatus: () => ipcRenderer.invoke('teka:getVaultLinkStatus'),
+  checkVaultLink: () => ipcRenderer.invoke('teka:checkVaultLink'),
+  restoreVaultIdentity: () => ipcRenderer.invoke('teka:restoreVaultIdentity'),
+  keepVaultFolder: () => ipcRenderer.invoke('teka:keepVaultFolder'),
+  onVaultLinkStatus: (listener: (status: VaultLinkStatus) => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, status: VaultLinkStatus) =>
+      listener(status);
+    ipcRenderer.on('teka:vaultLinkStatus', wrapped);
+    return () => {
+      ipcRenderer.removeListener('teka:vaultLinkStatus', wrapped);
+    };
+  },
   navigationCommit: (location: NavigationLocation, options?: NavigationCommitOptions) =>
     ipcRenderer.invoke('teka:navigationCommit', location, options),
   navigationBack: () => ipcRenderer.invoke('teka:navigationBack'),
