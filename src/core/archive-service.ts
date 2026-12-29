@@ -82,6 +82,15 @@ import {
   type NavigationLocation,
   type NavigationStatus,
 } from '../shared/history';
+import {
+  HISTORY_UNREADABLE_NEXT_STEP,
+  ONLY_IN_DRIVE_NEXT_STEP,
+  SKIP_CHANGE_LABEL,
+  SKIP_CHANGE_NEXT_STEP,
+  UNFINISHED_SAVE_MESSAGE,
+  UNFINISHED_SAVE_NEXT_STEP,
+  onlyInDriveMessage,
+} from '../shared/plain-words';
 import { DEFAULT_CREDIT_TEMPLATE, migrateProfileCreditFields } from '../shared/credit';
 import {
   DEFAULT_USER_DISPLAY_NAME,
@@ -3648,8 +3657,8 @@ export class ArchiveService {
       return {
         ok: false,
         code: 'HISTORY_RECOVERY_REQUIRED',
-        message: 'Metadata history is paused while an interrupted transaction awaits recovery.',
-        nextSteps: 'Resume or roll back the pending transaction before saving, undoing, or redoing.',
+        message: UNFINISHED_SAVE_MESSAGE,
+        nextSteps: UNFINISHED_SAVE_NEXT_STEP,
       };
     }
 
@@ -3659,7 +3668,7 @@ export class ArchiveService {
         ok: false,
         code: 'HISTORY_CORRUPT',
         message: HISTORY_CORRUPT_SAVE_MESSAGE,
-        nextSteps: 'Resolve any corrupt journal file or Google Drive conflict copy before saving or using history.',
+        nextSteps: HISTORY_UNREADABLE_NEXT_STEP,
       };
     }
 
@@ -3670,7 +3679,7 @@ export class ArchiveService {
         ok: false,
         code: 'HISTORY_CORRUPT',
         message: HISTORY_CORRUPT_SAVE_MESSAGE,
-        nextSteps: 'Resolve any corrupt journal file or Google Drive conflict copy before saving or using history.',
+        nextSteps: HISTORY_UNREADABLE_NEXT_STEP,
       };
     }
 
@@ -3733,8 +3742,8 @@ export class ArchiveService {
           return {
             ok: false,
             code: 'HISTORY_CONFLICT',
-            message: `Cannot write metadata to cloud-only (SF_DATALESS) file: ${file.fileNameNfc}.`,
-            nextSteps: 'Download the file locally before saving metadata.',
+            message: onlyInDriveMessage(file.fileNameNfc),
+            nextSteps: ONLY_IN_DRIVE_NEXT_STEP,
             affectedPaths: [file.rawFsPath],
           };
         }
@@ -3747,8 +3756,8 @@ export class ArchiveService {
             return {
               ok: false,
               code: 'HISTORY_FILE_MISSING',
-              message: `Target file is missing on disk: ${file.fileNameNfc}.`,
-              nextSteps: 'Rescan the archive or restore the missing file before saving.',
+              message: `TEKA cannot find “${file.fileNameNfc}”. Nothing was changed.`,
+              nextSteps: 'Put the file back, or rescan the vault if it was moved, then save again.',
               affectedPaths: [file.rawFsPath],
             };
           }
@@ -3758,8 +3767,8 @@ export class ArchiveService {
           return {
             ok: false,
             code: 'HISTORY_CONFLICT',
-            message: `Cannot write metadata to cloud-only (SF_DATALESS) file: ${file.fileNameNfc}.`,
-            nextSteps: 'Download the file locally before saving metadata.',
+            message: onlyInDriveMessage(file.fileNameNfc),
+            nextSteps: ONLY_IN_DRIVE_NEXT_STEP,
             affectedPaths: [file.rawFsPath],
           };
         }
@@ -3851,8 +3860,8 @@ export class ArchiveService {
           return {
             ok: false,
             code: 'HISTORY_CONFLICT',
-            message: `Cannot propagate metadata to cloud-only (SF_DATALESS) file: ${file.fileNameNfc}.`,
-            nextSteps: 'Download the file locally before saving metadata.',
+            message: onlyInDriveMessage(file.fileNameNfc),
+            nextSteps: ONLY_IN_DRIVE_NEXT_STEP,
             affectedPaths: [file.rawFsPath],
           };
         }
@@ -3865,8 +3874,8 @@ export class ArchiveService {
             return {
               ok: false,
               code: 'HISTORY_FILE_MISSING',
-              message: `Referencing file is missing on disk: ${file.fileNameNfc}.`,
-              nextSteps: 'Rescan the archive before propagating metadata.',
+              message: `TEKA cannot find “${file.fileNameNfc}”. Nothing was changed.`,
+              nextSteps: 'Put the file back, or rescan the vault if it was moved, then save again.',
               affectedPaths: [file.rawFsPath],
             };
           }
@@ -3876,8 +3885,8 @@ export class ArchiveService {
           return {
             ok: false,
             code: 'HISTORY_CONFLICT',
-            message: `Cannot propagate metadata to cloud-only (SF_DATALESS) file: ${file.fileNameNfc}.`,
-            nextSteps: 'Download the file locally before saving metadata.',
+            message: onlyInDriveMessage(file.fileNameNfc),
+            nextSteps: ONLY_IN_DRIVE_NEXT_STEP,
             affectedPaths: [file.rawFsPath],
           };
         }
@@ -3926,8 +3935,8 @@ export class ArchiveService {
           return {
             ok: false,
             code: 'HISTORY_CONFLICT',
-            message: `Cannot propagate metadata to cloud-only (SF_DATALESS) file: ${file.fileNameNfc}.`,
-            nextSteps: 'Download the file locally before saving metadata.',
+            message: onlyInDriveMessage(file.fileNameNfc),
+            nextSteps: ONLY_IN_DRIVE_NEXT_STEP,
             affectedPaths: [file.rawFsPath],
           };
         }
@@ -3940,8 +3949,8 @@ export class ArchiveService {
             return {
               ok: false,
               code: 'HISTORY_FILE_MISSING',
-              message: `Referencing file is missing on disk: ${file.fileNameNfc}.`,
-              nextSteps: 'Rescan the archive before propagating metadata.',
+              message: `TEKA cannot find “${file.fileNameNfc}”. Nothing was changed.`,
+              nextSteps: 'Put the file back, or rescan the vault if it was moved, then save again.',
               affectedPaths: [file.rawFsPath],
             };
           }
@@ -3951,8 +3960,8 @@ export class ArchiveService {
           return {
             ok: false,
             code: 'HISTORY_CONFLICT',
-            message: `Cannot propagate metadata to cloud-only (SF_DATALESS) file: ${file.fileNameNfc}.`,
-            nextSteps: 'Download the file locally before saving metadata.',
+            message: onlyInDriveMessage(file.fileNameNfc),
+            nextSteps: ONLY_IN_DRIVE_NEXT_STEP,
             affectedPaths: [file.rawFsPath],
           };
         }
@@ -4020,8 +4029,8 @@ export class ArchiveService {
       return {
         ok: false,
         code: 'HISTORY_UNSUPPORTED',
-        message: 'No writable files matched the save command.',
-        nextSteps: 'Select a shot with at least one local writable image (.tif, .jpg, .png, .dng).',
+        message: 'TEKA cannot write to any file of this shot, so nothing was saved.',
+        nextSteps: 'Choose a shot that has a TIFF, JPEG, PNG or DNG file on this computer.',
       };
     }
 
@@ -4125,8 +4134,8 @@ export class ArchiveService {
               return {
                 ok: false,
                 code: 'RENAME_CONFLICT',
-                message: `Cannot rename ${path.basename(resolved.folderPath)}: ${dataless.fileNameNfc} is cloud-only (SF_DATALESS).`,
-                nextSteps: 'Download the cloud-only file in Google Drive, then save again.',
+                message: onlyInDriveMessage(dataless.fileNameNfc),
+                nextSteps: ONLY_IN_DRIVE_NEXT_STEP,
                 affectedPaths: [dataless.rawFsPath],
               };
             }
@@ -4406,7 +4415,7 @@ export class ArchiveService {
             ok: false,
             code: 'HISTORY_CORRUPT',
             message: HISTORY_CORRUPT_SAVE_MESSAGE,
-            nextSteps: 'Resolve any corrupt journal file or Google Drive conflict copy before saving.',
+            nextSteps: HISTORY_UNREADABLE_NEXT_STEP,
             ...(err.filePath ? { affectedPaths: [err.filePath] } : {}),
           };
         }
@@ -4414,8 +4423,9 @@ export class ArchiveService {
           return {
             ok: false,
             code: 'HISTORY_UNSUPPORTED',
-            message: err.message,
-            nextSteps: 'Review stable identity/provenance fields; Day-2 saves cannot alter provenance.',
+            message: 'This save would change the record of where the photo comes from, so TEKA did not save it.',
+            nextSteps: 'Rescan the vault, then make your change again.',
+            details: err.message,
             ...(err.filePath ? { affectedPaths: [err.filePath] } : {}),
           };
         }
@@ -4423,8 +4433,9 @@ export class ArchiveService {
           return {
             ok: false,
             code: 'HISTORY_CONFLICT',
-            message: err.message,
-            nextSteps: 'Reload the shot from disk and retry the save.',
+            message: 'A file changed outside TEKA during the save, so TEKA did not finish it.',
+            nextSteps: 'Rescan the vault to see the newer version, then save again.',
+            details: err.message,
             ...(err.filePath ? { affectedPaths: [err.filePath] } : {}),
           };
         }
@@ -4578,7 +4589,7 @@ export class ArchiveService {
         ok: false,
         code: 'HISTORY_CORRUPT',
         message: HISTORY_CORRUPT_SAVE_MESSAGE,
-        nextSteps: 'Resolve any corrupt journal file or Google Drive conflict copy before using history.',
+        nextSteps: HISTORY_UNREADABLE_NEXT_STEP,
       };
     }
     this.historyNextSequence = Math.max(this.historyNextSequence, stack.getNextSequence());
@@ -4589,7 +4600,7 @@ export class ArchiveService {
         ok: false,
         code: 'HISTORY_EMPTY',
         message: direction === 'undo' ? 'Nothing to undo.' : 'Nothing to redo.',
-        nextSteps: 'Save metadata changes before attempting to undo or redo.',
+        nextSteps: 'Changes you save appear here.',
       };
     }
 
@@ -4598,7 +4609,7 @@ export class ArchiveService {
         ok: false,
         code: 'HISTORY_CORRUPT',
         message: HISTORY_CORRUPT_SAVE_MESSAGE,
-        nextSteps: 'History entry file records are inconsistent.',
+        nextSteps: HISTORY_UNREADABLE_NEXT_STEP,
       };
     }
 
@@ -4611,8 +4622,8 @@ export class ArchiveService {
     const refuseOutside = (outsidePath: string): MetadataHistoryResult<never> => ({
       ok: false,
       code: 'HISTORY_CONFLICT',
-      message: `Cannot ${direction}: the history entry names a path outside the open archive (${outsidePath}), so the whole action was refused.`,
-      nextSteps: 'Retire this history entry; only files inside the open archive are moved.',
+      message: `Cannot ${direction}: this change names a file outside the open vault. Nothing was changed.`,
+      nextSteps: SKIP_CHANGE_NEXT_STEP,
       commandTxId: entry.saveCommand.txId,
       affectedPaths: [outsidePath],
     });
@@ -4659,8 +4670,8 @@ export class ArchiveService {
         code: 'HISTORY_FILE_MISSING',
         message:
           fileOpConflict.kind === 'missing'
-            ? `Cannot ${direction}: ${name} is not where the rename left it, so the whole action was refused.`
-            : `Cannot ${direction}: ${name} is already in the way, so the whole action was refused.`,
+            ? `Cannot ${direction}: “${name}” is not where TEKA left it. Nothing was changed.`
+            : `Cannot ${direction}: “${name}” is already there. Nothing was changed.`,
         nextSteps:
           'Restore the missing file or move the other file out of the way, then try again.',
         commandTxId: entry.saveCommand.txId,
@@ -4683,7 +4694,7 @@ export class ArchiveService {
           ok: false,
           code: 'HISTORY_CORRUPT',
           message: HISTORY_CORRUPT_SAVE_MESSAGE,
-          nextSteps: 'History entry document identities do not align.',
+          nextSteps: HISTORY_UNREADABLE_NEXT_STEP,
         };
       }
       const latestDocRecord = stack.getLatestFileForDocument(saveFile.documentId) ?? latestFile;
@@ -4708,8 +4719,8 @@ export class ArchiveService {
         return {
           ok: false,
           code: 'HISTORY_AMBIGUOUS_ID',
-          message: `Cannot ${direction}: multiple files share DocumentID ${saveFile.documentId}.`,
-          nextSteps: 'Remove or resolve duplicate copies, or retire this history entry.',
+          message: `Cannot ${direction}: this photo has several copies, and TEKA cannot tell which one to change.`,
+          nextSteps: `Remove the extra copies and try again, or choose “${SKIP_CHANGE_LABEL}”.`,
           commandTxId: entry.saveCommand.txId,
           affectedPaths: liveMatches.map((m) => m.rawFsPath),
         };
@@ -4730,8 +4741,8 @@ export class ArchiveService {
           return {
             ok: false,
             code: 'HISTORY_FILE_MISSING',
-            message: `Cannot ${direction}: target file is missing (${path.basename(storedPath)}).`,
-            nextSteps: 'Restore the missing file or retire this history entry.',
+            message: `Cannot ${direction}: TEKA cannot find “${path.basename(storedPath)}”.`,
+            nextSteps: `Put the file back and try again, or choose “${SKIP_CHANGE_LABEL}”.`,
             commandTxId: entry.saveCommand.txId,
             affectedPaths: [fallbackPath ?? storedPath],
           };
@@ -4742,8 +4753,8 @@ export class ArchiveService {
           return {
             ok: false,
             code: 'HISTORY_FILE_MISSING',
-            message: `Cannot ${direction}: the file for DocumentID ${saveFile.documentId} is missing and another file occupies ${path.basename(fallbackPath)}.`,
-            nextSteps: 'Restore the original file or retire this history entry.',
+            message: `Cannot ${direction}: another photo is now in the place of “${path.basename(fallbackPath)}”.`,
+            nextSteps: `Put the original file back and try again, or choose “${SKIP_CHANGE_LABEL}”.`,
             commandTxId: entry.saveCommand.txId,
             affectedPaths: [fallbackPath],
           };
@@ -4757,8 +4768,8 @@ export class ArchiveService {
         return {
           ok: false,
           code: 'HISTORY_UNSUPPORTED',
-          message: `Cannot ${direction}: ${path.basename(targetPath)} is not a writable metadata format.`,
-          nextSteps: 'Retire this history entry if the target is read-only.',
+          message: `Cannot ${direction}: TEKA cannot write to “${path.basename(targetPath)}”.`,
+          nextSteps: 'You can type the earlier text in again and save it.',
           commandTxId: entry.saveCommand.txId,
           affectedPaths: [targetPath],
         };
@@ -4768,8 +4779,8 @@ export class ArchiveService {
         return {
           ok: false,
           code: 'HISTORY_CONFLICT',
-          message: `Cannot ${direction}: cloud-only (SF_DATALESS) file cannot be restored (${path.basename(targetPath)}).`,
-          nextSteps: 'Download the cloud-only file locally before retrying, or retire this history entry.',
+          message: `Cannot ${direction}. ${onlyInDriveMessage(path.basename(targetPath))}`,
+          nextSteps: ONLY_IN_DRIVE_NEXT_STEP,
           commandTxId: entry.saveCommand.txId,
           affectedPaths: [targetPath],
         };
@@ -4783,8 +4794,8 @@ export class ArchiveService {
           return {
             ok: false,
             code: 'HISTORY_FILE_MISSING',
-            message: `Cannot ${direction}: target file is missing (${path.basename(targetPath)}).`,
-            nextSteps: 'Restore the missing file or retire this history entry.',
+            message: `Cannot ${direction}: TEKA cannot find “${path.basename(targetPath)}”.`,
+            nextSteps: `Put the file back and try again, or choose “${SKIP_CHANGE_LABEL}”.`,
             commandTxId: entry.saveCommand.txId,
             affectedPaths: [targetPath],
           };
@@ -4795,8 +4806,8 @@ export class ArchiveService {
         return {
           ok: false,
           code: 'HISTORY_CONFLICT',
-          message: `Cannot ${direction}: cloud-only (SF_DATALESS) file cannot be restored (${path.basename(targetPath)}).`,
-          nextSteps: 'Download the cloud-only file locally before retrying, or retire this history entry.',
+          message: `Cannot ${direction}. ${onlyInDriveMessage(path.basename(targetPath))}`,
+          nextSteps: ONLY_IN_DRIVE_NEXT_STEP,
           commandTxId: entry.saveCommand.txId,
           affectedPaths: [targetPath],
         };
@@ -4811,8 +4822,9 @@ export class ArchiveService {
         return {
           ok: false,
           code: 'HISTORY_CONFLICT',
-          message: `Cannot ${direction}: ${path.basename(targetPath)} no longer matches DocumentID ${saveFile.documentId}.`,
-          nextSteps: 'Review external changes on disk or retire this history entry.',
+          message: `Cannot ${direction}: “${path.basename(targetPath)}” was changed outside TEKA.`,
+          nextSteps: SKIP_CHANGE_NEXT_STEP,
+          details: `The file no longer has DocumentID ${saveFile.documentId}.`,
           commandTxId: entry.saveCommand.txId,
           affectedPaths: [targetPath],
         };
@@ -4830,12 +4842,13 @@ export class ArchiveService {
             v1.documentId === saveFile.documentId &&
             Date.parse(v1.timestamp) >= Date.parse(latestDocRecord.timestamp),
         );
-        const tekaReviewNote = v1After ? ' — a later TEKA metadata change needs review' : '';
+        const tekaReviewNote = v1After ? ' TEKA also recorded a later change to it.' : '';
         return {
           ok: false,
           code: 'HISTORY_CONFLICT',
-          message: `Cannot ${direction}: metadata on ${path.basename(targetPath)} changed since the last history action${tekaReviewNote}.`,
-          nextSteps: 'Review the current file metadata or retire this history entry.',
+          message: `Cannot ${direction}: the text in “${path.basename(targetPath)}” has changed since then.`,
+          nextSteps: SKIP_CHANGE_NEXT_STEP,
+          details: `The metadata differs from the last recorded change.${tekaReviewNote}`,
           commandTxId: entry.saveCommand.txId,
           affectedPaths: [targetPath],
         };
@@ -4849,8 +4862,9 @@ export class ArchiveService {
         return {
           ok: false,
           code: 'HISTORY_CONFLICT',
-          message: `Cannot ${direction}: ${path.basename(targetPath)} was modified externally (InstanceID mismatch).`,
-          nextSteps: 'Review the current file metadata or retire this history entry.',
+          message: `Cannot ${direction}: “${path.basename(targetPath)}” was changed outside TEKA.`,
+          nextSteps: SKIP_CHANGE_NEXT_STEP,
+          details: 'The InstanceID differs from the last recorded change.',
           commandTxId: entry.saveCommand.txId,
           affectedPaths: [targetPath],
         };
@@ -4864,8 +4878,9 @@ export class ArchiveService {
           return {
             ok: false,
             code: 'HISTORY_CONFLICT',
-            message: `Cannot ${direction}: ${path.basename(targetPath)} file contents changed on disk since the last history action.`,
-            nextSteps: 'Review the current file on disk or retire this history entry.',
+            message: `Cannot ${direction}: “${path.basename(targetPath)}” was changed outside TEKA.`,
+            nextSteps: SKIP_CHANGE_NEXT_STEP,
+            details: 'The file contents differ from the last recorded change.',
             commandTxId: entry.saveCommand.txId,
             affectedPaths: [targetPath],
           };
@@ -4874,8 +4889,9 @@ export class ArchiveService {
         return {
           ok: false,
           code: 'HISTORY_CONFLICT',
-          message: `Cannot ${direction}: ${path.basename(targetPath)} changed on disk since the last history action (legacy history entry without content hash).`,
-          nextSteps: 'Review the current file on disk or retire this history entry.',
+          message: `Cannot ${direction}: “${path.basename(targetPath)}” was changed outside TEKA.`,
+          nextSteps: SKIP_CHANGE_NEXT_STEP,
+          details: 'The file size or date differs from the last recorded change (legacy entry without content hash).',
           commandTxId: entry.saveCommand.txId,
           affectedPaths: [targetPath],
         };
@@ -4895,11 +4911,12 @@ export class ArchiveService {
         return {
           ok: false,
           code: planResult.kind,
-          message: planResult.message,
+          message: `Cannot ${direction}: TEKA cannot safely put back the earlier text in “${path.basename(targetPath)}”.`,
           nextSteps:
             planResult.kind === 'HISTORY_CONFLICT'
-              ? 'Review the foreign metadata on disk or retire this history entry.'
-              : 'This history snapshot cannot be restored safely; retire this history entry.',
+              ? SKIP_CHANGE_NEXT_STEP
+              : 'You can type the earlier text in again and save it.',
+          details: planResult.message,
           commandTxId: entry.saveCommand.txId,
           affectedPaths: [targetPath],
         };
@@ -4973,7 +4990,7 @@ export class ArchiveService {
             ok: false,
             code: 'HISTORY_CORRUPT',
             message: HISTORY_CORRUPT_SAVE_MESSAGE,
-            nextSteps: 'Resolve any corrupt journal file or Google Drive conflict copy.',
+            nextSteps: HISTORY_UNREADABLE_NEXT_STEP,
             ...(err.filePath ? { affectedPaths: [err.filePath] } : {}),
           };
         }
@@ -4981,8 +4998,9 @@ export class ArchiveService {
           return {
             ok: false,
             code: 'HISTORY_UNSUPPORTED',
-            message: err.message,
-            nextSteps: 'Retire this history entry if the target cannot be restored safely.',
+            message: `Cannot ${direction}: TEKA cannot safely put back the earlier text.`,
+            nextSteps: 'You can type the earlier text in again and save it.',
+            details: err.message,
             commandTxId: entry.saveCommand.txId,
             ...(err.filePath ? { affectedPaths: [err.filePath] } : {}),
           };
@@ -4995,8 +5013,9 @@ export class ArchiveService {
           return {
             ok: false,
             code: 'HISTORY_CONFLICT',
-            message: err.message,
-            nextSteps: 'Review the modified file on disk or retire this history entry.',
+            message: `Cannot ${direction}: a file changed meanwhile, or TEKA could not write to it safely.`,
+            nextSteps: `Rescan the vault and try again, or choose “${SKIP_CHANGE_LABEL}”.`,
+            details: err.message,
             commandTxId: entry.saveCommand.txId,
             ...('filePath' in err && typeof err.filePath === 'string'
               ? { affectedPaths: [err.filePath] }
@@ -5044,7 +5063,7 @@ export class ArchiveService {
           ok: false,
           code: 'HISTORY_CORRUPT',
           message: HISTORY_CORRUPT_SAVE_MESSAGE,
-          nextSteps: 'Resolve any corrupt journal file or Google Drive conflict copy.',
+          nextSteps: HISTORY_UNREADABLE_NEXT_STEP,
         };
       }
 
@@ -5056,8 +5075,8 @@ export class ArchiveService {
         return {
           ok: false,
           code: 'HISTORY_EMPTY',
-          message: `History command ${targetTxId} is not active on the undo/redo stack.`,
-          nextSteps: 'Refresh history status and try again.',
+          message: 'This change is no longer in the undo list. Nothing was changed.',
+          nextSteps: 'You can close this message and go on.',
         };
       }
 
@@ -5080,7 +5099,7 @@ export class ArchiveService {
             ok: false,
             code: 'HISTORY_CORRUPT',
             message: HISTORY_CORRUPT_SAVE_MESSAGE,
-            nextSteps: 'Resolve any corrupt journal file or Google Drive conflict copy.',
+            nextSteps: HISTORY_UNREADABLE_NEXT_STEP,
             ...(err.filePath ? { affectedPaths: [err.filePath] } : {}),
           };
         }
@@ -5471,7 +5490,7 @@ export class ArchiveService {
 
     for (const c of candidates) {
       if (c.fileRecord?.isDataless) {
-        skippedFiles.push({ filePath: c.filePath, reason: 'File is cloud-only (SF_DATALESS)' });
+        skippedFiles.push({ filePath: c.filePath, reason: 'Only in Google Drive, not on this computer' });
         continue;
       }
       if (!isWritableMetadataExtension(path.extname(c.filePath))) {
@@ -5485,7 +5504,7 @@ export class ArchiveService {
       try {
         const st = await this.platform.statEntry(c.filePath);
         if (st.isDataless) {
-          skippedFiles.push({ filePath: c.filePath, reason: 'File is cloud-only (SF_DATALESS)' });
+          skippedFiles.push({ filePath: c.filePath, reason: 'Only in Google Drive, not on this computer' });
           continue;
         }
         if (!st.isFile) {
@@ -5642,7 +5661,7 @@ export class ArchiveService {
       try {
         const st = await this.platform.statEntry(targetPath);
         if (st.isDataless) {
-          skippedFiles.push({ filePath: targetPath, reason: 'File is cloud-only (SF_DATALESS)' });
+          skippedFiles.push({ filePath: targetPath, reason: 'Only in Google Drive, not on this computer' });
           continue;
         }
       } catch (err) {
@@ -5927,7 +5946,7 @@ export class ArchiveService {
       const dataless = files.find((file) => file.isDataless);
       if (dataless) {
         throw new Error(
-          `Refusing to rename ${folderName}: ${dataless.fileNameNfc} is cloud-only (SF_DATALESS). Download it in Google Drive first.`,
+          `${onlyInDriveMessage(dataless.fileNameNfc)} ${ONLY_IN_DRIVE_NEXT_STEP}`,
         );
       }
     }
@@ -6017,13 +6036,13 @@ export class ArchiveService {
       );
       if (datalessWritable) {
         throw new Error(
-          `Refusing to rename ${folderName}: ${datalessWritable.fileNameNfc} is cloud-only (SF_DATALESS). Download it in Google Drive first.`,
+          `${onlyInDriveMessage(datalessWritable.fileNameNfc)} ${ONLY_IN_DRIVE_NEXT_STEP}`,
         );
       }
       const datalessView = externalWritableRefs.find((file) => file.isDataless);
       if (datalessView) {
         throw new Error(
-          `Refusing to rename ${folderName}: referencing view ${datalessView.fileNameNfc} is cloud-only (SF_DATALESS). Download it in Google Drive first.`,
+          `${onlyInDriveMessage(datalessView.fileNameNfc)} ${ONLY_IN_DRIVE_NEXT_STEP}`,
         );
       }
 
@@ -6046,7 +6065,7 @@ export class ArchiveService {
         }
         if (freshStat.isDataless) {
           throw new Error(
-            `Refusing to rename ${folderName}: ${roleLabel}${file.fileNameNfc} is cloud-only (SF_DATALESS). Download it in Google Drive first.`,
+            `${onlyInDriveMessage(file.fileNameNfc)} ${ONLY_IN_DRIVE_NEXT_STEP}`,
           );
         }
         const rawOnDisk = await this.exiftool.readRawTags(file.rawFsPath);

@@ -12,6 +12,7 @@ import {
   HistoryUnsupportedError,
 } from '../../shared/history';
 import { normalizeKeywordKey } from '../../shared/keywords';
+import { ONLY_IN_DRIVE_NEXT_STEP, onlyInDriveMessage } from '../../shared/plain-words';
 import type { OpsDb } from '../db/ops-db';
 import { hashFileStream } from '../identity';
 import {
@@ -556,7 +557,7 @@ export class WalTransactionEngine {
       if (!(err instanceof VaultLinkError)) throw err;
       throw new VaultLinkError(
         err.state,
-        'The vault folder went away while TEKA was writing. Find the folder again, then choose Resume or Roll back.',
+        'The vault folder went away while TEKA was writing. Find the folder again, then choose “Finish saving” or “Put everything back”.',
       );
     }
   }
@@ -745,7 +746,7 @@ export class WalTransactionEngine {
       }
       if (st.isDataless) {
         throw new Error(
-          `Pre-flight aborted: cloud-only (SF_DATALESS) file cannot be modified: ${path.basename(op.sourcePath)}`,
+          `${onlyInDriveMessage(path.basename(op.sourcePath))} ${ONLY_IN_DRIVE_NEXT_STEP}`,
         );
       }
       if (op.opType === 'rename' || op.opType === 'rename_dir') {

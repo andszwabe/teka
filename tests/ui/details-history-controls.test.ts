@@ -358,13 +358,13 @@ describe('FIX-7: DetailsPanel history controls in !canEditSingle branch', () => 
     for (const stack of [makeAccompanyingTextStack(), makeRawOnlyStack()]) {
       const html = renderDetailsPanel([stack], historyCtx);
       expect(html).toContain('data-testid="metadata-history-refusal"');
-      expect(html).toContain('HISTORY_CONFLICT');
+      expect(html).not.toContain('HISTORY_CONFLICT');
       expect(html).toContain('File modified externally');
       expect(html).toContain('Retire entry to continue');
       expect(html).toContain('data-testid="metadata-refusal-paths"');
       expect(html).toContain('2026/work/work_web.jpg');
       expect(html).toContain('data-testid="metadata-retire-conflict-btn"');
-      expect(html).toContain('Retire conflicted entry');
+      expect(html).toContain('Skip this change');
       expect(html).toContain('data-testid="metadata-refusal-dismiss-btn"');
     }
   });
@@ -390,7 +390,7 @@ describe('FIX-7: DetailsPanel history controls in !canEditSingle branch', () => 
 
     const html = renderDetailsPanel([makeRawOnlyStack()], historyCtx);
     expect(html).toContain('data-testid="metadata-history-refusal"');
-    expect(html).toContain('HISTORY_CORRUPT');
+    expect(html).not.toContain('HISTORY_CORRUPT');
     expect(html).toContain('Journal corrupt');
     expect(html).toMatch(/data-testid="metadata-undo-btn"[^>]*disabled=""/);
     expect(html).toMatch(/data-testid="metadata-redo-btn"[^>]*disabled=""/);

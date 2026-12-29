@@ -134,6 +134,22 @@ describe('onboarding', () => {
     expect(html).not.toContain('data-testid="onboarding-back"');
   });
 
+  it('leads back to the open vault when a new one is asked for from the app', () => {
+    (dom.win as unknown as { teka: object }).teka = {};
+    const vaultState: VaultState = {
+      vaults: [{ id: 'v1', path: '/disk/studio', label: 'studio', artistName: null }],
+      activeVaultId: 'v1',
+    };
+    const initialState = {
+      startup: 'onboarding' as const,
+      vaultState,
+      summary: { archiveRootNfc: '/disk/studio', totalStacks: 0 },
+    };
+    const html = renderToStaticMarkup(React.createElement(appMod.App, { initialState }));
+    expect(html).toContain('data-step="name"');
+    expect(html).toContain('Back to your vault');
+  });
+
   it('opens an existing vault from the greeting', async () => {
     const props = makeProps();
     await open(props);
@@ -273,6 +289,7 @@ describe('onboarding', () => {
     await click('onboarding-next');
     const labels = dom.container.querySelectorAll('button').map((button) => button.textContent);
     expect(labels).toEqual(['Artist', 'Curator', 'Gallerist']);
+    expect(find('onboarding-role-notice')!.textContent).toBe('Your choice cannot be changed later.');
   });
 
   it('creates the vault in the chosen folder, only after one is chosen', async () => {

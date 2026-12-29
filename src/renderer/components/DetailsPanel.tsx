@@ -19,6 +19,7 @@ import {
   type TitleValidation,
 } from '../../shared/name-key';
 import { personNames } from '../../shared/person-names';
+import { SKIP_CHANGE_LABEL } from '../../shared/plain-words';
 import {
   DEFAULT_REQUIRED_FIELDS,
   clearAutofilled,
@@ -1356,8 +1357,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
           setSingleSaveState('saved');
           setStatusNote(
             input.propagate
-              ? `Saved & propagated to ${res.data.updatedFiles} files.`
-              : 'Saved to embedded IPTC/XMP.',
+              ? `Saved in ${res.data.updatedFiles} ${res.data.updatedFiles === 1 ? 'file' : 'files'}.`
+              : 'Saved in the photo file.',
           );
         } else if (res.code === 'RENAME_CONFIRMATION_REQUIRED' && res.renamePreview) {
           setSingleSaveState('idle');
@@ -1373,7 +1374,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         await onSaveStackMetadata(selectedStack.shotKey, draft);
         settleBaselineAfterSave(selectedStack);
         setSingleSaveState('saved');
-        setStatusNote('Saved to embedded IPTC/XMP.');
+        setStatusNote('Saved in the photo file.');
       }
     } catch (err) {
       setSingleSaveState('error');
@@ -1402,9 +1403,10 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     if (existingInvNo && typeof window.teka.previewArtworkPropagation === 'function') {
       const preview = await window.teka.previewArtworkPropagation(existingInvNo);
       const currentFileIds = new Set(selectedStack.files.map((f) => f.fileId));
-      const hasExternalRefs = preview.referencingFiles.some((r) => !currentFileIds.has(r.fileId));
-      if (hasExternalRefs) {
-        setPropagationPreview({ preview, draft });
+      // The question counts "other" files, so this shot's own are left out.
+      const others = preview.referencingFiles.filter((r) => !currentFileIds.has(r.fileId));
+      if (others.length > 0) {
+        setPropagationPreview({ preview: { ...preview, referencingFiles: others }, draft });
         return;
       }
     }
@@ -1760,7 +1762,6 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     const displayedRefusal =
       historyRefusal?.code === 'RENAME_CONFIRMATION_REQUIRED' ? null : historyRefusal;
     const blockedOrRefusal = displayedRefusal !== null || historyStatus.blockedReason !== null;
-    const displayCode = displayedRefusal?.code ?? historyStatus.blockedReason;
     const displayMessage = displayedRefusal?.message ?? historyStatus.blockedMessage;
     const displayNextSteps = displayedRefusal?.nextSteps ?? historyStatus.nextSteps;
     const historyBtnClass =
@@ -1865,11 +1866,6 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
 
         {blockedOrRefusal && (
           <div data-testid="metadata-history-refusal" role="alert" className="p-2.5 border flex flex-col gap-1.5 text-[11px]" style={{ borderColor: 'var(--alert-error)', backgroundColor: 'var(--surface-app)', color: 'var(--text-primary)' }}>
-            {displayCode && displayCode !== 'VAULT_NOT_AVAILABLE' && (
-              <div className="text-[10px] font-mono uppercase tracking-[0.06em]" style={{ color: 'var(--alert-error)' }}>
-                {displayCode}
-              </div>
-            )}
             {displayMessage && <div>{displayMessage}</div>}
             {displayNextSteps && <div style={{ color: 'var(--text-secondary)' }}>{displayNextSteps}</div>}
             {displayedRefusal?.affectedPaths && displayedRefusal.affectedPaths.length > 0 && (
@@ -1878,6 +1874,12 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   <li key={p} className="break-all">{p}</li>
                 ))}
               </ul>
+            )}
+            {displayedRefusal?.details && (
+              <details className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
+                <summary className="cursor-pointer">Details</summary>
+                <div className="break-all">{displayedRefusal.details}</div>
+              </details>
             )}
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
               {isRetirableRefusal(displayedRefusal) && historyStatus.blockedReason === null && (
@@ -1889,7 +1891,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   className="h-6 px-2 text-[11px] border cursor-pointer disabled:opacity-40"
                   style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
                 >
-                  Retire conflicted entry
+                  {SKIP_CHANGE_LABEL}
                 </button>
               )}
               {displayedRefusal !== null && (
@@ -3211,8 +3213,10 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   }}
                 >
                   <div className="font-medium">
-                    Cross-File Reference Propagation ({propagationPreview.preview.referencingFiles.length}{' '}
-                    files)
+                    This work also appears in {propagationPreview.preview.referencingFiles.length} other{' '}
+                    {propagationPreview.preview.referencingFiles.length === 1
+                      ? 'file. Update it too?'
+                      : 'files. Update them too?'}
                   </div>
                   <div className="max-h-24 overflow-y-auto flex flex-col gap-0.5 text-[10px]">
                     {propagationPreview.preview.referencingFiles.map((ref) => (
@@ -3224,14 +3228,19 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                             color: ref.isDataless ? 'var(--alert-error)' : 'var(--text-muted)',
                           }}
                         >
-                          {ref.isDataless ? 'Cloud Only' : ref.refRole}
+                          {ref.isDataless
+                            ? 'Only in Google Drive'
+                            : ref.refRole === 'primary'
+                              ? 'Photo of the work'
+                              : 'Shows the work'}
                         </span>
                       </div>
                     ))}
                   </div>
                   {propagationPreview.preview.hasDatalessReferences && (
                     <div style={{ color: 'var(--alert-error)' }}>
-                      Download cloud-only (SF_DATALESS) referencing files in Google Drive before propagating.
+                      Some of these files are only in Google Drive. To update them too, make them
+                      available offline, then save again.
                     </div>
                   )}
                   <div className="flex gap-1.5">
@@ -3247,7 +3256,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                         borderColor: 'var(--accent-bg)',
                       }}
                     >
-                      Propagate All
+                      Update all
                     </button>
                     <button
                       type="button"
@@ -3257,7 +3266,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                       className="h-7 px-2 border cursor-pointer"
                       style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' }}
                     >
-                      This Stack Only
+                      Only this shot
                     </button>
                     <button
                       type="button"
@@ -3333,8 +3342,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   }}
                 >
                   <div>
-                    This shot changed on disk while you were editing. Your unsaved edits are still
-                    here; reload to discard them or save to compare before overwriting.
+                    This photo was changed outside TEKA while you were editing. Your edits are still
+                    here and not saved yet. Save to keep them, or use the file’s version instead.
                   </div>
                   <div className="flex gap-1.5">
                     <button
@@ -3349,7 +3358,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                       className="flex-1 h-7 px-2 border cursor-pointer"
                       style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
                     >
-                      Reload from Disk
+                      Use the file’s version
                     </button>
                   </div>
                 </div>
@@ -3365,7 +3374,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   }}
                 >
                   <div style={{ color: 'var(--alert-error)' }}>
-                    Modified externally on disk: {externalConflictFiles.join(', ')}
+                    Changed outside TEKA while you were editing: {externalConflictFiles.join(', ')}.
+                    Which version do you want to keep?
                   </div>
                   <div className="flex gap-1.5">
                     <button
@@ -3379,7 +3389,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                       className="flex-1 h-7 px-2 border cursor-pointer"
                       style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
                     >
-                      Reload from Disk
+                      Use the file’s version
                     </button>
                     <button
                       type="button"
@@ -3391,7 +3401,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                         borderColor: 'var(--accent-bg)',
                       }}
                     >
-                      Overwrite Local
+                      Keep my edits
                     </button>
                   </div>
                 </div>

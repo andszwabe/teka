@@ -345,7 +345,8 @@ describe('P4-H4 history conflicts, whole-command refusal, re-linking, and retire
       expect(undoRes.ok).toBe(false);
       if (!undoRes.ok) {
         expect(undoRes.code).toBe('HISTORY_CONFLICT');
-        expect(undoRes.message).toContain('SF_DATALESS');
+        expect(undoRes.message).toContain('is only in Google Drive');
+        expect(undoRes.nextSteps).toContain('available offline');
       }
       // Sibling TIFF was NOT modified!
       expect((await engine.readRawTags(tifPath))['XMP-dc:Title']).toBe('Tytuł B');
@@ -458,7 +459,8 @@ describe('P4-H4 history conflicts, whole-command refusal, re-linking, and retire
       expect(undoRes.ok).toBe(false);
       if (!undoRes.ok) {
         expect(undoRes.code).toBe('HISTORY_CONFLICT');
-        expect(undoRes.message).toContain('file contents changed');
+        expect(undoRes.message).toContain('was changed outside TEKA');
+        expect(undoRes.details).toContain('file contents differ');
       }
       expect((await engine.readRawTags(tifPath))['XMP-dc:Title']).toBe('Tytuł B');
       expect((await engine.readRawTags(jpgPath))['XMP-dc:Title']).toBe('Tytuł B');
@@ -546,7 +548,8 @@ describe('P4-H4 history conflicts, whole-command refusal, re-linking, and retire
       expect(undoRefused.ok).toBe(false);
       if (!undoRefused.ok) {
         expect(undoRefused.code).toBe('HISTORY_CONFLICT');
-        expect(undoRefused.message).toContain('legacy history entry without content hash');
+        expect(undoRefused.message).toContain('was changed outside TEKA');
+        expect(undoRefused.details).toContain('legacy entry without content hash');
       }
       expect((await engine.readRawTags(tifPath))['XMP-dc:Title']).toBe('Tytuł C');
     } finally {

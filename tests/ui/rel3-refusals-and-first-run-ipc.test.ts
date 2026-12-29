@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HISTORY_CORRUPT_SAVE_MESSAGE } from '../../src/shared/history';
+import { HISTORY_UNREADABLE_NEXT_STEP } from '../../src/shared/plain-words';
 import type {
   MetadataHistoryRefusal,
   MetadataHistoryResult,
@@ -435,7 +436,7 @@ describe('REL-3: batch save refusals and completeFirstRunIdentity IPC', () => {
       ok: false,
       code: 'HISTORY_CORRUPT',
       message: HISTORY_CORRUPT_SAVE_MESSAGE,
-      nextSteps: 'Resolve any corrupt journal file or Google Drive conflict copy before saving or using history.',
+      nextSteps: HISTORY_UNREADABLE_NEXT_STEP,
     };
 
     let capturedRefusal: MetadataHistoryRefusal | null = null;
@@ -584,7 +585,7 @@ describe('REL-3: batch save refusals and completeFirstRunIdentity IPC', () => {
     );
     expect(corruptHtml).toContain('2 Stacks Selected');
     expect(corruptHtml).toContain('data-testid="metadata-history-refusal"');
-    expect(corruptHtml).toContain('HISTORY_CORRUPT');
+    expect(corruptHtml).not.toContain('HISTORY_CORRUPT');
     expect(corruptHtml).toContain(HISTORY_CORRUPT_SAVE_MESSAGE);
 
     const retirableRefusal: MetadataHistoryRefusal = {
@@ -612,7 +613,7 @@ describe('REL-3: batch save refusals and completeFirstRunIdentity IPC', () => {
     expect(retireHtml).toContain('data-testid="metadata-refusal-paths"');
     expect(retireHtml).toContain('/vault/2026/26_alpha/26_alpha_web.jpg');
     expect(retireHtml).toContain('data-testid="metadata-retire-conflict-btn"');
-    expect(retireHtml).toContain('Retire conflicted entry');
+    expect(retireHtml).toContain('Skip this change');
   });
 
   it('validates and persists first-run identity via teka:completeFirstRunIdentity and surfaces exact errors via submitFirstRunIdentity', async () => {

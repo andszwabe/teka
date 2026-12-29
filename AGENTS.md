@@ -65,6 +65,8 @@ decision and a communicated migration plan.
   renames, moves, copies, sync restores, offline edits and unplugged drives made outside TEKA as normal. Explain a
   missing path in plain words and change nothing until the user answers; safety beats speed on anything that writes,
   undoes or deletes. Full rule: `docs/67_PHILOSOPHY-AND-PITFALLS.md` §6.
+- **Speak plainly:** every sentence TEKA shows is written for a non-technical artist — no codes, no developer words; an
+  error says what happened, what TEKA did and what to do next. Full rule: `docs/67_PHILOSOPHY-AND-PITFALLS.md` §8.
 - **Zero Sidecars on Finished Media:** never create `.xmp` sidecars for finished masters (`.tif`, `.png`, etc.) or web
   JPEGs. Sidecars are tolerated strictly for pre-edit proprietary camera RAW files.
 - **Never Touch Original Pixels on Tagging:** embedding metadata must leave image pixel data byte-for-byte identical.

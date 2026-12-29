@@ -228,7 +228,7 @@ describe('P-13: artwork rename reads fresh disk metadata, commits atomically, an
 
       await expect(
         service.renameArtwork({ artworkInvNo: '2026.503', folderPath: folder }, 'Czyste niebo'),
-      ).rejects.toThrow(/SF_DATALESS|cloud-only/i);
+      ).rejects.toThrow(/is only in Google Drive/);
 
       const newFolder = path.join(vault, '2026', 'czyste-niebo_40x30cm');
       expect(fs.existsSync(folder)).toBe(true);

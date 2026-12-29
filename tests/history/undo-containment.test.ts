@@ -212,7 +212,7 @@ describe('Undo stays inside the vault', () => {
 
       expect(undo).toMatchObject({ ok: false, code: 'HISTORY_CONFLICT' });
       if (undo.ok) throw new Error('undo should have refused');
-      expect(undo.message).toContain('outside the open archive');
+      expect(undo.message).toContain('outside the open vault');
       expect(fs.readdirSync(outsideDir)).toEqual(['original.jpg']);
       expect(fs.readFileSync(external, 'utf8')).toBe('somebody else');
       expect(treeOf(archiveDir)).toEqual(tree);

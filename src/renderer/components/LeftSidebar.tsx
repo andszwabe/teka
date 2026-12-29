@@ -36,6 +36,7 @@ interface LeftSidebarProps {
   userRole: UserRole;
   onSwitchVault: (vaultId: string) => void;
   onAddVault: () => void;
+  onCreateVault?: () => void;
   /** Lets the user point at the folder of a missing vault. */
   onLocateVault?: () => void;
   /** Takes a missing vault off the list; no files are touched. */
@@ -94,6 +95,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   userRole,
   onSwitchVault,
   onAddVault,
+  onCreateVault,
   onLocateVault,
   onRemoveVault,
   onShowVaults,
@@ -426,7 +428,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             </div>
             {artworks.length === 0 ? (
               <div className="px-3 py-3 text-[12px]" style={{ color: 'var(--text-muted)' }}>
-                No artworks match filters.
+                {summary.totalStacks === 0 ? 'Your vault is empty.' : 'No artworks to show.'}
               </div>
             ) : (
               artworksByYear.map(([yr, group]) => (
@@ -492,7 +494,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
 
             {events.length === 0 ? (
               <div className="px-3 py-4 text-[12px]" style={{ color: 'var(--text-muted)' }}>
-                No events indexed yet.
+                {summary.totalStacks === 0 ? 'Your vault is empty.' : 'No events to show.'}
               </div>
             ) : (
               events.map((ev) => {
@@ -544,7 +546,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             </button>
             {venues.length === 0 ? (
               <div className="px-3 py-4 text-[12px]" style={{ color: 'var(--text-muted)' }}>
-                No venues indexed yet.
+                No venues to show.
               </div>
             ) : (
               venues.map((v) => {
@@ -596,7 +598,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             </button>
             {people.length === 0 ? (
               <div className="px-3 py-4 text-[12px]" style={{ color: 'var(--text-muted)' }}>
-                No people indexed yet.
+                No people to show.
               </div>
             ) : (
               people.map((p) => {
@@ -782,7 +784,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 )}
               </div>
               <div
-                className="border-t p-1.5"
+                className="border-t p-1.5 flex flex-col gap-1.5"
                 style={{ borderColor: 'var(--border-hairline)', backgroundColor: 'var(--surface-app)' }}
               >
                 <button
@@ -799,8 +801,26 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                     color: 'var(--text-primary)',
                   }}
                 >
-                  Add vault…
+                  Switch to another vault…
                 </button>
+                {onCreateVault && (
+                  <button
+                    type="button"
+                    data-testid="vault-switcher-create"
+                    onClick={() => {
+                      setVaultPopoverOpen(false);
+                      onCreateVault();
+                    }}
+                    className="w-full h-7 px-2.5 text-left text-[12px] border cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--surface-panel)',
+                      borderColor: 'var(--border-hairline)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    Create new…
+                  </button>
+                )}
               </div>
             </div>
           )}

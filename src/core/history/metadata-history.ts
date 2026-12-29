@@ -5,6 +5,11 @@ import {
   type MetadataHistoryStatus,
   type MetadataSaveCommandInput,
 } from '../../shared/history';
+import {
+  HISTORY_UNREADABLE_NEXT_STEP,
+  UNFINISHED_SAVE_MESSAGE,
+  UNFINISHED_SAVE_NEXT_STEP,
+} from '../../shared/plain-words';
 import type { RawTagRecord } from '../metadata/exiftool-adapter';
 import { classifyTag } from '../metadata/mutation-tags';
 import { rawTagValuesEqual } from '../metadata/write-verify';
@@ -500,8 +505,8 @@ export class MetadataHistoryStack {
         redoDepth: 0,
         undoFileOps: 0,
         blockedReason: 'HISTORY_RECOVERY_REQUIRED',
-        blockedMessage: 'Metadata history is paused while an interrupted transaction awaits recovery.',
-        nextSteps: 'Resume or roll back the pending transaction before saving, undoing, or redoing.',
+        blockedMessage: UNFINISHED_SAVE_MESSAGE,
+        nextSteps: UNFINISHED_SAVE_NEXT_STEP,
       };
     }
 
@@ -519,7 +524,7 @@ export class MetadataHistoryStack {
         undoFileOps: 0,
         blockedReason: 'HISTORY_CORRUPT',
         blockedMessage: HISTORY_CORRUPT_SAVE_MESSAGE,
-        nextSteps: 'Resolve any corrupt journal file or Google Drive conflict copy before saving or using history.',
+        nextSteps: HISTORY_UNREADABLE_NEXT_STEP,
       };
     }
 

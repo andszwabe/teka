@@ -226,7 +226,7 @@ describe('an import commits in groups', () => {
         });
       await expect(
         commitImport(importsRoot, id, planId, { groupLimits: { maxFiles: 2, maxBytes: GB } }),
-      ).rejects.toThrow(/injected failure of the fourth file.*Resume or Rollback/s);
+      ).rejects.toThrow(/injected failure of the fourth file.*“Finish saving” or “Put everything back”/s);
       spy.mockRestore();
 
       expect(archived()).toHaveLength(3);
@@ -237,7 +237,7 @@ describe('an import commits in groups', () => {
         remainingShots: 2,
         partial: true,
       });
-      await expect(commitImport(importsRoot, id)).rejects.toThrow(/needs recovery first/);
+      await expect(commitImport(importsRoot, id)).rejects.toThrow(/has to be settled first/);
 
       const service = new ArchiveService();
       try {
@@ -297,7 +297,7 @@ describe('an import commits in groups', () => {
         });
       await expect(
         commitImport(importsRoot, id, planId, { groupLimits: { maxFiles: 2, maxBytes: GB } }),
-      ).rejects.toThrow(/Resume or Rollback/);
+      ).rejects.toThrow(/“Finish saving” or “Put everything back”/);
       spy.mockRestore();
 
       const service = new ArchiveService();

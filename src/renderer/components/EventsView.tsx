@@ -7,6 +7,7 @@ import type {
 } from '../../shared/types';
 import { formatIsoDate, type ResolvedDateFormat } from '../../shared/date-format';
 import { DisagreementsNotice, type EventCorrectionActions } from './DisagreementsNotice';
+import { EmptyVault } from './EmptyVault';
 import { ImageStack } from './ImageStack';
 import { useDateFormat } from './DateField';
 
@@ -34,6 +35,10 @@ export function isManuallyAddedEventArtwork(
 
 interface EventsViewProps extends EventCorrectionActions {
   events: EventSummary[];
+  /** The vault holds no photos at all; an empty list then leads to Import. */
+  vaultEmpty?: boolean;
+  filtered?: boolean;
+  onImport?: () => void;
   detail: EventDetail | null;
   disagreements?: readonly RecordDisagreement[];
   focusedShotKey?: string | null;
@@ -85,6 +90,9 @@ function formatEventDateRange(
 
 export const EventsView: React.FC<EventsViewProps> = ({
   events,
+  vaultEmpty = false,
+  filtered = false,
+  onImport,
   detail,
   disagreements: disagreementsProp,
   focusedShotKey = null,
@@ -510,9 +518,12 @@ export const EventsView: React.FC<EventsViewProps> = ({
 
       <div className="flex-1 overflow-y-auto px-6 py-4">
         {events.length === 0 ? (
-          <div className="py-16 text-center text-[13px]" style={{ color: 'var(--text-muted)' }}>
-            No events match the current filters.
-          </div>
+          <EmptyVault
+            vaultEmpty={vaultEmpty}
+            what="events"
+            filtered={filtered}
+            onImport={onImport}
+          />
         ) : (
           <div
             data-testid="events-list"

@@ -14,6 +14,7 @@ import {
   resolveEntryTypes,
 } from '../../shared/vocabularies';
 import { DisagreementsNotice } from './DisagreementsNotice';
+import { EmptyVault } from './EmptyVault';
 import { GridDensityControls } from './GridDensityControls';
 import { ImageStack } from './ImageStack';
 
@@ -61,6 +62,10 @@ export function applyShotOrder(
 
 interface ArtworksViewProps {
   artworks: ArtworkSummary[];
+  /** The vault holds no photos at all; an empty list then leads to Import. */
+  vaultEmpty?: boolean;
+  filtered?: boolean;
+  onImport?: () => void;
   detail: ArtworkDetail | null;
   disagreements?: readonly RecordDisagreement[];
   focusedShotKey?: string | null;
@@ -80,6 +85,9 @@ interface ArtworksViewProps {
 
 export const ArtworksView: React.FC<ArtworksViewProps> = ({
   artworks,
+  vaultEmpty = false,
+  filtered = false,
+  onImport,
   detail,
   disagreements: disagreementsProp,
   focusedShotKey = null,
@@ -538,9 +546,12 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
       {/* Artworks Grid */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4">
         {artworks.length === 0 ? (
-          <div className="py-16 text-center text-[13px]" style={{ color: 'var(--text-muted)' }}>
-            No artworks match the current filters.
-          </div>
+          <EmptyVault
+            vaultEmpty={vaultEmpty}
+            what="artworks"
+            filtered={filtered}
+            onImport={onImport}
+          />
         ) : (
           <div className="flex flex-col gap-6">
             {groupedByYear.map(([yr, group]) => (

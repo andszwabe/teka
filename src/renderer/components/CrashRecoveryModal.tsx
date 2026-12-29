@@ -21,7 +21,7 @@ export const CrashRecoveryModal: React.FC<CrashRecoveryModalProps> = ({
     try {
       await onRecover(txId, action);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Recovery failed');
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusyId(null);
     }
@@ -40,21 +40,21 @@ export const CrashRecoveryModal: React.FC<CrashRecoveryModalProps> = ({
         }}
       >
         <div>
-          <div className="text-[11px] uppercase tracking-[0.08em]" style={{ color: 'var(--alert-error)' }}>
-            Startup Crash Recovery
-          </div>
-          <h2 className="font-editorial text-[22px] font-normal m-0 mt-1">
-            Interrupted Archive Transaction Detected
-          </h2>
+          <h2 className="font-editorial text-[22px] font-normal m-0">TEKA closed while saving</h2>
           <p className="text-[12px] mt-1.5 mb-0" style={{ color: 'var(--text-secondary)' }}>
-            A previous batch operation was interrupted during commit. Backups are preserved in local
-            cache. Choose Resume (Forward Recovery) or Rollback to restore the archive cleanly.
+            Some of your changes were saved and some were not. TEKA kept a copy of the files as they
+            were. You can finish saving, or put everything back as it was before.
           </p>
         </div>
 
         {error && (
-          <div className="text-[12px]" style={{ color: 'var(--alert-error)' }}>
-            {error}
+          <div role="alert" className="text-[12px]" style={{ color: 'var(--alert-error)' }}>
+            This did not work for every file. The files TEKA could not change were left as they are.
+            You can try again.
+            <details className="mt-1 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+              <summary className="cursor-pointer">Details</summary>
+              <div className="break-all">{error}</div>
+            </details>
           </div>
         )}
 
@@ -62,17 +62,21 @@ export const CrashRecoveryModal: React.FC<CrashRecoveryModalProps> = ({
           {transactions.map((tx) => (
             <div
               key={tx.txId}
-              className="p-3 border flex items-center justify-between gap-3"
+              className="p-3 border flex flex-wrap items-center justify-between gap-3"
               style={{
                 backgroundColor: 'var(--surface-app)',
                 borderColor: 'var(--border-hairline)',
               }}
             >
               <div className="min-w-0">
-                <div className="text-[12px] font-medium truncate">{tx.txType}</div>
-                <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                  {tx.doneCount} / {tx.opCount} operations committed
+                <div className="text-[12px] tabular-nums">
+                  {tx.doneCount} of {tx.opCount} {tx.opCount === 1 ? 'step' : 'steps'} done
                 </div>
+                <details className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  <summary className="cursor-pointer">Details</summary>
+                  <div>Interrupted transaction: {tx.txType}</div>
+                  <div>Finish saving = resume; put everything back = roll back.</div>
+                </details>
               </div>
               <div className="flex gap-2 shrink-0">
                 <button
@@ -82,7 +86,7 @@ export const CrashRecoveryModal: React.FC<CrashRecoveryModalProps> = ({
                   className="h-8 px-3 text-[12px] border cursor-pointer disabled:opacity-50"
                   style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
                 >
-                  Rollback
+                  Put everything back
                 </button>
                 <button
                   type="button"
@@ -95,7 +99,7 @@ export const CrashRecoveryModal: React.FC<CrashRecoveryModalProps> = ({
                     borderColor: 'var(--accent-bg)',
                   }}
                 >
-                  Resume
+                  Finish saving (recommended)
                 </button>
               </div>
             </div>

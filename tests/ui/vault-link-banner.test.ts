@@ -184,9 +184,11 @@ describe('the banner for a vault folder that went away', () => {
 
   it('offers an interrupted write once the folder is back, not before', async () => {
     const teka = await startApp(GONE, { pending: [PENDING] });
-    expect(dom.container.textContent).not.toContain('Interrupted Archive Transaction');
+    expect(dom.container.textContent).not.toContain('TEKA closed while saving');
     await teka.emit(OK);
-    expect(dom.container.textContent).toContain('Interrupted Archive Transaction');
+    expect(dom.container.textContent).toContain('TEKA closed while saving');
+    expect(dom.container.textContent).toContain('Finish saving (recommended)');
+    expect(dom.container.textContent).toContain('Put everything back');
   });
 
   it('restores a lost identity, and lets the user choose between two folders', async () => {

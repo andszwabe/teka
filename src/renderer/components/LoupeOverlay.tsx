@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { ONLY_IN_DRIVE_NEXT_STEP } from '../../shared/plain-words';
 import type { ImageStack } from '../../shared/types';
 
 interface LoupeOverlayProps {
@@ -131,10 +132,10 @@ export const LoupeOverlay: React.FC<LoupeOverlayProps> = ({
       <div className="flex-1 flex items-center justify-center p-8 min-h-0">
         {isCloudOnly ? (
           <div className="text-center" style={{ color: 'var(--text-secondary)' }}>
-            <div className="font-editorial text-[20px] mb-1">Cloud-Only File</div>
-            <div className="text-[12px]">
-              Marked SF_DATALESS. Download in Google Drive before inspecting full resolution.
+            <div className="font-editorial text-[20px] mb-1">
+              This photo is only in Google Drive.
             </div>
+            <div className="text-[12px]">{ONLY_IN_DRIVE_NEXT_STEP}</div>
           </div>
         ) : loupeUrl ? (
           <div className="relative max-w-full max-h-full flex items-center justify-center">

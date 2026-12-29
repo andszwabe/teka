@@ -173,8 +173,11 @@ export interface OnboardingProps {
   onPickParentFolder: () => Promise<string | null>;
   /** Creates the vault and, when that works, leaves this screen for it. */
   onCreate: (input: CreateVaultInput) => Promise<CreateVaultResult>;
-  /** Leads back to the screen for a missing vault; given only when the user came from there. */
+  /** Leads back to where the user came from; not given on a first run. */
   onBack?: () => void;
+  backLabel?: string;
+  /** Somebody who already uses TEKA is not greeted as new. */
+  firstStep?: OnboardingStep;
   /** A vault is being opened. */
   busy?: boolean;
   /** Why the last attempt to open a vault failed. */
@@ -192,10 +195,12 @@ export const Onboarding: React.FC<OnboardingProps> = ({
   onPickParentFolder,
   onCreate,
   onBack,
+  backLabel = 'Back to the missing vault',
+  firstStep = 'greeting',
   busy = false,
   openError = null,
 }) => {
-  const [step, setStep] = useState<OnboardingStep>('greeting');
+  const [step, setStep] = useState<OnboardingStep>(firstStep);
   const [name, setName] = useState<OnboardingNameDraft>({
     firstName: '',
     secondName: '',
@@ -219,13 +224,12 @@ export const Onboarding: React.FC<OnboardingProps> = ({
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || locked) return;
-      const previous = STEPS[STEPS.indexOf(step) - 1];
-      if (previous) goTo(previous);
-      else onBack?.();
+      if (step === firstStep) onBack?.();
+      else goTo(STEPS[STEPS.indexOf(step) - 1]);
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [step, locked, goTo, onBack]);
+  }, [step, firstStep, locked, goTo, onBack]);
 
   const editName = (patch: Partial<OnboardingNameDraft>) => {
     setError(null);
@@ -426,6 +430,9 @@ export const Onboarding: React.FC<OnboardingProps> = ({
             {PROFILE_ROLE_LABELS[option]}
           </button>
         ))}
+        <p data-testid="onboarding-role-notice" className="onboarding__note font-editorial">
+          Your choice cannot be changed later.
+        </p>
       </Question>
     );
   } else {
@@ -483,7 +490,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
           disabled={locked}
           onClick={onBack}
         >
-          Back to the missing vault
+          {backLabel}
         </button>
       )}
       {question}

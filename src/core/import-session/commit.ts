@@ -257,7 +257,7 @@ function writeImportReport(
   return { reportPath, resumed };
 }
 
-const RECOVERY_HINT = 'Restart TEKA and choose Resume or Rollback, then commit this import again.';
+const RECOVERY_HINT = 'Restart TEKA, choose “Finish saving” or “Put everything back”, then run this import again.';
 
 /**
  * An interrupted transaction may own some of this plan's targets. Committing around it would number
@@ -269,7 +269,7 @@ function assertNoPendingRecovery(platform: PlatformAdapter, vaultRoot: string): 
     ops.assertNoUnresolvedRecord();
     const pending = ops.db.prepare(`SELECT 1 FROM batch_tx WHERE state = 'COMMITTING' LIMIT 1`).get();
     if (pending) {
-      throw new Error(`An interrupted operation in this archive needs recovery first. ${RECOVERY_HINT}`);
+      throw new Error(`TEKA closed while saving to this vault, and that has to be settled first. ${RECOVERY_HINT}`);
     }
   } finally {
     ops.close();

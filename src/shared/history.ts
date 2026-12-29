@@ -83,7 +83,7 @@ export function isHistoryCollisionName(name: string): boolean {
  * this line while the metadata journal is unreadable. Browse and recovery stay available.
  */
 export const HISTORY_CORRUPT_SAVE_MESSAGE =
-  'Metadata saving is paused because the history journal is unreadable. Your files have not been changed.';
+  'TEKA cannot read its record of earlier changes, so saving and undo are paused. Your files have not been changed.';
 
 /** The point where an undo stops being instant and asks before moving files back (D-139(c)). */
 export const LARGE_UNDO_FILE_OPS = 20;
@@ -179,6 +179,8 @@ export interface MetadataHistoryRefusal {
   readonly code: MetadataHistoryRefusalCode;
   readonly message: string;
   readonly nextSteps: string;
+  /** The technical reason, shown only behind "Details"; `message` must be enough without it (D-169). */
+  readonly details?: string;
   readonly commandTxId?: string;
   readonly affectedPaths?: string[];
   /**

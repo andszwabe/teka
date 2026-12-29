@@ -117,7 +117,7 @@ describe('P-8: the live import commit runs through the vault transaction engine'
         await realReplace.call(this, staged, target);
       });
     await expect(commitImport(importsRoot, id, planned.planId)).rejects.toThrow(
-      /injected failure of the second file.*Resume or Rollback/s,
+      /injected failure of the second file.*“Finish saving” or “Put everything back”/s,
     );
     spy.mockRestore();
     expect(archived()).toHaveLength(1);
@@ -144,7 +144,7 @@ describe('P-8: the live import commit runs through the vault transaction engine'
     const { planId, targets } = await interruptSecondFile();
 
     // Committing around the interrupted transaction would number a second copy: it is refused.
-    await expect(commitImport(importsRoot, id, planId)).rejects.toThrow(/needs recovery first/);
+    await expect(commitImport(importsRoot, id, planId)).rejects.toThrow(/has to be settled first/);
     expect(archived()).toHaveLength(1);
 
     await recover('rollback');

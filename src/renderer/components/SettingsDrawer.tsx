@@ -582,6 +582,7 @@ interface SettingsDrawerProps {
   onVaultLanguagesSaved?: (languages: VaultLanguages) => void;
   vaultState: VaultState;
   onAddVault: () => void;
+  onCreateVault?: () => void;
   onSwitchVault: (vaultId: string) => void;
   /** Lets the user point at the folder of a missing vault. */
   onLocateVault?: () => void;
@@ -612,6 +613,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onVaultLanguagesSaved,
   vaultState,
   onAddVault,
+  onCreateVault,
   onSwitchVault,
   onLocateVault,
   onUpdateVault,
@@ -1414,20 +1416,33 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               >
                 Vaults
               </span>
-              <button
-                type="button"
-                data-testid="settings-add-vault"
-                onClick={onAddVault}
-                className="h-6 px-2 text-[11px] border cursor-pointer"
-                style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' }}
-              >
-                + Add vault…
-              </button>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  data-testid="settings-add-vault"
+                  onClick={onAddVault}
+                  className="h-6 px-2 text-[11px] border cursor-pointer"
+                  style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' }}
+                >
+                  Switch to another vault…
+                </button>
+                {onCreateVault && (
+                  <button
+                    type="button"
+                    data-testid="settings-create-vault"
+                    onClick={onCreateVault}
+                    className="h-6 px-2 text-[11px] border cursor-pointer"
+                    style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' }}
+                  >
+                    Create new…
+                  </button>
+                )}
+              </div>
             </div>
 
             {vaultState.vaults.length === 0 ? (
               <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                No vaults configured. Add a folder to browse it as a vault.
+                No vaults yet. Open one you already have, or create a new one.
               </div>
             ) : (
               <div className="flex flex-col gap-2.5">

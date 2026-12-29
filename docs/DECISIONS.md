@@ -934,6 +934,22 @@ medium risk mostly in release workflows and two-feed selection.
 - **Titles, events, venues and exports** already worked this way: the title is kept as typed in the metadata, and file
   names carry the ASCII form. They and the place search now share the same folding.
 
+## D-169 · Every sentence is written for a non-technical artist
+
+- **Owner decision (2026-12-28), app-wide:** "the app should be transparent to the not super technical user, this should
+  be an app-wide rule as well." The full rule is in `docs/67_PHILOSOPHY-AND-PITFALLS.md` §8.
+- **Codes stay in the program.** Refusal codes are still returned and compared, but no longer shown. A refusal has an
+  optional `details` with the technical reason, shown only behind "Details".
+- **An interrupted save** is offered as "Finish saving (recommended)" or "Put everything back". The engine still calls them
+  resume and rollback.
+- **An undo that cannot run** can be skipped ("Skip this change"). The files stay as they are.
+- **A folder that is not a vault becomes one only after a question.** "Start one here?" offers Create here or Choose another
+  folder. This replaces turning any chosen folder into a vault without asking.
+- **"Add vault…" is now "Switch to another vault…"**, because for an artist it replaces the open vault. "Create new…" stands
+  beside it and asks the questions for a new vault; the open vault stays on the list.
+- **An empty vault says so** and offers Import. "No artworks match the current filters" is shown only when filters are on.
+- **The role question says that the choice is permanent.**
+
 ## Open questions
 
 - Where profile and app preference data live, and exactly what they include.

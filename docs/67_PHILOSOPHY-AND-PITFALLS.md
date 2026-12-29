@@ -166,7 +166,25 @@ because of accents.
   (`/ \ : * ? " < > |`), and letters with no Latin form TEKA knows.
 - **Show the outcome.** Where a name makes a folder, the folder name is shown under the field.
 
-## 8. Pitfalls already paid for
+## 8. TEKA speaks plainly
+
+**The rule (owner, 2026-12-28; D-169), app-wide.** Every sentence TEKA shows is written for a non-technical artist. This
+covers buttons, titles, empty lists, questions, errors and the messages the engine returns for the window to show.
+
+- **No internal codes, no database words, no developer vocabulary.** Not `HISTORY_CORRUPT`, `SF_DATALESS`, "transaction",
+  "journal", "rollback", "propagate", "indexed" or "retire". A code is for the program to compare, never to render.
+- **An error says three things:** what happened, what TEKA did or will do, and what the user can do next. It is never a
+  dead end, and "nothing was changed" is said only when it is true.
+- **A button says what it does** in the user's terms: "Keep my edits", not "Overwrite Local". A choice that cannot be taken
+  back says so before it is made.
+- **An empty list says why it is empty.** An empty vault leads to Import; it does not blame the filters.
+- **Technical detail lives behind "Details" or "Advanced"** and is never the only explanation. A refusal carries it in
+  `details`, apart from `message` and `nextSteps`.
+- **Power users stay fast.** Plain words cost no extra clicks: shortcuts stay, and reversible things ask nothing.
+
+Sentences used in more than one place are in `src/shared/plain-words.ts`.
+
+## 9. Pitfalls already paid for
 
 - **"CV" is ambiguous — computer vision or curriculum vitae.** In an art context both are plausible in the same
   conversation. Resolve from context; **ask when it is not clear**. In writing, spell out "computer vision".

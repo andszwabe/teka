@@ -69,6 +69,7 @@ import { EmptyState } from './components/EmptyState';
 import { FirstRunIdentityGate } from './components/FirstRunIdentityGate';
 import { LocateVault } from './components/LocateVault';
 import { Onboarding } from './components/Onboarding';
+import { NewVaultDialog } from './components/NewVaultDialog';
 import { VaultCopyDialog } from './components/VaultCopyDialog';
 import { VaultLinkBanner } from './components/VaultLinkBanner';
 import { LINKED_VAULT_STATUS, type VaultLinkStatus } from '../shared/vault-link';
@@ -885,6 +886,8 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
     original: VaultEntry;
     copyPath: string;
   } | null>(null);
+  /** An ordinary folder the user pointed at; it becomes a vault only when they say so. */
+  const [pendingNewVaultPath, setPendingNewVaultPath] = useState<string | null>(null);
   const [foundVaultPaths, setFoundVaultPaths] = useState<string[]>([]);
   const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
   const [gridColumns, setGridColumns] = useState<number>(GRID_COLUMNS_DEFAULT);
@@ -1067,6 +1070,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
     needsFirstRunIdentity ||
     Boolean(pendingArtistReplacePath) ||
     pendingVaultCopy !== null ||
+    pendingNewVaultPath !== null ||
     offeredRecovery.length > 0;
   const modalOpenRef = useRef<boolean>(false);
   modalOpenRef.current = isModalOrGateOpen;
@@ -1639,7 +1643,11 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
   }, [refreshStacks]);
 
   /** Opens a folder the user pointed at. The id inside it says whether TEKA knows the vault, not its path. */
-  const openChosenFolder = async (folderPath: string, options?: { requireVault?: boolean }) => {
+  const openChosenFolder = async (
+    folderPath: string,
+    options?: { requireVault?: boolean; createHere?: boolean },
+  ) => {
+    setErrorMessage(null);
     let check: VaultFolderCheck;
     try {
       check = await window.teka.checkVaultFolder(folderPath);
@@ -1653,6 +1661,10 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
     }
     if (check.status === 'not-a-vault' && options?.requireVault) {
       setErrorMessage(`This folder is not a TEKA vault. Nothing was changed: ${folderPath}`);
+      return;
+    }
+    if (check.status === 'not-a-vault' && !options?.createHere) {
+      setPendingNewVaultPath(folderPath);
       return;
     }
     // A missing vault is not replaced: it may only be on a drive that is not connected.
@@ -1674,6 +1686,14 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
   const handlePickAndAddVault = async () => {
     const picked = await window.teka.pickArchiveFolder();
     if (picked) await openChosenFolder(picked);
+  };
+
+  /** The questions for a new vault, asked over the open one; that one stays open until they are answered. */
+  const handleStartNewVault = () => {
+    commitFocusedField();
+    setErrorMessage(null);
+    setShowSettings(false);
+    setStartup('onboarding');
   };
 
   const handleLocateVault = async () => {
@@ -2295,20 +2315,45 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
       }}
     />
   );
+  const newVaultDialog = pendingNewVaultPath && (
+    <NewVaultDialog
+      folderPath={pendingNewVaultPath}
+      onCancel={() => setPendingNewVaultPath(null)}
+      onChooseAnother={() => {
+        setPendingNewVaultPath(null);
+        void handlePickAndAddVault();
+      }}
+      onCreate={() => {
+        setPendingNewVaultPath(null);
+        void openChosenFolder(pendingNewVaultPath, { createHere: true });
+      }}
+    />
+  );
   if (startup === 'onboarding') {
+    // Asked for from the open app, not on a first run or from the locate screen.
+    const fromApp = summary !== null;
     return (
       <>
         <Onboarding
+          firstStep={fromApp ? 'name' : 'greeting'}
           onOpenExisting={handlePickAndAddVault}
           onOpenPath={(vaultPath) => openChosenFolder(vaultPath)}
           onPickParentFolder={() => window.teka.pickVaultParentFolder()}
           onCreate={handleCreateVault}
           // A first run has no vault at all, so a missing one means the locate screen led here.
-          onBack={activeVault?.missing ? () => void handleBackToLocate(activeVault.id) : undefined}
+          onBack={
+            fromApp
+              ? () => setStartup('app')
+              : activeVault?.missing
+                ? () => void handleBackToLocate(activeVault.id)
+                : undefined
+          }
+          backLabel={fromApp ? 'Back to your vault' : 'Back to the missing vault'}
           busy={loading}
           openError={errorMessage}
         />
         {vaultCopyDialog}
+        {newVaultDialog}
       </>
     );
   }
@@ -2331,6 +2376,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
           error={errorMessage}
         />
         {vaultCopyDialog}
+        {newVaultDialog}
       </>
     );
   }
@@ -2671,6 +2717,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
               userRole={userProfile.role}
               onSwitchVault={(id) => void handleSwitchVault(id)}
               onAddVault={() => void handlePickAndAddVault()}
+              onCreateVault={handleStartNewVault}
               onLocateVault={() => void handleLocateVault()}
               onRemoveVault={(id) => void handleRemoveVault(id)}
               onShowVaults={() => void refreshVaultState()}
@@ -2718,6 +2765,9 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
                 </div>
                 <ArtworksView
                   artworks={artworks}
+                  vaultEmpty={summary.totalStacks === 0}
+                  filtered={Object.values(effectiveArtworkFilter).some(Boolean)}
+                  onImport={() => handleStageChange('ingest')}
                   detail={artworkDetail}
                   disagreements={disagreements}
                   focusedShotKey={focusedShotKey}
@@ -2750,6 +2800,9 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
             ) : viewMode === 'events' ? (
               <EventsView
                 events={events}
+                vaultEmpty={summary.totalStacks === 0}
+                filtered={Object.values(effectiveEventFilter).some(Boolean)}
+                onImport={() => handleStageChange('ingest')}
                 detail={eventDetail}
                 disagreements={disagreements}
                 focusedShotKey={focusedShotKey}
@@ -3040,6 +3093,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
           }}
           vaultState={vaultState}
           onAddVault={() => void handlePickAndAddVault()}
+          onCreateVault={handleStartNewVault}
           onSwitchVault={(id) => void handleSwitchVault(id)}
           onLocateVault={() => void handleLocateVault()}
           onUpdateVault={handleUpdateVault}
@@ -3065,12 +3119,12 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
               borderColor: 'var(--border-strong)',
             }}
           >
-            <h2 className="font-editorial text-[20px] font-normal m-0">Replace Active Vault?</h2>
+            <h2 className="font-editorial text-[20px] font-normal m-0">Switch to another vault?</h2>
             <p className="text-[12px] m-0 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              Artist profiles hold one vault at a time. Replace{' '}
-              <strong>{activeVault?.label ?? vaultState.vaults[0]?.label ?? 'current vault'}</strong>{' '}
-              with <strong>{pendingReplaceLabel}</strong>? This only changes which folder TEKA
-              tracks — no files on disk are deleted or moved.
+              TEKA will show <strong>{pendingReplaceLabel}</strong> instead of{' '}
+              <strong>{activeVault?.label ?? vaultState.vaults[0]?.label ?? 'the current vault'}</strong>
+              , which leaves the list of vaults. Its folder and files stay where they are, and you can
+              open it again at any time.
             </p>
             <div className="text-[11px] font-mono break-all p-2 border" style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}>
               {pendingArtistReplacePath}
@@ -3100,7 +3154,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
                   borderColor: 'var(--accent-bg)',
                 }}
               >
-                Replace Vault
+                Switch vault
               </button>
             </div>
           </div>
@@ -3108,6 +3162,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
       )}
 
       {vaultCopyDialog}
+      {newVaultDialog}
 
       {editingEventId && (
         <EventEditDialog

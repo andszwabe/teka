@@ -140,6 +140,31 @@ describe('locating a missing vault', () => {
     expect(teka.addVault).not.toHaveBeenCalled();
   });
 
+  it('asks before it makes a vault of an ordinary folder', async () => {
+    const teka = await startApp({ picked: '/disk/photos', check: { status: 'not-a-vault' } });
+    await click('locate-vault-open-another');
+    expect(find('new-vault-dialog')!.textContent).toContain('This isn’t a TEKA vault yet. Start one here?');
+    expect(find('new-vault-dialog')!.textContent).toContain('/disk/photos');
+    expect(teka.addVault).not.toHaveBeenCalled();
+
+    // Another folder is picked and asked about in its turn; without one, nothing happens.
+    teka.pickArchiveFolder.mockResolvedValueOnce('/disk/other');
+    await click('new-vault-choose');
+    expect(find('new-vault-dialog')!.textContent).toContain('/disk/other');
+    teka.pickArchiveFolder.mockResolvedValueOnce(null);
+    await click('new-vault-choose');
+    expect(find('new-vault-dialog')).toBeNull();
+    expect(teka.addVault).not.toHaveBeenCalled();
+
+    await click('locate-vault-open-another');
+    await click('new-vault-create');
+    expect(find('new-vault-dialog')).toBeNull();
+    expect(teka.addVault).toHaveBeenCalledExactlyOnceWith({
+      path: '/disk/photos',
+      replaceExisting: false,
+    });
+  });
+
   it('offers a folder it found, but opens it only when clicked', async () => {
     const teka = await startApp({ found: ['/disk/atelier'] });
     expect(teka.findVault).toHaveBeenCalledWith('gone');
