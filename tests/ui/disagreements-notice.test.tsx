@@ -3,6 +3,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { EventCorrection } from '../../src/shared/event-fields';
 import type {
   ArchiveSummary,
   ArtworkDetail,
@@ -19,7 +20,11 @@ import type {
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 interface DisagreementsNoticeModule {
-  DisagreementsNotice: React.FC<{ disagreements: readonly RecordDisagreement[] }>;
+  DisagreementsNotice: React.FC<{
+    disagreements: readonly RecordDisagreement[];
+    onEditEvent?: (eventId: string) => void;
+    onCorrectEvent?: (eventId: string, correction: EventCorrection) => void;
+  }>;
 }
 
 interface DetailsPanelModule {
@@ -43,6 +48,7 @@ interface EventsViewModule {
     onOpenArtwork: (invNo: string) => void;
     onSelectStack: (shotKey: string) => void;
     onOpenLoupe: (shotKey: string) => void;
+    onEditEvent?: (eventId: string) => void;
     headingTitle: string;
     headingSubtitle: string;
   }>;
@@ -335,6 +341,87 @@ describe('DisagreementsNotice in DetailsPanel, EventsView, and ArtworksView', ()
     const textOnly = contested.replace(/<[^>]+>/g, ' ');
     expect(textOnly).not.toMatch(/\bingest\b/i);
     expect(textOnly).not.toMatch(/\bstacks?\b/i);
+  });
+
+  /** The notice has no hooks, so its buttons can be found in the tree it returns and pressed. */
+  function noticeButtons(
+    props: React.ComponentProps<DisagreementsNoticeModule['DisagreementsNotice']>,
+  ): Map<string, () => void> {
+    const found = new Map<string, () => void>();
+    const visit = (node: React.ReactNode): void => {
+      if (Array.isArray(node)) {
+        for (const child of node as React.ReactNode[]) visit(child);
+        return;
+      }
+      if (!React.isValidElement(node)) return;
+      const element = node as React.ReactElement<{
+        'data-testid'?: string;
+        onClick?: () => void;
+        children?: React.ReactNode;
+      }>;
+      const { onClick, children } = element.props;
+      if (element.type === 'button' && onClick) {
+        found.set(element.props['data-testid'] ?? '', onClick);
+      }
+      visit(children);
+    };
+    const render = noticeMod.DisagreementsNotice as (p: typeof props) => React.ReactNode;
+    visit(render(props));
+    return found;
+  }
+
+  it('offers the most common date and Edit event, and both act on that event', () => {
+    const item: RecordDisagreement = {
+      ...EVENT_DISAGREEMENT,
+      field: 'openingDate',
+      values: [
+        { value: '2026-04-01', files: ['install_01_web.jpg'] },
+        { value: '2026-05-01', files: ['install_02_web.jpg', 'install_03_web.jpg'] },
+      ],
+    };
+    const corrected: unknown[] = [];
+    const edited: string[] = [];
+    const actions = {
+      onCorrectEvent: (eventId: string, correction: EventCorrection) =>
+        corrected.push([eventId, correction]),
+      onEditEvent: (eventId: string) => edited.push(eventId),
+    };
+    const buttons = noticeButtons({ disagreements: [item], ...actions });
+    buttons.get('disagreement-use-date')?.();
+    buttons.get('disagreement-edit-event')?.();
+    expect(corrected).toEqual([[item.entityId, { openingDate: '2026-05-01' }]]);
+    expect(edited).toEqual([item.entityId]);
+
+    // On a tie only the user can know, so there is no date to press.
+    const tied = { ...item, values: item.values.map((v) => ({ ...v, files: v.files.slice(0, 1) })) };
+    expect([...noticeButtons({ disagreements: [tied], ...actions }).keys()]).toEqual([
+      'disagreement-edit-event',
+    ]);
+    expect(noticeButtons({ disagreements: [ARTWORK_DISAGREEMENT], ...actions }).size).toBe(0);
+  });
+
+  it('has the Edit event button that the Unconfirmed tooltip names', () => {
+    const detail = makeEventDetail();
+    detail.event.unconfirmed = true;
+    const html = renderToStaticMarkup(
+      React.createElement(eventsMod.EventsView, {
+        events: [detail.event],
+        detail,
+        disagreements: [],
+        selectedShotKeys: [],
+        onSelectEvent: () => undefined,
+        onOpenArtwork: () => undefined,
+        onSelectStack: () => undefined,
+        onOpenLoupe: () => undefined,
+        onEditEvent: () => undefined,
+        headingTitle: 'Events',
+        headingSubtitle: 'Exhibitions, fairs & shows',
+      }),
+    );
+    const label = /data-testid="event-edit"[^>]*>([^<]+)</.exec(html)?.[1];
+    const tooltip = /data-testid="event-unconfirmed" title="([^"]+)"/.exec(html)?.[1];
+    expect(label).toBe('Edit event');
+    expect(tooltip).toContain(`choose ${label} and save`);
   });
 
   it('shows "Photos disagree" in ArtworksView detail only when the artwork disagrees', () => {

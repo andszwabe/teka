@@ -1019,6 +1019,79 @@ describe('StepContext event-name searchable autofill (S4-10)', () => {
       expect(submitted).toHaveLength(1);
       expect(submitted[0].context.eventName).toBe('Brand New Show 2027');
       expect(submitted[0].context.eventKind).toBe('gallery');
+      // Nobody typed a date, so none is filled in and the hint says that is fine.
+      expect(submitted[0].context.openingDate).toBe('');
+      expect(submitted[0].context.year).toBe('');
+      expect(
+        dom.container.querySelector('[data-testid="import-opening-date-hint"]')!.textContent,
+      ).toBe('Leave empty if unknown.');
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      dom.restore();
+    }
+  });
+
+  it('Edit event dialog: one save sends the whole event once, and a refusal stays on screen', async () => {
+    const { EventEditDialog } = (await server.ssrLoadModule(
+      '/src/renderer/components/EventEditDialog.tsx',
+    )) as unknown as { EventEditDialog: React.FC<Record<string, unknown>> };
+    const dom = createMinimalDom(async () => [], {
+      getEventFields: async () => ({
+        title: 'Quiet Room',
+        kind: 'gallery',
+        year: '2026',
+        yearFromFolder: false,
+        openingDate: '',
+        closingDate: '',
+        venue: 'Example Gallery',
+        city: '',
+        country: '',
+        curators: ['Marcel Broodthaers'],
+        textAuthors: [],
+      }),
+    });
+    const root = createRoot(dom.container as unknown as Element);
+    const onClose = vi.fn();
+    const onSave = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, message: 'Nothing was changed.', files: ['a.jpg'] })
+      .mockResolvedValueOnce({ ok: true, eventId: 'ev-1', updatedFiles: 2 });
+    const get = (testId: string) => dom.container.querySelector(`[data-testid="${testId}"]`)!;
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(EventEditDialog, {
+            eventId: 'ev-1',
+            onSave,
+            onClose,
+            dateFormat: 'YYYY-MM-DD',
+          }),
+        );
+      });
+      await dom.changeInput(get('event-edit-title'), 'Loud Room');
+      await dom.clickButton(get('event-edit-save'));
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(onSave).toHaveBeenCalledWith('ev-1', {
+        title: 'Loud Room',
+        year: '2026',
+        kind: 'gallery',
+        openingDate: '',
+        closingDate: '',
+        venue: 'Example Gallery',
+        city: '',
+        country: '',
+        curator: ['Marcel Broodthaers'],
+        exhibitionTextAuthor: [],
+      });
+      expect(get('event-edit-problem').textContent).toContain('Nothing was changed.');
+      expect(get('event-edit-title').value).toBe('Loud Room');
+      expect(onClose).not.toHaveBeenCalled();
+
+      await dom.clickButton(get('event-edit-save'));
+      expect(onClose).toHaveBeenCalledTimes(1);
     } finally {
       await act(async () => {
         root.unmount();

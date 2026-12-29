@@ -55,6 +55,7 @@ import type {
   VenueFilter,
   VenueSummary,
 } from './types';
+import type { CorrectEventReply, EventCorrection, EventFields } from './event-fields';
 import type { TaskProgress } from './progress';
 import type {
   MetadataHistoryResult,
@@ -296,6 +297,10 @@ export interface TekaApi {
   listEventDetail(eventId: string): Promise<EventDetail | null>;
   listArtworkDetail(artworkInvNo: string): Promise<ArtworkDetail | null>;
   listDisagreements(filter?: DisagreementFilter): Promise<RecordDisagreement[]>;
+  /** What the event's photos say about it, to edit it; null when there is no such event. */
+  getEventFields(eventId: string): Promise<EventFields | null>;
+  /** Corrects the event on every one of its photos at once, as one undoable step. Moves no file. */
+  correctEvent(eventId: string, correction: EventCorrection): Promise<CorrectEventReply>;
   unlinkArtworkFromEvent(artworkInvNo: string, eventId: string): Promise<boolean>;
   readTextSnippet(fileId: string): Promise<TextSnippetResult | null>;
   getDiagnostics(): Promise<DatabaseDiagnostics | null>;

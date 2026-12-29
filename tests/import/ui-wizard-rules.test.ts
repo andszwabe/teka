@@ -82,7 +82,9 @@ describe('import wizard rules', () => {
     const gallery = eventDraft({ eventName: 'Open Field' });
     expect(canAdvanceEvent(gallery)).toBe(true);
     expect(canAdvanceEvent({ ...gallery, eventName: '' })).toBe(false);
-    expect(canAdvanceEvent({ ...gallery, openingDate: '' })).toBe(false);
+    // An unknown opening date does not hold the import up.
+    expect(canAdvanceEvent({ ...gallery, openingDate: '' })).toBe(true);
+    expect(canAdvanceEvent({ ...setVenue(fair, 'Example Gallery'), openingDate: '' })).toBe(true);
 
     // The year chip is derived from the opening date.
     expect(deriveYear(setOpeningDate(gallery, '2027-01-02').openingDate)).toBe('2027');

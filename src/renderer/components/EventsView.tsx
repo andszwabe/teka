@@ -6,7 +6,7 @@ import type {
   RecordDisagreement,
 } from '../../shared/types';
 import { formatIsoDate, type ResolvedDateFormat } from '../../shared/date-format';
-import { DisagreementsNotice } from './DisagreementsNotice';
+import { DisagreementsNotice, type EventCorrectionActions } from './DisagreementsNotice';
 import { ImageStack } from './ImageStack';
 import { useDateFormat } from './DateField';
 
@@ -32,7 +32,7 @@ export function isManuallyAddedEventArtwork(
   return true;
 }
 
-interface EventsViewProps {
+interface EventsViewProps extends EventCorrectionActions {
   events: EventSummary[];
   detail: EventDetail | null;
   disagreements?: readonly RecordDisagreement[];
@@ -62,7 +62,7 @@ function formatCompositionLabel(comp: EventSummary['composition']): string | nul
 const UnconfirmedLabel: React.FC = () => (
   <span
     data-testid="event-unconfirmed"
-    title="Guessed from the folder name. Save the event to confirm it."
+    title="Guessed from the folder name. Open the event, choose Edit event and save to confirm it."
     className="text-[10px] uppercase tracking-[0.06em] px-1.5 py-0.5 border shrink-0"
     style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
   >
@@ -94,6 +94,8 @@ export const EventsView: React.FC<EventsViewProps> = ({
   onSelectStack,
   onToggleSelectStack,
   onOpenLoupe,
+  onEditEvent,
+  onCorrectEvent,
   showStackIndicators = false,
   headingTitle,
   headingSubtitle,
@@ -196,6 +198,21 @@ export const EventsView: React.FC<EventsViewProps> = ({
               >
                 ← All Events
               </button>
+              {onEditEvent && (
+                <button
+                  type="button"
+                  data-testid="event-edit"
+                  onClick={() => onEditEvent(event.eventId)}
+                  className="text-[11px] px-2 py-0.5 border cursor-pointer"
+                  style={{
+                    borderColor: 'var(--border-hairline)',
+                    color: 'var(--text-primary)',
+                    backgroundColor: 'var(--surface-panel)',
+                  }}
+                >
+                  Edit event
+                </button>
+              )}
               {event.kind && (
                 <span
                   className="text-[10px] uppercase tracking-[0.06em] px-1.5 py-0.5 border"
@@ -253,7 +270,11 @@ export const EventsView: React.FC<EventsViewProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto px-6 py-5 flex flex-col gap-7">
-          <DisagreementsNotice disagreements={eventDisagreements} />
+          <DisagreementsNotice
+            disagreements={eventDisagreements}
+            onEditEvent={onEditEvent}
+            onCorrectEvent={onCorrectEvent}
+          />
           {/* 1. Installation views */}
           <section data-testid="event-installation-views" className="flex flex-col gap-3">
             <div

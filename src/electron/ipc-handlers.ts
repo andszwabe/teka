@@ -29,6 +29,7 @@ import {
   type ImportStage,
   type RawsDecision,
 } from '../core/import-session/types';
+import { describeEventCorrectionRefusal } from '../core/events/event-correction';
 import { normalizePathNfc } from '../core/naming/unicode';
 import { CreateVaultError, SaveVaultNameError } from '../core/profile/vault-profile';
 import { VaultLinkError } from '../core/vault/root-guard';
@@ -39,6 +40,7 @@ import type {
   ResumableStageFilter,
   ResumableSummary,
 } from '../shared/import-session';
+import type { CorrectEventReply, EventCorrection } from '../shared/event-fields';
 import type { TaskProgress } from '../shared/progress';
 import type {
   MetadataRetirementReason,
@@ -130,6 +132,43 @@ function firstRunIdentityFromIpc(raw: Record<string, unknown>): CompleteFirstRun
       : {}),
     ...(normalizeFirstRunArchiveDefaults(raw) ?? {}),
   };
+}
+
+const EVENT_CORRECTION_TEXT_KEYS = [
+  'title',
+  'year',
+  'venue',
+  'city',
+  'country',
+  'kind',
+  'openingDate',
+  'closingDate',
+] as const;
+
+/** Copies the known fields one by one; a value of the wrong type is refused, not written. */
+function eventCorrectionFromIpc(raw: unknown): EventCorrection {
+  if (!isPlainObject(raw)) {
+    throw new Error('Invalid IPC argument: correction must be an object');
+  }
+  const correction: Record<string, unknown> = {};
+  for (const key of EVENT_CORRECTION_TEXT_KEYS) {
+    const value = raw[key];
+    if (value === undefined) continue;
+    if (typeof value !== 'string' && (value !== null || key === 'title')) {
+      throw new Error(`Invalid IPC argument: correction.${key} must be a string`);
+    }
+    correction[key] = value;
+  }
+  for (const key of ['curator', 'exhibitionTextAuthor'] as const) {
+    const value = raw[key];
+    if (value === undefined) continue;
+    const isNameList = Array.isArray(value) && value.every((name) => typeof name === 'string');
+    if (value !== null && !isNameList && !(key === 'curator' && typeof value === 'string')) {
+      throw new Error(`Invalid IPC argument: correction.${key} must be a list of names`);
+    }
+    correction[key] = value;
+  }
+  return correction as EventCorrection;
 }
 
 function requireNullableString(val: unknown, label: string): string | null {
@@ -1141,6 +1180,27 @@ export function registerIpcHandlers(
     }
     return archiveService.listDisagreements(filter);
   });
+
+  handleSafe('teka:getEventFields', async (_event, eventId: string) =>
+    archiveService.getEventFields(requireNonEmptyString(eventId, 'eventId')),
+  );
+
+  handleSafe(
+    'teka:correctEvent',
+    async (_event, eventId: string, correction: EventCorrection): Promise<CorrectEventReply> => {
+      const id = requireNonEmptyString(eventId, 'eventId');
+      const clean = eventCorrectionFromIpc(correction);
+      try {
+        const result = await archiveService.correctEvent(id, clean);
+        return { ok: true, eventId: result.newEventId, updatedFiles: result.updatedFiles };
+      } catch (err) {
+        const refusal = describeEventCorrectionRefusal(err);
+        if (refusal) return refusal;
+        if (err instanceof VaultLinkError) return { ok: false, message: err.message, files: [] };
+        throw err;
+      }
+    },
+  );
 
   handleSafe(
     'teka:unlinkArtworkFromEvent',

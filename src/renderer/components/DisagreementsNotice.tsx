@@ -1,10 +1,13 @@
 import React from 'react';
+import { formatIsoDate } from '../../shared/date-format';
+import { mostCommonDate, type EventCorrection, type MostCommonDate } from '../../shared/event-fields';
 import type {
   ArtworkSummary,
   DisagreementField,
   ImageStack,
   RecordDisagreement,
 } from '../../shared/types';
+import { useDateFormat } from './DateField';
 
 export const DISAGREEMENT_FIELD_LABELS: Record<DisagreementField, string> = {
   title: 'Title',
@@ -46,12 +49,63 @@ export function disagreementsForStack(
   });
 }
 
-interface DisagreementsNoticeProps {
+/** What the notice can do about an event's photos that disagree. */
+export interface EventCorrectionActions {
+  onEditEvent?: (eventId: string) => void;
+  onCorrectEvent?: (eventId: string, correction: EventCorrection) => void;
+}
+
+interface DisagreementsNoticeProps extends EventCorrectionActions {
   disagreements: readonly RecordDisagreement[];
 }
 
-export const DisagreementsNotice: React.FC<DisagreementsNoticeProps> = ({ disagreements }) => {
+const MostCommonDateLabel: React.FC<{ date: MostCommonDate }> = ({ date }) => {
+  const shown = formatIsoDate(date.value, useDateFormat()) || date.value;
+  return (
+    <>
+      Use the most common date: {shown} ({date.fileCount} of {date.totalCount})
+    </>
+  );
+};
+
+export const DisagreementsNotice: React.FC<DisagreementsNoticeProps> = ({
+  disagreements,
+  onEditEvent,
+  onCorrectEvent,
+}) => {
   if (disagreements.length === 0) return null;
+
+  const button = (testId: string, label: React.ReactNode, onClick: () => void) => (
+    <button
+      type="button"
+      data-testid={testId}
+      onClick={onClick}
+      className="px-2 py-0.5 text-[11px] border cursor-pointer"
+      style={{
+        borderColor: 'var(--border-hairline)',
+        color: 'var(--text-primary)',
+        backgroundColor: 'var(--surface-panel)',
+      }}
+    >
+      {label}
+    </button>
+  );
+  const eventActions = (item: RecordDisagreement): React.ReactNode => {
+    if (item.entityType !== 'event') return null;
+    const date = onCorrectEvent ? mostCommonDate(item) : null;
+    if (!date && !onEditEvent) return null;
+    return (
+      <div className="flex flex-wrap gap-2 pt-0.5">
+        {date &&
+          onCorrectEvent &&
+          button('disagreement-use-date', <MostCommonDateLabel date={date} />, () =>
+            onCorrectEvent(item.entityId, { [date.field]: date.value }),
+          )}
+        {onEditEvent &&
+          button('disagreement-edit-event', 'Edit event', () => onEditEvent(item.entityId))}
+      </div>
+    );
+  };
 
   return (
     <section
@@ -90,6 +144,7 @@ export const DisagreementsNotice: React.FC<DisagreementsNoticeProps> = ({ disagr
                 </li>
               ))}
             </ul>
+            {eventActions(item)}
           </div>
         ))}
       </div>

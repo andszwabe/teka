@@ -84,7 +84,11 @@ import type { DateFormatPreference } from '../../shared/date-format';
 import { LARGE_UNDO_FILE_OPS } from '../../shared/history';
 import { DraftStore } from '../lib/draft-store';
 import { DateField } from './DateField';
-import { DisagreementsNotice, disagreementsForStack } from './DisagreementsNotice';
+import {
+  DisagreementsNotice,
+  disagreementsForStack,
+  type EventCorrectionActions,
+} from './DisagreementsNotice';
 import { FieldLabel } from './FieldLabel';
 import {
   ShotVariantCombobox,
@@ -110,7 +114,7 @@ const FileName: React.FC<{ name: string; className?: string }> = ({ name, classN
   );
 };
 
-interface DetailsPanelProps {
+interface DetailsPanelProps extends EventCorrectionActions {
   testId?: string;
   summary: ArchiveSummary | null;
   selectedStacks: ImageStack[];
@@ -658,6 +662,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   onRescan,
   onRefresh,
   onRevealFolder,
+  onEditEvent,
+  onCorrectEvent,
   dateFormat,
   secondLanguage: secondLanguageOverride,
   disagreements: disagreementsProp,
@@ -2165,7 +2171,11 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
           </div>
 
           {/* Editable Dual-Layer Metadata Form */}
-          <DisagreementsNotice disagreements={activeDisagreements} />
+          <DisagreementsNotice
+            disagreements={activeDisagreements}
+            onEditEvent={onEditEvent}
+            onCorrectEvent={onCorrectEvent}
+          />
           {canEditSingle ? (
             <form onSubmit={(e) => void handleSaveSingle(e)} className="flex flex-col gap-3">
               {/* Type Toggle */}

@@ -40,7 +40,7 @@ export interface CollidingArtworkGroup {
   titles: string[];
 }
 import { deriveFileId } from '../identity';
-import { findConflictOriginal, isConflictCopy } from '../identity/conflict-copy';
+import { findConflictOriginal, isConflictCopy, trustedFiles } from '../identity/conflict-copy';
 import {
   parseMediumPartsJson,
   renderMediumParts,
@@ -588,13 +588,25 @@ export class CacheDb {
     return row ?? null;
   }
 
-  /** Events whose current title/year/venue give this key (`deriveEventId`), permanent ids first. */
+  /**
+   * Events whose current title/year/venue give this key (`deriveEventId`), permanent ids first. An
+   * event without a year is also found by the key its photos give, which counts their year folder:
+   * otherwise the next photo of the same show would start a second event.
+   */
   findEventsByKey(key: string): EventRow[] {
+    const givesKey = (row: EventRow): boolean => deriveEventId(row) === key;
+    const photosGiveKey = (row: EventRow): boolean =>
+      !row.year &&
+      isPermanentEventId(row.event_id) &&
+      trustedFiles(this.getFilesByEventId(row.event_id)).some(
+        (file) => deriveFileEventKey(parseMetaSafe(file.metadataJson), file.relativeNfcPath) === key,
+      );
     return this.getAllEventRows()
-      .filter((row) => deriveEventId(row) === key)
+      .filter((row) => givesKey(row) || photosGiveKey(row))
       .sort(
         (a, b) =>
           Number(isPermanentEventId(b.event_id)) - Number(isPermanentEventId(a.event_id)) ||
+          Number(givesKey(b)) - Number(givesKey(a)) ||
           (a.event_id < b.event_id ? -1 : 1),
       );
   }
@@ -1996,7 +2008,13 @@ export class CacheDb {
       if (fileEventId !== null && !trusted && eventExists.get(fileEventId)) {
         insertFileEvent.run(file.fileId, fileEventId);
       } else if (fileEventId !== null && meta?.eventTitle) {
-        const derivedYear = resolveEventYear(meta, source.relativeNfcPath);
+        // An artwork's folder and year date the work; for an event known by its id they say nothing.
+        const derivedYear =
+          meta.assetType === 'artwork' &&
+          isPermanentEventId(meta.eventId) &&
+          !meta.eventYear?.trim()
+            ? null
+            : resolveEventYear(meta, source.relativeNfcPath);
         const eventCurators = personNames([
           ...(curatorsByEvent.get(fileEventId) ??
             parseJsonStringArray(indexedEventPeople(fileEventId)?.curators_json)),

@@ -36,7 +36,7 @@ export interface EventDraft {
   credit: string;
 }
 
-/** Today as `YYYY-MM-DD`, the opening-date default. */
+/** Today as `YYYY-MM-DD`. Never a default for an event's date: an older show would get the wrong year. */
 export function todayIsoDate(now: Date = new Date()): string {
   const year = now.getFullYear();
   const month = String(now.getMonth() + 1).padStart(2, '0');
@@ -115,10 +115,9 @@ export function removeHostGallery(draft: EventDraft, index: number): EventDraft 
 
 /**
  * Screen 2's gate. A Fair cannot proceed without a venue — in the artist's words, a fair has no
- * title of its own; every other event needs a title and an opening date.
+ * title of its own; every other event needs a title. An unknown opening date stays empty.
  */
 export function canAdvanceEvent(draft: EventDraft): boolean {
-  if (!deriveYear(draft.openingDate)) return false;
   if (draft.kind === 'fair') return draft.venue.trim().length > 0;
   return draft.eventName.trim().length > 0;
 }
@@ -388,6 +387,7 @@ export function formatEventCandidateDetail(
 }
 
 const EVENT_OPTIONAL_STRING_FIELDS = [
+  'openingDate',
   'closingDate',
   'venue',
   'city',
@@ -427,16 +427,6 @@ export function applyEventSelection(input: {
     nextAutofilled.kind = true;
   } else {
     delete nextAutofilled.kind;
-  }
-
-  const nextOpeningDate = event.openingDate?.trim() ?? '';
-  if (manualFields.openingDate) {
-    delete nextAutofilled.openingDate;
-  } else if (nextOpeningDate) {
-    nextDraft.openingDate = nextOpeningDate;
-    nextAutofilled.openingDate = true;
-  } else {
-    delete nextAutofilled.openingDate;
   }
 
   for (const field of EVENT_OPTIONAL_STRING_FIELDS) {

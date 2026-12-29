@@ -33,7 +33,6 @@ import {
   setEventKind,
   setOpeningDate,
   setVenue,
-  todayIsoDate,
   type EventAutofillField,
   type EventAutofillMap,
   type EventDraft,
@@ -64,10 +63,10 @@ export interface StepContextProps {
   requiredFields?: readonly string[];
 }
 
-const inputClass =
+export const inputClass =
   'w-full h-8 px-2.5 text-[12px] border outline-none bg-[var(--surface-app)] border-[var(--border-hairline)] text-[var(--text-primary)]';
 
-const KIND_OPTIONS: Array<{ value: EventKind; label: string }> = [
+export const EVENT_KIND_OPTIONS:Array<{ value: EventKind; label: string }> = [
   { value: 'gallery', label: 'Gallery exhibition' },
   { value: 'museum', label: 'Museum exhibition' },
   { value: 'fair', label: 'Fair' },
@@ -81,7 +80,7 @@ function initialEventDraft(
   defaults: ContextProfileDefaults,
 ): EventDraft {
   const kind = context?.eventKind ?? 'gallery';
-  const openingDate = context?.openingDate || todayIsoDate();
+  const openingDate = context?.openingDate ?? '';
   const venue = context?.venue ?? '';
   const eventName =
     context?.eventName ||
@@ -141,6 +140,7 @@ export function StepContext({
   );
   const [creditTouched, setCreditTouched] = useState(Boolean(initialContext?.credit));
   const [hostInput, setHostInput] = useState('');
+  const formRef = useRef<HTMLDivElement | null>(null);
   const hostInputRef = useRef<HTMLInputElement | null>(null);
   const hostCancelledRef = useRef(false);
   const cityLookupSeqRef = useRef(0);
@@ -451,6 +451,8 @@ export function StepContext({
       : null;
 
   const submit = (): void => {
+    // A date the field could not read is still on screen with its message; going on would drop it.
+    if (formRef.current?.querySelector('[aria-invalid="true"]')) return;
     if (branch === 'studio') {
       if (!studioValidation.ok || !canAdvanceStudio(studioName)) return;
       onNext({ context: studioContext(defaults), studioName: studioName.trim() });
@@ -463,7 +465,7 @@ export function StepContext({
         photographer: form.photographer.trim(),
         eventName: form.eventName.trim(),
         credit: creditValue.trim(),
-        year: year || String(new Date().getFullYear()),
+        year,
         venue: form.venue.trim(),
         city: form.city.trim(),
         country: form.country.trim(),
@@ -559,7 +561,7 @@ export function StepContext({
   const venueEmpty = form.kind === 'fair' && form.venue.trim().length === 0;
 
   return (
-    <div className="flex flex-col gap-5 max-w-3xl">
+    <div ref={formRef} className="flex flex-col gap-5 max-w-3xl">
       <div>
         <div
           className="text-[10px] uppercase tracking-[0.08em]"
@@ -593,7 +595,7 @@ export function StepContext({
               className={inputClass}
               style={autofilledFields.kind ? { color: 'var(--text-autofill)' } : undefined}
             >
-              {KIND_OPTIONS.map((option) => (
+              {EVENT_KIND_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
                 </option>
@@ -644,7 +646,7 @@ export function StepContext({
           </div>
 
           <label className="flex flex-col gap-1 text-[11px]">
-            <FieldLabel label="Opening date" required />
+            <FieldLabel label="Opening date" />
             <div className="flex items-center gap-2">
               <DateField
                 data-testid="import-opening-date"
@@ -672,6 +674,15 @@ export function StepContext({
                 {year || '—'}
               </span>
             </div>
+            {!form.openingDate && (
+              <span
+                data-testid="import-opening-date-hint"
+                className="text-[10px]"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                Leave empty if unknown.
+              </span>
+            )}
           </label>
 
           <label className="flex flex-col gap-1 text-[11px]">

@@ -7,6 +7,7 @@
  * them in.
  */
 
+import type { CorrectEventReply, EventCorrection } from '../../shared/event-fields';
 import { personListOrNull, personNames, replaceFirstPerson } from '../../shared/person-names';
 import type { DualLayerMetadata, EventKind, FileRecord } from '../../shared/types';
 import { deriveFileEventKey, isPermanentEventId, mintEventId } from '../db/entity-identity';
@@ -20,21 +21,7 @@ import {
 import { parseDualLayerMetadata } from '../metadata/dual-layer';
 import { isWritableMetadataExtension } from '../scanner/classify';
 
-export interface EventCorrection {
-  title?: string;
-  year?: string | null;
-  venue?: string | null;
-  city?: string | null;
-  country?: string | null;
-  /**
-   * A list is the event's whole new list of curators, on every photo. A single name replaces each
-   * photo's first curator and keeps the others. Blank, `null` or an empty list clears them all.
-   */
-  curator?: string | readonly string[] | null;
-  kind?: string | null;
-  openingDate?: string | null;
-  closingDate?: string | null;
-}
+export type { EventCorrection };
 
 export interface EventCorrectionBlocker {
   fileId: string;
@@ -127,6 +114,58 @@ export class EventCorrectionCollisionError extends Error {
   }
 }
 
+const LOCKED_FIELD_WORDS: Readonly<Record<string, string>> = {
+  eventTitle: 'name',
+  eventYear: 'year',
+  openingDate: 'opening date',
+  closingDate: 'end date',
+  venue: 'venue',
+  city: 'city',
+  country: 'country',
+  curator: 'curator',
+};
+
+/** A refused correction in words for the user. Null for an error that is not a refusal. */
+export function describeEventCorrectionRefusal(
+  err: unknown,
+): Extract<CorrectEventReply, { ok: false }> | null {
+  if (err instanceof EventCorrectionTitleError) {
+    return { ok: false, message: 'Give the event a name.', files: [] };
+  }
+  if (err instanceof EventCorrectionCollisionError) {
+    return {
+      ok: false,
+      message: 'Another event already has this name, year and venue. Nothing was changed.',
+      files: [],
+    };
+  }
+  if (!(err instanceof EventCorrectionBlockedError)) return null;
+
+  const { blockers } = err;
+  const has = (reason: EventCorrectionBlocker['reason']): boolean =>
+    blockers.some((blocker) => blocker.reason === reason);
+  const lockedWords = [...new Set(blockers.flatMap((blocker) => blocker.lockedKeys ?? []))]
+    .map((key) => LOCKED_FIELD_WORDS[key] ?? 'other details')
+    .join(', ');
+  const reasons = [
+    has('dataless')
+      ? 'Some photos are only in the cloud. Download them, then save again.'
+      : null,
+    has('missing')
+      ? 'Some photos could not be found or read. They may have been moved or renamed, or their drive may be unplugged.'
+      : null,
+    has('locked') ? `Some photos are protected against changes to: ${lockedWords}.` : null,
+    has('read-only')
+      ? 'This event has only camera originals, which TEKA never changes. Make a web file for one of its shots first.'
+      : null,
+  ].filter(Boolean);
+  return {
+    ok: false,
+    message: `Nothing was changed. ${reasons.join(' ')}`,
+    files: [...new Set(blockers.map((blocker) => blocker.relativeNfcPath))],
+  };
+}
+
 const LOCKABLE_KEY_SET: ReadonlySet<string> = new Set(Object.keys(LOCK_FIELD_TAGS));
 
 function clearToNull(value: string | null): string | null {
@@ -148,6 +187,17 @@ function correctCurators(
   return curator.trim() === '' ? null : replaceFirstPerson(onDisk, curator);
 }
 
+/** The year follows an opening date that changes on this photo, unless the correction names a year. */
+function correctedYear(
+  onDisk: DualLayerMetadata,
+  correction: EventCorrection,
+): string | null | undefined {
+  if (correction.year !== undefined) return correction.year;
+  const opening = correction.openingDate?.trim();
+  if (!opening || opening === onDisk.openingDate?.trim()) return undefined;
+  return /^(\d{4})-/.exec(opening)?.[1];
+}
+
 function applyCorrection(
   onDisk: DualLayerMetadata,
   correction: EventCorrection,
@@ -158,8 +208,9 @@ function applyCorrection(
   if (correction.title !== undefined) {
     next.eventTitle = clearToNull(correction.title);
   }
-  if (correction.year !== undefined) {
-    next.eventYear = clearToNull(correction.year);
+  const year = correctedYear(onDisk, correction);
+  if (year !== undefined) {
+    next.eventYear = clearToNull(year);
   }
   if (correction.venue !== undefined) {
     next.venue = clearToNull(correction.venue);
@@ -169,9 +220,14 @@ function applyCorrection(
   }
   if (correction.country !== undefined) {
     next.country = clearToNull(correction.country);
+    // The code belongs to the country it was written with.
+    if (canonicalFieldValue(onDisk.country) !== next.country) next.countryCode = null;
   }
   if (correction.curator !== undefined) {
     next.curator = correctCurators(onDisk.curator, correction.curator);
+  }
+  if (correction.exhibitionTextAuthor !== undefined) {
+    next.exhibitionTextAuthor = personListOrNull(correction.exhibitionTextAuthor);
   }
   if (correction.kind !== undefined) {
     next.eventKind = clearToNull(correction.kind) as EventKind | null;
@@ -213,7 +269,7 @@ function changedLockKeys(
   };
 
   check('eventTitle', onDisk.eventTitle, correction.title);
-  check('eventYear', onDisk.eventYear, correction.year);
+  check('eventYear', onDisk.eventYear, correctedYear(onDisk, correction));
   check('venue', onDisk.venue, correction.venue);
   check('city', onDisk.city, correction.city);
   check('country', onDisk.country, correction.country);

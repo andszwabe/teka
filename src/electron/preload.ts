@@ -13,6 +13,7 @@ import type {
   SaveVaultNameInput,
   TekaApi,
 } from '../shared/ipc';
+import type { EventCorrection } from '../shared/event-fields';
 import type { VaultLanguages } from '../shared/title-languages';
 import type { TaskProgress } from '../shared/progress';
 import type { UpdateState } from '../shared/updates';
@@ -223,6 +224,9 @@ const api: TekaApi = {
     ipcRenderer.invoke('teka:listArtworkDetail', artworkInvNo),
   listDisagreements: (filter?: DisagreementFilter) =>
     ipcRenderer.invoke('teka:listDisagreements', filter),
+  getEventFields: (eventId: string) => ipcRenderer.invoke('teka:getEventFields', eventId),
+  correctEvent: (eventId: string, correction: EventCorrection) =>
+    ipcRenderer.invoke('teka:correctEvent', eventId, correction),
   unlinkArtworkFromEvent: (artworkInvNo: string, eventId: string) =>
     ipcRenderer.invoke('teka:unlinkArtworkFromEvent', artworkInvNo, eventId),
   readTextSnippet: (fileId: string) => ipcRenderer.invoke('teka:readTextSnippet', fileId),

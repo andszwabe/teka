@@ -73,6 +73,8 @@ import { VaultCopyDialog } from './components/VaultCopyDialog';
 import { VaultLinkBanner } from './components/VaultLinkBanner';
 import { LINKED_VAULT_STATUS, type VaultLinkStatus } from '../shared/vault-link';
 import { DEFAULT_USER_DISPLAY_NAME, type VaultIdentityStatus } from '../shared/profile';
+import type { CorrectEventReply, EventCorrection } from '../shared/event-fields';
+import { EventEditDialog } from './components/EventEditDialog';
 import { EventsView } from './components/EventsView';
 import { SelectionDock } from './components/SelectionDock';
 import { ExportModal } from './components/ExportModal';
@@ -361,6 +363,7 @@ function isEditableEventTarget(target: EventTarget | null): boolean {
 }
 
 export const DIRTY_DRAFT_NAV_MESSAGE = 'Save or discard your changes before going back.';
+export const DIRTY_DRAFT_EVENT_MESSAGE = 'Save or discard your changes before editing the event.';
 
 export interface MetadataShortcutInput {
   key: string;
@@ -830,6 +833,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
   const [pendingImportResumeId, setPendingImportResumeId] = useState<string | null>(null);
   const [selectionDockOpen, setSelectionDockOpen] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(initialState?.showSettings ?? false);
   const [vaultIdentityStatus, setVaultIdentityStatus] = useState<VaultIdentityStatus | null>(
     initialState?.vaultIdentityStatus ?? null,
@@ -1866,6 +1870,75 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
     [refreshArchiveViews, refreshStacks, refreshMetadataHistoryStatus],
   );
 
+  const handleCorrectEvent = useCallback(
+    async (eventId: string, correction: EventCorrection): Promise<CorrectEventReply> => {
+      if (historyBusyRef.current) {
+        return { ok: false, message: 'TEKA is still saving. Try again in a moment.', files: [] };
+      }
+      historyBusyRef.current = true;
+      setHistoryBusy(true);
+      try {
+        const reply = await window.teka.correctEvent(eventId, correction).catch(
+          (): CorrectEventReply => ({
+            ok: false,
+            message: 'The event could not be saved. Check that the vault folder is available and try again.',
+            files: [],
+          }),
+        );
+        if (!reply.ok) return reply;
+        setHistoryRefusal(null);
+        // A guessed event gets its permanent id now; the page open on it follows.
+        const moved =
+          reply.eventId !== eventId && navLocationRef.current.selection.eventId === eventId;
+        if (moved) {
+          commitNavigation((prev) => ({
+            ...prev,
+            selection: { ...prev.selection, eventId: reply.eventId },
+          }));
+        }
+        try {
+          await refreshArchiveViews();
+          // After a move this closure still asks for the old event; the new location loads its own photos.
+          if (!moved) await refreshStacks();
+        } catch {
+          setErrorMessage('The event is saved, but the view could not be refreshed. Rescan the vault to see it.');
+        }
+        await refreshMetadataHistoryStatus();
+        setRehydrateSeq((s) => s + 1);
+        return reply;
+      } finally {
+        historyBusyRef.current = false;
+        setHistoryBusy(false);
+      }
+    },
+    [commitNavigation, refreshArchiveViews, refreshStacks, refreshMetadataHistoryStatus],
+  );
+
+  // Saving an event reloads Details, so text typed there is settled first.
+  const refuseEventEditForDraft = useCallback((): boolean => {
+    if (!detailsDirtyRef.current) return false;
+    setDirtyDraftNotice(DIRTY_DRAFT_EVENT_MESSAGE);
+    return true;
+  }, []);
+
+  const handleEditEvent = useCallback(
+    (eventId: string) => {
+      if (!refuseEventEditForDraft()) setEditingEventId(eventId);
+    },
+    [refuseEventEditForDraft],
+  );
+
+  const handleCorrectEventFromNotice = useCallback(
+    (eventId: string, correction: EventCorrection) => {
+      if (refuseEventEditForDraft()) return;
+      setErrorMessage(null);
+      void handleCorrectEvent(eventId, correction).then((reply) => {
+        if (!reply.ok) setErrorMessage([reply.message, reply.files.join(', ')].filter(Boolean).join(' '));
+      });
+    },
+    [handleCorrectEvent, refuseEventEditForDraft],
+  );
+
   const handleSaveStackMetadata = useCallback(
     async (shotKey: string, metadata: DualLayerMetadata) => {
       const res = await handleSaveMetadataCommand({ items: [{ shotKey, metadata }] });
@@ -2694,6 +2767,8 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
                 onSelectStack={handleClickShot}
                 onToggleSelectStack={handleToggleShotSelection}
                 onOpenLoupe={handleOpenLoupe}
+                onEditEvent={handleEditEvent}
+                onCorrectEvent={handleCorrectEventFromNotice}
                 showStackIndicators={appSettings?.showStackIndicators ?? false}
                 headingTitle={heading.title}
                 headingSubtitle={heading.subtitle}
@@ -2770,6 +2845,8 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
                 await refreshArchiveViews();
                 await refreshStacks();
               }}
+              onEditEvent={handleEditEvent}
+              onCorrectEvent={handleCorrectEventFromNotice}
               onRevealFolder={(folderPathNfc) => {
                 commitNavigation((prev) => ({
                   ...prev,
@@ -3031,6 +3108,15 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
       )}
 
       {vaultCopyDialog}
+
+      {editingEventId && (
+        <EventEditDialog
+          key={editingEventId}
+          eventId={editingEventId}
+          onSave={handleCorrectEvent}
+          onClose={() => setEditingEventId(null)}
+        />
+      )}
 
       <CrashRecoveryModal
         transactions={offeredRecovery}

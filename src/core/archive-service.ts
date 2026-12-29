@@ -111,6 +111,7 @@ import { clampGridColumns, GRID_COLUMNS_DEFAULT } from '../shared/grid-density';
 import { INTERFACE_SCALE_DEFAULT, normalizeInterfaceScale } from '../shared/interface-scale';
 import { exportTypeKeyForPack } from '../shared/export-destination';
 import { extractLegacyTekaTokens } from '../shared/keywords';
+import type { EventFields } from '../shared/event-fields';
 import { replaceFirstPerson } from '../shared/person-names';
 import { canServeAsShotCover } from '../shared/shot-cover';
 import { DEFAULT_REQUIRED_FIELDS, normalizeRequiredFields } from '../shared/required-fields';
@@ -194,6 +195,7 @@ import {
 import { hashFileStream } from './identity';
 import { findConflictOriginal, isConflictCopy } from './identity/conflict-copy';
 import { assignEventIds, type SavedShot } from './events/event-assignment';
+import { summarizeEventFields } from './events/event-fields';
 import {
   EventCorrectionBlockedError,
   EventCorrectionCollisionError,
@@ -364,6 +366,7 @@ const EVENT_CORRECTION_METADATA_FIELDS = [
   'city',
   'country',
   'curator',
+  'exhibitionTextAuthor',
   'eventKind',
   'openingDate',
   'closingDate',
@@ -6298,6 +6301,23 @@ export class ArchiveService {
     return { files: effectiveFiles, rawTagsByFileId, plan };
   }
 
+  /** An event as its photos describe it, to start an edit that {@link correctEvent} then saves. */
+  getEventFields(eventId: string): EventFields | null {
+    if (!this.db) throw new Error(CLOSED_MESSAGE);
+    const event = this.db.getEventById(eventId);
+    if (!event) return null;
+    const photos: DualLayerMetadata[] = [];
+    for (const file of this.db.getFilesByEventId(eventId)) {
+      if (!file.metadataJson || isConflictCopy(file)) continue;
+      try {
+        photos.push(JSON.parse(file.metadataJson) as DualLayerMetadata);
+      } catch {
+        // An unreadable index entry says nothing about the event.
+      }
+    }
+    return summarizeEventFields(event, photos);
+  }
+
   /** The indexed file a conflict copy was set aside from; null for any other file. */
   private conflictOriginalOf(file: FileRecord): FileRecord | null {
     return findConflictOriginal(file, (p) => this.db?.getFileByCanonicalPath(p));
@@ -6368,11 +6388,12 @@ export class ArchiveService {
         };
       }
       const event = this.db.getEventById(eventId);
-      if (plan.newEventKey !== null && event && deriveEventId(event) !== plan.newEventKey) {
-        const collision = this.db
-          .findEventsByKey(plan.newEventKey)
-          .find((other) => other.event_id !== eventId);
-        if (collision) throw new EventCorrectionCollisionError(collision.event_id);
+      if (plan.newEventKey !== null && event) {
+        const sameKey = this.db.findEventsByKey(plan.newEventKey);
+        // An event that already has this key is not taking another event's name.
+        if (sameKey.length > 0 && !sameKey.some((other) => other.event_id === eventId)) {
+          throw new EventCorrectionCollisionError(sameKey[0].event_id);
+        }
       }
 
       const res = await this.executeSaveMetadataCommand(

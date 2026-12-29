@@ -274,6 +274,7 @@ function formatExhibitionTextDocument(params: {
   heading: string;
   showTitle: string;
   venue: string;
+  /** Blank when not known; the document then says nothing about it. */
   year: string;
   openingDate?: string | null;
   closingDate?: string | null;
@@ -298,7 +299,7 @@ function formatExhibitionTextDocument(params: {
       `# ${showTitle} — ${heading}`,
       '',
       `- Venue: ${venue}`,
-      `- Year: ${year}`,
+      ...(year ? [`- Year: ${year}`] : []),
       ...(openingDate ? [`- Opening date: ${openingDate}`] : []),
       ...(closingDate ? [`- Closing date: ${closingDate}`] : []),
       ...(author?.trim() ? [`- Author: ${author.trim()}`] : []),
@@ -312,7 +313,7 @@ function formatExhibitionTextDocument(params: {
   const lines = [
     `${showTitle} — ${heading}`,
     `Venue: ${venue}`,
-    `Year: ${year}`,
+    ...(year ? [`Year: ${year}`] : []),
     ...(openingDate ? [`Opening date: ${openingDate}`] : []),
     ...(closingDate ? [`Closing date: ${closingDate}`] : []),
     ...(author?.trim() ? [`Author: ${author.trim()}`] : []),
@@ -321,6 +322,18 @@ function formatExhibitionTextDocument(params: {
     '',
   ];
   return toNfc(lines.join('\n'));
+}
+
+/** The year most shots were taken in, the earlier one on a tie; null when no photo carries a date. */
+function mostCommonCaptureYear(cards: readonly IngestCard[]): string | null {
+  const counts = new Map<string, number>();
+  for (const card of cards) {
+    const iso = card.files.map((file) => file.capturedAtIso).find(Boolean);
+    const year = /^(\d{4})-/.exec(iso ?? '')?.[1];
+    if (year) counts.set(year, (counts.get(year) ?? 0) + 1);
+  }
+  const [best] = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  return best?.[0] ?? null;
 }
 
 async function isSameIngestedContent(
@@ -474,8 +487,10 @@ export async function planIngest(
   const eventIdFor = (title: string, year: string, venue: string | null): string | null => {
     if (!options.existingEvents) return null;
     const key = deriveEventId({ title, year, venue });
-    const known = eventIdByKey.get(key);
-    if (known !== undefined) return known;
+    // An event nobody dated yet has no year in the archive either.
+    const keys = knownEventYear ? [key] : [key, deriveEventId({ title, venue })];
+    const knownKey = keys.find((candidate) => eventIdByKey.has(candidate));
+    if (knownKey !== undefined) return eventIdByKey.get(knownKey) ?? null;
     const minted = mintEventId();
     eventIdByKey.set(key, minted);
     return minted;
@@ -910,8 +925,12 @@ export async function planIngest(
   const bd = request.batchDefaults;
   const exCtx = request.exhibition;
   const stCtx = request.studio;
+  const knownYear = bd?.year?.trim() || exCtx?.year || stCtx?.year || '';
+  const knownEventYear = exCtx?.year || knownYear;
+  // Every file goes into a year folder. When the year is not known, the photos' own dates choose the
+  // folder; that year is never written into the files as the year of the event.
   const fallbackYear =
-    bd?.year?.trim() || exCtx?.year || stCtx?.year || String(new Date().getFullYear());
+    knownYear || mostCommonCaptureYear(cards) || String(new Date().getFullYear());
   const batchEventName = bd?.eventName?.trim() || exCtx?.showTitle?.trim() || '';
   const batchVenue = bd?.venue?.trim() || exCtx?.venue?.trim() || '';
   const batchCity = bd?.city?.trim() || exCtx?.city?.trim() || '';
@@ -1159,9 +1178,11 @@ export async function planIngest(
             artistName: batchArtistName,
             photographer: itemPhotographer,
             venue: itemVenue,
-            year: exCtx?.year || fallbackYear,
+            year: knownEventYear,
           })) ||
       null;
+    /** What the file says about the event's year: nothing when nobody knows it. */
+    const itemEventYear = decision.eventYear?.trim() || knownEventYear || null;
     const itemCopyright = isDefaultUserDisplayName(decision.copyright)
       ? ''
       : decision.copyright?.trim();
@@ -1414,7 +1435,7 @@ export async function planIngest(
         artworks: [resolvedArtwork],
         eventTitle: itemEventTitle,
         eventId: itemEventTitle ? eventIdFor(itemEventTitle, eventYearVal, itemVenue) : null,
-        eventYear: itemEventTitle ? eventYearVal : null,
+        eventYear: itemEventTitle ? itemEventYear : null,
         ...(itemEventTitle && itemOpeningDate ? { openingDate: itemOpeningDate } : {}),
         ...(itemEventTitle && itemClosingDate ? { closingDate: itemClosingDate } : {}),
         eventKind: itemEventKind,
@@ -1513,7 +1534,7 @@ export async function planIngest(
         artworks: [...visibleByInvNo.values()],
         eventTitle: showTitle,
         eventId: eventIdFor(showTitle, showYear, venue),
-        eventYear: showYear,
+        eventYear: itemEventYear,
         ...(itemOpeningDate ? { openingDate: itemOpeningDate } : {}),
         ...(itemClosingDate ? { closingDate: itemClosingDate } : {}),
         eventKind: decision.eventKind !== undefined ? decision.eventKind : batchEventKind,
@@ -1538,7 +1559,7 @@ export async function planIngest(
             {
               artistName: batchArtistName,
               artworkYear: null,
-              eventYear: itemOpeningDate || showYear,
+              eventYear: itemOpeningDate || itemEventYear,
               exifYear: captureYear,
             },
           )).trim() || null,
@@ -1593,7 +1614,7 @@ export async function planIngest(
         artworks: [],
         eventTitle: itemEventTitle,
         eventId: itemEventTitle ? eventIdFor(itemEventTitle, eventYearVal, itemVenue) : null,
-        eventYear: itemEventTitle ? eventYearVal : null,
+        eventYear: itemEventTitle ? itemEventYear : null,
         ...(itemEventTitle && itemOpeningDate ? { openingDate: itemOpeningDate } : {}),
         ...(itemEventTitle && itemClosingDate ? { closingDate: itemClosingDate } : {}),
         eventKind: itemEventKind,
@@ -1615,7 +1636,7 @@ export async function planIngest(
             {
               artistName: batchArtistName,
               artworkYear: null,
-              eventYear: itemOpeningDate || (itemEventTitle ? year : null),
+              eventYear: itemOpeningDate || (itemEventTitle ? knownEventYear : null),
               exifYear: captureYear,
             },
           )).trim() || null,
@@ -1701,7 +1722,7 @@ export async function planIngest(
         heading: 'Exhibition Text',
         showTitle: exShowTitle,
         venue: exVenue,
-        year: exYear,
+        year: knownEventYear,
         openingDate: batchOpeningDate,
         closingDate: batchClosingDate,
         author: batchExhibitionTextAuthor?.join('; '),
@@ -1730,7 +1751,7 @@ export async function planIngest(
         heading: 'Press Release',
         showTitle: exShowTitle,
         venue: exVenue,
-        year: exYear,
+        year: knownEventYear,
         openingDate: batchOpeningDate,
         closingDate: batchClosingDate,
         author: pressReleaseAuthor,

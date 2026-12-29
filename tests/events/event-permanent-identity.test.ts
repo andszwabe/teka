@@ -400,4 +400,71 @@ describe('Permanent event identity in photos', () => {
     // Without the archive's events the planner cannot know whether the show is new.
     expect(await plannedIds()).toEqual([null]);
   }, 60_000);
+
+  it('writes no year and no date for an event whose opening date is unknown', async () => {
+    const drop = path.join(tmpRoot, 'undated', 'drop');
+    const target = path.join(tmpRoot, 'undated', 'archive');
+    fs.mkdirSync(drop, { recursive: true });
+    fs.mkdirSync(target, { recursive: true });
+    fs.writeFileSync(
+      path.join(drop, 'one.jpg'),
+      await makeJpegBuffer(240, 180, { r: 60, g: 90, b: 200 }),
+    );
+    const platform = createDefaultPlatformAdapter({
+      cacheBaseDirOverride: path.join(tmpRoot, 'undated', 'cache'),
+      configBaseDirOverride: path.join(tmpRoot, 'undated', 'config'),
+    });
+    const defaults = {
+      captureType: 'exhibition' as const,
+      photographer: '',
+      eventName: 'Quiet Room',
+      credit: '',
+      year: '',
+    };
+    const cards = await scanIncomingFolder(drop, platform);
+    const drafts = Object.fromEntries(
+      cards.map((card) => [
+        card.cardId,
+        {
+          ...createInitialCardDraft(defaults),
+          classification: 'artwork' as const,
+          workTitle: 'Example Work',
+        },
+      ]),
+    );
+    const id = mintEventId();
+    const plan = await planIngest(
+      {
+        branch: 'exhibition',
+        inputFolder: drop,
+        targetArchiveRoot: target,
+        exhibition: {
+          eventKind: 'gallery',
+          showKind: 'group',
+          year: '',
+          showTitle: 'Quiet Room',
+          venue: 'Example Gallery',
+          city: '',
+          country: '',
+          curator: [],
+          photographer: '',
+          credit: '',
+        },
+        items: buildIngestItemDecisions(cards, drafts, [], defaults),
+      },
+      cards,
+      [],
+      {
+        existingEvents: [{ eventId: id, title: 'Quiet Room', year: null, venue: 'Example Gallery' }],
+      },
+    );
+    const named = plan.operations.flatMap((op) => (op.metadata?.eventTitle ? [op.metadata] : []));
+    expect(named.length).toBeGreaterThan(0);
+    for (const meta of named) {
+      expect(meta.eventYear ?? null).toBeNull();
+      expect(meta.openingDate ?? null).toBeNull();
+      // The same undated event in the archive is recognised.
+      expect(meta.eventId).toBe(id);
+    }
+  }, 60_000);
 });

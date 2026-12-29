@@ -22,6 +22,7 @@ export interface ImportContext {
   photographer: string;
   eventName: string;
   credit: string;
+  /** Blank when an event's opening date is not known. */
   year: string;
   venue: string;
   city: string;
@@ -109,7 +110,10 @@ export function applyImportContextToDefaults(
   if (context.photographer) next.photographer = context.photographer;
   if (context.eventName) next.eventName = context.eventName;
   if (context.credit) next.credit = context.credit;
-  if (context.year) next.year = context.year;
+  // A blank year on an event is an answer (the date is not known), so this year must not stand in for it.
+  if (context.year || (context.year === '' && context.captureType === 'exhibition')) {
+    next.year = context.year;
+  }
   if (context.venue) next.venue = context.venue;
   if (context.city) next.city = context.city;
   if (context.country) next.country = context.country;
