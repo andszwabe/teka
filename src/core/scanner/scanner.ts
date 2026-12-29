@@ -11,6 +11,8 @@ import {
   classifyAssetRole,
   classifyMediaFamily,
   classifyImageRole,
+  isSyncWorkFolder,
+  isTemporaryFile,
   shouldIgnoreFsEntry,
 } from './classify';
 import {
@@ -38,6 +40,12 @@ export interface ExistingScannedFileHint {
 export interface ScanArchiveOptions {
   /** Indexed file stats and hashes keyed by `canonicalNfcPath` for skipping redundant reads/decodes. */
   existingFilesByPath?: ReadonlyMap<string, ExistingScannedFileHint>;
+  /**
+   * Called for a folder below the root that TEKA is not allowed to read; the scan goes on without it and
+   * returns nothing from inside it. The caller must keep what it knows of that folder, and must not take any
+   * other missing file for deleted: it may be in there now. Without this the scan is refused.
+   */
+  onUnreadableFolder?: (rawPath: string) => void;
 }
 
 /**
@@ -59,10 +67,14 @@ export class ScanRefusedError extends Error {
 
 const isNotThere = (err: unknown): boolean => (err as NodeJS.ErrnoException).code === 'ENOENT';
 
+/** The disk answered, and said no. Any other error may be a drive or sync client that is going away. */
+const isNotAllowed = (err: unknown): boolean =>
+  ['EACCES', 'EPERM'].includes((err as NodeJS.ErrnoException).code ?? '');
+
 /**
  * Recursively scans an archive root using non-materializing lstat() via PlatformAdapter.
  * - Throws `ScanRefusedError` when the root or anything below it cannot be read; an entry that was removed
- *   while the scan ran is simply gone.
+ *   while the scan ran is simply gone. See `onUnreadableFolder` for the one exception.
  * - Never follows symlinks.
  * - Skips files and folders whose name contains a line break and reports each to `onSkippedEntry`:
  *   such a path cannot be passed to ExifTool as one argument.
@@ -94,13 +106,23 @@ export async function scanArchiveDirectory(
     }
   }
 
+  /** Goes on without a folder when the caller can handle that; refuses the scan otherwise. */
+  function leaveOut(folderRaw: string, err: unknown, recordsBefore: number): void {
+    if (!options?.onUnreadableFolder || folderRaw === resolvedRootRaw || !isNotAllowed(err)) {
+      throw new ScanRefusedError(folderRaw, err);
+    }
+    rawRecords.length = recordsBefore;
+    options.onUnreadableFolder(folderRaw);
+  }
+
   async function walk(currentDirRaw: string): Promise<void> {
+    const recordsBefore = rawRecords.length;
     let entries: fs.Dirent[];
     try {
       entries = await fs.promises.readdir(currentDirRaw, { withFileTypes: true });
     } catch (err) {
       if (isNotThere(err) && currentDirRaw !== resolvedRootRaw) return;
-      throw new ScanRefusedError(currentDirRaw, err);
+      return leaveOut(currentDirRaw, err, recordsBefore);
     }
 
     for (const entry of entries) {
@@ -127,6 +149,8 @@ export async function scanArchiveDirectory(
         stat = await platform.statEntry(fullRawPath);
       } catch (err) {
         if (isNotThere(err)) continue;
+        // A folder that lists its names but does not answer for them is the one that cannot be read.
+        if (isNotAllowed(err)) return leaveOut(currentDirRaw, err, recordsBefore);
         throw new ScanRefusedError(fullRawPath, err);
       }
 
@@ -134,11 +158,12 @@ export async function scanArchiveDirectory(
       if (stat.isSymlink) continue;
 
       if (stat.isDirectory) {
+        if (isSyncWorkFolder(entry.name)) continue;
         await walk(fullRawPath);
         continue;
       }
 
-      if (!stat.isFile) continue;
+      if (!stat.isFile || isTemporaryFile(entry.name)) continue;
 
       const canonicalNfcPath = normalizePathNfc(fullRawPath);
       const relativeNfcPath = toNfc(

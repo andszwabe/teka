@@ -16,20 +16,19 @@ ignores them will either upload hundreds of gigabytes of RAW files or break sile
 
 1. The earlier plan — a vault root holding `/imports` and year folders, with the artist told to "sync only the year folders" —
    **cannot work with Drive for desktop.** Whatever lives under the mirrored folder is uploaded, always.
-2. Import sessions therefore must live **outside** the mirrored tree, on local disk, with the app remembering their paths.
-   The vault stays a pure archive; the artist's Drive never sees a RAW.
+2. Import sessions live in `<vault>/imports/`, so in a vault that Drive syncs, **the camera originals are uploaded too**.
+   The owner accepted that cost (D-95): the originals are the only copy, so they belong in what gets backed up. The earlier
+   conclusion here, that sessions must live outside the mirrored tree, is superseded.
 3. Symlinks are *not* a hiding mechanism for cloud clients. A symlink inside the vault is invisible to Drive — which is
    sometimes exactly what we want — but that behaviour is platform- and client-specific and must be verified before it is
    relied upon, never assumed. **Never design a data-safety or storage property that depends on symlinks.**
 
 ## Layouts that remain valid
 
-- **Recommended default (client-agnostic):** vault = archive only; sessions live at a chosen path outside the synced folder
-  (`imports-<vault-name>/YY-MM-DD_<name>/{raw,work,work/processed}`). Works with Drive, Insync, Dropbox, OneDrive, iCloud,
-  and with no sync client at all.
-- **Also valid, user's choice (D-63):** the session root may live *inside* the vault tree — the app warns, but does not
-  refuse. The root is configurable, movable by the app, and recoverable: if the stored path is gone, TEKA searches for the
-  distinctive folder name `imports-<vault-name>` and the session identity inside it instead of failing.
+- **The default, and what the app does (D-95):** sessions live in `<vault>/imports/`, one subfolder per import with `raw/`
+  and `edited/`, beside the year folders. They sync with the vault; the scanner never indexes them as archive content.
+- **History (D-63):** an inside path was first allowed as the user's choice, with a warning and no refusal, while the default
+  was a folder beside the vault (`imports-<vault-name>`). D-95 made inside the default, so inside needs no warning.
 - **Valid only on clients with folder-level selective sync** (Insync, Dropbox, OneDrive "choose folders"): vault root may hold
   `/archive` and `/imports` side by side, syncing only `/archive`. Verify per client before offering it — with Drive for
   desktop it is a trap. Not needed: the vault root itself holds the archive (no `/archive` wrapper).
@@ -37,5 +36,5 @@ ignores them will either upload hundreds of gigabytes of RAW files or break sile
 
 ## Rule for the app
 
-At session creation, detect the chosen session path's relationship to any synced root (Drive mount points included) and warn
-before writing a single file if the session would be uploaded. The default must be outside the synced tree.
+The default session root is `<vault>/imports/`, synced or not. D-95 keeps a warning only for a root moved out to some other
+cloud-synced folder. As of 2026-12-29 the code has no such warning, for an inside or an outside root.

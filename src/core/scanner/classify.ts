@@ -76,6 +76,26 @@ export function shouldIgnoreFsEntry(fileName: string): boolean {
   return false;
 }
 
+/** Folders a sync client works in: Google Drive's transfers and Dropbox's cache. */
+const SYNC_WORK_FOLDERS = new Set(['.tmp.driveupload', '.tmp.drivedownload', '.dropbox.cache']);
+
+export function isSyncWorkFolder(folderName: string): boolean {
+  return SYNC_WORK_FOLDERS.has(folderName.toLowerCase());
+}
+
+/**
+ * Half-written and lock files of sync clients, browsers and office programs. The index leaves them out;
+ * an import does not ask this, because there every file of a delivery has to be accounted for.
+ */
+export function isTemporaryFile(fileName: string): boolean {
+  const lower = fileName.toLowerCase();
+  return (
+    lower.startsWith('~$') ||
+    (lower.startsWith('.~lock.') && lower.endsWith('#')) ||
+    /\.(?:tmp|crdownload|part|partial)$/.test(lower)
+  );
+}
+
 export function isJpegExtension(ext: string): boolean {
   return JPEG_CONTAINER_EXTENSIONS.has(ext.toLowerCase());
 }

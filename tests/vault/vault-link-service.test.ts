@@ -101,19 +101,28 @@ describe('an open vault whose folder changes', () => {
     expect(onDisk()).toEqual(['atelier']);
   });
 
-  it('keeps the rows of a subfolder that cannot be read, and says so', async () => {
+  function failReaddir(folder: string, code: string) {
     const readdir = fs.promises.readdir;
-    const spy = vi.spyOn(fs.promises, 'readdir').mockImplementation((async (
+    return vi.spyOn(fs.promises, 'readdir').mockImplementation((async (
       target: string,
       options: never,
     ) => {
-      if (target === path.join(vault, '2026')) {
-        throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
-      }
+      if (target === folder) throw Object.assign(new Error(code), { code });
       return readdir(target, options);
     }) as unknown as typeof fs.promises.readdir);
+  }
+
+  const shown = (): string[] =>
+    svc
+      .listStacks()
+      .flatMap((stack) => stack.files.map((file) => file.relativeNfcPath))
+      .sort();
+
+  it('a subfolder that fails for another reason than permission refuses the whole scan', async () => {
+    fs.writeFileSync(path.join(vault, 'new.jpg'), await makeJpegBuffer(50, 40));
+    const spy = failReaddir(path.join(vault, '2026'), 'EIO');
     await expect(svc.rescanArchive()).rejects.toThrow(/could not be read/);
-    expect(svc.listStacks()).toHaveLength(2);
+    expect(shown()).toEqual(['2026/a.jpg', '2026/b.jpg']);
     expect(svc.getVaultLinkStatus()).toMatchObject({
       state: 'ok',
       scanProblem: expect.stringContaining('2026'),
@@ -121,7 +130,84 @@ describe('an open vault whose folder changes', () => {
 
     spy.mockRestore();
     expect((await svc.checkVaultLink()).scanProblem).toBeNull();
-    expect(svc.listStacks()).toHaveLength(2);
+    expect(shown()).toEqual(['2026/a.jpg', '2026/b.jpg', 'new.jpg']);
+  });
+
+  it('a root that may not be read refuses the whole scan', async () => {
+    failReaddir(vault, 'EACCES');
+    await expect(svc.rescanArchive()).rejects.toThrow(/could not be read/);
+    expect(shown()).toEqual(['2026/a.jpg', '2026/b.jpg']);
+  });
+
+  it('a subfolder that may not be read keeps its rows while the rest is updated', async () => {
+    fs.mkdirSync(path.join(vault, '2025'));
+    fs.writeFileSync(path.join(vault, '2025', 'moved.jpg'), await makeJpegBuffer(90, 30));
+    fs.writeFileSync(path.join(vault, '2025', 'gone.jpg'), await makeJpegBuffer(30, 90));
+    await svc.rescanArchive();
+    const before = svc.listStacks().flatMap((stack) => stack.files);
+    const idOf = (files: typeof before, name: string) =>
+      files.find((file) => file.relativeNfcPath === name)?.fileId;
+
+    fs.writeFileSync(path.join(vault, 'new.jpg'), await makeJpegBuffer(50, 40));
+    fs.renameSync(path.join(vault, '2025', 'moved.jpg'), path.join(vault, '2025', 'renamed.jpg'));
+    fs.rmSync(path.join(vault, '2025', 'gone.jpg'));
+    const spy = failReaddir(path.join(vault, '2026'), 'EACCES');
+    await svc.rescanArchive();
+
+    // `gone.jpg` stays: it might have been moved into the folder nobody can look into.
+    expect(shown()).toEqual([
+      '2025/gone.jpg',
+      '2025/renamed.jpg',
+      '2026/a.jpg',
+      '2026/b.jpg',
+      'new.jpg',
+    ]);
+    const after = svc.listStacks().flatMap((stack) => stack.files);
+    expect(idOf(after, '2025/renamed.jpg')).toBe(idOf(before, '2025/moved.jpg'));
+    const row = (files: typeof before) => files.find((f) => f.relativeNfcPath === '2026/a.jpg');
+    expect(row(after)).toEqual(row(before));
+    expect(svc.getVaultLinkStatus()).toMatchObject({
+      state: 'ok',
+      scanProblem: expect.stringContaining(path.join(vault, '2026')),
+    });
+
+    spy.mockRestore();
+    const refreshed = vi.fn();
+    svc.setExternalChangeListener(refreshed);
+    expect((await svc.checkVaultLink()).scanProblem).toBeNull();
+    expect(refreshed).toHaveBeenCalled();
+    expect(shown()).toEqual(['2025/renamed.jpg', '2026/a.jpg', '2026/b.jpg', 'new.jpg']);
+  });
+
+  it('a folder renamed while it may not be read loses no rows', async () => {
+    fs.renameSync(path.join(vault, '2026'), path.join(vault, '2027'));
+    const spy = failReaddir(path.join(vault, '2027'), 'EACCES');
+    await svc.rescanArchive();
+    expect(shown()).toEqual(['2026/a.jpg', '2026/b.jpg']);
+    spy.mockRestore();
+    await svc.checkVaultLink();
+    expect(shown()).toEqual(['2027/a.jpg', '2027/b.jpg']);
+  });
+
+  it('a master in a folder that may not be read stays the master of its shot', async () => {
+    const work = path.join(vault, '2026', 'fog_40x30cm');
+    const masters = path.join(work, 'fog_40x30cm_master');
+    fs.mkdirSync(masters, { recursive: true });
+    fs.writeFileSync(path.join(masters, 'fog_40x30cm_master.jpg'), await makeJpegBuffer(400, 300));
+    fs.writeFileSync(path.join(work, 'fog_40x30cm_web.jpg'), await makeJpegBuffer(200, 150));
+    await svc.rescanArchive();
+    const roles = () =>
+      Object.fromEntries(
+        svc.listStacks().flatMap((s) => s.files.map((f) => [f.fileNameNfc, f.imageRole])),
+      );
+    const before = roles();
+    expect(before).toMatchObject({
+      'fog_40x30cm_master.jpg': 'master',
+      'fog_40x30cm_web.jpg': 'web',
+    });
+    failReaddir(masters, 'EACCES');
+    await svc.rescanArchive();
+    expect(roles()).toEqual(before);
   });
 
   it('continues by itself when the same folder returns, with what changed meanwhile', async () => {

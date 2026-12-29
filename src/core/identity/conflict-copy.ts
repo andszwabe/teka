@@ -5,7 +5,7 @@ import { driveConflictMarker } from '../naming/patterns';
 type WithRole = { assetRole?: FileRecord['assetRole'] };
 
 /**
- * Sync-conflict copies (`photo (1).jpg`, set aside by Google Drive) are shown like any file and never
+ * Sync-conflict copies (`photo (1).jpg`, set aside by a sync client) are shown like any file and never
  * trusted: a copy says something about a work or an event only when no other file does (docs/66_OBJECT-MODEL.md).
  */
 export function isConflictCopy(file: WithRole): boolean {
@@ -29,6 +29,7 @@ export function findConflictOriginal(
   let marker = driveConflictMarker(name);
   while (marker !== null) {
     const at = name.lastIndexOf(marker);
+    if (at < 0) return null;
     name = name.slice(0, at).trimEnd() + name.slice(at + marker.length);
     marker = driveConflictMarker(name);
   }

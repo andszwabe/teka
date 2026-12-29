@@ -3,10 +3,23 @@ import { stripTierToken } from './tiers';
 import { toNfc } from './unicode';
 
 /**
- * Matches Google Drive / OS sync conflict copies such as:
- *   "26_work_100x120cm_crop (1)" or "photo (2)"
+ * The endings sync clients give a file they set aside. A photo with such a name is never trusted as the
+ * original, so an ending an artist could type into a title only counts in a shape no title has.
  */
-const DRIVE_CONFLICT_RE = /\s+\(\d+\)$/;
+const CONFLICT_ENDINGS: readonly RegExp[] = [
+  // Google Drive: "photo (1)"
+  /\s+\(\d+\)$/,
+  // Dropbox: "photo (Alice's conflicted copy 2026-12-01)", "photo (conflicted copy 2026-12-01 101500)"
+  /\s+\((?:[^()]*\s)?conflicted copy(?:\s[^()]*)?(?:\(\d+\))?\)$/i,
+  // The same without brackets, only with its date: "photo's conflicted copy 2026-12-01"
+  /(?:['’]s)?\s+conflicted copy \d{4}-\d{2}-\d{2}$/i,
+  // OneDrive adds the computer's name. Only the names Windows makes up count, and only with a digit in the
+  // random part: "photo-DESKTOP-4F7K2QX". A name chosen by a person ("photo-STUDIO") looks like a title.
+  /-(?:DESKTOP-(?=[A-Z]*\d)[A-Z0-9]{7}|LAPTOP-(?=[A-Z]*\d)[A-Z0-9]{8}|WIN-(?=[A-Z]*\d)[A-Z0-9]{11})(?:-\d{1,2})?$/,
+  // iCloud: "photo 2". "Untitled 2" is a title, so this counts only behind a name TEKA made, which never
+  // holds a space: "fog_40x30cm_web 2"
+  /(?<=^\S*_(?:master|web|\d+(?:\.\d+)?(?:x\d+(?:\.\d+)?){1,2}cm)(?:_\S*)?) (?:[2-9]|[1-9]\d)$/i,
+];
 
 /**
  * Matches trailing copy markers ONLY: " (1)", " (2)", " copy", " copy 2".
@@ -75,14 +88,26 @@ const DARKTABLE_SIDECAR_RE = new RegExp(`(?:_\\d{2})?\\.(${RAW_EXT_GROUP})\\.xmp
 
 const TEXT_DOC_EXT_RE = /^\.(txt|md|docx|pdf|rtf)$/i;
 
-export function isDriveConflictStem(stemNfc: string): boolean {
-  return DRIVE_CONFLICT_RE.test(toNfc(stemNfc));
+function conflictEnding(stemNfc: string): string | null {
+  for (const ending of CONFLICT_ENDINGS) {
+    const match = ending.exec(stemNfc);
+    if (match) return match[0];
+  }
+  return null;
 }
 
-/** The marker of a sync-conflict copy, e.g. `(1)` for `photo (1).jpg`; null for an ordinary name. */
+export function isDriveConflictStem(stemNfc: string): boolean {
+  return conflictEnding(toNfc(stemNfc)) !== null;
+}
+
+/**
+ * The marker of a sync-conflict copy, e.g. `(1)` for `photo (1).jpg`; null for an ordinary name. A bare
+ * number keeps its space (` 2`), so it is not mistaken for a digit elsewhere in the name.
+ */
 export function driveConflictMarker(fileNameNfc: string): string | null {
-  const { baseStemNfc } = extractBaseStemNfc(fileNameNfc);
-  return DRIVE_CONFLICT_RE.exec(baseStemNfc)?.[0].trim() ?? null;
+  const ending = conflictEnding(extractBaseStemNfc(fileNameNfc).baseStemNfc);
+  if (ending === null) return null;
+  return /^ \d+$/.test(ending) ? ending : ending.trim();
 }
 
 /**

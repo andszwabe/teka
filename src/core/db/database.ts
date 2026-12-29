@@ -994,9 +994,15 @@ export class CacheDb {
     return working;
   }
 
+  /**
+   * Makes the index match a scan. `unreadableFolders` (canonical NFC paths) are the folders the scan had to
+   * leave out: their rows stay as they are, and no other row is dropped either. A photo missing elsewhere
+   * may have been moved into one of them, or the folder itself renamed, so "deleted" cannot be told yet.
+   */
   syncScannedFiles(
-    records: FileRecord[],
+    scanned: FileRecord[],
     metadataByCanonicalPath?: Map<string, DualLayerMetadata>,
+    unreadableFolders: readonly string[] = [],
   ): void {
     const upsertStmt = this.db.prepare(`
       INSERT INTO files (
@@ -1062,6 +1068,13 @@ export class CacheDb {
 
     const existingRecords = this.getAllFiles();
     const existingByPath = new Map(existingRecords.map((r) => [r.canonicalNfcPath, r]));
+    // Taking part as if scanned unchanged keeps them grouped and ranked with the files that were read.
+    const records = [
+      ...scanned,
+      ...existingRecords.filter((r) =>
+        unreadableFolders.some((folder) => r.canonicalNfcPath.startsWith(`${folder}/`)),
+      ),
+    ];
     const workingRecords = this.reattachReadOnlyMasters(
       records,
       existingByPath,
@@ -1331,7 +1344,9 @@ export class CacheDb {
       }
 
       const disappearedIds = disappeared
-        .filter((oldRec) => !reconciledOldIds.has(oldRec.fileId))
+        .filter(
+          (oldRec) => unreadableFolders.length === 0 && !reconciledOldIds.has(oldRec.fileId),
+        )
         .map((oldRec) => oldRec.fileId);
       for (const oldId of disappearedIds) {
         for (const row of invNosForFileStmt.all(oldId, oldId) as Array<{ k: string }>) {

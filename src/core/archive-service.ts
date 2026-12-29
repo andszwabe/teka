@@ -750,6 +750,16 @@ function isVaultUnavailable(err: unknown): boolean {
   return err instanceof VaultLinkError || err instanceof ScanRefusedError;
 }
 
+function partialScanMessage(folders: readonly string[]): string {
+  const others = folders.length - 1;
+  const more = others === 0 ? '' : others === 1 ? ' and 1 more folder' : ` and ${others} more folders`;
+  return (
+    `TEKA is not allowed to open the folder ${folders[0]}${more}. The rest of the vault is updated, ` +
+    'but photos that are gone stay in the list until TEKA can read every folder. ' +
+    'Allow TEKA to open the folder, then come back to this window.'
+  );
+}
+
 export class ArchiveService {
   protected readonly platform: PlatformAdapter;
   protected readonly exiftool: ExifToolEngine;
@@ -785,7 +795,7 @@ export class ArchiveService {
   /** Runs only while the vault folder does not answer as this vault. */
   private linkRetryTimer: ReturnType<typeof setInterval> | null = null;
   private static readonly LINK_RETRY_MS = 5000;
-  /** Why the last scan was refused; null after a complete one. */
+  /** Why the last scan was refused or left a folder out; null after a complete one. */
   private scanProblem: string | null = null;
   /** The open vault's profile as last read, shown and restored while its folder is not there. */
   private lastVaultProfile: VaultProfile | null = null;
@@ -2704,6 +2714,8 @@ export class ArchiveService {
       await this.rescanArchive().catch((err: unknown) => {
         if (!isVaultUnavailable(err)) throw err;
       });
+      // The window still shows the list from before everything could be read again.
+      if (this.scanProblem === null) this.externalChangeListener?.();
     }
     return this.getVaultLinkStatus();
   }
@@ -3380,12 +3392,16 @@ export class ArchiveService {
 
   /**
    * Reads the vault again and updates the index. When the vault folder, or a folder in it, cannot be read
-   * it throws and the index stays as it was: missing is not empty.
+   * it throws and the index stays as it was: missing is not empty. A folder TEKA is not allowed to open is
+   * left out instead: the rest is updated, no row is dropped, and `scanProblem` says so.
    */
   async rescanArchive(): Promise<ArchiveSummary> {
     try {
-      const summary = await this.scanIntoIndex();
-      this.setScanProblem(null);
+      const unreadableFolders: string[] = [];
+      const summary = await this.scanIntoIndex(unreadableFolders);
+      this.setScanProblem(
+        unreadableFolders.length > 0 ? partialScanMessage(unreadableFolders) : null,
+      );
       return summary;
     } catch (err) {
       if (err instanceof ScanRefusedError) {
@@ -3417,7 +3433,8 @@ export class ArchiveService {
     if (link && link.state !== 'ok') throw new VaultLinkError(link.state);
   }
 
-  private async scanIntoIndex(): Promise<ArchiveSummary> {
+  /** Adds the folders it had to leave out to `unreadableFolders`. */
+  private async scanIntoIndex(unreadableFolders: string[]): Promise<ArchiveSummary> {
     const db = this.db;
     if (!db) throw new Error(CLOSED_MESSAGE);
     await this.assertVaultReadable();
@@ -3443,14 +3460,18 @@ export class ArchiveService {
       ]),
     );
 
+    // After a move the rows still hold the old paths, so those of an unreadable folder would not be found.
+    const rootPrefix = `${this.archiveRootNfc}/`;
+    const canLeaveOut = indexedBefore.every((f) => f.canonicalNfcPath.startsWith(rootPrefix));
+
     const generation = this.indexGeneration;
     const scanSeq = ++this.scanSequence;
-    const scanned = await scanArchiveDirectory(
-      this.archiveRootRaw,
-      this.platform,
-      undefined,
-      { existingFilesByPath: prevByPath },
-    );
+    const scanned = await scanArchiveDirectory(this.archiveRootRaw, this.platform, undefined, {
+      existingFilesByPath: prevByPath,
+      onUnreadableFolder: canLeaveOut
+        ? (folder) => void unreadableFolders.push(folder)
+        : undefined,
+    });
     // closeArchive() can run while the scan or the ExifTool read is in flight, and it nulls `this.db`.
     // Every `this.db.x` after an await is therefore a potential null dereference — re-check on the
     // far side of each one and report the close as the ordinary "no archive open" condition.
@@ -3500,7 +3521,7 @@ export class ArchiveService {
       // A newer scan already committed a fresher snapshot of the archive; drop this older one.
       return this.getSummary()!;
     }
-    db.syncScannedFiles(scanned, parsedMetadataByPath);
+    db.syncScannedFiles(scanned, parsedMetadataByPath, unreadableFolders.map(normalizePathNfc));
     this.lastCommittedScanSequence = scanSeq;
     this.lastIndexedAt = Date.now();
     db.setMeta('last_scan_at', String(this.lastIndexedAt));

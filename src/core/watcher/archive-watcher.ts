@@ -110,21 +110,25 @@ export async function checkExternalEditConflict(
 }
 
 /**
- * Debounced (750 ms) archive watcher with graceful handling of Linux inotify watch limits (ENOSPC).
+ * Archive watcher with graceful handling of Linux inotify watch limits (ENOSPC). It reports after a quiet
+ * period (750 ms), and during steady syncing at the latest 5 s after the first change not yet reported:
+ * a report leads to a scan of the whole vault, so a shorter limit would mean scanning almost without a pause.
  */
 export class ArchiveWatcher {
   private watcher: fs.FSWatcher | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
-  private readonly debounceMs: number;
+  /** When the oldest change not yet reported was seen. */
+  private pendingSince: number | null = null;
   private watchLimitReached = false;
   /** Why watching stopped, so the app can say something truer than "stopped". */
   private watchLimitReason: string | null = null;
   private pendingPaths = new Set<string>();
   private hasWildcard = false;
 
-  constructor(debounceMs = 750) {
-    this.debounceMs = debounceMs;
-  }
+  constructor(
+    private readonly debounceMs = 750,
+    private readonly maxDelayMs = 5000,
+  ) {}
 
   start(archiveRootPath: string, onChange: (changedPaths?: readonly string[] | null) => void): void {
     this.stop();
@@ -153,13 +157,19 @@ export class ArchiveWatcher {
         } else {
           this.hasWildcard = true;
         }
+        // Monotonic: a corrected system clock must not postpone the report.
+        const now = performance.now();
+        this.pendingSince ??= now;
+        const untilLatest = Math.max(0, this.pendingSince + this.maxDelayMs - now);
         if (this.debounceTimer) clearTimeout(this.debounceTimer);
         this.debounceTimer = setTimeout(() => {
+          this.debounceTimer = null;
+          this.pendingSince = null;
           const paths = this.hasWildcard ? null : Array.from(this.pendingPaths);
           this.pendingPaths.clear();
           this.hasWildcard = false;
           onChange(paths);
-        }, this.debounceMs);
+        }, Math.min(this.debounceMs, untilLatest));
       });
       this.watcher.on('error', (err: NodeJS.ErrnoException) => {
         if (err.code === 'ENOSPC' || err.code === 'EMFILE') {
@@ -187,6 +197,7 @@ export class ArchiveWatcher {
       clearTimeout(this.debounceTimer);
       this.debounceTimer = null;
     }
+    this.pendingSince = null;
     this.pendingPaths.clear();
     this.hasWildcard = false;
     if (this.watcher) {
