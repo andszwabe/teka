@@ -14,11 +14,13 @@ import {
   editCountry,
   editEventName,
   fairEventName,
+  formatCopyButtonLabel,
+  formatCopyOriginalsButtonLabel,
   formatCountsLine,
-  formatImportButtonLabel,
   formatOutliersLine,
   hostGalleriesVisible,
   isStudioImportName,
+  notInVaultYetSentence,
   setEventKind,
   setOpeningDate,
   setVenue,
@@ -120,11 +122,25 @@ describe('import wizard rules', () => {
     expect(formatOutliersLine(1)).toBe('1 file looks unrelated to the rest — see why');
   });
 
-  it('names the size in the confirm button and keeps the never-modified promise', () => {
-    expect(formatImportButtonLabel(8, 24 * 1024 * 1024)).toBe('Import 8 images (24 MB)…');
+  it('says copy on the copy button and keeps the never-modified promise', () => {
+    expect(formatCopyButtonLabel(8)).toBe('Copy 8 images and continue');
+    expect(formatCopyButtonLabel(1)).toBe('Copy 1 image and continue');
+    expect(formatCopyOriginalsButtonLabel(1)).toBe('Copy 1 camera original and continue');
     expect(sourceNeverModifiedSentence('/home/k/Downloads/OPEN-FIELD.zip')).toBe(
       '/home/k/Downloads/OPEN-FIELD.zip is never modified.',
     );
+  });
+
+  it('says on every step before the last that the photos are not in the vault yet', () => {
+    for (const step of ['copy', 'awaiting-edits', 'classify', 'describe'] as const) {
+      expect(notInVaultYetSentence(step)).toContain('Your photos are not in the vault yet.');
+      expect(notInVaultYetSentence(step)).toContain('“Add to vault”');
+    }
+    // A resumed import with some shots already added must not claim that nothing is there.
+    expect(notInVaultYetSentence('describe', 1)).toContain(
+      '1 shot is in your vault; the rest are not yet.',
+    );
+    expect(notInVaultYetSentence('describe', 3)).toContain('3 shots are in your vault');
   });
 
   it('derives Country from City without clobbering manual Country edits', () => {

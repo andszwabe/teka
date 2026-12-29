@@ -29,12 +29,15 @@ planTitleCorrection,
 } from '../../shared/ingest-draft';
 import { applyImportContextToDefaults } from '../../shared/import-context';
 import {
+  ORIGINALS_NOT_DELETED_SENTENCE,
   canCommitPlan,
   formatCommitButtonLabel,
   formatEditedCleanupCopy,
   formatPartialCommitCopy,
   isPartialCommitResult,
+  notInVaultYetSentence,
   summarizeEditedCopies,
+  willAddSentence,
 } from '../../shared/import-wizard-rules';
 import {
   DEFAULT_REQUIRED_FIELDS,
@@ -177,21 +180,32 @@ export interface EditedCopiesCleanupPromptProps {
   fileCount: number;
   totalBytes: number;
   sessionName?: string | null;
+  /** Image files this import added, and the vault folder they are in now. */
+  filesAdded?: number;
+  vaultFolder?: string;
   busy: boolean;
   onKeep: () => void;
   onDelete: () => void;
 }
 
-/** Post-commit offer explaining the temporary `edited/` staging copies and what deleting them leaves intact. */
+/** The finish line: done and where, then the offer to delete the `edited/` working copies. */
 export const EditedCopiesCleanupPrompt: React.FC<EditedCopiesCleanupPromptProps> = ({
   fileCount,
   totalBytes,
   sessionName,
+  filesAdded,
+  vaultFolder,
   busy,
   onKeep,
   onDelete,
 }) => {
-  const copy = formatEditedCleanupCopy({ fileCount, totalBytes, sessionName });
+  const copy = formatEditedCleanupCopy({
+    fileCount,
+    totalBytes,
+    sessionName,
+    filesAdded,
+    vaultFolder,
+  });
   return (
     <div
       data-testid="import-committed"
@@ -199,9 +213,17 @@ export const EditedCopiesCleanupPrompt: React.FC<EditedCopiesCleanupPromptProps>
       style={{ borderColor: 'var(--border-hairline)' }}
     >
       <div className="flex flex-col gap-1.5">
-        <div data-testid="import-edited-heading" className="font-medium">
+        <h3
+          data-testid="import-edited-heading"
+          className="font-editorial text-[22px] font-normal m-0"
+        >
           {copy.heading}
-        </div>
+        </h3>
+        {copy.destination && (
+          <div data-testid="import-destination" className="break-all">
+            {copy.destination}
+          </div>
+        )}
         <div data-testid="import-edited-explanation" style={{ color: 'var(--text-secondary)' }}>
           {copy.explanation}
         </div>
@@ -419,6 +441,14 @@ export const ImportReviewContent: React.FC<ImportReviewContentProps> = ({
       className="flex-1 overflow-y-auto p-6 flex flex-col gap-4 text-[13px]"
     >
       <div className="flex flex-col gap-1">
+        {!commitResult && (
+          <h3
+            data-testid="import-review-title"
+            className="font-editorial text-[22px] font-normal m-0"
+          >
+            {canCommitPlan(plan.summary) ? 'Ready to add to your vault' : 'Not ready to add yet'}
+          </h3>
+        )}
         {importSessionName && (
           <div data-testid="import-review-name" style={{ color: 'var(--text-secondary)' }}>
             Import: {importSessionName}
@@ -429,11 +459,21 @@ export const ImportReviewContent: React.FC<ImportReviewContentProps> = ({
           {plan.summary.views} view{plan.summary.views === 1 ? '' : 's'} ·{' '}
           {plan.summary.others} other{plan.summary.others === 1 ? '' : 's'} ·{' '}
           {plan.summary.rejected} rejected
-          {alreadyCommitted > 0 ? ` · ${alreadyCommitted} already archived` : ''}
+          {alreadyCommitted > 0 ? ` · ${alreadyCommitted} already in your vault` : ''}
         </div>
-        <div data-testid="import-review-will-write" style={{ color: 'var(--text-secondary)' }}>
-          {plan.summary.willWrite} images will be written to {targetArchiveRoot.trim()}
-        </div>
+        {!commitResult && (
+          <>
+            <div data-testid="import-review-will-write" className="break-all">
+              {willAddSentence(plan.summary.willWrite, targetArchiveRoot)}
+            </div>
+            <div
+              data-testid="import-originals-not-deleted"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              {ORIGINALS_NOT_DELETED_SENTENCE}
+            </div>
+          </>
+        )}
       </div>
 
       {failedCards.length > 0 && (
@@ -480,8 +520,8 @@ export const ImportReviewContent: React.FC<ImportReviewContentProps> = ({
           style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
         >
           {failedCards.length > 0
-            ? 'Nothing can be committed yet — fix the shots listed above in Describe, then review again.'
-            : 'Nothing can be committed yet — no shots are planned to write to the archive.'}
+            ? 'Nothing can be added yet — fix the shots listed above in Describe, then review again.'
+            : 'Nothing can be added yet — no shot in this import has an image file to add.'}
         </div>
       )}
 
@@ -567,7 +607,7 @@ export const ImportReviewContent: React.FC<ImportReviewContentProps> = ({
 
       {!plan.summary.validationValid && (
         <div data-testid="import-validation-error" style={{ color: 'var(--alert-error)' }}>
-          This plan cannot be committed:{' '}
+          These photos cannot be added yet:{' '}
           {plan.summary.validationErrors[0] ?? 'the plan did not validate.'}
         </div>
       )}
@@ -585,6 +625,8 @@ export const ImportReviewContent: React.FC<ImportReviewContentProps> = ({
             fileCount={editedCopiesSummary.fileCount}
             totalBytes={editedCopiesSummary.totalBytes}
             sessionName={importSessionName}
+            filesAdded={commitResult.filesWritten}
+            vaultFolder={targetArchiveRoot}
             busy={busy}
             onKeep={onKeepCopies}
             onDelete={onDeleteCopies}
@@ -1400,7 +1442,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
     }
     setBusy(true);
     setError(null);
-    setTaskProgress({ task: 'plan', done: 0, total: 0, label: 'Planning the archive writes' });
+    setTaskProgress({ task: 'plan', done: 0, total: 0, label: 'Checking what will be added' });
     try {
       for (const cardId of neverSavedRef.current) persistedRef.current.delete(cardId);
       await flushAndWait();
@@ -1429,7 +1471,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
     if (!plan || !importSessionId) return;
     setBusy(true);
     setError(null);
-    setTaskProgress({ task: 'commit', done: 0, total: 0, label: 'Writing the archive' });
+    setTaskProgress({ task: 'commit', done: 0, total: 0, label: 'Adding to the vault' });
     try {
       const reply = await window.teka.commitImportSession(
         importsRoot,
@@ -1472,7 +1514,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
         sessionStageRef.current = 'committed';
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The commit failed');
+      setError(err instanceof Error ? err.message : 'Adding to the vault did not finish.');
     } finally {
       setBusy(false);
       setTaskProgress(null);
@@ -1882,7 +1924,21 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
         ? 'Classify'
         : step === 'describe'
           ? 'Describe'
-          : 'Summary';
+          : sessionFinished
+            ? 'Done'
+            : 'Review';
+
+  // Until the last button is pressed, every pass says the photos are not in the vault yet.
+  const notInVaultBanner =
+    step === 'classify' || step === 'describe' ? (
+      <div
+        data-testid="import-not-in-vault"
+        className="px-6 py-2 text-[12px] border-b shrink-0"
+        style={{ borderColor: 'var(--border-hairline)' }}
+      >
+        {notInVaultYetSentence(step, countResumableWizardShots(cards, drafts).committedCount)}
+      </div>
+    ) : null;
 
   return (
     <div
@@ -1907,7 +1963,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
           <button
             type="button"
             onClick={() => {
-              if (commitResult && isPartialCommitResult(commitResult)) {
+              if (commitResult) {
                 void finishCommitted();
               } else {
                 onClose();
@@ -1958,6 +2014,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
       {/* Pass 1 — classify: the shot large, its files under it, one decision each */}
       {step === 'classify' && (
         <>
+          {notInVaultBanner}
           {resumeBanner}
           <ClassifyStage
             cards={cards}
@@ -1984,6 +2041,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
       {/* Pass 2 — describe: left cards rail | centre preview | right scrollable inspector */}
       {step === 'describe' && activeCard && activeDraft && (
         <>
+          {notInVaultBanner}
           {resumeBanner}
           <div className="flex-1 flex min-h-0 min-w-0 overflow-hidden">
           <CardRail
@@ -2064,7 +2122,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
         <button
           type="button"
           data-testid="ingest-back-btn"
-          disabled={busy}
+          disabled={busy || sessionFinished}
           onClick={() => {
             if (step === 'classify') {
               flushNow();
@@ -2123,7 +2181,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
                 borderColor: 'var(--accent-bg)',
               }}
             >
-              Review Summary
+              Review
             </button>
           )}
           {step === 'summary' && plan && !commitResult && (

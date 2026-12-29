@@ -536,7 +536,7 @@ export async function commitImport(
             exiftool,
             stagingRootDir: paths.stagingRootDir,
             txEngine,
-            onProgress: (done) => progress.tick(doneBefore + done, 'Writing the archive'),
+            onProgress: (done) => progress.tick(doneBefore + done, 'Adding to the vault'),
           },
         );
       } catch (err) {

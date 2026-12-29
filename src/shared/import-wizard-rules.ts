@@ -167,11 +167,52 @@ export function formatByteSize(bytes: number): string {
   return `${rounded} ${units[unit]}`;
 }
 
-/** The confirm button names the act and its size: `Import 8 images (24 MB)…`. */
-export function formatImportButtonLabel(imageCount: number, totalBytes: number): string {
-  const images = `${imageCount} ${imageCount === 1 ? 'image' : 'images'}`;
-  return `Import ${images} (${formatByteSize(totalBytes)})…`;
+/** The label of the button that puts the photos in the vault; every earlier screen points to it. */
+export const ADD_TO_VAULT_LABEL = 'Add to vault';
+
+/** The first of the two steps only copies, so the button says copy: `Copy 8 images and continue`. */
+export function formatCopyButtonLabel(imageCount: number): string {
+  return `Copy ${imageCount} ${imageCount === 1 ? 'image' : 'images'} and continue`;
 }
+
+/** The same button when only the camera originals are copied, because the photos are edited first. */
+export function formatCopyOriginalsButtonLabel(originalCount: number): string {
+  const noun = originalCount === 1 ? 'camera original' : 'camera originals';
+  return `Copy ${originalCount} ${noun} and continue`;
+}
+
+/** Until the last button: the photos are not in the vault yet, and what is left to do. */
+export function notInVaultYetSentence(
+  step: 'copy' | 'awaiting-edits' | 'classify' | 'describe',
+  shotsInVault = 0,
+): string {
+  const shots = shotsInVault === 1 ? '1 shot is' : `${shotsInVault} shots are`;
+  const state =
+    shotsInVault > 0
+      ? `${shots} in your vault; the rest are not yet.`
+      : 'Your photos are not in the vault yet.';
+  const last = `then press “${ADD_TO_VAULT_LABEL}”`;
+  switch (step) {
+    case 'copy':
+      return `${state} After the copy, classify and describe them, ${last}.`;
+    case 'awaiting-edits':
+      return `${state} When your edited photos are ready, press Resume, classify and describe them, ${last}.`;
+    case 'classify':
+      return `${state} Still to do: classify them here, describe them, ${last}.`;
+    case 'describe':
+      return `${state} Still to do: describe them here, review, ${last}.`;
+  }
+}
+
+/** Review: how many image files the button below adds, and to which vault folder. */
+export function willAddSentence(fileCount: number, vaultFolder: string): string {
+  if (fileCount <= 0) return 'No image files will be added to the vault.';
+  const files = `${fileCount} image ${fileCount === 1 ? 'file' : 'files'}`;
+  return `${files} will be added to your vault: ${vaultFolder.trim()}`;
+}
+
+export const ORIGINALS_NOT_DELETED_SENTENCE =
+  'Your originals are not deleted or changed. They stay where they are.';
 
 /** Updates City and clears an auto-derived Country when City is cleared (while keeping manual Country). */
 export function editCity(draft: EventDraft, city: string): EventDraft {
@@ -241,28 +282,39 @@ export interface EditedCleanupCopyInput {
   fileCount: number;
   totalBytes: number;
   sessionName?: string | null;
+  /** Image files this import added to the vault. */
+  filesAdded?: number;
+  vaultFolder?: string;
 }
 
 export interface EditedCleanupCopy {
   heading: string;
+  /** Where the photos are now; empty when the folder is not known. */
+  destination: string;
   explanation: string;
   reassurance: string;
   keepLabel: string;
   deleteLabel: string;
 }
 
-/** Builds clear, reassuring copy for the post-commit temporary `edited/` staging cleanup prompt. */
+/** The finish line: the photos are in the vault and where, then the offer to delete the working copies. */
 export function formatEditedCleanupCopy(input: EditedCleanupCopyInput): EditedCleanupCopy {
   const folderLabel = input.sessionName ? `imports/${input.sessionName}/edited/` : 'edited/';
   const filePhrase = `${input.fileCount} ${input.fileCount === 1 ? 'file' : 'files'}`;
   const sizeLabel = formatByteSize(input.totalBytes);
+  const added = input.filesAdded ?? 0;
+  const vaultFolder = input.vaultFolder?.trim() ?? '';
   return {
-    heading: 'Import complete — temporary working copies in edited/',
-    explanation: `Finished images are already saved in your vault. ${filePhrase} (${sizeLabel}) remain in the temporary staging folder ${folderLabel}. You can delete them to free disk space, or keep them for now.`,
+    heading:
+      added > 0
+        ? `Done — ${added} image ${added === 1 ? 'file was' : 'files were'} added to your vault`
+        : 'Done — your photos are in your vault',
+    destination: vaultFolder ? `Vault folder: ${vaultFolder}` : '',
+    explanation: `${filePhrase} (${sizeLabel}) ${input.fileCount === 1 ? 'is' : 'are'} still in the working folder ${folderLabel}. You can delete these working copies to free disk space, or keep them for now.`,
     reassurance:
       'Deleting these copies only removes files inside edited/. Your vault files, your camera originals in raw/, and your original source folder are untouched.',
-    keepLabel: 'Keep staging copies',
-    deleteLabel: input.fileCount > 0 ? `Delete ${filePhrase} (${sizeLabel})` : 'Delete staging copies',
+    keepLabel: 'Keep working copies',
+    deleteLabel: input.fileCount > 0 ? `Delete ${filePhrase} (${sizeLabel})` : 'Delete working copies',
   };
 }
 
@@ -275,13 +327,13 @@ export function canCommitPlan(summary: PlanSummary): boolean {
 export function formatCommitButtonLabel(summary: PlanSummary): string {
   const failedCount = summary.failedCards?.length ?? 0;
   if (failedCount === 0 || summary.willWrite <= 0) {
-    return 'Commit to archive';
+    return ADD_TO_VAULT_LABEL;
   }
   const plannedShots = summary.artworks + summary.views + summary.others;
   if (plannedShots > 0) {
-    return `Commit ${plannedShots} ${plannedShots === 1 ? 'shot' : 'shots'} to archive · ${failedCount} left for Resume`;
+    return `Add ${plannedShots} ${plannedShots === 1 ? 'shot' : 'shots'} to vault · ${failedCount} left for Resume`;
   }
-  return `Commit to archive · ${failedCount} left for Resume`;
+  return `${ADD_TO_VAULT_LABEL} · ${failedCount} left for Resume`;
 }
 
 export function isPartialCommitResult(result: ImportCommitResult): boolean {
@@ -308,10 +360,10 @@ export function formatPartialCommitCopy(result: ImportCommitResult): PartialComm
   const remainingWord = remaining === 1 ? 'shot remains' : 'shots remain';
   const stopped = result.stoppedReason ? ` The import stopped early: ${result.stoppedReason}` : '';
   return {
-    heading: `Partially committed — ${archived} ${archivedWord} archived · ${remaining} ${remainingWord}`,
-    body: `${archived} ${archivedWord} ${archived === 1 ? 'was' : 'were'} written to your archive. ${remaining} ${remainingWord} in this import session.${stopped}`,
+    heading: `Partly done — ${archived} ${archivedWord} added to your vault · ${remaining} not yet`,
+    body: `${archived} ${archivedWord} ${archived === 1 ? 'was' : 'were'} added to your vault. ${remaining} ${remainingWord} in this import session.${stopped}`,
     guidance:
-      'You can return to Describe to fix the remaining shots now, or close and commit them later via Resume. Temporary files in edited/ stay untouched until the whole import is committed.',
+      'You can return to Describe to fix the remaining shots now, or close and add them later with Resume. The working copies in edited/ stay until every shot is in the vault.',
   };
 }
 

@@ -13,6 +13,12 @@ export interface StepSourceProps {
     kind: 'folder' | 'zip';
     probe: ImportProbeSummary;
   }) => void;
+  /** Absent when going back is no longer safe; carries the chosen source so it is not lost. */
+  onBack?: (draft: {
+    sourcePath: string;
+    kind: 'folder' | 'zip' | null;
+    probe: ImportProbeSummary | null;
+  }) => void;
   busy: boolean;
   error: string | null;
   /** Opens the refused path as a vault; supplied by the app so Browse state follows the new vault. */
@@ -41,6 +47,7 @@ export function StepSource({
   initialKind,
   initialProbe,
   onNext,
+  onBack,
   busy,
   error,
   onOpenVault,
@@ -409,7 +416,19 @@ export function StepSource({
         </div>
       )}
 
-      <div className="flex justify-end">
+      <div className={`flex ${onBack ? 'justify-between' : 'justify-end'}`}>
+        {onBack && (
+          <button
+            type="button"
+            data-testid="import-back"
+            disabled={busy}
+            onClick={() => onBack({ sourcePath: path.trim(), kind, probe })}
+            className="h-9 px-4 text-[12px] border cursor-pointer disabled:opacity-40"
+            style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+          >
+            Back
+          </button>
+        )}
         <button
           type="button"
           data-testid="import-next"

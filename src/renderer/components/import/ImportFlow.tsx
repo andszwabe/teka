@@ -7,6 +7,7 @@ import {
   type ImportCopyProgress,
   type ImportProbeSummary,
   type ImportSessionSnapshot,
+  type ImportStageName,
   type RawsDecisionName,
   type ResumableSummary,
 } from '../../../shared/import-session';
@@ -15,12 +16,16 @@ import { copyProgressToTask, type TaskProgress } from '../../../shared/progress'
 import { useAdvanceShortcut } from '../advance-shortcut';
 import { ProgressBar } from '../ProgressBar';
 import { ResumeBanner } from './ResumeBanner';
-import { StepContext, type ContextProfileDefaults } from './StepContext';
+import {
+  StepContext,
+  type ContextProfileDefaults,
+  type StepContextDraft,
+} from './StepContext';
 import { StepRaws } from './StepRaws';
 import { StepSource } from './StepSource';
 import { StepSummary } from './StepSummary';
 import { StepType } from './StepType';
-import { studioImportName, todayIsoDate } from './wizard-rules';
+import { notInVaultYetSentence, studioImportName, todayIsoDate } from './wizard-rules';
 
 export interface ImportFlowEnterClassify {
   /** The session the flow created (or resumed); its record is the classify screen's source. */
@@ -56,6 +61,15 @@ const ADVANCE_SELECTORS: Partial<Record<Screen, string>> = {
 export function importAdvanceSelector(screen: Screen): string | null {
   return ADVANCE_SELECTORS[screen] ?? null;
 }
+
+/** Stages at which nothing has been copied yet, so the name and details can still change. */
+const BEFORE_COPY_STAGES: ReadonlySet<ImportStageName> = new Set<ImportStageName>([
+  'type',
+  'context',
+  'source',
+  'raws',
+  'summary',
+]);
 
 const CLASSIFY_HANDOFF_PROGRESS: TaskProgress = {
   task: 'copy',
@@ -154,6 +168,12 @@ export function ImportFlow({
   const [busy, setBusy] = useState(false);
   const [resuming, setResuming] = useState(() => Boolean(initialResumeId));
   const [error, setError] = useState<string | null>(null);
+  const [contextDraft, setContextDraft] = useState<StepContextDraft | null>(null);
+  // The name the current studio session was made from; its folder name is a folded form of it.
+  const [submittedStudioName, setSubmittedStudioName] = useState<string | null>(null);
+  // Once a copy has run (or may have, on a resumed import) the import keeps its name and details:
+  // changing them would start another import and leave the files already copied behind.
+  const [copyStarted, setCopyStarted] = useState(false);
 
   const visibleError = useMemo(() => (screen === 'type' ? error : null), [error, screen]);
   // Ctrl+Enter on whichever primary button this step shows (S5A-4); disabled means nothing.
@@ -213,7 +233,8 @@ export function ImportFlow({
         defaultMedium: profile?.defaultMedium ?? '',
         defaultCopyright: profile?.defaultCopyright ?? '',
       });
-      setInitialName(name || studioImportName(todayIsoDate(), 1));
+      // A resumed import may have set its own name while the defaults were still loading.
+      setInitialName((prev) => prev || name || studioImportName(todayIsoDate(), 1));
     });
     return () => {
       cancelled = true;
@@ -222,16 +243,19 @@ export function ImportFlow({
 
   const goBack = useCallback(() => {
     setError(null);
-    if (screen === 'summary') {
+    if (screen === 'copy') {
+      setScreen('summary');
+    } else if (screen === 'summary') {
+      setScreen(probe?.rawsFound && !copyStarted ? 'raws' : 'source');
+    } else if (screen === 'raws') {
       setScreen('source');
-      return;
-    }
-    if (screen === 'context') {
+    } else if (screen === 'source') {
+      setScreen('context');
+    } else if (screen === 'context') {
+      refreshResumable();
       setScreen('type');
-      return;
     }
-    // The source screen is the first screen after the folder is frozen; there is no draft to return to.
-  }, [screen]);
+  }, [copyStarted, probe, refreshResumable, screen]);
 
   const handleTypeConfirm = useCallback(() => {
     if (!branch) return;
@@ -245,10 +269,11 @@ export function ImportFlow({
       setBusy(true);
       setError(null);
       try {
-        // A session left at `type` was created but never committed its context. Reuse it only when
+        // The artist may come back here from any screen before the copy. Reuse the session only when
         // the branch, context, and studio folder name still match; otherwise abandon the superseded
         // draft and create a fresh session with the corrected context (D-96).
-        const existing = session && session.stage === 'type' ? session : null;
+        const existing =
+          session && !copyStarted && BEFORE_COPY_STAGES.has(session.stage) ? session : null;
         const canReuseExisting =
           existing !== null &&
           existing.branch === branch &&
@@ -256,6 +281,7 @@ export function ImportFlow({
           (branch !== 'studio' ||
             payload.studioName.trim() === '' ||
             payload.studioName.trim() === initialName.trim() ||
+            payload.studioName.trim() === submittedStudioName ||
             payload.studioName.trim() === existing.folderName);
         if (existing && !canReuseExisting) {
           await window.teka
@@ -276,17 +302,23 @@ export function ImportFlow({
         }
         setSession(created.data);
         setContext(payload.context);
-        setInitialName(created.data.folderName);
-        const atContext = await window.teka.setImportStage(
-          effectiveImportsRoot,
-          created.data.id,
-          'context',
-        );
-        if (isImportRefusal(atContext)) {
-          setError(atContext.message);
-          return;
+        setCopyStarted(false);
+        if (branch === 'studio') {
+          setInitialName(created.data.folderName);
+          setSubmittedStudioName(payload.studioName.trim());
         }
-        setSession(atContext.data);
+        if (created.data.stage === 'type') {
+          const atContext = await window.teka.setImportStage(
+            effectiveImportsRoot,
+            created.data.id,
+            'context',
+          );
+          if (isImportRefusal(atContext)) {
+            setError(atContext.message);
+            return;
+          }
+          setSession(atContext.data);
+        }
         setScreen('source');
       } catch (err) {
         setProgress(null);
@@ -296,7 +328,16 @@ export function ImportFlow({
         setBusy(false);
       }
     },
-    [branch, context, effectiveImportsRoot, initialName, session, vault],
+    [
+      branch,
+      context,
+      copyStarted,
+      effectiveImportsRoot,
+      initialName,
+      session,
+      submittedStudioName,
+      vault,
+    ],
   );
 
   const handleSourceNext = useCallback(
@@ -324,7 +365,7 @@ export function ImportFlow({
         setSourcePath(payload.sourcePath);
         setSourceKind(payload.kind);
 
-        if (source.data.stage === 'summary') {
+        if (source.data.stage === 'summary' && (copyStarted || !payload.probe.rawsFound)) {
           // Back from the summary: the source is already recorded and the stage is already there.
           setScreen('summary');
           return;
@@ -347,7 +388,7 @@ export function ImportFlow({
 
         // Screen 4 exists only when it has something to say (spec §3.5): no originals, no screen.
         if (payload.probe.rawsFound) {
-          if (atSource.stage !== 'raws') {
+          if (atSource.stage !== 'raws' && atSource.stage !== 'summary') {
             const atRaws = await window.teka.setImportStage(
               effectiveImportsRoot,
               session.id,
@@ -384,7 +425,7 @@ export function ImportFlow({
         setBusy(false);
       }
     },
-    [effectiveImportsRoot, session],
+    [copyStarted, effectiveImportsRoot, session],
   );
 
   const handleRawsConfirm = useCallback(async () => {
@@ -402,6 +443,11 @@ export function ImportFlow({
         return;
       }
       setSession(decided.data);
+      if (decided.data.stage === 'summary') {
+        // Back from the summary to change the choice: the stage is already there.
+        setScreen('summary');
+        return;
+      }
       const atSummary = await window.teka.setImportStage(
         effectiveImportsRoot,
         session.id,
@@ -420,93 +466,72 @@ export function ImportFlow({
     }
   }, [effectiveImportsRoot, rawsSelected, session]);
 
-  const handleConfirm = useCallback(async () => {
-    if (!session || !probe) return;
-    setBusy(true);
-    setError(null);
-    setHandoffProgress(null);
-    setProgress({ phase: 'preparing', done: 0, total: 0, label: 'Preparing delivery…' });
-    setScreen('copy');
-    try {
-      const copied = await window.teka.confirmImportCopy(
-        effectiveImportsRoot,
-        session.id,
-        (next) => setProgress(next),
-      );
-      if (isImportRefusal(copied)) {
-        setProgress(null);
-        setHandoffProgress(null);
-        setError(copied.message);
-        setScreen('summary');
-        return;
-      }
-      // Branch A of the raws screen: the copy placed only the originals, so the session stops here
-      // until the artist's exports land in `edited/` (spec §4).
-      if (copied.data.rawsAwaitingEdits) {
-        setProgress(null);
-        setHandoffProgress(null);
-        const atCopy = await window.teka.setImportStage(
-          effectiveImportsRoot,
-          session.id,
-          'copy',
-        );
-        if (isImportRefusal(atCopy)) {
-          setError(atCopy.message);
+  /**
+   * The copy and the move to the next step. Try again runs it once more for the same import: files
+   * already copied are verified and skipped, and stages already reached are not set twice. A failure
+   * stays on the copy screen, which then offers Try again.
+   */
+  const runCopy = useCallback(
+    async (record: ImportSessionSnapshot) => {
+      setBusy(true);
+      setError(null);
+      setCopyStarted(true);
+      setScreen('copy');
+      try {
+        if (record.stage === 'classify') {
+          // Everything is copied; only opening the next step failed.
+          setProgress(null);
+          setHandoffProgress(CLASSIFY_HANDOFF_PROGRESS);
+          await onEnterClassify({
+            sessionId: record.id,
+            editedDir: joinedEditedDir(
+              `${effectiveImportsRoot.replace(/[\\/]+$/, '')}/${record.folderName}`,
+            ),
+          });
           return;
         }
-        setSession(atCopy.data);
-        const atAwaiting = await window.teka.setImportStage(
+        setHandoffProgress(null);
+        setProgress({ phase: 'preparing', done: 0, total: 0, label: 'Preparing delivery…' });
+        const copied = await window.teka.confirmImportCopy(
           effectiveImportsRoot,
-          session.id,
-          'awaiting-edits',
+          record.id,
+          (next) => setProgress(next),
         );
-        if (isImportRefusal(atAwaiting)) {
-          setError(atAwaiting.message);
+        if (isImportRefusal(copied)) {
+          setError(copied.message);
           return;
         }
-        setSession(atAwaiting.data);
-        setAwaitingNotification(copied.data.notification);
-        setScreen('awaiting-edits');
-        return;
-      }
-      setHandoffProgress(CLASSIFY_HANDOFF_PROGRESS);
-      setProgress(null);
-      const atCopy = await window.teka.setImportStage(
-        effectiveImportsRoot,
-        session.id,
-        'copy',
-      );
-      if (isImportRefusal(atCopy)) {
+        // Branch A of the raws screen: the copy placed only the originals, so the session stops here
+        // until the artist's exports land in `edited/` (spec §4).
+        const awaiting = copied.data.rawsAwaitingEdits;
+        if (!awaiting) setHandoffProgress(CLASSIFY_HANDOFF_PROGRESS);
+        setProgress(null);
+        const next: ImportStageName = awaiting ? 'awaiting-edits' : 'classify';
+        const stages: ImportStageName[] = record.stage === 'copy' ? [next] : ['copy', next];
+        for (const stage of stages) {
+          const moved = await window.teka.setImportStage(effectiveImportsRoot, record.id, stage);
+          if (isImportRefusal(moved)) {
+            setError(moved.message);
+            return;
+          }
+          setSession(moved.data);
+        }
+        if (awaiting) {
+          setAwaitingNotification(copied.data.notification);
+          setScreen('awaiting-edits');
+          return;
+        }
+        await onEnterClassify({ sessionId: record.id, editedDir: copied.data.editedDir });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setProgress(null);
         setHandoffProgress(null);
-        setError(atCopy.message);
-        return;
+        setBusy(false);
       }
-      setSession(atCopy.data);
-      const atClassify = await window.teka.setImportStage(
-        effectiveImportsRoot,
-        session.id,
-        'classify',
-      );
-      if (isImportRefusal(atClassify)) {
-        setHandoffProgress(null);
-        setError(atClassify.message);
-        return;
-      }
-      setSession(atClassify.data);
-      await onEnterClassify({
-        sessionId: atClassify.data.id,
-        editedDir: copied.data.editedDir,
-      });
-      setHandoffProgress(null);
-    } catch (err) {
-      setProgress(null);
-      setHandoffProgress(null);
-      setError(err instanceof Error ? err.message : String(err));
-      setScreen('summary');
-    } finally {
-      setBusy(false);
-    }
-  }, [effectiveImportsRoot, onEnterClassify, probe, session]);
+    },
+    [effectiveImportsRoot, onEnterClassify],
+  );
 
   const handleOpenRawFolder = useCallback(async () => {
     if (!session) return;
@@ -537,71 +562,35 @@ export function ImportFlow({
         setContext(storedContext);
         setSourcePath(record.sourcePath ?? '');
         setSourceKind(record.sourceKind);
+        setProbe(null);
+        setRawsSelected(record.rawsDecision);
+        setContextDraft(null);
+        setSubmittedStudioName(null);
+        if (record.branch === 'studio') setInitialName(record.folderName);
+        // The record does not say whether a copy already began at `summary`; assume it did.
+        setCopyStarted(record.stage === 'summary' || !BEFORE_COPY_STAGES.has(record.stage));
 
         if (record.stage === 'type') {
-          setInitialName(record.folderName);
           setScreen('context');
           return;
         }
         if (record.stage === 'summary') {
-          if (record.sourcePath) {
-            const probed = await window.teka.probeImportSource(record.sourcePath);
-            if (!isImportRefusal(probed)) setProbe(probed.data);
+          const probed = record.sourcePath
+            ? await window.teka.probeImportSource(record.sourcePath)
+            : null;
+          if (!probed || isImportRefusal(probed)) {
+            // Without its source there is nothing to copy: ask for the folder again.
+            if (probed) setError(probed.message);
+            setScreen('source');
+            return;
           }
+          setProbe(probed.data);
           setScreen('summary');
           return;
         }
         if (record.stage === 'copy') {
           // Resume re-runs the copy: the per-file verification skips what already landed.
-          setScreen('copy');
-          setHandoffProgress(null);
-          setProgress({ phase: 'preparing', done: 0, total: 0, label: 'Preparing delivery…' });
-          const copied = await window.teka.confirmImportCopy(
-            effectiveImportsRoot,
-            record.id,
-            (next) => setProgress(next),
-          );
-          if (isImportRefusal(copied)) {
-            setProgress(null);
-            setHandoffProgress(null);
-            setError(copied.message);
-            setScreen('summary');
-            return;
-          }
-          if (copied.data.rawsAwaitingEdits) {
-            setProgress(null);
-            setHandoffProgress(null);
-            const atAwaiting = await window.teka.setImportStage(
-              effectiveImportsRoot,
-              record.id,
-              'awaiting-edits',
-            );
-            if (isImportRefusal(atAwaiting)) {
-              setError(atAwaiting.message);
-              return;
-            }
-            setSession(atAwaiting.data);
-            setAwaitingNotification(copied.data.notification);
-            setScreen('awaiting-edits');
-            return;
-          }
-          setHandoffProgress(CLASSIFY_HANDOFF_PROGRESS);
-          setProgress(null);
-          const atClassify = await window.teka.setImportStage(
-            effectiveImportsRoot,
-            record.id,
-            'classify',
-          );
-          if (isImportRefusal(atClassify)) {
-            setHandoffProgress(null);
-            setError(atClassify.message);
-            return;
-          }
-          await onEnterClassify({
-            sessionId: record.id,
-            editedDir: copied.data.editedDir,
-          });
-          setHandoffProgress(null);
+          await runCopy(record);
           return;
         }
         if (record.stage === 'raws') {
@@ -761,7 +750,7 @@ export function ImportFlow({
         setResuming(false);
       }
     },
-    [effectiveImportsRoot, onEnterClassify],
+    [effectiveImportsRoot, onEnterClassify, runCopy],
   );
 
   // The Browse banner's handoff: resume the named session once on mount. The guard makes it
@@ -800,9 +789,11 @@ export function ImportFlow({
         return;
       }
 
-      if (event.key === 'Escape' && screen !== 'copy') {
+      if (event.key === 'Escape') {
         event.preventDefault();
-        goBack();
+        // The visible Back button, so Esc keeps the same drafts and is off whenever Back is.
+        const back = document.querySelector<HTMLButtonElement>('[data-testid="import-back"]');
+        if (back && !back.disabled) back.click();
         return;
       }
 
@@ -818,7 +809,7 @@ export function ImportFlow({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [goBack, handleTypeConfirm, resuming, screen]);
+  }, [handleTypeConfirm, resuming, screen]);
 
   if (!vault.trim()) {
     return (
@@ -873,6 +864,9 @@ export function ImportFlow({
             initialContext={context}
             defaults={defaults}
             onNext={(payload) => void handleContextNext(payload)}
+            initialDraft={contextDraft}
+            onDraft={setContextDraft}
+            onBack={goBack}
             busy={busy}
             error={error}
             requiredFields={requiredFields}
@@ -889,6 +883,16 @@ export function ImportFlow({
           initialKind={sourceKind}
           initialProbe={probe}
           onNext={(payload) => void handleSourceNext(payload)}
+          onBack={
+            copyStarted
+              ? undefined
+              : (draft) => {
+                  setSourcePath(draft.sourcePath);
+                  setSourceKind(draft.kind);
+                  setProbe(draft.probe);
+                  goBack();
+                }
+          }
           busy={busy}
           error={error}
           onOpenVault={onOpenVault}
@@ -903,6 +907,7 @@ export function ImportFlow({
           selected={rawsSelected}
           onSelect={setRawsSelected}
           onConfirm={() => void handleRawsConfirm()}
+          onBack={goBack}
           busy={busy}
           error={error}
         />
@@ -913,24 +918,71 @@ export function ImportFlow({
           importName={session.folderName}
           sourcePath={sourcePath}
           probe={probe}
+          rawsDecision={session.rawsDecision}
           progress={progress}
           copying={false}
           busy={busy}
           error={error}
           onBack={goBack}
-          onConfirm={() => void handleConfirm()}
+          onConfirm={() => void runCopy(session)}
         />
       )}
 
       {screen === 'copy' && (
         <div data-testid="import-copy-screen" className="flex flex-col gap-3 max-w-xl">
-          <div className="font-editorial text-[20px]">Copying the delivery</div>
+          <div data-testid="import-copy-title" className="font-editorial text-[20px]">
+            {busy
+              ? 'Copying the photos'
+              : session?.stage === 'classify'
+                ? 'The photos are copied, but the next step did not open'
+                : 'The copy did not finish'}
+          </div>
           {(handoffProgress || progress) && (
             <ProgressBar progress={handoffProgress ?? copyProgressToTask(progress)} />
           )}
           {error && (
-            <div className="text-[12px]" style={{ color: 'var(--alert-error)' }}>
+            <div
+              data-testid="import-copy-error"
+              className="text-[12px]"
+              style={{ color: 'var(--alert-error)' }}
+            >
               {error}
+            </div>
+          )}
+          <p className="m-0 text-[12px]" style={{ color: 'var(--text-secondary)' }}>
+            {busy
+              ? notInVaultYetSentence('copy')
+              : 'Your photos are not in the vault yet, and your originals are not changed. Try again continues with the same photos.'}
+          </p>
+          {!busy && session && (
+            <div className="flex justify-between">
+              {/* Past `summary` the photos are copied, so there is only the way forward. */}
+              {session.stage === 'summary' && probe ? (
+                <button
+                  type="button"
+                  data-testid="import-back"
+                  onClick={goBack}
+                  className="h-9 px-4 text-[12px] border cursor-pointer"
+                  style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+                >
+                  Back
+                </button>
+              ) : (
+                <span />
+              )}
+              <button
+                type="button"
+                data-testid="import-copy-retry"
+                onClick={() => void runCopy(session)}
+                className="h-9 px-5 text-[12px] font-medium border cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--accent-bg)',
+                  color: 'var(--accent-fg)',
+                  borderColor: 'var(--accent-bg)',
+                }}
+              >
+                Try again
+              </button>
             </div>
           )}
         </div>
@@ -938,7 +990,12 @@ export function ImportFlow({
 
       {screen === 'awaiting-edits' && session && (
         <div data-testid="import-awaiting-edits" className="flex flex-col gap-3 max-w-xl">
-          <div className="font-editorial text-[20px]">Copy complete — waiting for your exports</div>
+          <div className="font-editorial text-[20px]">
+            Originals copied — waiting for your edited photos
+          </div>
+          <p data-testid="import-not-in-vault" className="m-0 text-[12px]">
+            {notInVaultYetSentence('awaiting-edits')}
+          </p>
           <p
             data-testid="import-awaiting-notification"
             className="m-0 text-[12px]"

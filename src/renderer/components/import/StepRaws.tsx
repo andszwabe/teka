@@ -10,6 +10,7 @@ export interface StepRawsProps {
   selected: RawsDecisionName | null;
   onSelect: (decision: RawsDecisionName) => void;
   onConfirm: () => void;
+  onBack: () => void;
   busy: boolean;
   error: string | null;
 }
@@ -39,6 +40,7 @@ export function StepRaws({
   selected,
   onSelect,
   onConfirm,
+  onBack,
   busy,
   error,
 }: StepRawsProps) {
@@ -161,7 +163,17 @@ export function StepRaws({
         </div>
       )}
 
-      <div className="flex justify-end">
+      <div className="flex justify-between">
+        <button
+          type="button"
+          data-testid="import-back"
+          disabled={busy}
+          onClick={onBack}
+          className="h-9 px-4 text-[12px] border cursor-pointer disabled:opacity-40"
+          style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+        >
+          Back
+        </button>
         <button
           type="button"
           data-testid="import-raws-confirm"

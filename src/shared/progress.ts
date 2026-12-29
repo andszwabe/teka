@@ -108,6 +108,6 @@ export function copyProgressToTask(progress: ImportCopyProgress | null): TaskPro
     stage: 'copying',
     done: progress.done,
     total: progress.total,
-    label: progress.label ?? 'Copying the delivery',
+    label: progress.label ?? 'Copying the photos',
   };
 }

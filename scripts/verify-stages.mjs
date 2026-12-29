@@ -2809,7 +2809,7 @@ try {
       hasSourcePath: summaryCheck.text.includes(fixtureDelivery),
       hasNeverModified: /never modified/.test(summaryCheck.text),
       hasCounts: summaryCheck.text.includes('9 images'),
-      confirmNamesAct: summaryCheck.confirmLabel.startsWith('Import 9 images'),
+      confirmNamesAct: summaryCheck.confirmLabel.startsWith('Copy 9 images'),
     },
     reviewCheck,
     copyCheck: {
@@ -2897,12 +2897,12 @@ try {
     // Still 8: the rejected card's 4000px web file is not written, but the original card keeps only
     // its master, so `planMissingDerivativeIfNeeded` adds a generated web file for it (the count is
     // unchanged because a generated derivative replaces the held-back copy).
-    /^8 images will be written/.test(report.reviewCheck.willWrite) &&
+    /^8 image files will be added to your vault/.test(report.reviewCheck.willWrite) &&
     // Kept lines name non-archivable rasters on a card; a rejected card's archivable file is not
     // one, so the re-edit line stays the only one.
     report.reviewCheck.keptLines.length === 1 &&
     report.reviewCheck.keptLines[0].includes('a re-edit is archived instead') &&
-    report.reviewCheck.commitLabel === 'Commit to archive' &&
+    report.reviewCheck.commitLabel === 'Add to vault' &&
     report.reviewCheck.hasOneTwoX === false &&
     report.copyCheck.editedFileCount === 9 &&
     report.copyCheck.stage === 'classify' &&

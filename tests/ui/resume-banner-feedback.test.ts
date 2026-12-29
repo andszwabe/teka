@@ -1286,6 +1286,10 @@ describe('FIX-3 resume feedback and stage landing', () => {
           '[data-testid="ingest-classify-continue-btn"]',
         );
 
+        expect(
+          container.querySelector('[data-testid="import-not-in-vault"]')!.textContent,
+        ).toContain('Your photos are not in the vault yet.');
+
         let guard = 0;
         while (continueBtn.disabled && guard < 10) {
           guard += 1;
@@ -1493,6 +1497,320 @@ describe('FIX-3 resume feedback and stage landing', () => {
           expect(container.querySelector('[data-testid="import-confirm"]')).not.toBeNull();
         },
       );
+    });
+
+    it('asks for the folder again when a summary-stage source can no longer be read', async () => {
+      await withDomHarness(
+        baseTekaMocks({
+          getImportSessionView: vi.fn(
+            async (): Promise<ImportReply<ImportSessionView>> => ({
+              schemaVersion: 2,
+              ok: true,
+              data: {
+                record: makeRecordView({ id: 'ses_gone', stage: 'summary' }),
+                context: SAMPLE_CONTEXT,
+                sessionDir: '/vault/imports/2026-05-04 Studio',
+              },
+            }),
+          ),
+          probeImportSource: vi.fn(
+            async (): Promise<ImportReply<ImportProbeSummary>> => ({
+              schemaVersion: 2,
+              ok: false,
+              code: 'SOURCE_UNREADABLE',
+              message: 'The folder is gone.',
+            }),
+          ),
+        }),
+        async ({ container, root }) => {
+          await act(async () => {
+            root.render(
+              React.createElement(importFlowMod.ImportFlow, {
+                vault: '/vault',
+                onEnterClassify: vi.fn(),
+                initialResumeId: 'ses_gone',
+              }),
+            );
+          });
+          const errorEl = await waitForSelector(container, '[data-testid="import-source-error"]');
+          expect(errorEl.textContent).toBe('The folder is gone.');
+        },
+      );
+    });
+  });
+
+  describe('5. Copy step wording, Back and Try again (S6-30)', () => {
+    type Container = FakeDomContext['container'];
+
+    const byId = (container: Container, id: string): Container | null =>
+      container.querySelector(`[data-testid="${id}"]`);
+
+    async function click(ctx: FakeDomContext, id: string): Promise<void> {
+      const target = await waitForSelector(ctx.container, `[data-testid="${id}"]`);
+      expect(target.disabled).toBe(false);
+      await act(async () => {
+        target.dispatchEvent(new ctx.FakeDomEvent('click', { bubbles: true, cancelable: true }));
+      });
+      await flushMicrotasks();
+    }
+
+    /** Calls the input's React `onChange`; the fake DOM has no native input events. */
+    async function type(ctx: FakeDomContext, id: string, value: string): Promise<void> {
+      const input = await waitForSelector(ctx.container, `[data-testid="${id}"]`);
+      const key = Object.keys(input).find((name) => name.startsWith('__reactProps$'));
+      const props = (input as unknown as Record<string, unknown>)[key!] as {
+        onChange: (event: { target: { value: string } }) => void;
+      };
+      await act(async () => {
+        props.onChange({ target: { value } });
+      });
+    }
+
+    async function shownName(ctx: FakeDomContext): Promise<string> {
+      return (await waitForSelector(ctx.container, '[data-testid="import-studio-name"]')).value;
+    }
+
+    function makeVault(): { vault: string; importsRoot: string } {
+      const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'teka-s630-'));
+      tempDirs.push(vault);
+      return { vault, importsRoot: path.join(vault, 'imports') };
+    }
+
+    function copyOk(rawsAwaitingEdits = false): ImportReply<ImportCopySummary> {
+      return {
+        schemaVersion: 2,
+        ok: true,
+        data: {
+          sessionDir: '/s',
+          rawDir: '/s/raw',
+          editedDir: '/s/edited',
+          copiedCount: 2,
+          skippedCount: 0,
+          totalBytes: 4096,
+          rawsAwaitingEdits,
+          notification: null,
+        },
+      };
+    }
+
+    const copyRefused: ImportReply<ImportCopySummary> = {
+      schemaVersion: 2,
+      ok: false,
+      code: 'SOURCE_UNREADABLE',
+      message: 'The card was unplugged.',
+    };
+
+    /** The real session service behind the window, so an illegal stage move fails the test. */
+    function sessionTeka(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+      return baseTekaMocks({
+        createImportSession: (input: Parameters<typeof createSession>[0]) =>
+          wrapReply(() => createSession(input)),
+        getImportSessionView: (root: string, id: string) =>
+          wrapReply(() => getSessionWithContext(root, id)),
+        setImportStage: (root: string, id: string, to: ImportStageName) =>
+          wrapReply(() => setStage(root, id, to)),
+        setImportSource: (root: string, id: string, source: string, kind: 'folder' | 'zip') =>
+          wrapReply(() => setSource(root, id, source, kind)),
+        setImportRawsDecision: (root: string, id: string, decision: 'edit-first' | 'pre-edited') =>
+          wrapReply(() => setRawsDecision(root, id, decision)),
+        pickIncomingFolder: vi.fn(async () => '/deliveries/studio-01'),
+        ...overrides,
+      });
+    }
+
+    async function mount(
+      ctx: FakeDomContext,
+      vault: string,
+      onEnterClassify: (handoff: { sessionId: string; editedDir: string }) => void,
+      initialResumeId?: string,
+    ): Promise<void> {
+      await act(async () => {
+        ctx.root.render(
+          React.createElement(importFlowMod.ImportFlow, { vault, onEnterClassify, initialResumeId }),
+        );
+      });
+      await flushMicrotasks();
+    }
+
+    it('goes back from the first screens with the name and source kept, for the same import', async () => {
+      const { vault, importsRoot } = makeVault();
+      await withDomHarness(sessionTeka(), async (ctx) => {
+        await mount(ctx, vault, vi.fn());
+        await click(ctx, 'import-type-studio');
+        await click(ctx, 'import-type-next');
+
+        // Back before anything exists on disk keeps what was typed.
+        await type(ctx, 'import-studio-name', 'Example Studio');
+        await click(ctx, 'import-back');
+        expect(byId(ctx.container, 'import-entry')).not.toBeNull();
+        await click(ctx, 'import-type-next');
+        expect(await shownName(ctx)).toBe('Example Studio');
+
+        await click(ctx, 'import-next');
+        await click(ctx, 'import-choose-folder');
+        await waitForSelector(ctx.container, '[data-testid="import-counts"]');
+        const [first] = listResumable(importsRoot);
+
+        // Esc is the same as the visible Back.
+        await act(async () => {
+          ctx.win.dispatchEvent(
+            new ctx.FakeDomKeyboardEvent('keydown', { key: 'Escape', cancelable: true }),
+          );
+        });
+        expect(await shownName(ctx)).toBe('Example Studio');
+        await click(ctx, 'import-next');
+        await waitForSelector(ctx.container, '[data-testid="import-counts"]');
+        expect(listResumable(importsRoot).map((record) => record.id)).toEqual([first.id]);
+
+        await click(ctx, 'import-next');
+        const summary = await waitForSelector(ctx.container, '[data-testid="import-summary"]');
+        expect(summary.textContent).toContain('Copy the photos to work on');
+        expect(summary.textContent).toContain('Your photos are not in the vault yet.');
+        expect(byId(ctx.container, 'import-confirm')!.textContent).toBe(
+          'Copy 2 images and continue',
+        );
+
+        // Another name replaces the import that has nothing in it yet.
+        await click(ctx, 'import-back');
+        await click(ctx, 'import-back');
+        await type(ctx, 'import-studio-name', 'Second Studio');
+        await click(ctx, 'import-next');
+        await waitForSelector(ctx.container, '[data-testid="import-counts"]');
+        const left = listResumable(importsRoot);
+        expect(left).toHaveLength(1);
+        expect(left[0].id).not.toBe(first.id);
+        expect(getSession(importsRoot, first.id).stage).toBe('abandoned');
+      });
+    });
+
+    it('shows Try again after a failed copy and copies the same import again', async () => {
+      const { vault, importsRoot } = makeVault();
+      const confirmImportCopy = vi
+        .fn()
+        .mockResolvedValueOnce(copyRefused)
+        .mockRejectedValueOnce(new Error('The disk went away.'))
+        .mockResolvedValueOnce(copyRefused)
+        .mockResolvedValueOnce(copyOk());
+      const onEnterClassify = vi.fn();
+      await withDomHarness(sessionTeka({ confirmImportCopy }), async (ctx) => {
+        await mount(ctx, vault, onEnterClassify);
+        await click(ctx, 'import-type-studio');
+        await click(ctx, 'import-type-next');
+        await click(ctx, 'import-next');
+        await click(ctx, 'import-choose-folder');
+        await waitForSelector(ctx.container, '[data-testid="import-counts"]');
+        await click(ctx, 'import-next');
+        await click(ctx, 'import-confirm');
+
+        const [record] = listResumable(importsRoot);
+        expect(byId(ctx.container, 'import-copy-title')!.textContent).toBe('The copy did not finish');
+        expect(byId(ctx.container, 'import-copy-error')!.textContent).toBe('The card was unplugged.');
+        expect(byId(ctx.container, 'import-copy-retry')!.textContent).toBe('Try again');
+
+        await click(ctx, 'import-copy-retry');
+        expect(byId(ctx.container, 'import-copy-error')!.textContent).toBe('The disk went away.');
+
+        // After a copy began, Back stops at the source: the name can no longer change.
+        await click(ctx, 'import-back');
+        await click(ctx, 'import-back');
+        expect(byId(ctx.container, 'import-source-dropzone')).not.toBeNull();
+        expect(byId(ctx.container, 'import-back')).toBeNull();
+        await click(ctx, 'import-next');
+        await click(ctx, 'import-confirm');
+
+        await click(ctx, 'import-copy-retry');
+        expect(confirmImportCopy).toHaveBeenCalledTimes(4);
+        expect(confirmImportCopy.mock.calls.map((call) => call[1])).toEqual(
+          Array(4).fill(record.id),
+        );
+        expect(getSession(importsRoot, record.id).stage).toBe('classify');
+        expect(onEnterClassify).toHaveBeenCalledTimes(1);
+        expect(onEnterClassify).toHaveBeenCalledWith({
+          sessionId: record.id,
+          editedDir: '/s/edited',
+        });
+      });
+    });
+
+    it('offers only Try again when the photos are copied but the next step failed', async () => {
+      const { vault, importsRoot } = makeVault();
+      const created = createSession({
+        vault,
+        branch: 'studio',
+        context: SAMPLE_CONTEXT,
+        studioName: 'Test Studio',
+      });
+      for (const stage of ['context', 'source', 'summary', 'copy'] as const) {
+        setStage(importsRoot, created.id, stage);
+      }
+      let refuse = true;
+      const onEnterClassify = vi.fn();
+      const teka = sessionTeka({
+        confirmImportCopy: vi.fn(async () => copyOk()),
+        setImportStage: (root: string, id: string, to: ImportStageName) =>
+          wrapReply(() => {
+            if (refuse) {
+              refuse = false;
+              throw new ImportRefusalError('STAGE_ILLEGAL', 'Not now.');
+            }
+            return setStage(root, id, to);
+          }),
+      });
+      await withDomHarness(teka, async (ctx) => {
+        await mount(ctx, vault, onEnterClassify, created.id);
+        await waitForSelector(ctx.container, '[data-testid="import-copy-retry"]');
+        expect(byId(ctx.container, 'import-back')).toBeNull();
+        await click(ctx, 'import-copy-retry');
+        expect(getSession(importsRoot, created.id).stage).toBe('classify');
+        expect(onEnterClassify).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('lets the camera-originals choice change on Back, and the button names what is copied', async () => {
+      const { vault, importsRoot } = makeVault();
+      const created = createSession({
+        vault,
+        branch: 'studio',
+        context: SAMPLE_CONTEXT,
+        studioName: 'Test Studio',
+      });
+      setStage(importsRoot, created.id, 'context');
+      setStage(importsRoot, created.id, 'source');
+      setSource(importsRoot, created.id, '/deliveries/studio-01', 'folder');
+      setStage(importsRoot, created.id, 'raws');
+      const teka = sessionTeka({
+        confirmImportCopy: vi.fn(async () => copyOk(true)),
+        probeImportSource: vi.fn(
+          async (): Promise<ImportReply<ImportProbeSummary>> => ({
+            schemaVersion: 2,
+            ok: true,
+            data: { ...makeProbeSummary('folder'), rawsFound: true, rawsByExtension: { '.cr3': 3 } },
+          }),
+        ),
+      });
+      await withDomHarness(teka, async (ctx) => {
+        await mount(ctx, vault, vi.fn(), created.id);
+        await click(ctx, 'import-raws-pre-edited');
+        await click(ctx, 'import-raws-confirm');
+        expect(byId(ctx.container, 'import-confirm')!.textContent).toBe(
+          'Copy 2 images and continue',
+        );
+
+        await click(ctx, 'import-back');
+        await click(ctx, 'import-back');
+        expect(byId(ctx.container, 'import-source-dropzone')).not.toBeNull();
+        await click(ctx, 'import-next');
+        await click(ctx, 'import-raws-edit-first');
+        await click(ctx, 'import-raws-confirm');
+        expect(byId(ctx.container, 'import-confirm')!.textContent).toBe(
+          'Copy 3 camera originals and continue',
+        );
+
+        await click(ctx, 'import-confirm');
+        const waiting = await waitForSelector(ctx.container, '[data-testid="import-awaiting-edits"]');
+        expect(waiting.textContent).toContain('Originals copied — waiting for your edited photos');
+        expect(waiting.textContent).toContain('Your photos are not in the vault yet.');
+      });
     });
   });
 });

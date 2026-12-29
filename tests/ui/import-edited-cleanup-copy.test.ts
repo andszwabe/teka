@@ -122,6 +122,22 @@ describe('edited/ staging-copy cleanup prompt', () => {
     expect(many.deleteLabel).toBe('Delete 8 files (24 MB)');
   });
 
+  it('says the import is done, how many files were added and to which vault folder', () => {
+    const copy = formatEditedCleanupCopy({
+      fileCount: 8,
+      totalBytes: 1024,
+      filesAdded: 12,
+      vaultFolder: '/home/k/Vault',
+    });
+    expect(copy.heading).toBe('Done — 12 image files were added to your vault');
+    expect(copy.destination).toBe('Vault folder: /home/k/Vault');
+    expect(copy.keepLabel).toBe('Keep working copies');
+
+    // A pass that only found its files already in place wrote none, but the import is still done.
+    const nothingNew = formatEditedCleanupCopy({ fileCount: 0, totalBytes: 0, filesAdded: 0 });
+    expect(nothingNew.heading).toBe('Done — your photos are in your vault');
+  });
+
   it('renders EditedCopiesCleanupPrompt with session path, size, reassurance, and clean terminology', () => {
     const htmlWithSession = renderToStaticMarkup(
       React.createElement(mod.EditedCopiesCleanupPrompt, {

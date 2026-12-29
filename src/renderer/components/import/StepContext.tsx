@@ -49,12 +49,30 @@ export interface ContextProfileDefaults {
   defaultCopyright: string;
 }
 
+/** Everything typed on this screen, so Back and Next never lose it. */
+export interface StepContextDraft {
+  studioName: string;
+  form: EventDraft;
+  creditTouched: boolean;
+  hostInput: string;
+  countryDirty: boolean;
+  selectedEventId: string | null;
+  autofilledFields: EventAutofillMap;
+  manualFields: EventAutofillMap;
+  eventFilledFields: EventAutofillMap;
+}
+
 export interface StepContextProps {
   branch: ImportBranchName;
   initialName: string;
   initialContext: ImportContext | null;
   defaults: ContextProfileDefaults;
   onNext: (payload: { context: ImportContext; studioName: string }) => void;
+  /** What was typed here before the artist left this screen; wins over `initialContext`. */
+  initialDraft?: StepContextDraft | null;
+  /** Receives the draft whenever this screen is left, by Back or by Next. */
+  onDraft?: (draft: StepContextDraft) => void;
+  onBack?: () => void;
   busy: boolean;
   error: string | null;
   /** Overrides the Settings date format; dates are always handed on as ISO. */
@@ -129,22 +147,27 @@ export function StepContext({
   initialContext,
   defaults,
   onNext,
+  initialDraft,
+  onDraft,
+  onBack,
   busy,
   error,
   dateFormat,
   requiredFields = DEFAULT_REQUIRED_FIELDS,
 }: StepContextProps) {
-  const [studioName, setStudioName] = useState(initialName);
-  const [form, setForm] = useState<EventDraft>(() =>
-    initialEventDraft(initialContext, defaults),
+  const [studioName, setStudioName] = useState(initialDraft?.studioName ?? initialName);
+  const [form, setForm] = useState<EventDraft>(
+    () => initialDraft?.form ?? initialEventDraft(initialContext, defaults),
   );
-  const [creditTouched, setCreditTouched] = useState(Boolean(initialContext?.credit));
-  const [hostInput, setHostInput] = useState('');
+  const [creditTouched, setCreditTouched] = useState(
+    initialDraft?.creditTouched ?? Boolean(initialContext?.credit),
+  );
+  const [hostInput, setHostInput] = useState(initialDraft?.hostInput ?? '');
   const formRef = useRef<HTMLDivElement | null>(null);
   const hostInputRef = useRef<HTMLInputElement | null>(null);
   const hostCancelledRef = useRef(false);
   const cityLookupSeqRef = useRef(0);
-  const countryDirtyRef = useRef(false);
+  const countryDirtyRef = useRef(initialDraft?.countryDirty ?? false);
   const [archiveEvents, setArchiveEvents] = useState<EventSummary[]>([]);
   const [archiveSuggestions, setArchiveSuggestions] = useState<ArchiveFieldSuggestions>({
     people: [],
@@ -157,10 +180,14 @@ export function StepContext({
     eventNames: [],
     mediums: [],
   });
-  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
-  const [autofilledFields, setAutofilledFields] = useState<EventAutofillMap>({});
-  const manualFieldsRef = useRef<EventAutofillMap>({});
-  const eventFilledFieldsRef = useRef<EventAutofillMap>({});
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(
+    initialDraft?.selectedEventId ?? null,
+  );
+  const [autofilledFields, setAutofilledFields] = useState<EventAutofillMap>(
+    initialDraft?.autofilledFields ?? {},
+  );
+  const manualFieldsRef = useRef<EventAutofillMap>(initialDraft?.manualFields ?? {});
+  const eventFilledFieldsRef = useRef<EventAutofillMap>(initialDraft?.eventFilledFields ?? {});
   const [countryAmbiguous, setCountryAmbiguous] = useState(false);
 
   const commitHost = (): void => {
@@ -450,15 +477,46 @@ export function StepContext({
       ? TITLE_VALIDATION_MESSAGES[eventValidation.reason]
       : null;
 
+  const keepDraft = (): void =>
+    onDraft?.({
+      studioName,
+      form,
+      creditTouched,
+      hostInput,
+      countryDirty: countryDirtyRef.current,
+      selectedEventId,
+      autofilledFields,
+      manualFields: manualFieldsRef.current,
+      eventFilledFields: eventFilledFieldsRef.current,
+    });
+
+  const backButton = onBack ? (
+    <button
+      type="button"
+      data-testid="import-back"
+      disabled={busy}
+      onClick={() => {
+        keepDraft();
+        onBack();
+      }}
+      className="h-9 px-4 text-[12px] border cursor-pointer disabled:opacity-40"
+      style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+    >
+      Back
+    </button>
+  ) : null;
+
   const submit = (): void => {
     // A date the field could not read is still on screen with its message; going on would drop it.
     if (formRef.current?.querySelector('[aria-invalid="true"]')) return;
     if (branch === 'studio') {
       if (!studioValidation.ok || !canAdvanceStudio(studioName)) return;
+      keepDraft();
       onNext({ context: studioContext(defaults), studioName: studioName.trim() });
       return;
     }
     if (!eventValidation.ok || !canAdvanceEvent(form)) return;
+    keepDraft();
     onNext({
       context: {
         captureType: 'exhibition',
@@ -536,7 +594,8 @@ export function StepContext({
           </div>
         )}
 
-        <div className="flex justify-end">
+        <div className={`flex ${backButton ? 'justify-between' : 'justify-end'}`}>
+          {backButton}
           <button
             type="button"
             data-testid="import-next"
@@ -1037,7 +1096,8 @@ export function StepContext({
         </div>
       )}
 
-      <div className="flex justify-end">
+      <div className={`flex ${backButton ? 'justify-between' : 'justify-end'}`}>
+        {backButton}
         <button
           type="button"
           data-testid="import-next"

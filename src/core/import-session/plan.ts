@@ -442,7 +442,7 @@ export async function planImport(
         ? { sessionProvenance, appVersion: readAppVersionFromPackageJson() }
         : {}),
       ...(options.existingEvents ? { existingEvents: options.existingEvents } : {}),
-      onProgress: (done) => progress.tick(done, 'Planning the archive writes'),
+      onProgress: (done) => progress.tick(done, 'Checking what will be added'),
     });
   } catch (error) {
     if (error instanceof ImportRefusalError) throw error;

@@ -2,8 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  formatCopyButtonLabel,
   formatCountsLine,
-  formatImportButtonLabel,
+  willAddSentence,
 } from '../../src/shared/import-wizard-rules';
 
 /**
@@ -269,19 +270,19 @@ describe('the import surfaces say Import, images and shots', () => {
 
     // The strings this test exists to protect: classify progress and the summary's two counts.
     expect(sources).toContain('shots classified');
-    expect(sources).toContain('images will be written');
     expect(sources).toContain('images stay in the import');
 
-    // The shared builders that render `8 images · 4 shots` and `Import 8 images (24 MB)…`.
+    // The shared builders that render the counts on the copy and review screens.
     expect(formatCountsLine(8, 4)).toBe('8 images · 4 shots');
-    expect(formatImportButtonLabel(8, 24 * 1024 * 1024)).toBe('Import 8 images (24 MB)…');
+    expect(formatCopyButtonLabel(8)).toBe('Copy 8 images and continue');
+    expect(willAddSentence(8, '/vault')).toBe('8 image files will be added to your vault: /vault');
 
     const countTemplates = [
       ...sources.matchAll(/\$\{[^}]+\}[^'"`]{0,80}(?:classified|will be written|stay)/g),
     ].map((match) => match[0]);
     expect(countTemplates.length).toBeGreaterThanOrEqual(1);
     // The unit-less `… of … classified` progress label is allowed; a count noun is not, unless it is
-    // image(s) or shot(s). `images will be written` is a JSX text node, asserted above.
+    // image(s) or shot(s).
     expect(countTemplates.some((template) => /shots?/.test(template))).toBe(true);
     for (const template of countTemplates) {
       // Only the literal words the artist reads count: `${cards.length}` is an expression, not copy.

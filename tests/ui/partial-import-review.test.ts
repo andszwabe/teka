@@ -287,6 +287,11 @@ describe('S4-14: partial-import Review, CardRail archived state, and Resume bann
       }),
     );
 
+    expect(reviewTitledHtml).toContain('Ready to add to your vault');
+    expect(reviewTitledHtml).toContain('12 image files will be added to your vault: /tmp/vault');
+    expect(reviewTitledHtml).toContain(
+      'Your originals are not deleted or changed. They stay where they are.',
+    );
     expect(reviewTitledHtml).toContain('data-testid="import-failed-cards"');
     expect(reviewTitledHtml).toContain('Could not be planned — left for Resume');
     expect(reviewTitledHtml).not.toMatch(/<details[^>]*data-testid="import-failed-cards"/);
@@ -319,7 +324,7 @@ describe('S4-14: partial-import Review, CardRail archived state, and Resume bann
     const btnTag = buttonTag(commitBtnHtml, 'import-commit');
     expect(btnTag).toContain('data-testid="import-commit"');
     expect(isDisabled(btnTag)).toBe(false);
-    expect(elementText(commitBtnHtml)).toBe('Commit 6 shots to archive · 1 left for Resume');
+    expect(elementText(commitBtnHtml)).toBe('Add 6 shots to vault · 1 left for Resume');
 
     const singularBtnHtml = renderToStaticMarkup(
       React.createElement(wizardMod.ImportCommitButton, {
@@ -333,7 +338,7 @@ describe('S4-14: partial-import Review, CardRail archived state, and Resume bann
         onCommit: () => undefined,
       }),
     );
-    expect(elementText(singularBtnHtml)).toBe('Commit 1 shot to archive · 1 left for Resume');
+    expect(elementText(singularBtnHtml)).toBe('Add 1 shot to vault · 1 left for Resume');
 
     const cleanBtnHtml = renderToStaticMarkup(
       React.createElement(wizardMod.ImportCommitButton, {
@@ -342,7 +347,7 @@ describe('S4-14: partial-import Review, CardRail archived state, and Resume bann
         onCommit: () => undefined,
       }),
     );
-    expect(elementText(cleanBtnHtml)).toBe('Commit to archive');
+    expect(elementText(cleanBtnHtml)).toBe('Add to vault');
   });
 
   it('disables Commit and explains nothing can be committed yet when zero shots are planned', () => {
@@ -375,7 +380,7 @@ describe('S4-14: partial-import Review, CardRail archived state, and Resume bann
       }),
     );
     expect(reviewHtml).toContain('data-testid="import-nothing-to-commit"');
-    expect(reviewHtml).toContain('Nothing can be committed yet');
+    expect(reviewHtml).toContain('Nothing can be added yet');
 
     const zeroCleanHtml = renderToStaticMarkup(
       React.createElement(wizardMod.ImportReviewContent, {
@@ -390,7 +395,7 @@ describe('S4-14: partial-import Review, CardRail archived state, and Resume bann
         onDeleteCopies: () => undefined,
       }),
     );
-    expect(zeroCleanHtml).toContain('Nothing can be committed yet');
+    expect(zeroCleanHtml).toContain('Nothing can be added yet');
 
     const commitBtnHtml = renderToStaticMarkup(
       React.createElement(wizardMod.ImportCommitButton, {
@@ -400,7 +405,7 @@ describe('S4-14: partial-import Review, CardRail archived state, and Resume bann
       }),
     );
     expect(isDisabled(buttonTag(commitBtnHtml, 'import-commit'))).toBe(true);
-    expect(elementText(commitBtnHtml)).toBe('Commit to archive');
+    expect(elementText(commitBtnHtml)).toBe('Add to vault');
   });
 
   it('shows the partial commit result with archived and remaining counts and no cleanup prompt', () => {
@@ -444,8 +449,8 @@ describe('S4-14: partial-import Review, CardRail archived state, and Resume bann
     );
 
     expect(partialHtml).toContain('data-testid="import-partial-committed"');
-    expect(partialHtml).toContain('Partially committed — 6 shots archived · 1 shot remains');
-    expect(partialHtml).toContain('6 shots were written to your archive. 1 shot remains in this import session.');
+    expect(partialHtml).toContain('Partly done — 6 shots added to your vault · 1 not yet');
+    expect(partialHtml).toContain('6 shots were added to your vault. 1 shot remains in this import session.');
     expect(partialHtml).toContain('Resume');
     expect(partialHtml).not.toContain('data-testid="import-committed"');
     expect(partialHtml).not.toContain('data-testid="import-keep-copies"');
@@ -473,6 +478,10 @@ describe('S4-14: partial-import Review, CardRail archived state, and Resume bann
       }),
     );
     expect(fullHtml).toContain('data-testid="import-committed"');
+    expect(fullHtml).toContain('Done — 12 image files were added to your vault');
+    expect(fullHtml).toContain('Vault folder: /tmp/vault');
+    // Once it is done, the screen no longer says what will happen.
+    expect(fullHtml).not.toContain('will be added');
     expect(fullHtml).not.toContain('data-testid="import-partial-committed"');
   });
 
@@ -928,7 +937,7 @@ describe('S4-14: partial-import Review, CardRail archived state, and Resume bann
       expect(reviewHtml).toContain(planned.summary.failedCards![0].reason);
       expect(reviewHtml).toContain('data-testid="import-nothing-to-commit"');
       expect(reviewHtml).toContain(
-        'Nothing can be committed yet — fix the shots listed above in Describe, then review again.',
+        'Nothing can be added yet — fix the shots listed above in Describe, then review again.',
       );
 
       const btnHtml = renderToStaticMarkup(
