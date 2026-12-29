@@ -2295,7 +2295,10 @@ describe('SettingsDrawer surface & defaults', () => {
 
   describe('P-28 settings vault isolation', () => {
   /** Mounts the real App, so these check what its wiring does rather than how it is spelled. */
-  async function mountApp(initialState: Record<string, unknown>) {
+  async function mountApp(
+    initialState: Record<string, unknown>,
+    options: { teka?: Record<string, unknown>; strict?: boolean } = {},
+  ) {
     const { App } = (await server.ssrLoadModule('/src/renderer/App.tsx')) as unknown as {
       App: React.FC<{ initialState?: Record<string, unknown> }>;
     };
@@ -2358,6 +2361,7 @@ describe('SettingsDrawer surface & defaults', () => {
       },
       rescanArchive,
       switchVault,
+      ...options.teka,
     });
     vi.stubGlobal(
       'ResizeObserver',
@@ -2375,21 +2379,56 @@ describe('SettingsDrawer surface & defaults', () => {
     // App writes the theme to <html data-theme>, which the minimal DOM does not model.
     Object.assign(doc.documentElement, { dataset: {} });
     const root = createRoot(container as unknown as Element);
+    const page = React.createElement(App, {
+      initialState: {
+        summary: summary('vault-a'),
+        vaultState: vaultState('vault-a'),
+        userProfile,
+        ...initialState,
+      },
+    });
     await act(async () => {
-      root.render(
-        React.createElement(App, {
-          initialState: {
-            summary: summary('vault-a'),
-            vaultState: vaultState('vault-a'),
-            userProfile,
-            ...initialState,
-          },
-        }),
-      );
+      root.render(options.strict ? React.createElement(React.StrictMode, null, page) : page);
     });
     await settle();
+    const find = (testId: string) => container.querySelector(`[data-testid="${testId}"]`);
     return {
       container,
+      find,
+      type: async (testId: string, text: string) => {
+        const input = find(testId);
+        expect(input).not.toBeNull();
+        await act(async () => {
+          doc.activeElement = input!;
+          input!.dispatchEvent(new FakeEvent('focusin', { bubbles: true }));
+          Object.getOwnPropertyDescriptor(FakeElement.prototype, 'value')?.set?.call(input, text);
+          input!.dispatchEvent(new FakeEvent('input', { bubbles: true }));
+          input!.dispatchEvent(new FakeEvent('keyup', { bubbles: true }));
+        });
+      },
+      click: async (testId: string) => {
+        const button = find(testId);
+        expect(button).not.toBeNull();
+        await act(async () => button!.click());
+        await settle();
+      },
+      setVaultActive: async () => {
+        const button = container
+          .querySelectorAll('[data-testid="settings-vault-item"]')
+          .flatMap((item) => item.querySelectorAll('button'))
+          .find((btn) => btn.textContent.trim() === 'Set active');
+        expect(button).toBeDefined();
+        await act(async () => button!.click());
+        await settle();
+      },
+      /** True when the window would stay open and ask about unsaved changes. */
+      closeWindowAsks: async () => {
+        const event = new FakeEvent('beforeunload', { cancelable: true });
+        await act(async () => {
+          win.dispatchEvent(event);
+        });
+        return event.defaultPrevented;
+      },
       rescanArchive,
       switchVault,
       settle,
@@ -2417,6 +2456,231 @@ describe('SettingsDrawer surface & defaults', () => {
       },
     };
   }
+
+  describe('typed work is never lost (S6-26)', () => {
+    function makeShot(): Record<string, unknown> {
+      const shotKey = '/vaults/vault-a/2026/26_alpha/26_alpha';
+      const parsed = {
+        year: '2026',
+        baseName: '26_alpha',
+        shotVariant: 'wall',
+        imageVariant: null,
+        dimensionsRaw: '40 × 30 cm',
+        venue: null,
+      };
+      const file = {
+        fileId: 'file-alpha',
+        shotKey,
+        rawFsPath: `${shotKey}_master.jpg`,
+        canonicalNfcPath: `${shotKey}_master.jpg`,
+        relativeNfcPath: '2026/26_alpha/26_alpha_master.jpg',
+        fileNameNfc: '26_alpha_master.jpg',
+        extension: '.jpg',
+        assetRole: 'work_stack',
+        imageRole: 'master',
+        pixelWidth: 800,
+        pixelHeight: 600,
+        stSize: 2048,
+        stMtimeMs: 1_700_000_000_000,
+        isDataless: false,
+        headTailHash: 'ht-alpha',
+      };
+      return {
+        shotKey,
+        baseName: '26_alpha',
+        displayTitle: 'Original',
+        relativeFolderNfc: '2026/26_alpha',
+        logicalParentDirNfc: '/vaults/vault-a/2026/26_alpha',
+        assetRole: 'work_stack',
+        year: '2026',
+        files: [file],
+        previewFile: file,
+        hasMaster: true,
+        hasJpeg: true,
+        hasRaw: false,
+        hasCloudOnlyFiles: false,
+        totalSizeBytes: 2048,
+        latestMtimeMs: 1_700_000_000_000,
+        metadata: {
+          assetType: 'artwork',
+          shotVariant: 'wall',
+          artworks: [
+            {
+              invNo: 'TK-26-ALPHA',
+              title: 'Original',
+              creator: 'Marcel Broodthaers',
+              creators: ['Marcel Broodthaers'],
+              year: '2026',
+              medium: 'Ink on paper',
+              heightCm: 40,
+              widthCm: 30,
+              depthCm: null,
+              dimensionsRaw: '40 × 30 cm',
+              copyright: null,
+            },
+          ],
+          eventTitle: null,
+          venue: null,
+          city: null,
+          country: null,
+          curator: null,
+          photographer: null,
+          credit: null,
+          copyright: null,
+          destinations: [],
+          autoGeneratedJpeg: false,
+          captionExtra: null,
+          documentId: null,
+          instanceId: null,
+        },
+        parsed,
+      };
+    }
+
+    function mountWithShot(strict = false) {
+      const shot = makeShot();
+      return mountApp(
+        // The People view has no photo grid, which the minimal DOM cannot lay out.
+        { viewMode: 'people', stacks: [shot], focusedShotKey: shot.shotKey },
+        { teka: { listStacks: async () => [shot] }, strict },
+      );
+    }
+
+    // The app runs in StrictMode, which mounts every panel twice in development.
+    it.each([false, true])(
+      'keeps details text across Browse, Describe and Import (StrictMode: %s)',
+      async (strict) => {
+        const app = await mountWithShot(strict);
+        try {
+          expect(app.find('details-title-input')!.value).toBe('Original');
+          await app.type('details-title-input', 'Edited in Browse');
+
+          await app.pressStageShortcut('2');
+          expect(app.find('describe-inspector')).not.toBeNull();
+          expect(app.find('details-title-input')!.value).toBe('Edited in Browse');
+          await app.type('details-title-input', 'Edited in Describe');
+
+          await app.pressStageShortcut('3');
+          expect(app.find('details-title-input')).toBeNull();
+          // Nothing shows the draft now, and closing still asks and says where it is.
+          expect(await app.closeWindowAsks()).toBe(true);
+          expect(app.find('vault-switch-history-notice')!.textContent).toContain(
+            'Unsaved changes: “Edited in Describe”.',
+          );
+
+          await app.pressStageShortcut('1');
+          expect(app.find('details-title-input')!.value).toBe('Edited in Describe');
+          expect(app.find('external-dirty-notice')).toBeNull();
+        } finally {
+          await app.unmount();
+        }
+      },
+    );
+
+    it('creates no draft and shows no warning when nothing was typed, or it was typed back', async () => {
+      const app = await mountWithShot();
+      try {
+        for (const key of ['2', '3', '1']) await app.pressStageShortcut(key);
+        expect(app.find('details-title-input')!.value).toBe('Original');
+        expect(app.find('metadata-dirty-draft-notice')).toBeNull();
+        expect(await app.closeWindowAsks()).toBe(false);
+
+        await app.type('details-title-input', 'Edited');
+        expect(await app.closeWindowAsks()).toBe(true);
+        await app.type('details-title-input', 'Original');
+        expect(await app.closeWindowAsks()).toBe(false);
+      } finally {
+        await app.unmount();
+      }
+    });
+
+    it('brings a settings edit back after Close, with Save and Discard', async () => {
+      const app = await mountApp({ showSettings: true });
+      try {
+        expect(app.find('settings-unsaved-notice')).toBeNull();
+        await app.type('settings-default-city', 'Krakow');
+        // The notice is for coming back, not for typing.
+        expect(app.find('settings-unsaved-notice')).toBeNull();
+
+        await app.click('settings-modal-close');
+        expect(app.find('settings-modal')).toBeNull();
+        expect(await app.closeWindowAsks()).toBe(true);
+
+        await app.click('topbar-settings-btn');
+        expect(app.find('settings-default-city')!.value).toBe('Krakow');
+        expect(app.find('settings-unsaved-notice')!.textContent).toContain('Unsaved changes');
+
+        await app.click('settings-unsaved-discard');
+        expect(app.find('settings-default-city')!.value).toBe('Warsaw');
+        expect(app.find('settings-unsaved-notice')).toBeNull();
+
+        await app.click('settings-modal-close');
+        expect(await app.closeWindowAsks()).toBe(false);
+        await app.click('topbar-settings-btn');
+        expect(app.find('settings-default-city')!.value).toBe('Warsaw');
+        expect(app.find('settings-unsaved-notice')).toBeNull();
+      } finally {
+        await app.unmount();
+      }
+    });
+
+    it('saves a restored settings edit on top of what changed in the meantime', async () => {
+      let stored = makeInitialData().settings;
+      const saveArtistProfile = vi.fn(async (p: ArtistProfile) => p);
+      const saveAppSettings = vi.fn(async (s: AppSettings) => s);
+      const app = await mountApp(
+        { showSettings: true },
+        {
+          teka: {
+            getAppSettings: async () => stored,
+            saveUserProfile: async (u: UserProfile) => u,
+            saveArtistProfile,
+            saveAppSettings,
+          },
+        },
+      );
+      try {
+        await app.type('settings-default-city', 'Krakow');
+        await app.click('settings-modal-close');
+        // For example the grid density, which is stored without Settings.
+        stored = { ...stored, gridColumns: 7 };
+        await app.click('topbar-settings-btn');
+
+        await act(async () => {
+          app
+            .find('settings-modal')!
+            .dispatchEvent(new FakeEvent('submit', { bubbles: true, cancelable: true }));
+        });
+        await app.settle();
+        expect(saveArtistProfile.mock.calls[0][0].defaultCity).toBe('Krakow');
+        expect(saveAppSettings.mock.calls[0][0].gridColumns).toBe(7);
+        expect(app.find('settings-unsaved-notice')).toBeNull();
+
+        await app.click('settings-modal-close');
+        expect(await app.closeWindowAsks()).toBe(false);
+      } finally {
+        await app.unmount();
+      }
+    });
+
+    it('keeps a settings edit with its own vault', async () => {
+      const app = await mountApp({ showSettings: true });
+      try {
+        await app.type('settings-default-city', 'Krakow');
+        await app.setVaultActive();
+        expect(app.switchVault).toHaveBeenLastCalledWith('vault-b');
+        expect(app.find('settings-default-city')!.value).toBe('Warsaw');
+        expect(app.find('settings-unsaved-notice')).toBeNull();
+
+        await app.setVaultActive();
+        expect(app.switchVault).toHaveBeenLastCalledWith('vault-a');
+        expect(app.find('settings-default-city')!.value).toBe('Krakow');
+        expect(app.find('settings-unsaved-notice')).not.toBeNull();
+      } finally {
+        await app.unmount();
+      }
+    });
+  });
 
   it('App holds external changes back during Import and replays them once on return to Browse', async () => {
     const app = await mountApp({ stage: 'ingest' });

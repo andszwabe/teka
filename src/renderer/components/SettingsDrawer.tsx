@@ -54,6 +54,7 @@ import { UpdateControls } from './UpdateControls';
 import { SaveButton } from './SaveButton';
 import { InterfaceScaleControl } from './InterfaceScaleControl';
 import { changeInterfaceScale } from '../../shared/interface-scale';
+import { DraftStore } from '../lib/draft-store';
 import { handleEscapeToBlur, type EscapeDocumentLike } from '../lib/keyboard-focus';
 import { SmartCombobox } from './SmartCombobox';
 import {
@@ -489,8 +490,94 @@ export interface SettingsDrawerInitialData {
   secondLanguage?: string | null;
 }
 
+/** The part of the form that is read from TEKA's stored preferences. */
+interface SettingsForm {
+  userProfile: UserProfile;
+  profile: ArtistProfile;
+  defaultTypeText: string;
+  settings: AppSettings;
+  mainLanguage: string;
+  secondLanguage: string | null;
+}
+
+/** Unsaved Settings edits, kept per vault while Settings is closed. */
+export interface SettingsDraft {
+  /** What was stored when the form was opened, so only what the user changed is brought back. */
+  base: SettingsForm;
+  form: SettingsForm;
+  vaultDrafts: Record<string, { label: string; artistName: string }>;
+  nameEdit: VaultNameParts | null;
+  galleryDraft: string;
+}
+
+const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+function carryEdits<T extends object>(fresh: T, base: T, edited: T): T {
+  const out = { ...fresh };
+  for (const key of Object.keys({ ...base, ...edited }) as Array<keyof T>) {
+    if (!sameValue(base[key], edited[key])) out[key] = edited[key];
+  }
+  return out;
+}
+
+/** The stored values as they are now, with the user's unsaved edits on top. */
+function openSettingsForm(fresh: SettingsForm, draft: SettingsDraft | undefined): SettingsDraft {
+  if (!draft) {
+    return { base: fresh, form: fresh, vaultDrafts: {}, nameEdit: null, galleryDraft: '' };
+  }
+  const { base, form } = draft;
+  return {
+    ...draft,
+    base: fresh,
+    form: {
+      ...carryEdits(fresh, base, form),
+      userProfile: carryEdits(fresh.userProfile, base.userProfile, form.userProfile),
+      profile: carryEdits(fresh.profile, base.profile, form.profile),
+      settings: carryEdits(fresh.settings, base.settings, form.settings),
+    },
+  };
+}
+
+function hasUnsavedSettings(
+  { base, form, vaultDrafts, galleryDraft }: SettingsDraft,
+  vaults: VaultState['vaults'],
+): boolean {
+  return (
+    !sameValue(form, base) ||
+    galleryDraft.trim() !== '' ||
+    vaults.some((v) => {
+      const draft = vaultDrafts[v.id];
+      return (
+        draft !== undefined &&
+        (draft.label !== v.label || (draft.artistName.trim() || null) !== (v.artistName ?? null))
+      );
+    })
+  );
+}
+
+const toSettingsForm = (
+  userProfile: UserProfile,
+  profile: ArtistProfile,
+  settings: AppSettings,
+  mainLanguage: string | null | undefined,
+  secondLanguage: string | null | undefined,
+): SettingsForm => {
+  const normalized = normalizeArtistProfileForDrawer(profile);
+  const type = normalized.defaultTypes?.[0];
+  return {
+    userProfile,
+    profile: normalized,
+    defaultTypeText: type ? formatArtworkTypeLabel(type) : '',
+    settings,
+    mainLanguage: normalizeMainLanguage(mainLanguage ?? DEFAULT_MAIN_LANGUAGE),
+    secondLanguage: normalizeSecondLanguage(secondLanguage),
+  };
+};
+
 interface SettingsDrawerProps {
   onClose: () => void;
+  /** Keeps unsaved edits while Settings is closed; without it they go away with the form. */
+  drafts?: DraftStore<SettingsDraft>;
   onSettingsSaved: (settings: AppSettings) => void;
   onUserProfileSaved?: (profile: UserProfile) => void;
   onVaultLanguagesSaved?: (languages: VaultLanguages) => void;
@@ -520,6 +607,7 @@ interface SettingsDrawerProps {
 
 export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onClose,
+  drafts: draftsProp,
   onSettingsSaved,
   onUserProfileSaved,
   onVaultLanguagesSaved,
@@ -538,23 +626,41 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   vaultBirthDate,
   onSaveVaultName,
 }) => {
-  const initialProfile = initialData ? normalizeArtistProfileForDrawer(initialData.profile) : null;
-  const initialSingleTypes = initialProfile?.defaultTypes ?? null;
+  const [ownDrafts] = useState(() => new DraftStore<SettingsDraft>());
+  const drafts = draftsProp ?? ownDrafts;
+  const [opened] = useState<SettingsDraft | null>(() =>
+    initialData
+      ? openSettingsForm(
+          toSettingsForm(
+            initialData.userProfile,
+            initialData.profile,
+            initialData.settings,
+            initialData.mainLanguage,
+            initialData.secondLanguage,
+          ),
+          drafts.get(vaultState.activeVaultId ?? ''),
+        )
+      : null,
+  );
+  /** The stored values the form is compared with; null until they are read. */
+  const [base, setBase] = useState<SettingsForm | null>(opened?.base ?? null);
+  /** The form came back with edits from an earlier visit. */
+  const [restored, setRestored] = useState<boolean>(() =>
+    Boolean(opened && drafts.get(vaultState.activeVaultId ?? '')),
+  );
   const [userProfile, setUserProfileState] = useState<UserProfile | null>(
-    initialData?.userProfile ?? null,
+    opened?.form.userProfile ?? null,
   );
-  const [profile, setProfileState] = useState<ArtistProfile | null>(initialProfile);
+  const [profile, setProfileState] = useState<ArtistProfile | null>(opened?.form.profile ?? null);
   const [defaultTypeText, setDefaultTypeTextState] = useState<string>(
-    initialSingleTypes && initialSingleTypes[0]
-      ? formatArtworkTypeLabel(initialSingleTypes[0])
-      : '',
+    opened?.form.defaultTypeText ?? '',
   );
-  const [settings, setSettingsState] = useState<AppSettings | null>(initialData?.settings ?? null);
+  const [settings, setSettingsState] = useState<AppSettings | null>(opened?.form.settings ?? null);
   const [mainLanguage, setMainLanguageState] = useState<string>(
-    normalizeMainLanguage(initialData?.mainLanguage ?? DEFAULT_MAIN_LANGUAGE),
+    opened?.form.mainLanguage ?? DEFAULT_MAIN_LANGUAGE,
   );
   const [secondLanguage, setSecondLanguageState] = useState<string | null>(
-    normalizeSecondLanguage(initialData?.secondLanguage),
+    opened?.form.secondLanguage ?? null,
   );
   const [prefsPath, setPrefsPath] = useState<string>(initialData?.prefsPath ?? '');
   const systemDateFormat = useDateFormat('system');
@@ -570,14 +676,16 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     isIdentityLocked(initialData?.userProfile, vaultState.vaults.length, explicitIdentityLocked),
   );
   const [confirmRemoveVaultId, setConfirmRemoveVaultId] = useState<string | null>(null);
-  const [vaultDrafts, setVaultDraftsState] = useState<
-    Record<string, { label: string; artistName: string }>
-  >({});
-  const [nameDraft, setNameDraftState] = useState<VaultNameParts | null>(vaultNameParts ?? null);
-  useEffect(() => setNameDraftState(vaultNameParts ?? null), [vaultNameParts]);
+  /** Only the vaults the user edited; the list may be read again while they type. */
+  const [vaultDrafts, setVaultDraftsState] = useState<SettingsDraft['vaultDrafts']>(
+    opened?.vaultDrafts ?? {},
+  );
+  /** Null until the user types in the name of the vault. */
+  const [nameEdit, setNameEditState] = useState<VaultNameParts | null>(opened?.nameEdit ?? null);
+  const nameDraft = nameEdit ?? vaultNameParts ?? null;
   /** Set while the user is asked whether the vault folder may be renamed to this. */
   const [confirmFolderName, setConfirmFolderName] = useState<string | null>(null);
-  const [galleryDraft, setGalleryDraftState] = useState<string>('');
+  const [galleryDraft, setGalleryDraftState] = useState<string>(opened?.galleryDraft ?? '');
   const [loadedVaultId, setLoadedVaultId] = useState<string | null>(
     initialData ? (vaultState.activeVaultId ?? null) : null,
   );
@@ -611,12 +719,73 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const setMainLanguage = withDirty(setMainLanguageState);
   const setSecondLanguage = withDirty(setSecondLanguageState);
   const setGalleryDraft = withDirty(setGalleryDraftState);
-  const setNameDraft = withDirty(setNameDraftState);
+  const setNameDraft = withDirty(setNameEditState);
 
   const activeVaultPath =
     vaultState.vaults.find((v) => v.id === vaultState.activeVaultId)?.path ??
     vaultState.vaults[0]?.path ??
     '';
+
+  const nameChange = planVaultNameChange(
+    vaultNameParts,
+    nameDraft,
+    activeVaultPath,
+    vaultBirthDate,
+  );
+
+  const currentDraft: SettingsDraft | null =
+    base && userProfile && profile && settings
+      ? {
+          base,
+          form: { userProfile, profile, defaultTypeText, settings, mainLanguage, secondLanguage },
+          vaultDrafts,
+          nameEdit,
+          galleryDraft,
+        }
+      : null;
+  const hasUnsaved =
+    currentDraft !== null &&
+    (nameChange !== null || hasUnsavedSettings(currentDraft, vaultState.vaults));
+
+  const latestDraftRef = useRef({ draft: currentDraft, hasUnsaved, vaultId: loadedVaultId });
+  latestDraftRef.current = { draft: currentDraft, hasUnsaved, vaultId: loadedVaultId };
+  const mountedRef = useRef(false);
+
+  const applyDraft = useCallback((next: SettingsDraft) => {
+    setBase(next.base);
+    setUserProfileState(next.form.userProfile);
+    setProfileState(next.form.profile);
+    setDefaultTypeTextState(next.form.defaultTypeText);
+    setSettingsState(next.form.settings);
+    setMainLanguageState(next.form.mainLanguage);
+    setSecondLanguageState(next.form.secondLanguage);
+    setVaultDraftsState(next.vaultDrafts);
+    setNameEditState(next.nameEdit);
+    setGalleryDraftState(next.galleryDraft);
+  }, []);
+
+  // Close, Esc, a click outside and a vault switch all end here, so none of them loses an edit.
+  useEffect(() => {
+    mountedRef.current = true;
+    const detach = drafts.attach(() => {
+      const latest = latestDraftRef.current;
+      if (!latest.draft) return;
+      const key = latest.vaultId ?? '';
+      if (latest.hasUnsaved) drafts.set(key, latest.draft);
+      else drafts.delete(key);
+    });
+    return () => {
+      mountedRef.current = false;
+      detach();
+    };
+  }, [drafts, vaultState.activeVaultId]);
+
+  const handleDiscard = () => {
+    if (!base) return;
+    applyDraft(openSettingsForm(base, undefined));
+    setSaveFeedback(INITIAL_SAVE_FEEDBACK);
+    setRestored(false);
+  };
 
   // Capture the opener before moving focus into the modal; guard against StrictMode double-mount.
   useEffect(() => {
@@ -657,19 +826,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   );
 
   useEffect(() => {
-    const nextDrafts: Record<string, { label: string; artistName: string }> = {};
-    for (const v of vaultState.vaults) {
-      nextDrafts[v.id] = { label: v.label, artistName: v.artistName ?? '' };
-    }
-    setVaultDraftsState(nextDrafts);
-  }, [vaultState]);
-
-  useEffect(() => {
     if (initialData) return;
     const targetVaultId = vaultState.activeVaultId ?? null;
     let cancelled = false;
     setSaveFeedback(INITIAL_SAVE_FEEDBACK);
-    setGalleryDraftState('');
     void Promise.all([
       window.teka.getUserProfile(),
       window.teka.getArtistProfile(),
@@ -682,19 +842,14 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         : Promise.resolve(null),
     ]).then(([uProf, prof, sett, pPath, languages]) => {
       if (cancelled) return;
-      const normalizedProfile = normalizeArtistProfileForDrawer(prof);
-      const singleTypes = normalizedProfile.defaultTypes ?? [];
-      setUserProfileState(uProf);
-      setProfileState(normalizedProfile);
-      setDefaultTypeTextState(singleTypes[0] ? formatArtworkTypeLabel(singleTypes[0]) : '');
-      setSettingsState(sett);
-      if (languages) {
-        setMainLanguageState(normalizeMainLanguage(languages.mainLanguage));
-        setSecondLanguageState(normalizeSecondLanguage(languages.secondLanguage));
-      } else {
-        setMainLanguageState(DEFAULT_MAIN_LANGUAGE);
-        setSecondLanguageState(null);
-      }
+      const stored = drafts.get(targetVaultId ?? '');
+      applyDraft(
+        openSettingsForm(
+          toSettingsForm(uProf, prof, sett, languages?.mainLanguage, languages?.secondLanguage),
+          stored,
+        ),
+      );
+      setRestored(Boolean(stored));
       setActiveDateFormat(sett?.dateFormat);
       if (sett?.systemLocale || sett?.systemDate) {
         setActiveSystemLocale(sett.systemLocale, sett.systemDate?.customFormat);
@@ -708,13 +863,16 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [initialData, vaultState.activeVaultId]);
+  }, [initialData, vaultState.activeVaultId, drafts, applyDraft]);
 
   const handleInterfaceScaleChange = useCallback((next: number) => {
     // D-145: apply and persist immediately — the slider needs no Save to be felt, but the value
     // still goes through saveAppSettings so it survives a restart. Local state keeps the modal in
-    // step in case a later Save runs too.
+    // step in case a later Save runs too. It is stored already, so it does not count as unsaved.
     setSettingsState((prev) => (prev ? { ...prev, interfaceScale: next } : prev));
+    setBase((prev) =>
+      prev ? { ...prev, settings: { ...prev.settings, interfaceScale: next } } : prev,
+    );
     if (typeof window === 'undefined') return;
     const bridge = window.teka;
     if (!bridge || typeof bridge.setInterfaceScale !== 'function') return;
@@ -735,13 +893,6 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     setProfile({ ...profile, representedGalleries: next });
     setGalleryDraftState('');
   };
-
-  const nameChange = planVaultNameChange(
-    vaultNameParts,
-    nameDraft,
-    activeVaultPath,
-    vaultBirthDate,
-  );
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -780,8 +931,22 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     const oldName = vaultNameDisplay(vaultNameParts);
     const newName = vaultNameDisplay(normalizeVaultNameParts(nameDraft));
     const follow = (value: string) => (value.trim() === oldName ? newName : value);
-    setProfileState((prev) => prev && { ...prev, artistName: follow(prev.artistName) });
-    setUserProfileState((prev) => prev && { ...prev, displayName: follow(prev.displayName) });
+    const followProfile = (prev: ArtistProfile) => ({
+      ...prev,
+      artistName: follow(prev.artistName),
+    });
+    const followUser = (prev: UserProfile) => ({ ...prev, displayName: follow(prev.displayName) });
+    setProfileState((prev) => prev && followProfile(prev));
+    setUserProfileState((prev) => prev && followUser(prev));
+    setBase(
+      (prev) =>
+        prev && {
+          ...prev,
+          profile: followProfile(prev.profile),
+          userProfile: followUser(prev.userProfile),
+        },
+    );
+    setNameEditState(null);
   };
 
   const save = async (renameFolder: boolean) => {
@@ -809,6 +974,15 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
       setProfileState(saved.profile);
       setGalleryDraftState('');
       setSettingsState(saved.settings);
+      setVaultDraftsState({});
+      setBase({
+        userProfile: saved.userProfile,
+        profile: saved.profile,
+        defaultTypeText,
+        settings: saved.settings,
+        mainLanguage: saved.vaultLanguages?.mainLanguage ?? mainLanguage,
+        secondLanguage: saved.vaultLanguages ? saved.vaultLanguages.secondLanguage : secondLanguage,
+      });
       if (saved.vaultLanguages) {
         setMainLanguageState(saved.vaultLanguages.mainLanguage);
         setSecondLanguageState(saved.vaultLanguages.secondLanguage);
@@ -836,6 +1010,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
       }
       onSettingsSaved(saved.settings);
       await saveVaultName(renameFolder);
+      setRestored(false);
+      // Closed while the save ran: what was put aside then is saved now.
+      if (!mountedRef.current) drafts.delete(loadedVaultId ?? '');
       setSaveFeedback(transitionSaveFeedback('success'));
     } catch (err) {
       setSaveFeedback(
@@ -956,6 +1133,40 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           </button>
         </div>
 
+        {restored && hasUnsaved && (
+          <div
+            data-testid="settings-unsaved-notice"
+            role="status"
+            className="px-5 py-2 border-b flex items-center gap-2 text-[12px] shrink-0"
+            style={{
+              borderColor: 'var(--border-hairline)',
+              backgroundColor: 'var(--surface-app)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            <span className="flex-1">Unsaved changes</span>
+            <button
+              type="submit"
+              data-testid="settings-unsaved-save"
+              disabled={saveFeedback.status === 'saving'}
+              className="h-7 px-2.5 text-[11px] border cursor-pointer disabled:opacity-40"
+              style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              data-testid="settings-unsaved-discard"
+              disabled={saveFeedback.status === 'saving'}
+              onClick={handleDiscard}
+              className="h-7 px-2.5 text-[11px] border cursor-pointer disabled:opacity-40"
+              style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+            >
+              Discard
+            </button>
+          </div>
+        )}
+
         <div
           role="tablist"
           aria-label="Settings sections"
@@ -1051,7 +1262,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   </span>
                 )}
                 <span data-testid="settings-vault-name-note" style={{ color: 'var(--text-muted)' }}>
-                  {nameChange?.folder === 'kept-hand-named'
+                  {nameChange?.folder === 'kept-hand-named' ||
+                  (nameChange === null &&
+                    !isVaultFolderNamedAfter(activeVaultPath, vaultNameParts, vaultBirthDate))
                     ? 'This vault folder was renamed by hand, so TEKA leaves the folder as it is and changes only the name.'
                     : 'The vault folder is named after this name. Changing it renames the folder; TEKA asks first.'}
                 </span>

@@ -62,6 +62,7 @@ import {
   DetailsPanel,
   EMPTY_METADATA_HISTORY_STATUS,
   MetadataHistoryContext,
+  createDetailsDrafts,
   type MetadataHistoryUiContext,
 } from './components/DetailsPanel';
 import { EmptyState } from './components/EmptyState';
@@ -85,9 +86,16 @@ import {
   restoreFocusToElement,
   SettingsDrawer,
   type FocusableElement,
+  type SettingsDraft,
   type SettingsDrawerInitialData,
 } from './components/SettingsDrawer';
-import { attachEscapeBlurListener, resolveActiveEditableElement, type EscapeDocumentLike } from './lib/keyboard-focus';
+import { DraftStore } from './lib/draft-store';
+import {
+  attachEscapeBlurListener,
+  commitFocusedField,
+  resolveActiveEditableElement,
+  type EscapeDocumentLike,
+} from './lib/keyboard-focus';
 import { TopBar, hasOpenDialog } from './components/TopBar';
 import { VenuesView } from './components/VenuesView';
 import { UpdateNotice } from './components/UpdateNotice';
@@ -404,6 +412,20 @@ export function resolveMetadataHistoryShortcut(
 
 export function shouldRefuseNavigationForDirtyDraft(isDirty: boolean): string | null {
   return isDirty ? DIRTY_DRAFT_NAV_MESSAGE : null;
+}
+
+/** Says where the unsaved work is, because its screen may not be the open one; null when there is none. */
+export function describeUnsavedWork(input: {
+  shotTitles: readonly string[];
+  batch: boolean;
+  settings: boolean;
+}): string | null {
+  const places = [
+    ...input.shotTitles.map((title) => (title.trim() ? `“${title.trim()}”` : 'an untitled photo')),
+    ...(input.batch ? ['the edit for several photos'] : []),
+    ...(input.settings ? ['Settings'] : []),
+  ];
+  return places.length > 0 ? `Unsaved changes: ${places.join(', ')}.` : null;
 }
 
 export function resolveSettingsTriggerElement(
@@ -875,6 +897,9 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
   const [dirtyDraftNotice, setDirtyDraftNotice] = useState<string | null>(null);
   const [rehydrateSeq, setRehydrateSeq] = useState(0);
   const detailsDirtyRef = useRef(false);
+  // Typed text outlives the screen it was typed on.
+  const [detailsDrafts] = useState(createDetailsDrafts);
+  const [settingsDrafts] = useState(() => new DraftStore<SettingsDraft>());
   const historyEpochRef = useRef(0);
   const stageRef = useRef<NavigationStage>(stage);
   stageRef.current = stage;
@@ -983,6 +1008,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
         setHistoryNotice('Import is available again when the vault folder is back.');
         return;
       }
+      commitFocusedField();
       commitNavigation((prev) => ({
         ...prev,
         stage: nextStage,
@@ -1009,14 +1035,24 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
   );
 
   useEffect(() => {
-    const handleBeforeUnload = () => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       if (summaryRef.current && typeof window.teka.navigationFlush === 'function') {
         void window.teka.navigationFlush();
       }
+      commitFocusedField();
+      const unsaved = describeUnsavedWork({
+        shotTitles: detailsDrafts.shots.unsaved().map((entry) => entry.draft.title),
+        batch: detailsDrafts.batch.unsaved().length > 0,
+        settings: settingsDrafts.unsaved().length > 0,
+      });
+      if (!unsaved) return;
+      // The window stays for now; the main process asks "Keep editing / Discard" (main.ts).
+      e.preventDefault();
+      setHistoryNotice(unsaved);
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, []);
+  }, [detailsDrafts, settingsDrafts]);
 
   // Finishing an interrupted write needs the vault folder, so finding the folder comes first.
   const offeredRecovery = vaultLinked ? pendingRecovery : [];
@@ -2012,6 +2048,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
       onDismissRefusal,
       onDismissDirtyNotice,
       onDirtyChange: handleDirtyChange,
+      drafts: detailsDrafts,
       onSaveMetadataCommand: handleSaveMetadataCommand,
       onBatchSaveStackMetadata: handleBatchSaveMetadataCommand,
       onUndoMetadataSave: handleUndoMetadataSave,
@@ -2028,6 +2065,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
       onDismissRefusal,
       onDismissDirtyNotice,
       handleDirtyChange,
+      detailsDrafts,
       handleSaveMetadataCommand,
       handleBatchSaveMetadataCommand,
       handleUndoMetadataSave,
@@ -2881,6 +2919,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
         <SettingsDrawer
           key={vaultState.activeVaultId ?? 'no-vault'}
           onClose={handleCloseSettings}
+          drafts={settingsDrafts}
           returnFocusTo={settingsTriggerRef.current}
           identityLocked={resolveSettingsIdentityLocked(vaultIdentityStatus)}
           initialData={initialState?.settingsInitialData}

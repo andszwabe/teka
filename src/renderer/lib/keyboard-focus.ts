@@ -1,3 +1,5 @@
+import { flushSync } from 'react-dom';
+
 export interface BlurtableElementLike {
   tagName?: string;
   type?: string;
@@ -92,6 +94,18 @@ export function handleEscapeToBlur(
   event.stopImmediatePropagation?.();
   activeEditable.blur?.();
   return true;
+}
+
+/**
+ * Makes the focused field hand over what is typed in it, as leaving it with the mouse would. Date and list
+ * fields do that on blur, and a field that is taken off the page never gets one. The prototype method is
+ * called because these fields read a call to their own `blur()` as Escape and drop the text.
+ */
+export function commitFocusedField(): void {
+  if (typeof document === 'undefined' || typeof HTMLElement === 'undefined') return;
+  const active = document.activeElement;
+  if (!isEditableFocusTarget(active)) return;
+  flushSync(() => HTMLElement.prototype.blur.call(active));
 }
 
 export interface KeyboardTargetLike {

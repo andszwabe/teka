@@ -82,6 +82,7 @@ import type {
 } from '../../shared/history';
 import type { DateFormatPreference } from '../../shared/date-format';
 import { LARGE_UNDO_FILE_OPS } from '../../shared/history';
+import { DraftStore } from '../lib/draft-store';
 import { DateField } from './DateField';
 import { DisagreementsNotice, disagreementsForStack } from './DisagreementsNotice';
 import { FieldLabel } from './FieldLabel';
@@ -207,6 +208,8 @@ export interface MetadataHistoryUiContext {
   onDismissRefusal: () => void;
   onDismissDirtyNotice: () => void;
   onDirtyChange: (dirty: boolean) => void;
+  /** Unsaved edits, kept while no panel is on the screen; without it they last as long as the panel. */
+  drafts?: DetailsDrafts;
   onSaveMetadataCommand: (
     input: MetadataSaveCommandInput,
   ) => Promise<MetadataHistoryResult<{ txId: string; updatedFiles: number }>>;
@@ -329,7 +332,37 @@ export function detectLoadedDraftExternalChange(
   return changed;
 }
 
-interface SavedSingleDraftEntry {
+export interface DetailsBatchDraft {
+  batchEvent: string;
+  batchVenue: string;
+  batchCurator: string;
+  batchPhotographer: string;
+  batchAssignArtworkId: string;
+}
+
+const EMPTY_BATCH_DRAFT: DetailsBatchDraft = {
+  batchEvent: '',
+  batchVenue: '',
+  batchCurator: '',
+  batchPhotographer: '',
+  batchAssignArtworkId: '',
+};
+
+export interface DetailsDrafts {
+  /** One entry per vault and shot. */
+  shots: DraftStore<SavedSingleDraftEntry>;
+  /** One entry per vault. */
+  batch: DraftStore<DetailsBatchDraft>;
+}
+
+export function createDetailsDrafts(): DetailsDrafts {
+  return { shots: new DraftStore(), batch: new DraftStore() };
+}
+
+const shotDraftKey = (vaultKey: string | null, shotKey: string): string =>
+  `${vaultKey ?? ''}\0${shotKey}`;
+
+export interface SavedSingleDraftEntry {
   draft: DetailsSingleDraftSnapshot;
   baselineJson: string;
   baselineFiles: ExternalConflictFileBaseline[];
@@ -557,13 +590,7 @@ export function isSingleDraftDirty(
   return baselineJson !== null && JSON.stringify(current) !== baselineJson;
 }
 
-export function isBatchDraftDirty(fields: {
-  batchEvent: string;
-  batchVenue: string;
-  batchCurator: string;
-  batchPhotographer: string;
-  batchAssignArtworkId: string;
-}): boolean {
+export function isBatchDraftDirty(fields: DetailsBatchDraft): boolean {
   return Boolean(
     fields.batchEvent.trim() ||
       fields.batchVenue.trim() ||
@@ -649,6 +676,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   const historyBusy = historyCtx?.busy ?? false;
   const historyRefusal = historyCtx?.refusal ?? null;
   const rehydrateSeq = historyCtx?.rehydrateSeq ?? 0;
+  const [ownDrafts] = useState(createDetailsDrafts);
+  const drafts = historyCtx?.drafts ?? ownDrafts;
 
   const [textSnippet, setTextSnippet] = useState<TextSnippetResult | null>(null);
   const [saving, setSaving] = useState(false);
@@ -778,11 +807,32 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   const [autofilledVisibleWorkKeys, setAutofilledVisibleWorkKeys] = useState<string[]>([]);
 
   // Multi-select batch edit state
-  const [batchEvent, setBatchEvent] = useState('');
-  const [batchVenue, setBatchVenue] = useState('');
-  const [batchCurator, setBatchCurator] = useState('');
-  const [batchPhotographer, setBatchPhotographer] = useState('');
-  const [batchAssignArtworkId, setBatchAssignArtworkId] = useState('');
+  const [openedBatch] = useState(
+    () => drafts.batch.get(summary?.archiveHash ?? '') ?? EMPTY_BATCH_DRAFT,
+  );
+  const [batchEvent, setBatchEvent] = useState(openedBatch.batchEvent);
+  const [batchVenue, setBatchVenue] = useState(openedBatch.batchVenue);
+  const [batchCurator, setBatchCurator] = useState(openedBatch.batchCurator);
+  const [batchPhotographer, setBatchPhotographer] = useState(openedBatch.batchPhotographer);
+  const [batchAssignArtworkId, setBatchAssignArtworkId] = useState(
+    openedBatch.batchAssignArtworkId,
+  );
+  const applyBatchDraft = useCallback((d: DetailsBatchDraft) => {
+    setBatchEvent(d.batchEvent);
+    setBatchVenue(d.batchVenue);
+    setBatchCurator(d.batchCurator);
+    setBatchPhotographer(d.batchPhotographer);
+    setBatchAssignArtworkId(d.batchAssignArtworkId);
+  }, []);
+  const batchDraft: DetailsBatchDraft = {
+    batchEvent,
+    batchVenue,
+    batchCurator,
+    batchPhotographer,
+    batchAssignArtworkId,
+  };
+  const latestBatchDraftRef = useRef(batchDraft);
+  latestBatchDraftRef.current = batchDraft;
 
   const prevShotKeyRef = useRef<string | null>(null);
   const prevRehydrateSeqRef = useRef<number>(rehydrateSeq);
@@ -794,7 +844,6 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   // The stack of the latest render: a save awaits a refresh, so its own closure may hold the pre-write stack.
   const latestSelectedStackRef = useRef<ImageStack | null>(selectedStack);
   latestSelectedStackRef.current = selectedStack;
-  const dirtyDraftsRef = useRef<Map<string, SavedSingleDraftEntry>>(new Map());
   const prevArchiveHashRef = useRef<string | null>(summary?.archiveHash ?? null);
   const prevCanEditSingleRef = useRef<boolean>(false);
   const latestDraftFieldsRef = useRef<{
@@ -867,9 +916,47 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       baselineFileStatesRef.current = extras.baselineFiles;
       baselinePrefillRef.current = extras.baselinePrefill;
       setBaselineDraftJson(extras.baselineJson);
+      // In step with the baseline at once: a panel that goes away before it renders again must not stash old fields.
+      latestDraftFieldsRef.current = {
+        draft: d,
+        creditTouched: extras.creditTouched,
+        autofilledFields: extras.autofilledFields,
+        autofilledMediaChips: extras.autofilledMediaChips,
+        autofilledTypeChips: extras.autofilledTypeChips,
+        autofilledVisibleWorkKeys: extras.autofilledVisibleWorkKeys,
+        externalNotice: extras.externalNotice,
+      };
     },
     [],
   );
+
+  /** Puts the unsaved edits of the shot in the form into the store, or drops its entry when there are none. */
+  const stashShotDraft = useCallback(() => {
+    const shotKey = prevShotKeyRef.current;
+    const latest = latestDraftFieldsRef.current;
+    const baselineJson = baselineDraftJsonRef.current;
+    if (!shotKey || !latest || !baselineJson) return;
+    const key = shotDraftKey(prevArchiveHashRef.current, shotKey);
+    if (!isSingleDraftDirty(baselineJson, latest.draft)) {
+      drafts.shots.delete(key);
+    } else if (prevCanEditSingleRef.current) {
+      drafts.shots.set(key, {
+        ...latest,
+        baselineJson,
+        baselineFiles: baselineFileStatesRef.current,
+        baselinePrefill: baselinePrefillRef.current,
+      });
+    }
+  }, [drafts]);
+
+  const stashBatchDraft = useCallback(() => {
+    const key = prevArchiveHashRef.current ?? '';
+    if (isBatchDraftDirty(latestBatchDraftRef.current)) {
+      drafts.batch.set(key, latestBatchDraftRef.current);
+    } else {
+      drafts.batch.delete(key);
+    }
+  }, [drafts]);
 
   const hydrateSingleDraft = useCallback(
     (stack: ImageStack) => {
@@ -894,38 +981,25 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
 
   useEffect(() => {
     const archiveHash = summary?.archiveHash ?? null;
-    if (archiveHash !== prevArchiveHashRef.current) {
-      prevArchiveHashRef.current = archiveHash;
-      dirtyDraftsRef.current.clear();
-    }
+    const prevArchiveHash = prevArchiveHashRef.current;
+    const vaultChanged = archiveHash !== prevArchiveHash;
 
     const nextKey = selectedStack?.shotKey ?? null;
-    const keyChanged = nextKey !== prevShotKeyRef.current;
+    const keyChanged = vaultChanged || nextKey !== prevShotKeyRef.current;
     const rehydrateBumped = rehydrateSeq !== prevRehydrateSeqRef.current;
     prevRehydrateSeqRef.current = rehydrateSeq;
     // A bump (save, undo, redo) re-reads the selected shot only. Other shots keep their stashed drafts: their own
     // file baselines report it if the command touched them.
     if (rehydrateBumped && prevShotKeyRef.current) {
-      dirtyDraftsRef.current.delete(prevShotKeyRef.current);
+      drafts.shots.delete(shotDraftKey(prevArchiveHash, prevShotKeyRef.current));
     }
 
     if (keyChanged) {
-      const prevKey = prevShotKeyRef.current;
-      if (prevKey && !rehydrateBumped && latestDraftFieldsRef.current) {
-        if (
-          prevCanEditSingleRef.current &&
-          baselineDraftJsonRef.current &&
-          isSingleDraftDirty(baselineDraftJsonRef.current, latestDraftFieldsRef.current.draft)
-        ) {
-          dirtyDraftsRef.current.set(prevKey, {
-            ...latestDraftFieldsRef.current,
-            baselineJson: baselineDraftJsonRef.current,
-            baselineFiles: baselineFileStatesRef.current,
-            baselinePrefill: baselinePrefillRef.current,
-          });
-        } else {
-          dirtyDraftsRef.current.delete(prevKey);
-        }
+      if (!rehydrateBumped) stashShotDraft();
+      if (vaultChanged) {
+        stashBatchDraft();
+        prevArchiveHashRef.current = archiveHash;
+        applyBatchDraft(drafts.batch.get(archiveHash ?? '') ?? EMPTY_BATCH_DRAFT);
       }
       prevShotKeyRef.current = nextKey;
       setStatusNote(null);
@@ -943,7 +1017,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         return;
       }
 
-      const stashed = dirtyDraftsRef.current.get(selectedStack.shotKey);
+      const stashed = drafts.shots.get(shotDraftKey(archiveHash, selectedStack.shotKey));
       if (stashed) {
         const changedFiles = detectLoadedDraftExternalChange(stashed.baselineFiles, selectedStack);
         const incomingJson = JSON.stringify(
@@ -970,7 +1044,6 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     if (!selectedStack) return;
 
     if (rehydrateBumped) {
-      dirtyDraftsRef.current.delete(selectedStack.shotKey);
       hydrateSingleDraft(selectedStack);
     } else if (!isDirtyRef.current) {
       const incomingJson = JSON.stringify(buildInitialSingleDraft(selectedStack, draftPrefill));
@@ -992,7 +1065,19 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         setExternalModifiedWhileDirty(true);
       }
     }
-  }, [selectedStack, summary?.archiveHash, rehydrateSeq, hydrateSingleDraft, applySingleDraftSnapshot, draftPrefill]);
+  }, [selectedStack, summary?.archiveHash, rehydrateSeq, hydrateSingleDraft, applySingleDraftSnapshot, draftPrefill, drafts, stashShotDraft, stashBatchDraft, applyBatchDraft]);
+
+  // Every screen has its own panel, so what is typed here goes into the store when this one goes away.
+  useEffect(() => {
+    const detachShots = drafts.shots.attach(stashShotDraft);
+    const detachBatch = drafts.batch.attach(stashBatchDraft);
+    return () => {
+      detachShots();
+      detachBatch();
+      // StrictMode runs the effects twice on one panel; the second run has to read the store again.
+      prevShotKeyRef.current = null;
+    };
+  }, [drafts, stashShotDraft, stashBatchDraft]);
 
   useEffect(() => {
     let active = true;
@@ -1113,13 +1198,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   }
 
   const isDirty = isMulti
-    ? isBatchDraftDirty({
-        batchEvent,
-        batchVenue,
-        batchCurator,
-        batchPhotographer,
-        batchAssignArtworkId,
-      })
+    ? isBatchDraftDirty(batchDraft)
     : canEditSingle && selectedStack
       ? isSingleDraftDirty(baselineDraftJson, currentSingleDraftSnapshot)
       : false;
@@ -1162,14 +1241,10 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
 
   const handleDiscardDraft = () => {
     if (isMulti) {
-      setBatchEvent('');
-      setBatchVenue('');
-      setBatchCurator('');
-      setBatchPhotographer('');
-      setBatchAssignArtworkId('');
+      applyBatchDraft(EMPTY_BATCH_DRAFT);
       setBatchSaveState('idle');
     } else if (selectedStack) {
-      dirtyDraftsRef.current.delete(selectedStack.shotKey);
+      drafts.shots.delete(shotDraftKey(prevArchiveHashRef.current, selectedStack.shotKey));
       setExternalModifiedWhileDirty(false);
       setExternalConflictFiles(null);
       hydrateSingleDraft(selectedStack);
@@ -1224,7 +1299,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
 
   /** Rebases the draft baseline after a save, on the refreshed stack when it rendered while the save was awaited. */
   const settleBaselineAfterSave = (savedStack: ImageStack) => {
-    dirtyDraftsRef.current.delete(savedStack.shotKey);
+    drafts.shots.delete(shotDraftKey(prevArchiveHashRef.current, savedStack.shotKey));
     const latest = latestSelectedStackRef.current;
     // Another shot is selected by now (or a rename re-keyed this one): its baseline was set when it loaded.
     if (latest?.shotKey !== savedStack.shotKey) return;
@@ -1494,11 +1569,9 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
           fallbackBatchSave: onBatchSaveMetadata,
           onRefresh,
           resetForm: () => {
-            setBatchEvent('');
-            setBatchVenue('');
-            setBatchCurator('');
-            setBatchPhotographer('');
-            setBatchAssignArtworkId('');
+            // The panel may have gone away while the save ran, and left these in the store.
+            drafts.batch.delete(prevArchiveHashRef.current ?? '');
+            applyBatchDraft(EMPTY_BATCH_DRAFT);
           },
           setStatusNote,
         },

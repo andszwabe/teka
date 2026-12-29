@@ -73,6 +73,7 @@ interface SmartComboboxModule {
 }
 
 interface KeyboardFocusModule {
+  commitFocusedField: () => void;
   isInteractiveKeyboardTarget: (target: unknown) => boolean;
   shouldGalleryGridHandleKeyEvent: (
     event: {
@@ -1652,6 +1653,42 @@ describe('B6c renderer state and accessibility regressions', () => {
       const innerCard = dom.container.querySelector('[data-testid="stack-card"]');
       dom.keyDown(innerCard!, 'Enter');
       expect(onOpenLoupe).toHaveBeenCalledTimes(1);
+    } finally {
+      if (root) {
+        await act(async () => {
+          root!.unmount();
+        });
+      }
+      dom.cleanup();
+    }
+  });
+
+  it('S6-26: text still being typed in a list field is handed over before the screen changes', async () => {
+    const dom = createMinimalDom();
+    const onAddChip = vi.fn();
+    let root: Root | null = null;
+    try {
+      root = createRoot(dom.container as unknown as Element);
+      await act(async () => {
+        root!.render(
+          React.createElement(
+            comboboxMod.SmartCombobox as unknown as React.FC<Record<string, unknown>>,
+            { mode: 'chips', chips: [], onAddChip, inputTestId: 'chip-input' },
+          ),
+        );
+      });
+      const input = dom.container.querySelector('[data-testid="chip-input"]')!;
+      await act(async () => {
+        input.focus();
+      });
+      await act(async () => {
+        dom.setInputValue(input, 'gouache');
+      });
+      expect(onAddChip).not.toHaveBeenCalled();
+      await act(async () => {
+        keyboardFocusMod.commitFocusedField();
+      });
+      expect(onAddChip).toHaveBeenCalledWith('gouache');
     } finally {
       if (root) {
         await act(async () => {

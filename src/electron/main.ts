@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, dialog } from 'electron';
 import { ArchiveService } from '../core/archive-service';
 import { setAppVersion } from '../core/app-version';
 import { registerIpcHandlers } from './ipc-handlers';
@@ -56,6 +56,8 @@ const archiveService = new ArchiveService();
 let mainWindow: BrowserWindow | null = null;
 let isQuitting = false;
 let quitPending = false;
+/** A quit is waiting for the window to close, which the user can still refuse. */
+let quitAfterClose = false;
 let updateService: UpdateService | null = null;
 const STARTUP_UPDATE_CHECK_DELAY_MS = 10_000;
 
@@ -97,8 +99,37 @@ function createWindow(): BrowserWindow {
     void win.loadFile(path.join(app.getAppPath(), 'out/renderer/index.html'));
   }
 
+  // The page holds the window back only while it has unsaved edits (App.tsx, `beforeunload`).
+  win.webContents.on('will-prevent-unload', (event) => {
+    // The archive is closed by now, so there is nothing to go back to; the update asked before it began.
+    if (isQuitting) {
+      event.preventDefault();
+      return;
+    }
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      message: 'Unsaved changes',
+      detail: 'Some of your changes are not saved yet. If you discard them, they are lost.',
+      buttons: ['Keep editing', 'Discard'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    if (choice === 1) {
+      // For this event, preventing the default lets the window close.
+      event.preventDefault();
+      return;
+    }
+    quitAfterClose = false;
+    quitPending = false;
+  });
+
   win.on('closed', () => {
     mainWindow = null;
+    if (quitAfterClose) {
+      quitAfterClose = false;
+      void finishQuit();
+    }
   });
 
   return win;
@@ -215,5 +246,11 @@ app.on('before-quit', (event) => {
   // A second quit must not end the process while the archive closes or the app is being replaced.
   if (quitPending) return;
   quitPending = true;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    // The window goes first: it may ask about unsaved edits, and the archive must still be open if the user stays.
+    quitAfterClose = true;
+    mainWindow.close();
+    return;
+  }
   void finishQuit();
 });
