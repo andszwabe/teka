@@ -151,7 +151,22 @@ folder renamed while closed, folder renamed while open, file moved by hand, dupl
 drive — and cover the ones the feature can touch with a test. Add the checklist to the slice gate rather than trusting
 review to remember.
 
-## 7. Pitfalls already paid for
+## 7. The real name is kept; the safe form is derived
+
+**The rule (owner, 2026-12-28; D-168), app-wide.** A person types a name as it is spelled, and TEKA stores and shows it
+that way: `Łukasz Kowalski`, `Zoë`, `O'Connor`. Wherever a name has to be safe for a folder, a file, a link or a sync
+client, TEKA derives the safe form itself (`Lukasz-Kowalski_920101_teka`). Nobody is asked to spell a name another way
+because of accents.
+
+- **One folding, `foldToLatin` (`src/shared/name-key.ts`).** Vault folders, artwork and event file names, exports and
+  search keys all go through it. A second table of accents is a defect.
+- **Derived, never stored** (rule 2). Two spellings with one safe form are the same folder: changing `Łukasz` to `Lukasz`
+  renames nothing.
+- **Refuse only what cannot be derived**, name the character and say why: the characters a folder name cannot hold
+  (`/ \ : * ? " < > |`), and letters with no Latin form TEKA knows.
+- **Show the outcome.** Where a name makes a folder, the folder name is shown under the field.
+
+## 8. Pitfalls already paid for
 
 - **"CV" is ambiguous — computer vision or curriculum vitae.** In an art context both are plausible in the same
   conversation. Resolve from context; **ask when it is not clear**. In writing, spell out "computer vision".

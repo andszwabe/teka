@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { foldToLatin } from '../../shared/name-key';
 import type {
   CityMatch,
   CountryCandidate,
@@ -37,34 +38,8 @@ interface GazetteerIndex {
   exactMap: Map<string, IndexedCity[]>;
 }
 
-const FOLD_CHAR_MAP: Record<string, string> = {
-  ł: 'l',
-  Ł: 'l',
-  ø: 'o',
-  Ø: 'o',
-  đ: 'd',
-  Đ: 'd',
-  ß: 'ss',
-  ı: 'i',
-  İ: 'i',
-  æ: 'ae',
-  Æ: 'ae',
-  œ: 'oe',
-  Œ: 'oe',
-};
-
 export function normalizeGeoText(input: string): string {
-  const nfc = input.normalize('NFC');
-  let folded = '';
-  for (const ch of nfc) {
-    folded += FOLD_CHAR_MAP[ch] ?? ch;
-  }
-  return folded
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
+  return foldToLatin(input).toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
 let cachedIndex: GazetteerIndex | null = null;

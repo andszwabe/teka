@@ -9,28 +9,47 @@
  * The key is space-separated; the filename layer is the only place that turns it into a hyphenated ASCII stem.
  */
 
-/**
- * Letters Unicode compatibility decomposition does not split (or splits into something ASCII-safe would lose).
- * Includes the characters the former filename table already handled, plus the Latin ones it missed.
- */
+/** Latin letters that Unicode decomposition does not split into a base letter and a mark. */
 const SPECIAL_FOLD_MAP: Record<string, string> = {
   ł: 'l',
-  Ł: 'l',
+  Ł: 'L',
   ø: 'o',
-  Ø: 'o',
+  Ø: 'O',
   đ: 'd',
-  Đ: 'd',
-  ß: 'ss',
-  ẞ: 'ss',
-  æ: 'ae',
-  Æ: 'ae',
-  œ: 'oe',
-  Œ: 'oe',
-  þ: 'th',
-  Þ: 'th',
+  Đ: 'D',
   ð: 'd',
-  Ð: 'd',
+  Ð: 'D',
+  ħ: 'h',
+  Ħ: 'H',
+  ŧ: 't',
+  Ŧ: 'T',
+  ŋ: 'n',
+  Ŋ: 'N',
+  ı: 'i',
+  ə: 'a',
+  Ə: 'A',
+  ß: 'ss',
+  ẞ: 'SS',
+  æ: 'ae',
+  Æ: 'Ae',
+  œ: 'oe',
+  Œ: 'Oe',
+  þ: 'th',
+  Þ: 'Th',
 };
+
+/**
+ * The one place a letter loses its diacritics (D-168): `Łukasz` → `Lukasz`, `Müller` → `Muller`,
+ * `Strauß` → `Strauss`. Case stays. Letters without a Latin form (Cyrillic, Greek, Chinese) stay as they
+ * are; the caller decides what that means.
+ */
+export function foldToLatin(text: string): string {
+  let folded = '';
+  for (const ch of text.normalize('NFKD')) {
+    folded += SPECIAL_FOLD_MAP[ch] ?? ch;
+  }
+  return folded.replace(/\p{M}+/gu, '');
+}
 
 /** Hyphen, en/em dash, minus, soft hyphen and their typographic cousins all read as one word break. */
 const DASH_LIKE_RE =
@@ -56,15 +75,8 @@ const EDGE_NOISE_RE = /^[\s\p{P}\p{S}]+|[\s\p{P}\p{S}]+$/gu;
 export function canonicalNameKey(title: string): string {
   if (!title) return '';
 
-  let folded = '';
-  for (const ch of title.normalize('NFC')) {
-    folded += SPECIAL_FOLD_MAP[ch] ?? ch;
-  }
-
-  const key = folded
-    .normalize('NFKD')
+  const key = foldToLatin(title)
     .toLowerCase()
-    .replace(/\p{M}+/gu, '')
     .replace(DASH_LIKE_RE, ' ')
     .replace(QUOTE_LIKE_RE, "'")
     .replace(SEPARATOR_RE, ' ')

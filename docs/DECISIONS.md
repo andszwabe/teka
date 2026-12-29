@@ -914,6 +914,26 @@ medium risk mostly in release workflows and two-feed selection.
 - **Any other classification** is unchanged: the list is not read as visible works.
 - **Once per shot:** the list is filled in when the shot first becomes a view. A list the user emptied stays empty.
 
+## D-168 · The real name is kept; TEKA derives the safe form
+
+- **Owner decision (2026-12-28), app-wide:** "the typed in name stays and is saved to the artists profile, but whenever
+  its required to have sanitized name (Lukasz instead of Łukasz) then TEKA should use the sanitized version instead, but
+  it should done by the software not the user." This replaces the earlier rule for vault names, which refused every
+  letter outside A–Z and never folded one.
+- **Stored:** the name as typed, with accents. The folder name is computed from it each time and never stored beside it.
+- **Safe form:** `foldToLatin` drops accents and keeps capitals. `ü` becomes `u`, not `ue`, because the name does not say
+  its language. `ß` becomes `ss`, `æ` `ae`, `œ` `oe`, `þ` `th`, `ə` `a`; `ł ø đ ð ħ ŧ ŋ ı` become their base letter. In a
+  vault folder name, everything that is not a letter or digit then becomes one `-`.
+- **Refused while typing:** `/ \ : * ? " < > |`, and letters without a Latin form. The message names the character.
+- **Cyrillic, Greek, Chinese and Japanese are refused, not transliterated.** The same Cyrillic letter is written
+  differently for a Russian, Ukrainian, Bulgarian or Serbian name (`Г` is G or H), and TEKA does not know which. A guess
+  would put a misspelled name on a folder people share. Refusing can be relaxed later; changing a spelling table would
+  make existing folders look renamed by hand.
+- **Same folder, same name:** `Łukasz` and `Lukasz` give one folder, so switching between them renames nothing. A folder
+  that does not match the derived name was renamed by hand and keeps its name, as before.
+- **Titles, events, venues and exports** already worked this way: the title is kept as typed in the metadata, and file
+  names carry the ASCII form. They and the place search now share the same folding.
+
 ## Open questions
 
 - Where profile and app preference data live, and exactly what they include.

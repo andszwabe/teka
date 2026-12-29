@@ -2129,6 +2129,7 @@ describe('SettingsDrawer surface & defaults', () => {
         onSaveVaultName: ReturnType<typeof vi.fn>;
       }) => Promise<void>,
       vaultBirthDate?: string,
+      typed = 'Maria',
     ): Promise<void> {
       const saveUserProfile = vi.fn(async (u: UserProfile) => u);
       const onSaveVaultName = vi.fn(
@@ -2164,7 +2165,7 @@ describe('SettingsDrawer surface & defaults', () => {
         await act(async () => {
           doc.activeElement = input;
           input.dispatchEvent(new FakeEvent('focusin', { bubbles: true }));
-          Object.getOwnPropertyDescriptor(FakeElement.prototype, 'value')?.set?.call(input, 'Maria');
+          Object.getOwnPropertyDescriptor(FakeElement.prototype, 'value')?.set?.call(input, typed);
           input.dispatchEvent(new FakeEvent('input', { bubbles: true }));
           input.dispatchEvent(new FakeEvent('keyup', { bubbles: true }));
         });
@@ -2227,8 +2228,48 @@ describe('SettingsDrawer surface & defaults', () => {
       );
     });
 
+    it('saves another spelling without asking, and shows the unchanged folder', async () => {
+      await saveOtherFirstName(
+        '/vaults/Marcel-Broodthaers_870512_teka',
+        async (page) => {
+          expect(page.container.querySelector('[data-testid="rename-vault-dialog"]')).toBeNull();
+          expect(
+            page.container.querySelector('[data-testid="settings-vault-name-folder"]')!.textContent,
+          ).toBe('Marcel-Broodthaers_870512_teka');
+          expect(page.onSaveVaultName).toHaveBeenCalledWith(
+            expect.objectContaining({
+              name: { ...vaultNameParts, firstName: 'Marcél' },
+              renameFolder: false,
+            }),
+          );
+        },
+        '1987-05-12',
+        'Marcél',
+      );
+    });
+
+    it('names the character that cannot be used and saves nothing', async () => {
+      await saveOtherFirstName(
+        '/vaults/Marcel-Broodthaers_teka',
+        async (page) => {
+          expect(
+            page.container.querySelector('[data-testid="settings-vault-name-error"]')!.textContent,
+          ).toContain('The character < cannot be used');
+          expect(
+            page.container.querySelector('[data-testid="settings-vault-name-folder"]'),
+          ).toBeNull();
+          expect(page.onSaveVaultName).not.toHaveBeenCalled();
+        },
+        undefined,
+        'Marcel<',
+      );
+    });
+
     it('says that a folder renamed by hand stays as it is, and saves only the name', async () => {
       await saveOtherFirstName('/vaults/my archive', async (page) => {
+        expect(
+          page.container.querySelector('[data-testid="settings-vault-name-folder"]'),
+        ).toBeNull();
         expect(page.container.querySelector('[data-testid="rename-vault-dialog"]')).toBeNull();
         expect(
           page.container.querySelector('[data-testid="settings-vault-name-note"]')!.textContent,

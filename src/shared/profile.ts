@@ -63,7 +63,7 @@ export function normalizeBirthDate(input: unknown, now: Date = new Date()): stri
 export type CreateVaultRefusalCode =
   | 'FIRST_NAME_REQUIRED'
   | 'SURNAME_REQUIRED'
-  /** A part is not written in Latin letters, or the folder name or path is too long. */
+  /** A part has no form that is safe in a folder name, or the folder name or path is too long. */
   | 'NAME_NOT_USABLE'
   | 'ROLE_REQUIRED'
   | 'BIRTH_DATE_INVALID'

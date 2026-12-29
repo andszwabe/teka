@@ -210,12 +210,39 @@ describe('onboarding', () => {
     });
   });
 
-  it.each(['Łukasz', '山田'])('says %s must be in Latin letters and stays', async (value) => {
+  it('takes a name as it is spelled and shows the folder TEKA derives from it', async () => {
+    const onCreate = vi.fn(async (_input: CreateVaultInput): Promise<CreateVaultResult> => created);
+    await open(makeProps({ onCreate }));
+    await click('onboarding-new-user');
+    await type('onboarding-first-name', 'Łukasz');
+    expect(find('onboarding-folder-preview')).toBeNull();
+    await type('onboarding-surname', 'Kowalski');
+    expect(find('onboarding-error')).toBeNull();
+    // The date is not known yet.
+    expect(find('onboarding-folder-preview')!.textContent).toBe('Lukasz-Kowalski_…_teka');
+    await click('onboarding-next');
+    await type('onboarding-birth-date', '1992-01-01');
+    await click('onboarding-next');
+    await click('onboarding-role-artist');
+    expect(find('onboarding-folder-preview')!.textContent).toBe('Lukasz-Kowalski_920101_teka');
+    await click('onboarding-pick-folder');
+    await click('onboarding-next');
+    expect(onCreate.mock.calls[0][0].name).toMatchObject({
+      firstName: 'Łukasz',
+      surname: 'Kowalski',
+    });
+  });
+
+  it.each([
+    ['Luk/asz', 'The character / cannot be used'],
+    ['山田', 'no Latin spelling for 山'],
+  ])('says while typing why %s cannot be used, and stays', async (value, reason) => {
     await open(makeProps());
     await click('onboarding-new-user');
     await type('onboarding-first-name', value);
     await type('onboarding-surname', 'Zak');
-    expect(find('onboarding-error')!.textContent).toBe('Use Latin letters only.');
+    expect(find('onboarding-error')!.textContent).toContain(reason);
+    expect(find('onboarding-folder-preview')).toBeNull();
     await click('onboarding-next');
     expect(step()).toBe('name');
 

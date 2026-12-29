@@ -17,10 +17,9 @@ import {
 } from '../../shared/profile';
 import type { SaveVaultNameInput, SaveVaultNameResult } from '../../shared/ipc';
 import {
-  LATIN_NAME_MESSAGE,
   buildVaultFolderName,
-  isLatinNamePart,
   isVaultFolderNamedAfter,
+  nameCharacterProblem,
   vaultNameProblem,
 } from '../../shared/vault-folder-name';
 import { FolderName } from './FolderName';
@@ -77,7 +76,7 @@ const ALL_DESTINATIONS: RoutingDestination[] = ['website', 'instagram', 'press',
 export const SETTINGS_FIELD_TOOLTIPS = {
   displayName: 'Name shown in TEKA for your profile. Stored locally; never written into artwork files.',
   role: 'Choose whether this profile manages one artist archive or several artists as a gallery.',
-  vaultName: 'The person this vault belongs to. The vault folder is named after them, so changing the name renames the folder.',
+  vaultName: 'The person this vault belongs to. Write the name as it is spelled; TEKA names the vault folder after it.',
   roleLocked: 'Account type (Artist, Curator or Gallerist) is chosen at first-run setup and is read-only in Settings.',
   roleArtist: 'An artist vault holds your own works and profile defaults.',
   roleCurator: 'A curator profile keeps an archive of works by one or more artists.',
@@ -733,6 +732,18 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     vaultBirthDate,
   );
 
+  const nameProblem = nameDraft
+    ? Object.values(nameDraft).map(nameCharacterProblem).find(Boolean)
+    : undefined;
+  const folderHandNamed =
+    vaultNameParts !== undefined &&
+    !isVaultFolderNamedAfter(activeVaultPath, vaultNameParts, vaultBirthDate);
+  /** The folder the typed name gives; null while the name is unfinished or TEKA leaves the folder alone. */
+  const nameFolder =
+    nameDraft && !folderHandNamed && !vaultNameProblem(normalizeVaultNameParts(nameDraft))
+      ? buildVaultFolderName(normalizeVaultNameParts(nameDraft), vaultBirthDate)
+      : null;
+
   const currentDraft: SettingsDraft | null =
     base && userProfile && profile && settings
       ? {
@@ -1244,7 +1255,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                       <input
                         data-testid={`settings-vault-name-${key}`}
                         aria-required={key !== 'secondName'}
-                        aria-invalid={isLatinNamePart(nameDraft[key]) ? undefined : true}
+                        aria-invalid={nameCharacterProblem(nameDraft[key]) ? true : undefined}
                         value={nameDraft[key]}
                         onChange={(e) => setNameDraft({ ...nameDraft, [key]: e.target.value })}
                         className={inputClass}
@@ -1252,21 +1263,24 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     </label>
                   ))}
                 </div>
-                {!Object.values(nameDraft).every(isLatinNamePart) && (
+                {nameProblem && (
                   <span
                     role="alert"
                     data-testid="settings-vault-name-error"
                     style={{ color: 'var(--alert-error)' }}
                   >
-                    {LATIN_NAME_MESSAGE}
+                    {nameProblem}
                   </span>
                 )}
+                {nameFolder && (
+                  <div className="flex">
+                    <FolderName testId="settings-vault-name-folder" name={nameFolder} />
+                  </div>
+                )}
                 <span data-testid="settings-vault-name-note" style={{ color: 'var(--text-muted)' }}>
-                  {nameChange?.folder === 'kept-hand-named' ||
-                  (nameChange === null &&
-                    !isVaultFolderNamedAfter(activeVaultPath, vaultNameParts, vaultBirthDate))
+                  {folderHandNamed
                     ? 'This vault folder was renamed by hand, so TEKA leaves the folder as it is and changes only the name.'
-                    : 'The vault folder is named after this name. Changing it renames the folder; TEKA asks first.'}
+                    : 'TEKA names the vault folder after this name, without accents. If the folder name changes, TEKA asks first.'}
                 </span>
               </div>
             )}

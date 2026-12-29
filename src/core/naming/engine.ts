@@ -16,6 +16,7 @@ export { buildVaultFolderName } from '../../shared/vault-folder-name';
  * The ASCII filename stem: `canonicalNameKey` first, so the suggestion index, the duplicate check and the file on
  * disk cannot disagree, then hyphens for the spaces and everything non-ASCII dropped. Only the filename layer is
  * ASCII; the key itself keeps Cyrillic and CJK so two non-Latin titles are never collapsed to the same empty string.
+ * The title as typed stays in the metadata; this is its safe form (D-168).
  */
 export function sanitizeSlugAscii(input: string): string {
   return canonicalNameKey(input)

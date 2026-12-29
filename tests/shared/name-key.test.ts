@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sanitizeSlugAscii } from '../../src/core/naming/engine';
-import { canonicalNameKey } from '../../src/shared/name-key';
+import { canonicalNameKey, foldToLatin } from '../../src/shared/name-key';
 import {
   findExactTitleMatch,
   matchTitleCandidates,
@@ -67,6 +67,23 @@ describe('canonicalNameKey', () => {
     expect(canonicalNameKey('')).toBe('');
     expect(canonicalNameKey('   ')).toBe('');
     expect(canonicalNameKey('— ?!')).toBe('');
+  });
+});
+
+describe('foldToLatin', () => {
+  it.each([
+    ['ĄĆĘŁŃÓŚŹŻ ąćęłńóśźż', 'ACELNOSZZ acelnoszz'],
+    ['ÄÖÜß äöü ẞ', 'AOUss aou SS'],
+    ['Øre Åse Æther Œuvre Đặng Þór', 'Ore Ase Aether Oeuvre Dang Thor'],
+    ['İzmir Işık Ħamrun Əli', 'Izmir Isik Hamrun Ali'],
+    ['Ǿ', 'O'],
+  ])('writes %s as %s, keeping capitals', (typed, latin) => {
+    expect(foldToLatin(typed)).toBe(latin);
+    expect(foldToLatin(typed.normalize('NFD'))).toBe(latin);
+  });
+
+  it('leaves letters without a Latin form alone', () => {
+    expect(foldToLatin('Марія 山田')).toBe('Марія 山田'.normalize('NFKD').replace(/\p{M}/gu, ''));
   });
 });
 

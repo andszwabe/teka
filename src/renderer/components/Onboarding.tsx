@@ -10,9 +10,8 @@ import {
 import type { UserRole } from '../../shared/types';
 import { DateField } from './DateField';
 import {
-  LATIN_NAME_MESSAGE,
   buildVaultFolderName,
-  isLatinNamePart,
+  nameCharacterProblem,
   vaultNameProblem,
 } from '../../shared/vault-folder-name';
 import { FolderName } from './FolderName';
@@ -294,16 +293,18 @@ export const Onboarding: React.FC<OnboardingProps> = ({
   } else if (step === 'name') {
     const lastLabel = name.usesPseudonym ? 'Pseudonym' : 'Surname';
     // Said while typing. The fields hidden by the pseudonym switch do not count.
-    const invalid = (value: string) => (isLatinNamePart(value) ? undefined : true);
-    const notLatin = (
+    const invalid = (value: string) => (nameCharacterProblem(value) ? true : undefined);
+    const characterProblem = (
       name.usesPseudonym ? [name.surname] : [name.firstName, name.secondName, name.surname]
-    ).some(invalid);
-    // The date is known here only after coming back from a later question.
-    const knownDate = normalizeBirthDate(birthDate);
-    const namedFolder =
-      knownDate && !onboardingNameError(name)
-        ? buildVaultFolderName(onboardingNameParts(name), knownDate)
-        : null;
+    )
+      .map(nameCharacterProblem)
+      .find(Boolean);
+    const knownDate = normalizeBirthDate(birthDate) ?? undefined;
+    const folder = onboardingNameError(name)
+      ? null
+      : buildVaultFolderName(onboardingNameParts(name), knownDate);
+    // The date is asked next; until then its place in the folder name is left open.
+    const namedFolder = knownDate ? folder : (folder?.replace(/_teka$/, '_…_teka') ?? null);
     question = (
       <Question
         key={step}
@@ -354,7 +355,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
           value={name.surname}
           onChange={(e) => editName({ surname: e.target.value })}
         />
-        <ErrorLine message={notLatin ? LATIN_NAME_MESSAGE : error} />
+        <ErrorLine message={characterProblem ?? error} />
         {namedFolder && (
           <FolderName
             testId="onboarding-folder-preview"
