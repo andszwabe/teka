@@ -60,6 +60,9 @@ export interface StepContextDraft {
   autofilledFields: EventAutofillMap;
   manualFields: EventAutofillMap;
   eventFilledFields: EventAutofillMap;
+  /** Typed text that is not a date yet. */
+  invalidOpeningDate?: string;
+  invalidClosingDate?: string;
 }
 
 export interface StepContextProps {
@@ -158,6 +161,12 @@ export function StepContext({
   const [studioName, setStudioName] = useState(initialDraft?.studioName ?? initialName);
   const [form, setForm] = useState<EventDraft>(
     () => initialDraft?.form ?? initialEventDraft(initialContext, defaults),
+  );
+  const [invalidOpeningDate, setInvalidOpeningDate] = useState(
+    initialDraft?.invalidOpeningDate ?? '',
+  );
+  const [invalidClosingDate, setInvalidClosingDate] = useState(
+    initialDraft?.invalidClosingDate ?? '',
   );
   const [creditTouched, setCreditTouched] = useState(
     initialDraft?.creditTouched ?? Boolean(initialContext?.credit),
@@ -438,6 +447,9 @@ export function StepContext({
     setSelectedEventId(event.eventId);
     setCountryAmbiguous(false);
     setForm(result.draft);
+    // A date the event filled in replaces unfinished text in that field.
+    if (result.draft.openingDate !== form.openingDate) setInvalidOpeningDate('');
+    if (result.draft.closingDate !== form.closingDate) setInvalidClosingDate('');
     setAutofilledFields(result.autofilledFields);
   };
 
@@ -486,6 +498,8 @@ export function StepContext({
       autofilledFields,
       manualFields: manualFieldsRef.current,
       eventFilledFields: eventFilledFieldsRef.current,
+      invalidOpeningDate,
+      invalidClosingDate,
     });
 
   const backButton = onBack ? (
@@ -709,6 +723,8 @@ export function StepContext({
                 data-testid="import-opening-date"
                 dateFormat={dateFormat}
                 value={form.openingDate}
+                invalidText={invalidOpeningDate}
+                onInvalidTextChange={setInvalidOpeningDate}
                 autofilled={Boolean(autofilledFields.openingDate && form.openingDate)}
                 onChange={(iso) => {
                   markManual('openingDate');
@@ -748,6 +764,8 @@ export function StepContext({
               data-testid="import-closing-date"
               dateFormat={dateFormat}
               value={form.closingDate}
+              invalidText={invalidClosingDate}
+              onInvalidTextChange={setInvalidClosingDate}
               autofilled={Boolean(autofilledFields.closingDate && form.closingDate)}
               onChange={(iso) => {
                 markManual('closingDate');

@@ -482,7 +482,7 @@ describe('the space an import needs', () => {
       statfs.mockResolvedValue(statfsOf(30 * GB));
       await expect(
         assertSpaceForGroups(groups, path.join(root, 'staging'), root),
-      ).rejects.toThrow(/insufficient disk space on the archive volume/);
+      ).rejects.toThrow(/insufficient disk space on the drive that holds the vault/);
     } finally {
       cleanupTempDir(root);
     }

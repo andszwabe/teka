@@ -425,11 +425,15 @@ export function shouldRefuseNavigationForDirtyDraft(isDirty: boolean): string | 
 /** Says where the unsaved work is, because its screen may not be the open one; null when there is none. */
 export function describeUnsavedWork(input: {
   shotTitles: readonly string[];
+  /** Titles of the photos that have a new name typed but not applied. */
+  renamedTitles: readonly string[];
   batch: boolean;
   settings: boolean;
 }): string | null {
+  const nameOf = (title: string) => (title.trim() ? `“${title.trim()}”` : 'an untitled photo');
   const places = [
-    ...input.shotTitles.map((title) => (title.trim() ? `“${title.trim()}”` : 'an untitled photo')),
+    ...input.shotTitles.map(nameOf),
+    ...input.renamedTitles.map((title) => `a new name for ${nameOf(title)}`),
     ...(input.batch ? ['the edit for several photos'] : []),
     ...(input.settings ? ['Settings'] : []),
   ];
@@ -1058,6 +1062,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       commitFocusedField();
       const unsaved = describeUnsavedWork({
         shotTitles: detailsDrafts.shots.unsaved().map((entry) => entry.draft.title),
+        renamedTitles: detailsDrafts.renames.unsaved().map((entry) => entry.shownTitle),
         batch: detailsDrafts.batch.unsaved().length > 0,
         settings: settingsDrafts.unsaved().length > 0,
       });

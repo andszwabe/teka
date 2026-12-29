@@ -90,11 +90,18 @@ export function resolveCalendarInitialMonth(
     : { year: today.getFullYear(), month: today.getMonth() + 1 };
 }
 
+/** Shown when text kept as a draft comes back; it is not a date, so nothing was saved from it. */
+export const INCOMPLETE_DATE_MESSAGE = "This date isn't complete yet.";
+
 export interface DateFieldProps {
   /** ISO `YYYY-MM-DD`, or empty. */
   value: string;
   /** Always receives ISO `YYYY-MM-DD`, or empty. */
   onChange: (nextIso: string) => void;
+  /** Text typed here earlier that is not a date yet; the caller keeps it while this field is away. */
+  invalidText?: string;
+  /** Receives the typed text while it is not a date, and an empty string once it is one. */
+  onInvalidTextChange?: (text: string) => void;
   dateFormat?: DateFormatPreference;
   locale?: string;
   placeholder?: string;
@@ -133,6 +140,8 @@ const todayIso = (): string => {
 export function DateField({
   value,
   onChange,
+  invalidText = '',
+  onInvalidTextChange,
   dateFormat,
   locale,
   placeholder,
@@ -152,6 +161,13 @@ export function DateField({
   const [month, setMonth] = useState(() => resolveCalendarInitialMonth(value));
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const lastEmittedIsoRef = useRef<string | null>(null);
+  const knownInvalidTextRef = useRef(invalidText);
+
+  const reportInvalidText = (text: string) => {
+    if (!onInvalidTextChange) return;
+    knownInvalidTextRef.current = text;
+    if (text !== invalidText) onInvalidTextChange(text);
+  };
 
   useEffect(() => {
     if (lastEmittedIsoRef.current === value) {
@@ -161,6 +177,14 @@ export function DateField({
     setDraft(null);
     setError(null);
   }, [value]);
+
+  // The caller discarded the text or brought another draft: what was typed here no longer applies.
+  useEffect(() => {
+    if (knownInvalidTextRef.current === invalidText) return;
+    knownInvalidTextRef.current = invalidText;
+    setDraft(null);
+    setError(null);
+  }, [invalidText]);
 
   useEffect(() => {
     setError((prev) => (prev ? null : prev));
@@ -176,12 +200,14 @@ export function DateField({
   }, [calendarOpen]);
 
   const commit = () => {
-    if (draft === null) return;
-    const result = commitDateFieldText(draft, value, resolved);
+    const typed = draft ?? (invalidText || null);
+    if (typed === null) return;
+    const result = commitDateFieldText(typed, value, resolved);
     if (result.error) {
       setError(result.error);
       return;
     }
+    reportInvalidText('');
     setError(null);
     setDraft(null);
     if (result.nextIso !== value) {
@@ -209,6 +235,7 @@ export function DateField({
   };
 
   const pick = (iso: string) => {
+    reportInvalidText('');
     setDraft(null);
     setError(null);
     setCalendarOpen(false);
@@ -220,14 +247,15 @@ export function DateField({
 
   const grid = buildCalendarMonthGrid(month.year, month.month);
   const keepFocus = (event: { preventDefault: () => void }) => event.preventDefault();
+  const shownError = error ?? (draft === null && invalidText ? INCOMPLETE_DATE_MESSAGE : null);
   const inputStyle: CSSProperties | undefined =
     autofilled && value
       ? {
           color: 'var(--text-autofill)',
           ...style,
-          ...(error ? { borderColor: 'var(--alert-error)' } : {}),
+          ...(shownError ? { borderColor: 'var(--alert-error)' } : {}),
         }
-      : error
+      : shownError
         ? { ...style, borderColor: 'var(--alert-error)' }
         : style;
 
@@ -242,18 +270,19 @@ export function DateField({
         data-date-format={resolved}
         data-iso-value={value || ''}
         data-autofilled={autofilled && value ? 'true' : undefined}
-        value={draft ?? formatIsoDate(value, resolved)}
+        value={draft ?? (invalidText || formatIsoDate(value, resolved))}
         placeholder={placeholder ?? getDateFormatPlaceholder(resolved)}
         disabled={disabled}
         title={title ?? `Date as ${resolved}`}
         aria-label={ariaLabel}
-        aria-invalid={error ? 'true' : undefined}
+        aria-invalid={shownError ? 'true' : undefined}
         className={`${className ?? ''} pr-8`}
         style={inputStyle}
         onChange={(event) => {
           const text = event.target.value;
           setDraft(text);
           const parsed = parseDateInput(text, resolved);
+          reportInvalidText(parsed.ok ? '' : text);
           if (parsed.ok) {
             setError(null);
             if (parsed.iso !== value) {
@@ -284,14 +313,14 @@ export function DateField({
           <path d="M2 6.5h12M5 1.5v3M11 1.5v3" />
         </svg>
       </button>
-      {error && (
+      {shownError && (
         <span
           role="alert"
           data-testid={testId ? `${testId}-error` : undefined}
           className="absolute left-0 top-full mt-0.5 text-[10px]"
           style={{ color: 'var(--alert-error)' }}
         >
-          {error}
+          {shownError}
         </span>
       )}
       {calendarOpen && (

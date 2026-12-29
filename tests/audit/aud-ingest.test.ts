@@ -171,7 +171,7 @@ describe('AUD-02, AUD-06 (preset), AUD-08: Guided Ingest missing JPEG generation
     // A delivery of nothing but camera originals has nothing to archive: no operations are planned, and the reason is
     // stated rather than the card silently vanishing (D-94).
     expect(plan.operations).toHaveLength(0);
-    expect((plan.warnings ?? []).join('\n')).toMatch(/only camera originals, nothing to archive/);
+    expect((plan.warnings ?? []).join('\n')).toMatch(/only camera originals, nothing to add to the vault/);
 
     // The protection this audit exists for is stronger now: the raws and all three of their sidecars are not touched at
     // all, so the double-extension suffix cannot collide with anything.

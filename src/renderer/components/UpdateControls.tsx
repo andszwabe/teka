@@ -242,7 +242,8 @@ export const UpdateControls: React.FC<UpdateControlsProps> = ({
           {inPlace && phase === 'ready' && confirming && (
             <div className="flex items-center gap-2 flex-wrap text-[11px]">
               <span style={{ color: 'var(--text-secondary)' }}>
-                TEKA will close and restart. Save any unsaved edits first.
+                TEKA will close and restart. Anything you typed and did not save will be lost. To keep
+                it, choose Cancel and save it first.
               </span>
               <button
                 type="button"
@@ -256,6 +257,7 @@ export const UpdateControls: React.FC<UpdateControlsProps> = ({
               </button>
               <button
                 type="button"
+                data-testid="update-restart-cancel"
                 onClick={() => setConfirming(false)}
                 className={buttonClass}
                 style={buttonStyle}

@@ -2774,6 +2774,86 @@ describe('SettingsDrawer surface & defaults', () => {
       },
     );
 
+    it('keeps an unfinished date across screens, marks it, and does not save it (S6-34)', async () => {
+      const saveMetadataCommand = vi.fn();
+      const app = await mountWithShot(false, { saveMetadataCommand });
+      try {
+        await app.type('details-opening-date', '12.3');
+        for (const [key, panel] of [
+          ['2', 'describe-inspector'],
+          ['1', 'details-panel'],
+        ]) {
+          await app.pressStageShortcut(key);
+          expect(app.find(panel)).not.toBeNull();
+          expect(app.find('details-opening-date')!.value).toBe('12.3');
+          expect(app.find('details-opening-date')!.getAttribute('aria-invalid')).toBe('true');
+          expect(app.find('details-opening-date-error')!.textContent).toBe(
+            "This date isn't complete yet.",
+          );
+        }
+        expect(app.find('details-invalid-date-notice')).not.toBeNull();
+        app.submitOnClick('details-save-btn');
+        await app.click('details-save-btn');
+        expect(saveMetadataCommand).not.toHaveBeenCalled();
+        expect(await app.closeWindowAsks()).toBe(true);
+
+        await app.type('details-opening-date', '');
+        expect(app.find('details-invalid-date-notice')).toBeNull();
+        expect(await app.closeWindowAsks()).toBe(false);
+      } finally {
+        await app.unmount();
+      }
+    });
+
+    it.each([
+      ['rename-stack-toggle', 'rename-stack-input'],
+      ['details-rename-artwork', 'rename-artwork-input'],
+    ])('keeps a new name typed after %s across screens until Cancel (S6-34)', async (toggle, input) => {
+      const app = await mountWithShot();
+      try {
+        await app.click(toggle);
+        await app.type(input, 'New name');
+        for (const key of ['2', '3', '1']) await app.pressStageShortcut(key);
+        expect(app.find(input)!.value).toBe('New name');
+        expect(app.find('rename-unsaved-note')!.textContent).toContain("isn't in use yet");
+        expect(await app.closeWindowAsks()).toBe(true);
+        expect(app.find('vault-switch-history-notice')!.textContent).toContain(
+          'Unsaved changes: a new name for “Original”.',
+        );
+
+        await app.click(toggle);
+        expect(app.find(input)).toBeNull();
+        expect(await app.closeWindowAsks()).toBe(false);
+      } finally {
+        await app.unmount();
+      }
+    });
+
+    it('settles unsaved details before a rename, so no draft stays under the old name (S6-34)', async () => {
+      const renameShotImages = vi.fn(async () => {});
+      const app = await mountWithShot(false, { renameShotImages });
+      try {
+        await app.type('details-title-input', 'Edited');
+        await app.click('rename-stack-toggle');
+        await app.type('rename-stack-input', '26_beta');
+        await app.click('rename-stack-confirm');
+        expect(renameShotImages).not.toHaveBeenCalled();
+        expect(app.find('metadata-dirty-draft-notice')!.textContent).toContain(
+          'Save or discard your changes before renaming.',
+        );
+        expect(app.find('details-title-input')!.value).toBe('Edited');
+
+        await app.click('details-discard-draft-btn');
+        expect(app.find('details-title-input')!.value).toBe('Original');
+        expect(app.find('rename-stack-input')!.value).toBe('26_beta');
+        await app.click('rename-stack-confirm');
+        expect(renameShotImages).toHaveBeenCalledExactlyOnceWith(makeShot().shotKey, '26_beta');
+        expect(await app.closeWindowAsks()).toBe(false);
+      } finally {
+        await app.unmount();
+      }
+    });
+
     it('creates no draft and shows no warning when nothing was typed, or it was typed back', async () => {
       const app = await mountWithShot();
       try {
@@ -2892,6 +2972,54 @@ describe('SettingsDrawer surface & defaults', () => {
         await app.unmount();
       }
     });
+  });
+
+  it('asks before another vault replaces the open one; Cancel and Esc change nothing (S6-30)', async () => {
+    const artist: UserProfile = { displayName: 'Marcel Broodthaers', role: 'artist' };
+    const folder = '/vaults/other-studio';
+    const addVault = vi.fn(async (_input: Record<string, unknown>) => {
+      throw new Error('The folder could not be opened.');
+    });
+    const app = await mountApp(
+      { userProfile: artist },
+      {
+        teka: {
+          getUserProfile: async () => artist,
+          pickArchiveFolder: async () => folder,
+          checkVaultFolder: async () => ({ status: 'new' }),
+          addVault,
+        },
+      },
+    );
+    const choose = async () => {
+      await app.click('vault-switcher-trigger');
+      await app.click('vault-switcher-add');
+      expect(app.find('artist-replace-vault-modal')).not.toBeNull();
+    };
+    try {
+      await choose();
+      const text = app.find('artist-replace-vault-modal')!.textContent;
+      expect(text).toContain('Switch to another vault?');
+      expect(text).toContain('TEKA will show other-studio instead of vault-a');
+      expect(text).toContain('Its folder and files stay where they are');
+      expect(text).toContain(folder);
+      expect(app.focusedTestId()).toBe('artist-replace-cancel');
+
+      await app.click('artist-replace-cancel');
+      expect(app.find('artist-replace-vault-modal')).toBeNull();
+      await choose();
+      await app.press('Escape');
+      expect(app.find('artist-replace-vault-modal')).toBeNull();
+      expect(addVault).not.toHaveBeenCalled();
+
+      await choose();
+      await app.click('artist-replace-confirm');
+      expect(app.find('artist-replace-vault-modal')).toBeNull();
+      expect(addVault).toHaveBeenCalledExactlyOnceWith({ path: folder, replaceExisting: true });
+      expect(app.container.textContent).toContain('The folder could not be opened.');
+    } finally {
+      await app.unmount();
+    }
   });
 
   it('App holds external changes back during Import and replays them once on return to Browse', async () => {

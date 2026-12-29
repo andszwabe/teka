@@ -32,4 +32,10 @@ export class DraftStore<T> {
     for (const write of this.writers) write();
     return [...this.entries.values()];
   }
+
+  /** The keys of everything unsaved right now. */
+  unsavedKeys(): string[] {
+    for (const write of this.writers) write();
+    return [...this.entries.keys()];
+  }
 }

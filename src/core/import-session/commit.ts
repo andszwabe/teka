@@ -283,7 +283,7 @@ function assertTargetsFree(group: CommitGroup): void {
   );
   if (occupied) {
     throw new Error(
-      `Refusing to commit over an existing file: ${occupied.targetPath}. The archive changed since the plan was built.`,
+      `Refusing to commit over an existing file: ${occupied.targetPath}. The vault changed after this import was prepared.`,
     );
   }
 }
@@ -600,7 +600,7 @@ export async function commitImport(
   }
   // No group at all: every planned shot failed planning or was already in the archive.
   reportPath ??= await settle([], []);
-  if (!stoppedReason) progress.finish(committedPlan.operations.length, 'Archive written');
+  if (!stoppedReason) progress.finish(committedPlan.operations.length, 'Added to your vault');
 
   await learnVocabulary(guard.vaultId);
 

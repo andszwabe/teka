@@ -130,6 +130,17 @@ describe('UpdateControls', () => {
     expect(bridge.api.installUpdate).toHaveBeenCalledTimes(1);
   });
 
+  it('says that unsaved typing will be lost, and Cancel restarts nothing (S6-34)', async () => {
+    const { bridge, view } = await render(updateState({ phase: 'ready', version: '0.2.0' }));
+    await view.click('update-restart');
+    expect(view.container.textContent).toContain(
+      'Anything you typed and did not save will be lost.',
+    );
+    await view.click('update-restart-cancel');
+    expect(view.query('update-restart-confirm')).toBeNull();
+    expect(bridge.api.installUpdate).not.toHaveBeenCalled();
+  });
+
   it('shows why an install was refused', async () => {
     const { bridge, view } = await render(updateState({ phase: 'ready' }));
     bridge.api.installUpdate.mockResolvedValue({ ok: false, reason: 'busy' });

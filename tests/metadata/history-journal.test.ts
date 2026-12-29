@@ -1545,7 +1545,7 @@ describe('P4 H2c: ArchiveService history session lifecycle (ops.sqlite)', () => 
     await service.openArchive(vaultA);
     expect(service.listPendingRecoveryTransactions()).toHaveLength(1);
 
-    await expect(service.openArchive(vaultB)).rejects.toThrow(/requires recovery/);
+    await expect(service.openArchive(vaultB)).rejects.toThrow(/last save in this vault was interrupted/);
     expect(service.getSummary()?.archiveRootNfc).toBe(vaultA.normalize('NFC'));
     expect(service.listStacks({})).toHaveLength(1);
   });

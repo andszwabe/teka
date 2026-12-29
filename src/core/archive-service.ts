@@ -564,7 +564,7 @@ const HISTORY_IDLE_COMPACTION_BYTES = 64 * 1024 * 1024;
  * fire-and-forget callers (the check-pass drain) tell a *closed* service apart from a real failure:
  * a close observed mid-await ends the work quietly instead of becoming an unhandled rejection.
  */
-const CLOSED_MESSAGE = 'No archive is currently open.';
+const CLOSED_MESSAGE = 'No vault is open. Open a vault, then try again.';
 
 /** The last valid session record in NDJSON file order — timestamp is diagnostic, never ordering. */
 function lastSessionHistoryId(records: readonly JournalRecordV2[]): string | null {
@@ -1471,7 +1471,7 @@ export class ArchiveService {
     }
 
     if (this.internalMutationDepth > 0 || this.pendingMetadataCommands > 0) {
-      throw new Error('Cannot switch archives while a metadata write is in flight.');
+      throw new Error('TEKA is still saving, so the vault was not changed. Try again in a moment.');
     }
     await this.assertNoRecoveryLeftBehind();
 
@@ -2541,7 +2541,7 @@ export class ArchiveService {
     if (occupied.length > 0) {
       const preview = occupied.slice(0, 3).join(', ');
       throw new Error(
-        `Refusing to ingest: ${occupied.length} target${occupied.length === 1 ? '' : 's'} already exist${occupied.length === 1 ? 's' : ''} (${preview}${occupied.length > 3 ? ', ...' : ''}). The archive changed since the plan was built — re-plan.`,
+        `Nothing was imported, because the vault already has ${occupied.length === 1 ? 'a file' : `${occupied.length} files`} with the same name (${preview}${occupied.length > 3 ? ', ...' : ''}). The vault changed after this import was prepared. Go back and prepare it again.`,
       );
     }
 
@@ -2788,7 +2788,9 @@ export class ArchiveService {
   private async assertNoRecoveryLeftBehind(): Promise<void> {
     if (!this.txEngine || this.txEngine.listPendingRecoveryTransactions().length === 0) return;
     if (this.guard && (await this.guard.check()).state !== 'ok') return;
-    throw new Error('Cannot switch archives while a transaction requires recovery.');
+    throw new Error(
+      'The last save in this vault was interrupted, so the vault was not changed. Finish or undo that save first.',
+    );
   }
 
   async closeArchive(): Promise<void> {
@@ -2840,12 +2842,12 @@ export class ArchiveService {
     // §2.1: a writer must never leak across the vault boundary. Refuse BEFORE closing the current
     // archive so the caller keeps a usable, consistent vault after the rejection.
     if (this.internalMutationDepth > 0 || this.pendingMetadataCommands > 0) {
-      throw new Error('Cannot switch archives while a metadata write is in flight.');
+      throw new Error('TEKA is still saving, so the vault was not changed. Try again in a moment.');
     }
     await this.assertNoRecoveryLeftBehind();
 
     if (!fs.existsSync(resolvedRaw)) {
-      throw new Error(`Archive folder does not exist: ${resolvedRaw}`);
+      throw new Error(`The vault folder is not there: ${resolvedRaw}`);
     }
     let st: fs.Stats;
     try {
@@ -3638,7 +3640,7 @@ export class ArchiveService {
 
   private async checkHistoryCommandGate(): Promise<MetadataHistoryRefusal | null> {
     if (!this.db || !this.cachePaths || !this.archiveRootNfc || !this.txEngine || !this.journal || !this.historySessionId) {
-      throw new Error('No archive is currently open.');
+      throw new Error('No vault is open. Open a vault, then try again.');
     }
 
     try {
@@ -3698,7 +3700,7 @@ export class ArchiveService {
     const gateRefusal = await this.checkHistoryCommandGate();
     if (gateRefusal !== null) return gateRefusal;
     if (!this.db || !this.txEngine || !this.journal || !this.historySessionId) {
-      throw new Error('No archive is currently open.');
+      throw new Error('No vault is open. Open a vault, then try again.');
     }
 
     interface PlannedTarget {
@@ -4491,7 +4493,7 @@ export class ArchiveService {
     lockPatch: LockPatch,
   ): Promise<{ txId: string; updatedFiles: number; lockedFields: string[] }> {
     return this.enqueueMetadataCommand(async () => {
-      if (!this.db || !this.txEngine) throw new Error('No archive is currently open.');
+      if (!this.db || !this.txEngine) throw new Error('No vault is open. Open a vault, then try again.');
       const files = this.db.getFilesByShotKey(shotKey);
       const writableFiles = files.filter((f) => isWritableMetadataExtension(f.extension));
       if (writableFiles.length === 0) {
@@ -4579,7 +4581,7 @@ export class ArchiveService {
     const gateRefusal = await this.checkHistoryCommandGate();
     if (gateRefusal !== null) return gateRefusal;
     if (!this.db || !this.txEngine || !this.journal || !this.historySessionId) {
-      throw new Error('No archive is currently open.');
+      throw new Error('No vault is open. Open a vault, then try again.');
     }
 
     const read = await this.journal.readHistoryRecords();
@@ -5032,7 +5034,7 @@ export class ArchiveService {
     return this.enqueueMetadataCommand(async () => {
       const gateRefusal = await this.checkHistoryCommandGate();
       if (gateRefusal !== null) return gateRefusal;
-      if (!this.historySessionId || !this.journal) throw new Error('No archive is currently open.');
+      if (!this.historySessionId || !this.journal) throw new Error('No vault is open. Open a vault, then try again.');
 
       const read = await this.journal.readHistoryRecords();
       const stack = MetadataHistoryStack.fromJournal(read, this.historySessionId);
@@ -5097,7 +5099,7 @@ export class ArchiveService {
     metadata: DualLayerMetadata,
   ): Promise<ImageStack | null> {
     if (!this.db || !this.cachePaths || !this.archiveRootNfc || !this.txEngine) {
-      throw new Error('No archive is currently open.');
+      throw new Error('No vault is open. Open a vault, then try again.');
     }
 
     const files = this.db.getFilesByShotKey(shotKey);
@@ -5129,7 +5131,7 @@ export class ArchiveService {
       const gateRefusal = await this.checkHistoryCommandGate();
       if (gateRefusal !== null) return gateRefusal;
       if (!this.db || !this.cachePaths || !this.archiveRootNfc || !this.txEngine) {
-        throw new Error('No archive is currently open.');
+        throw new Error('No vault is open. Open a vault, then try again.');
       }
 
       const items: Array<{ shotKey: string; metadata: DualLayerMetadata }> = [];
@@ -5312,7 +5314,7 @@ export class ArchiveService {
    */
   setShotCover(shotKey: string, fileId: string | null): ImageStack | null {
     if (!this.db || !this.archiveRootRaw) {
-      throw new Error('No archive is currently open.');
+      throw new Error('No vault is open. Open a vault, then try again.');
     }
     const files = this.db.getFilesByShotKey(shotKey);
     if (files.length === 0) return null;
@@ -5345,7 +5347,7 @@ export class ArchiveService {
       );
     }
     if (!this.db || !this.archiveRootRaw) {
-      throw new Error('No archive is currently open.');
+      throw new Error('No vault is open. Open a vault, then try again.');
     }
     const files = this.db.getFilesByShotKey(shotKey);
     if (files.length === 0) return null;
@@ -5359,7 +5361,7 @@ export class ArchiveService {
   /** Assigns the display positions `1..N` across `orderedShotKeys` in one write; see `setStackOrder`. */
   async reorderStacks(orderedShotKeys: string[]): Promise<void> {
     if (!this.db || !this.archiveRootRaw) {
-      throw new Error('No archive is currently open.');
+      throw new Error('No vault is open. Open a vault, then try again.');
     }
     const uniqueKeys = [...new Set(orderedShotKeys)].filter(Boolean);
     if (uniqueKeys.length === 0) return;
@@ -5394,7 +5396,7 @@ export class ArchiveService {
     }
 
     if (!this.db) {
-      throw new Error('No archive is currently open.');
+      throw new Error('No vault is open. Open a vault, then try again.');
     }
 
     return this.db
@@ -5549,7 +5551,7 @@ export class ArchiveService {
       // R-18: one write path. The legacy cleanup runs through the WAL engine — always, because the
       // cleanup only ever runs with an archive (and therefore an engine) open.
       if (!this.txEngine) {
-        throw new Error('No archive is currently open.');
+        throw new Error('No vault is open. Open a vault, then try again.');
       }
       const res = await this.txEngine.execute('legacy_cleanup', txOps);
       const txId = res.txId;
@@ -5674,7 +5676,7 @@ export class ArchiveService {
     this.checkPass.beginMutation(); // P-5: our own writes are identified and dropped at drain
     try {
       if (!this.txEngine) {
-        throw new Error('No archive is currently open.');
+        throw new Error('No vault is open. Open a vault, then try again.');
       }
       await this.txEngine.execute('legacy_cleanup_undo', txOps);
 
@@ -5724,11 +5726,11 @@ export class ArchiveService {
     options: TxExecuteOptions = {},
   ): Promise<{ txId: string; leftUntouched: string[] }> {
     if (!this.db || !this.txEngine) {
-      throw new Error('No archive is currently open.');
+      throw new Error('No vault is open. Open a vault, then try again.');
     }
     const files = this.db.getFilesByShotKey(shotKey);
     if (files.length === 0) {
-      throw new Error(`Stack not found: ${shotKey}`);
+      throw new Error('This shot is no longer in the vault. Rescan the vault, then try again.');
     }
 
     const cleanNewBase = toNfc(newBaseName).trim();
@@ -5810,7 +5812,7 @@ export class ArchiveService {
     depthCm: number | null;
   } {
     if (!this.db) {
-      throw new Error('No archive is currently open.');
+      throw new Error('No vault is open. Open a vault, then try again.');
     }
     const resolution = resolveArtworkSubject(this.db, folderPath);
     if (resolution.kind === 'error') {
@@ -5848,7 +5850,7 @@ export class ArchiveService {
     },
   ): Promise<{ txId: string; metadataTxId: string; folderMoved: boolean; movedTo: string | null }> {
     if (!this.db || !this.txEngine) {
-      throw new Error('No archive is currently open.');
+      throw new Error('No vault is open. Open a vault, then try again.');
     }
     const resolution = resolveArtworkSubject(this.db, subject.folderPath);
     if (resolution.kind === 'error') {
@@ -6035,7 +6037,7 @@ export class ArchiveService {
         } catch (err) {
           if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
             throw new Error(
-              `Refusing to rename ${folderName}: ${roleLabel}${file.fileNameNfc} is missing on disk. Rescan the archive first.`,
+              `${folderName} was not renamed, because ${roleLabel}${file.fileNameNfc} is missing on disk. Rescan the vault, then try again.`,
               { cause: err },
             );
           }
@@ -6224,7 +6226,7 @@ export class ArchiveService {
    * referencing `artworkInvNo` before committing a cross-file propagation edit.
    */
   previewArtworkPropagation(artworkInvNo: string): PropagationPreview {
-    if (!this.db) throw new Error('No archive is currently open.');
+    if (!this.db) throw new Error('No vault is open. Open a vault, then try again.');
     const refs = this.db.getReferencingFilesForArtwork(artworkInvNo);
     const seen = new Set<string>();
     const referencingFiles: PropagationPreview['referencingFiles'] = [];
@@ -6254,7 +6256,7 @@ export class ArchiveService {
     rawTagsByFileId: Map<string, RawTagRecord>;
     plan: EventCorrectionPlan;
   }> {
-    if (!this.db) throw new Error('No archive is currently open.');
+    if (!this.db) throw new Error('No vault is open. Open a vault, then try again.');
     const event = this.db.getEventById(eventId);
     // A conflict copy beside its original may name another event; it is neither read nor written here.
     const files = this.db
@@ -6369,7 +6371,7 @@ export class ArchiveService {
     options: TxExecuteOptions = {},
   ): Promise<EventCorrectionResult> {
     return this.enqueueMetadataCommand(async () => {
-      if (!this.db || !this.txEngine) throw new Error('No archive is currently open.');
+      if (!this.db || !this.txEngine) throw new Error('No vault is open. Open a vault, then try again.');
       const { rawTagsByFileId, plan } = await this.gatherEventCorrection(eventId, correction);
       if (plan.blockers.length > 0) {
         throw new EventCorrectionBlockedError(plan.blockers);
@@ -6592,7 +6594,7 @@ export class ArchiveService {
     options: TxExecuteOptions = {},
   ): Promise<PropagationResult> {
     return this.enqueueMetadataCommand(async () => {
-      if (!this.db || !this.txEngine) throw new Error('No archive is currently open.');
+      if (!this.db || !this.txEngine) throw new Error('No vault is open. Open a vault, then try again.');
       const refs = this.db.getReferencingFilesForArtwork(artworkInvNo);
       const hasWritable = refs.some((r) => isWritableMetadataExtension(r.file.extension));
       if (!hasWritable) {
@@ -6773,11 +6775,11 @@ export class ArchiveService {
     shotKey: string,
     assignSourceProfile: SourceProfileChoice = 'srgb',
   ): Promise<GenerateJpegResult> {
-    if (!this.db) throw new Error('No archive is currently open.');
+    if (!this.db) throw new Error('No vault is open. Open a vault, then try again.');
     const files = this.db.getFilesByShotKey(shotKey);
     const master = files.find((f) => f.imageRole === 'master' && !f.isDataless);
     if (!master) {
-      throw new Error('No local master file found in this stack.');
+      throw new Error('This shot has no master file on this computer.');
     }
     const existingDerivative = files.find((f) => f.imageRole === 'web');
     if (existingDerivative) {
@@ -6954,7 +6956,7 @@ export class ArchiveService {
   }
 
   getDatabaseDiagnostics(): DatabaseDiagnostics {
-    if (!this.db) throw new Error('No archive is currently open.');
+    if (!this.db) throw new Error('No vault is open. Open a vault, then try again.');
     return this.db.getDiagnostics();
   }
 
@@ -7296,7 +7298,7 @@ export class ArchiveService {
 
   async getThumbnail(fileId: string, variant: ThumbnailVariant): Promise<ThumbnailResult> {
     if (!this.db || !this.thumbnails) {
-      return { status: 'unsupported', reason: 'No archive open' };
+      return { status: 'unsupported', reason: 'No vault is open' };
     }
     const file = this.db.getFileById(fileId);
     if (!file) {

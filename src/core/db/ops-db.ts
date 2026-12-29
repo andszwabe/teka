@@ -188,7 +188,7 @@ export class OpsDb {
     const damaged = names.find((name) => name.startsWith(`${path.basename(this.dbPath)}-corrupt-`));
     if (damaged) {
       throw new Error(
-        `The recovery record of this archive was damaged and is kept at ${path.join(dir, damaged)}. ` +
+        `The recovery record of this vault was damaged and is kept at ${path.join(dir, damaged)}. ` +
           'It may describe an interrupted write, so nothing was written. Check the most recently changed ' +
           'files, then move that record to another folder to allow writing again.',
       );
@@ -196,7 +196,7 @@ export class OpsDb {
     const interrupted = names.find((name) => name.startsWith(`${INDEX_DB_FILE}-interrupted-`));
     if (interrupted) {
       throw new Error(
-        'An earlier version of TEKA was interrupted while writing to this archive. Its record is kept at ' +
+        'An earlier version of TEKA was interrupted while writing to this vault. Its record is kept at ' +
           `${path.join(dir, interrupted)}. This version cannot finish or undo that write, so nothing was ` +
           'written. Check the most recently changed files, then move that record to another folder to ' +
           'allow writing again.',

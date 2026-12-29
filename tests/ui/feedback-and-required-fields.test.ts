@@ -158,9 +158,9 @@ describe('Task 6: Autofill green tracking and non-blocking required fields', () 
 
       expect(plan.validation.valid).toBe(true);
       const warnings = plan.warnings ?? [];
-      expect(warnings.some((w) => w.includes('no dimensions') && w.includes('Unfinished Study'))).toBe(true);
-      expect(warnings.some((w) => w.includes('missing year') && w.includes('Unfinished Study'))).toBe(true);
-      expect(warnings.some((w) => w.includes('missing medium') && w.includes('Unfinished Study'))).toBe(true);
+      expect(warnings.some((w) => w.includes('without dimensions') && w.includes('Unfinished Study'))).toBe(true);
+      expect(warnings.some((w) => w.includes('without a year') && w.includes('Unfinished Study'))).toBe(true);
+      expect(warnings.some((w) => w.includes('without a medium') && w.includes('Unfinished Study'))).toBe(true);
 
       await executeIngestPlan(plan, {
         platform,

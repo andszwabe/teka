@@ -11,7 +11,7 @@ export type SpaceRole = 'cache' | 'archive';
 
 const ROLE_LABEL: Record<SpaceRole, string> = {
   cache: 'local cache disk space',
-  archive: 'disk space on the archive volume',
+  archive: 'disk space on the drive that holds the vault',
 };
 
 interface VolumeNeed {

@@ -193,6 +193,9 @@ function makeDefaultMetadata(stack: ImageStack): DualLayerMetadata {
 }
 
 export const DIRTY_DRAFT_UNDO_MESSAGE = 'Save or discard your changes before undoing.';
+export const DIRTY_DRAFT_RENAME_MESSAGE = 'Save or discard your changes before renaming.';
+export const OTHER_SHOT_DRAFT_RENAME_MESSAGE =
+  'Another photo of this artwork has changes that are not saved yet, so nothing was renamed. Save or discard them, then rename.';
 
 export const EMPTY_METADATA_HISTORY_STATUS: MetadataHistoryStatus = {
   historySessionId: null,
@@ -364,10 +367,21 @@ export interface DetailsDrafts {
   shots: DraftStore<SavedSingleDraftEntry>;
   /** One entry per vault. */
   batch: DraftStore<DetailsBatchDraft>;
+  /** One entry per vault and shot: names typed in its rename boxes and not applied yet. */
+  renames: DraftStore<DetailsRenameDraft>;
+}
+
+export interface DetailsRenameDraft {
+  /** The title the shot has now, to say where the unsaved name is. */
+  shownTitle: string;
+  /** The new file name; null when that box is closed or unchanged. */
+  fileName: string | null;
+  /** The new artwork title; null when that box is closed or empty. */
+  artworkTitle: string | null;
 }
 
 export function createDetailsDrafts(): DetailsDrafts {
-  return { shots: new DraftStore(), batch: new DraftStore() };
+  return { shots: new DraftStore(), batch: new DraftStore(), renames: new DraftStore() };
 }
 
 const shotDraftKey = (vaultKey: string | null, shotKey: string): string =>
@@ -396,6 +410,8 @@ export interface DetailsSingleDraftSnapshot {
   heightStr: string; widthStr: string; depthStr: string;
   mediumParts: MediumPart[]; artworkTypesList: string[]; shotVariant: string; imageVariant: string;
   eventTitle: string; openingDate: string; closingDate: string;
+  /** Text in a date field that is not a date yet, else empty. It blocks saving. */
+  invalidOpeningDate: string; invalidClosingDate: string;
   eventKind: EventKind | null; showKind: ShowKind | null;
   eventParticipants: EventParticipant[]; participantsEdited: boolean;
   venue: string; city: string; country: string; countryCode: string | null;
@@ -569,6 +585,7 @@ export function buildInitialSingleDraft(
       (meta.assetType === 'view' ? 'Installation view' : meta.assetType === 'other' ? '' : 'wall'),
     imageVariant: meta.imageVariant ?? stack.parsed.imageVariant ?? '',
     eventTitle: meta.eventTitle ?? '', openingDate: meta.openingDate ?? '', closingDate: meta.closingDate ?? '',
+    invalidOpeningDate: '', invalidClosingDate: '',
     eventKind: meta.eventKind ?? null, showKind: meta.showKind ?? null,
     eventParticipants: meta.eventParticipants ?? [], participantsEdited: false,
     venue, city: meta.city ?? '', country: meta.country ?? '', countryCode: meta.countryCode ?? null,
@@ -726,6 +743,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   const [artworkRenameValue, setArtworkRenameValue] = useState('');
   const [renameBase, setRenameBase] = useState('');
   const [renameWarnings, setRenameWarnings] = useState<string[]>([]);
+  const [renameBlockedNote, setRenameBlockedNote] = useState<string | null>(null);
   const [colorInfo, setColorInfo] = useState<ColorInspectionResult | null>(null);
   const [fetchedDisagreements, setFetchedDisagreements] = useState<RecordDisagreement[]>([]);
   const [assignProfile, setAssignProfile] = useState<SourceProfileChoice>('srgb');
@@ -783,6 +801,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   // Seeded from the saved metadata so the first paint already shows the saved dates; hydrateSingleDraft keeps them in step.
   const [openingDate, setOpeningDate] = useState(selectedStack?.metadata?.openingDate ?? '');
   const [closingDate, setClosingDate] = useState(selectedStack?.metadata?.closingDate ?? '');
+  const [invalidOpeningDate, setInvalidOpeningDate] = useState('');
+  const [invalidClosingDate, setInvalidClosingDate] = useState('');
   const [eventKind, setEventKind] = useState<EventKind | null>(null);
   const [showKind, setShowKind] = useState<ShowKind | null>(null);
   const [eventParticipants, setEventParticipants] = useState<EventParticipant[]>([]);
@@ -886,6 +906,17 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       ? TITLE_VALIDATION_MESSAGES[titleValidation.reason]
       : null;
 
+  const hasInvalidDate =
+    assetType !== 'other' && Boolean(invalidOpeningDate || invalidClosingDate);
+
+  const artworkRenameCheck: TitleValidation = artworkRenameValue.trim()
+    ? validateTitleInput(artworkRenameValue)
+    : { ok: true };
+  const artworkRenameProblem =
+    !artworkRenameCheck.ok && artworkRenameCheck.reason
+      ? TITLE_VALIDATION_MESSAGES[artworkRenameCheck.reason]
+      : null;
+
   const draftPrefill = useMemo<DetailsSingleDraftPrefill | undefined>(
     () =>
       defaultsLoaded
@@ -918,6 +949,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       setHeightStr(d.heightStr); setWidthStr(d.widthStr); setDepthStr(d.depthStr);
       setMediumParts(d.mediumParts); setArtworkTypesList(d.artworkTypesList); setShotVariant(d.shotVariant); setImageVariant(d.imageVariant);
       setEventTitle(d.eventTitle); setOpeningDate(d.openingDate); setClosingDate(d.closingDate);
+      setInvalidOpeningDate(d.invalidOpeningDate); setInvalidClosingDate(d.invalidClosingDate);
       setEventKind(d.eventKind); setShowKind(d.showKind);
       setEventParticipants(d.eventParticipants); setParticipantsEdited(d.participantsEdited);
       setVenue(d.venue); setCity(d.city); setCountry(d.country); setCountryCode(d.countryCode);
@@ -976,6 +1008,27 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     }
   }, [drafts]);
 
+  // Rewritten on every render of the shot it belongs to (below, beside `prevCanEditSingleRef`).
+  const renameDraftRef = useRef<DetailsRenameDraft | null>(null);
+  const stashRenameDraft = useCallback(() => {
+    const shotKey = prevShotKeyRef.current;
+    if (!shotKey) return;
+    const key = shotDraftKey(prevArchiveHashRef.current, shotKey);
+    if (renameDraftRef.current) drafts.renames.set(key, renameDraftRef.current);
+    else drafts.renames.delete(key);
+  }, [drafts]);
+
+  const loadRenameWarnings = useCallback((shotKey: string) => {
+    setRenameWarnings([]);
+    if (typeof window.teka?.checkStackRenameWarnings !== 'function') return;
+    void window.teka
+      .checkStackRenameWarnings(shotKey)
+      .then((warnings) => {
+        if (prevShotKeyRef.current === shotKey) setRenameWarnings(warnings);
+      })
+      .catch(() => undefined);
+  }, []);
+
   const hydrateSingleDraft = useCallback(
     (stack: ImageStack) => {
       const d = buildInitialSingleDraft(stack, draftPrefill);
@@ -1014,6 +1067,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
 
     if (keyChanged) {
       if (!rehydrateBumped) stashShotDraft();
+      stashRenameDraft();
       if (vaultChanged) {
         stashBatchDraft();
         prevArchiveHashRef.current = archiveHash;
@@ -1024,8 +1078,17 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       setCopiedNote(false);
       setExternalConflictFiles(null);
       setPropagationPreview(null);
-      setRenaming(false);
-      setRenameWarnings([]);
+      const typedNames = nextKey
+        ? (drafts.renames.get(shotDraftKey(archiveHash, nextKey)) ?? null)
+        : null;
+      renameDraftRef.current = typedNames;
+      setRenaming(Boolean(typedNames?.fileName));
+      setRenameBase(typedNames?.fileName ?? '');
+      setRenamingArtwork(Boolean(typedNames?.artworkTitle));
+      setArtworkRenameValue(typedNames?.artworkTitle ?? '');
+      setRenameBlockedNote(null);
+      if (nextKey && typedNames?.fileName) loadRenameWarnings(nextKey);
+      else setRenameWarnings([]);
       setLocalDirtyNotice(null);
       if (!selectedStack) {
         baselineDraftJsonRef.current = null;
@@ -1083,19 +1146,21 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         setExternalModifiedWhileDirty(true);
       }
     }
-  }, [selectedStack, summary?.archiveHash, rehydrateSeq, hydrateSingleDraft, applySingleDraftSnapshot, draftPrefill, drafts, stashShotDraft, stashBatchDraft, applyBatchDraft]);
+  }, [selectedStack, summary?.archiveHash, rehydrateSeq, hydrateSingleDraft, applySingleDraftSnapshot, draftPrefill, drafts, stashShotDraft, stashRenameDraft, loadRenameWarnings, stashBatchDraft, applyBatchDraft]);
 
   // Every screen has its own panel, so what is typed here goes into the store when this one goes away.
   useEffect(() => {
     const detachShots = drafts.shots.attach(stashShotDraft);
     const detachBatch = drafts.batch.attach(stashBatchDraft);
+    const detachRenames = drafts.renames.attach(stashRenameDraft);
     return () => {
       detachShots();
       detachBatch();
+      detachRenames();
       // StrictMode runs the effects twice on one panel; the second run has to read the store again.
       prevShotKeyRef.current = null;
     };
-  }, [drafts, stashShotDraft, stashBatchDraft]);
+  }, [drafts, stashShotDraft, stashBatchDraft, stashRenameDraft]);
 
   useEffect(() => {
     let active = true;
@@ -1200,7 +1265,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     );
   }, [selectedStack]);
 
-  const currentSingleDraftSnapshot: DetailsSingleDraftSnapshot = { assetType, title, titleSecondary, creators, year, heightStr, widthStr, depthStr, mediumParts, artworkTypesList, shotVariant, imageVariant, eventTitle, openingDate, closingDate, eventKind, showKind, eventParticipants, participantsEdited, venue, city, country, countryCode, curator, exhibitionTextAuthor, photographer, credit, copyright, destinations, captionExtra, shotNote, visibleWorks };
+  const currentSingleDraftSnapshot: DetailsSingleDraftSnapshot = { assetType, title, titleSecondary, creators, year, heightStr, widthStr, depthStr, mediumParts, artworkTypesList, shotVariant, imageVariant, eventTitle, openingDate, closingDate, invalidOpeningDate, invalidClosingDate, eventKind, showKind, eventParticipants, participantsEdited, venue, city, country, countryCode, curator, exhibitionTextAuthor, photographer, credit, copyright, destinations, captionExtra, shotNote, visibleWorks };
 
   latestDraftFieldsRef.current = {
     draft: currentSingleDraftSnapshot,
@@ -1211,8 +1276,21 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     autofilledVisibleWorkKeys,
     externalNotice: externalModifiedWhileDirty,
   };
-  if (selectedStack?.shotKey === prevShotKeyRef.current) {
+  const typedFileName =
+    renaming && renameBase.trim() && renameBase.trim() !== selectedStack?.baseName
+      ? renameBase
+      : null;
+  const typedArtworkTitle = renamingArtwork && artworkRenameValue.trim() ? artworkRenameValue : null;
+  if (selectedStack && selectedStack.shotKey === prevShotKeyRef.current) {
     prevCanEditSingleRef.current = canEditSingle;
+    renameDraftRef.current =
+      typedFileName !== null || typedArtworkTitle !== null
+        ? {
+            shownTitle: selectedStack.displayTitle,
+            fileName: typedFileName,
+            artworkTitle: typedArtworkTitle,
+          }
+        : null;
   }
 
   const isDirty = isMulti
@@ -1342,12 +1420,31 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     baselinePrefillRef.current = draftPrefill;
   };
 
+  /** After a rename the shot has a new key; a name typed under the old one would only keep asking on close. */
+  const forgetTypedNames = (shotKey: string) => {
+    drafts.renames.delete(shotDraftKey(prevArchiveHashRef.current, shotKey));
+    if (prevShotKeyRef.current !== shotKey) return;
+    renameDraftRef.current = null;
+    setRenaming(false);
+    setRenamingArtwork(false);
+    setArtworkRenameValue('');
+  };
+
+  /** A rename gives the shot a new key, so unsaved edits are settled first, as they are for Edit event. */
+  const refuseRenameForDraft = (): boolean => {
+    if (!isDirty) return false;
+    historyCtx?.onDismissDirtyNotice();
+    setLocalDirtyNotice(DIRTY_DRAFT_RENAME_MESSAGE);
+    return true;
+  };
+
   const commitSingleSave = async (
     draft: DualLayerMetadata,
     propagate: boolean,
     renames: 'preview' | 'apply' = 'preview',
   ) => {
-    if (!selectedStack) return;
+    // Text that is not a date yet is never written, and saving around it would drop it.
+    if (!selectedStack || hasInvalidDate) return;
     setSaving(true);
     setSingleSaveState('saving');
     setStatusNote(null);
@@ -1364,6 +1461,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         if (res.ok) {
           setRenameConfirmation(null);
           settleBaselineAfterSave(selectedStack);
+          if (renames === 'apply') forgetTypedNames(selectedStack.shotKey);
           if (!historyCtx) await onRefresh?.();
           setSingleSaveState('saved');
           setStatusNote(
@@ -1446,13 +1544,13 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   };
 
   const handleRenameSubmit = async () => {
-    if (!selectedStack || !renameBase.trim()) return;
+    if (!selectedStack || !renameBase.trim() || refuseRenameForDraft()) return;
     setSaving(true);
     setRenameStackSaveState('saving');
     setStatusNote(null);
     try {
       await window.teka.renameShotImages(selectedStack.shotKey, renameBase.trim());
-      setRenaming(false);
+      forgetTypedNames(selectedStack.shotKey);
       await onRefresh?.();
       setRenameStackSaveState('saved');
       setStatusNote('Shot renamed.');
@@ -1469,7 +1567,20 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
    * embedded titles (D-101, D-102). The inventory number never moves — a rename is a label change.
    */
   const handleArtworkRenameSubmit = async (): Promise<void> => {
-    if (!selectedStack || !artworkRenameValue.trim()) return;
+    if (!selectedStack || !artworkRenameValue.trim() || artworkRenameProblem) return;
+    if (refuseRenameForDraft()) return;
+    // The folder is part of the key of every shot in it, so their unsaved text is settled first too.
+    const ownKey = shotDraftKey(prevArchiveHashRef.current, selectedStack.shotKey);
+    const folderEnd = ownKey.lastIndexOf('::');
+    const unsavedKeys = [...drafts.shots.unsavedKeys(), ...drafts.renames.unsavedKeys()];
+    if (
+      folderEnd >= 0 &&
+      unsavedKeys.some((key) => key !== ownKey && key.startsWith(ownKey.slice(0, folderEnd + 2)))
+    ) {
+      setRenameBlockedNote(OTHER_SHOT_DRAFT_RENAME_MESSAGE);
+      return;
+    }
+    setRenameBlockedNote(null);
     setSaving(true);
     setRenameArtworkSaveState('saving');
     setStatusNote(null);
@@ -1480,8 +1591,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         folderPath: selectedStack.logicalParentDirNfc,
       };
       await window.teka.renameArtwork(renameSubject, artworkRenameValue.trim());
-      setRenamingArtwork(false);
-      setArtworkRenameValue('');
+      forgetTypedNames(selectedStack.shotKey);
       await onRefresh?.();
       setRenameArtworkSaveState('saved');
       setStatusNote('Renamed the artwork: folder, files and embedded titles.');
@@ -1496,7 +1606,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   const handleSaveSingle = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedStack) return;
-    if (!titleValidation.ok) return;
+    if (!titleValidation.ok || hasInvalidDate) return;
     const conflicted: string[] = [];
     const pushUnique = (name: string) => {
       if (!conflicted.includes(name)) conflicted.push(name);
@@ -1735,6 +1845,23 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     }
   };
 
+  // A refused rename answers beside the rename box, not at the bottom of the form.
+  const dirtyNoticeAtRename = activeDirtyNotice === DIRTY_DRAFT_RENAME_MESSAGE;
+
+  const renderDirtyNotice = () => (
+    <div data-testid="metadata-dirty-draft-notice" role="status" className="mt-1.5 p-2 border flex flex-col gap-1.5 text-[11px]" style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--surface-app)', color: 'var(--text-primary)' }}>
+      <div>{activeDirtyNotice}</div>
+      <div className="flex items-center gap-1.5">
+        <button type="button" data-testid="details-discard-draft-btn" onClick={handleDiscardDraft} className="h-6 px-2 text-[11px] border cursor-pointer" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}>
+          Discard changes
+        </button>
+        <button type="button" onClick={() => { setLocalDirtyNotice(null); historyCtx?.onDismissDirtyNotice(); }} className="h-6 px-2 text-[11px] border cursor-pointer" style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}>
+          Dismiss
+        </button>
+      </div>
+    </div>
+  );
+
   const renderHistoryControls = () => {
     if (summary === null) return null;
     const undoTitle = historyStatus.undoLabel
@@ -1814,19 +1941,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
           </div>
         )}
 
-        {activeDirtyNotice !== null && (
-          <div data-testid="metadata-dirty-draft-notice" role="status" className="p-2 border flex flex-col gap-1.5 text-[11px]" style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--surface-app)', color: 'var(--text-primary)' }}>
-            <div>{activeDirtyNotice}</div>
-            <div className="flex items-center gap-1.5">
-              <button type="button" data-testid="details-discard-draft-btn" onClick={handleDiscardDraft} className="h-6 px-2 text-[11px] border cursor-pointer" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}>
-                Discard changes
-              </button>
-              <button type="button" onClick={() => { setLocalDirtyNotice(null); historyCtx?.onDismissDirtyNotice(); }} className="h-6 px-2 text-[11px] border cursor-pointer" style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}>
-                Dismiss
-              </button>
-            </div>
-          </div>
-        )}
+        {activeDirtyNotice !== null && !dirtyNoticeAtRename && renderDirtyNotice()}
 
         {blockedOrRefusal && (
           <div data-testid="metadata-history-refusal" role="alert" className="p-2.5 border flex flex-col gap-1.5 text-[11px]" style={{ borderColor: 'var(--alert-error)', backgroundColor: 'var(--surface-app)', color: 'var(--text-primary)' }}>
@@ -2019,13 +2134,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   setRenameBase(selectedStack.baseName);
                   setRenaming(next);
                   setRenameStackSaveState('idle');
-                  setRenameWarnings([]);
-                  if (next && typeof window.teka.checkStackRenameWarnings === 'function') {
-                    void window.teka
-                      .checkStackRenameWarnings(selectedStack.shotKey)
-                      .then(setRenameWarnings)
-                      .catch(() => setRenameWarnings([]));
-                  }
+                  if (next) loadRenameWarnings(selectedStack.shotKey);
+                  else setRenameWarnings([]);
                 }}
                 className="h-6 px-2 text-[10px] border cursor-pointer shrink-0"
                 style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
@@ -2058,6 +2168,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   onClick={() => {
                     setRenamingArtwork(!renamingArtwork);
                     setArtworkRenameValue('');
+                    setRenameBlockedNote(null);
                     setRenameArtworkSaveState('idle');
                   }}
                   className="text-[10px] ml-auto shrink-0 cursor-pointer bg-transparent border-0 p-0 underline"
@@ -2083,6 +2194,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                       void handleArtworkRenameSubmit();
                     }
                   }}
+                  data-testid="rename-artwork-input"
+                  aria-invalid={artworkRenameProblem ? 'true' : undefined}
                   placeholder="New title for the work"
                   className="h-7 px-2 text-[12px] border flex-1 min-w-0"
                   style={{ borderColor: 'var(--border-hairline)' }}
@@ -2092,7 +2205,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   data-testid="rename-artwork-confirm"
                   state={renameArtworkSaveState}
                   label="Rename"
-                  disabled={saving || !artworkRenameValue.trim()}
+                  disabled={saving || !artworkRenameValue.trim() || artworkRenameProblem !== null}
                   onClick={() => void handleArtworkRenameSubmit()}
                   className="h-7 px-3 text-[12px] border cursor-pointer disabled:opacity-50 shrink-0"
                 />
@@ -2115,6 +2228,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                 ))}
                 <div className="flex gap-1.5">
                   <input
+                    data-testid="rename-stack-input"
                     value={renameBase}
                     onChange={(e) => {
                       setRenameBase(e.target.value);
@@ -2141,6 +2255,24 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                 </div>
               </div>
             )}
+            {(typedFileName !== null || typedArtworkTitle !== null) && (
+              <div
+                data-testid="rename-unsaved-note"
+                role="status"
+                className="mt-1.5 text-[11px]"
+                style={{
+                  color:
+                    renameBlockedNote || artworkRenameProblem
+                      ? 'var(--alert-error)'
+                      : 'var(--text-secondary)',
+                }}
+              >
+                {renameBlockedNote ??
+                  artworkRenameProblem ??
+                  "The new name isn't in use yet. Nothing is renamed until you confirm it."}
+              </div>
+            )}
+            {dirtyNoticeAtRename && renderDirtyNotice()}
           </div>
 
           {/* Editable Dual-Layer Metadata Form */}
@@ -2700,6 +2832,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                     dateFormat={dateFormat}
                     value={openingDate}
                     onChange={setOpeningDate}
+                    invalidText={invalidOpeningDate}
+                    onInvalidTextChange={setInvalidOpeningDate}
                     className={`${inputClass} tabular-nums`}
                   />
                 </label>
@@ -2710,6 +2844,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                     dateFormat={dateFormat}
                     value={closingDate}
                     onChange={setClosingDate}
+                    invalidText={invalidClosingDate}
+                    onInvalidTextChange={setInvalidClosingDate}
                     className={`${inputClass} tabular-nums`}
                   />
                 </label>
@@ -3148,6 +3284,17 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
               </>
               )}
 
+              {hasInvalidDate && (
+                <div
+                  data-testid="details-invalid-date-notice"
+                  role="status"
+                  className="text-[11px]"
+                  style={{ color: 'var(--alert-error)' }}
+                >
+                  A date isn’t complete yet. Finish it or clear it, then save.
+                </div>
+              )}
+
               <div className="flex items-center gap-2 pt-1">
                 <SaveButton
                   type="submit"
@@ -3156,7 +3303,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   label="Save Metadata"
                   savingLabel="Saving…"
                   title="Save (Ctrl+S)"
-                  disabled={saving || !titleValidation.ok}
+                  disabled={saving || !titleValidation.ok || hasInvalidDate}
                   className="flex-1 h-8 text-[12px] font-medium border cursor-pointer disabled:opacity-50"
                 />
                 <button

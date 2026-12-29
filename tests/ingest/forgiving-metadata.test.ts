@@ -93,7 +93,7 @@ describe('Forgiving ingest metadata', () => {
     expect(plan.validation.valid).toBe(true);
     expect(plan.operations).toHaveLength(1);
     expect(plan.warnings ?? []).toEqual(
-      expect.arrayContaining([expect.stringMatching(/no dimensions/i)]),
+      expect.arrayContaining([expect.stringMatching(/without dimensions/i)]),
     );
     // A card with no title is named by the untitled scheme, not by the camera filename: `2026_09_22
     // Repassaga ABC1595.jpg` is a delivery artefact, not the name of the work.
@@ -135,7 +135,7 @@ describe('Forgiving ingest metadata', () => {
       cards,
     );
     expect(planA.validation.valid).toBe(true);
-    expect(planA.warnings?.some((w) => /no dimensions/i.test(w))).toBe(true);
+    expect(planA.warnings?.some((w) => /without dimensions/i.test(w))).toBe(true);
     expect(planA.operations[0].relativeTargetNfc).toMatch(/bez-wymiarow\//);
 
     const complete: ArtworkObjectEntry = { ...incomplete, heightCm: 100, widthCm: 120 };

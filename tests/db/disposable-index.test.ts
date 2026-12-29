@@ -216,7 +216,7 @@ describe('Disposable index, durable recovery record', () => {
         const error = await internals(svc)
           .txEngine.execute('metadata_save', writeOps(ctx.files))
           .then(() => null, (err: Error) => err);
-        expect(error?.message).toContain('interrupted while writing to this archive');
+        expect(error?.message).toContain('interrupted while writing to this vault');
         expect(error?.message).toContain(kept[0]);
       } finally {
         await svc.closeArchive();
@@ -268,7 +268,7 @@ describe('Disposable index, durable recovery record', () => {
         expect(derivedRows(svc)).toEqual(ctx.before);
         await expect(
           internals(svc).txEngine.execute('metadata_save', writeOps(ctx.files)),
-        ).rejects.toThrow(/recovery record of this archive was damaged/);
+        ).rejects.toThrow(/recovery record of this vault was damaged/);
       } finally {
         await svc.closeArchive();
       }

@@ -109,7 +109,14 @@ describe('keys for the power user (S6-32)', () => {
       appType: 'custom',
       logLevel: 'silent',
     });
-    for (const name of ['VaultCopyDialog', 'CrashRecoveryModal', 'ShortcutsDialog', 'TopBar']) {
+    for (const name of [
+      'VaultCopyDialog',
+      'CrashRecoveryModal',
+      'ShortcutsDialog',
+      'TopBar',
+      'ArtworksView',
+      'ExportModal',
+    ]) {
       const mod = await server.ssrLoadModule(`/src/renderer/components/${name}.tsx`);
       components[name] = mod[name] as AnyComponent;
       if (name === 'TopBar') topBar = mod as unknown as TopBarModule;
@@ -322,5 +329,153 @@ describe('keys for the power user (S6-32)', () => {
     expect(onMoveShot).toHaveBeenCalledExactlyOnceWith('e', 'd');
     // The parent decides the new order; the focus stays on the moved card.
     expect(at()).toBe('e');
+  });
+
+  it("Shift+arrow saves an artwork's image order; quick moves are saved as one (S6-34)", async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
+    // Left and right follow the order of the cards, so their places do not matter here.
+    Object.assign(dom.FakeElement.prototype, { getBoundingClientRect: () => RECTS[0] });
+    const shot = (shotKey: string) => ({
+      shotKey,
+      baseName: shotKey,
+      displayTitle: shotKey,
+      year: '1968',
+      assetRole: 'work_stack',
+      files: [],
+      previewFile: null,
+      hasCloudOnlyFiles: false,
+      parsed: { dimensionsRaw: null },
+      metadata: null,
+    });
+    const saves: { order: string[]; finish: () => void; fail: () => void }[] = [];
+    const Page: AnyComponent = () => {
+      const [keys, setKeys] = React.useState(['a', 'b', 'c']);
+      return React.createElement(components.ArtworksView, {
+        artworks: [],
+        detail: {
+          artwork: { artworkInvNo: 'TK-68-0001', title: 'Moules', creator: 'Marcel Broodthaers' },
+          artworkShots: keys.map(shot),
+          eventImages: [],
+          events: [],
+          hasNoEvents: true,
+        },
+        disagreements: [],
+        selectedShotKeys: [],
+        onSelectArtwork: vi.fn(),
+        onOpenEvent: vi.fn(),
+        onSelectStack: vi.fn(),
+        onOpenLoupe: vi.fn(),
+        onReorderShots: (order: string[]) =>
+          new Promise<void>((resolve, reject) => {
+            saves.push({
+              order,
+              finish: () => {
+                setKeys(order);
+                resolve();
+              },
+              fail: () => reject(new Error('The order could not be saved.')),
+            });
+          }),
+        gridColumns: 4,
+        onAdjustGridColumns: vi.fn(),
+        headingTitle: 'Artworks',
+        headingSubtitle: 'Studio',
+      });
+    };
+    const shown = () =>
+      dom.container
+        .querySelectorAll('[data-arrow-card="true"]')
+        .map((card) => card.getAttribute('data-shot-key'));
+    try {
+      await mount(Page, {});
+      await act(async () => dom.container.querySelector('[data-shot-key="b"]')!.focus());
+      await press({ key: 'ArrowLeft', shiftKey: true });
+      expect(saves.map((save) => save.order)).toEqual([['b', 'a', 'c']]);
+      expect(shown()).toEqual(['b', 'a', 'c']);
+
+      // Two more moves while the first save runs.
+      await press({ key: 'ArrowRight', shiftKey: true });
+      await press({ key: 'ArrowRight', shiftKey: true });
+      expect(saves).toHaveLength(1);
+      await act(async () => saves[0].finish());
+      expect(saves.map((save) => save.order)).toEqual([
+        ['b', 'a', 'c'],
+        ['a', 'c', 'b'],
+      ]);
+      await act(async () => saves[1].finish());
+      expect(shown()).toEqual(['a', 'c', 'b']);
+      expect(find('artwork-reorder-error')).toBeNull();
+
+      // A failed save goes back to the stored order and says so.
+      await press({ key: 'ArrowLeft', shiftKey: true });
+      expect(shown()).toEqual(['a', 'b', 'c']);
+      await act(async () => saves[2].fail());
+      expect(shown()).toEqual(['a', 'c', 'b']);
+      expect(find('artwork-reorder-error')!.textContent).toBe('The order could not be saved.');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('Export puts the folder of JPEGs first, exports the chosen shots and closes on Esc (S6-34)', async () => {
+    const exportShareFolder = vi.fn(async (..._args: unknown[]) => ({
+      filesCopied: 2,
+      outputDir: '/vaults/a/_exports',
+    }));
+    Object.assign(dom.win, {
+      teka: {
+        getAppSettings: async () => ({ exportPacks: [] }),
+        getExportDestinations: async () => ({}),
+        previewExportPacks: async () => [],
+        exportShareFolder,
+      },
+    });
+    const onClose = vi.fn();
+    await mount(components.ExportModal, {
+      activeVaultRoot: '/vaults/a',
+      selectedShotKeys: ['a', 'b'],
+      visibleShotKeys: ['a', 'b', 'c'],
+      totalArchiveCount: 9,
+      onClose,
+    });
+    expect(find('export-dialog')!.getAttribute('aria-label')).toBe('Export');
+    const text = find('export-dialog')!.textContent;
+    const places = ['Folder of JPEGs', 'in one ZIP file', 'Saved exports', 'Spreadsheet (CSV)'].map(
+      (label) => text.indexOf(label),
+    );
+    expect(places[0]).toBeGreaterThan(-1);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    expect(text).toContain('Selected shots · 2 shots');
+
+    const exportFolder = async () => {
+      const button = dom.container
+        .querySelectorAll('button')
+        .find((candidate) => candidate.textContent === 'Export folder')!;
+      await act(async () => button.click());
+    };
+    const destination = find('export-dest-share_folder')!.value;
+    expect(destination).toContain('/vaults/a/_exports');
+    await exportFolder();
+    expect(exportShareFolder).toHaveBeenLastCalledWith(['a', 'b'], destination, true, false);
+    expect(find('export-status')!.textContent).toBe('Copied 2 files to /vaults/a/_exports');
+
+    // The third choice is the whole vault, which is asked for without a list of shots.
+    const wholeVault = dom.container.querySelectorAll('input')[2] as FakeDomElement & {
+      checked: boolean;
+    };
+    wholeVault.checked = true;
+    await act(async () => wholeVault.click());
+    expect(find('export-dialog')!.textContent).toContain('Whole vault · 9 shots');
+    await exportFolder();
+    expect(exportShareFolder).toHaveBeenLastCalledWith(null, destination, true, false);
+
+    await press({ key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

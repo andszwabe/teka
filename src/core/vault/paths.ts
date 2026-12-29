@@ -24,7 +24,7 @@ function segmentsBelow(root: string, target: string): string[] | null {
 /** The form a vault path is stored in: relative to the vault, `/`-separated. Throws for a path outside it. */
 export function toVaultRelativePath(vaultRoot: string, target: string): string {
   const below = segmentsBelow(vaultRoot, target);
-  if (below === null) throw new Error(`Refusing a path outside the open archive: ${target}`);
+  if (below === null) throw new Error(`This is outside the open vault, so TEKA did not use it: ${target}`);
   return below.join('/');
 }
 

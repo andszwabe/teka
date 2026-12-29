@@ -34,7 +34,7 @@ export interface EventFolderRenameResult {
 }
 
 const REFUSAL_MESSAGES: Record<EventFolderRenameRefusalCode, string> = {
-  EVENT_NOT_FOUND: 'No event with that id exists in this archive.',
+  EVENT_NOT_FOUND: 'This event is no longer in the vault.',
   NO_DEFAULT_FOLDER: 'This event has no folder of its own to rename.',
   SOURCE_MISSING: 'The event folder is not on disk.',
   SHARED_FOLDER_REFUSED: 'Another event also uses this folder, so it was not renamed.',

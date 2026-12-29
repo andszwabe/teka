@@ -1093,10 +1093,10 @@ describe('ArchiveService navigation session wiring and refusals', () => {
 
     await hookEntered;
 
-    await expect(svc.openArchive(vaultB)).rejects.toThrow(/metadata write is in flight/i);
-    await expect(svc.switchVault(addedB.vault.id)).rejects.toThrow(/metadata write is in flight/i);
-    await expect(svc.addVault({ path: vaultB })).rejects.toThrow(/metadata write is in flight/i);
-    await expect(svc.removeVault(addedA.vault.id)).rejects.toThrow(/metadata write is in flight/i);
+    await expect(svc.openArchive(vaultB)).rejects.toThrow(/still saving, so the vault was not changed/);
+    await expect(svc.switchVault(addedB.vault.id)).rejects.toThrow(/still saving, so the vault was not changed/);
+    await expect(svc.addVault({ path: vaultB })).rejects.toThrow(/still saving, so the vault was not changed/);
+    await expect(svc.removeVault(addedA.vault.id)).rejects.toThrow(/still saving, so the vault was not changed/);
 
     expect(svc.getSummary()?.archiveRootNfc).toBe(path.resolve(vaultA));
     expect(svc.navigationStatus()).toEqual(navBefore);
@@ -1152,10 +1152,10 @@ describe('ArchiveService navigation session wiring and refusals', () => {
     const pending = svc.listPendingRecoveryTransactions();
     expect(pending).toHaveLength(1);
 
-    await expect(svc.openArchive(vaultB)).rejects.toThrow(/requires recovery/i);
-    await expect(svc.switchVault(addedB.vault.id)).rejects.toThrow(/requires recovery/i);
-    await expect(svc.addVault({ path: vaultB })).rejects.toThrow(/requires recovery/i);
-    await expect(svc.removeVault(addedA.vault.id)).rejects.toThrow(/requires recovery/i);
+    await expect(svc.openArchive(vaultB)).rejects.toThrow(/last save in this vault was interrupted/);
+    await expect(svc.switchVault(addedB.vault.id)).rejects.toThrow(/last save in this vault was interrupted/);
+    await expect(svc.addVault({ path: vaultB })).rejects.toThrow(/last save in this vault was interrupted/);
+    await expect(svc.removeVault(addedA.vault.id)).rejects.toThrow(/last save in this vault was interrupted/);
 
     expect(svc.getSummary()?.archiveRootNfc).toBe(path.resolve(vaultA));
     expect(svc.navigationStatus()).toEqual(navBefore);
@@ -1184,7 +1184,7 @@ describe('ArchiveService navigation session wiring and refusals', () => {
 
     fs.rmSync(missingVault, { recursive: true, force: true });
 
-    await expect(svc.switchVault(addedMissing.vault.id)).rejects.toThrow(/does not exist/i);
+    await expect(svc.switchVault(addedMissing.vault.id)).rejects.toThrow(/is not there/i);
     expect(svc.getSummary()?.archiveRootNfc).toBe(path.resolve(vaultA));
     expect(svc.navigationStatus()).toEqual(navBefore);
     expect(svc.getHistorySessionState().historySessionId).toBe(sessionBefore);

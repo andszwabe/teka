@@ -799,7 +799,7 @@ export async function planIngest(
         const lower = toNfc(pair.targetPath).toLowerCase();
         if (intraSeen.has(lower)) {
           throw new Error(
-            `Path collision within stack "${card.baseName}": multiple files resolve to "${path.basename(pair.targetPath)}"`,
+            `Two files of the shot "${card.baseName}" would get the same name, "${path.basename(pair.targetPath)}"`,
           );
         }
         intraSeen.add(lower);
@@ -808,7 +808,7 @@ export async function planIngest(
         const lowerWeb = toNfc(generatedWebTarget).toLowerCase();
         if (intraSeen.has(lowerWeb)) {
           throw new Error(
-            `Path collision within stack "${card.baseName}": multiple files resolve to "${path.basename(generatedWebTarget)}"`,
+            `Two files of the shot "${card.baseName}" would get the same name, "${path.basename(generatedWebTarget)}"`,
           );
         }
         intraSeen.add(lowerWeb);
@@ -1401,7 +1401,7 @@ export async function planIngest(
       );
       if (artworkPaths.pairs.length === 0) {
         // Camera originals only: nothing to archive until the shot has an edited image (docs/59, D-94).
-        warnings.push(`${card.baseName}: only camera originals, nothing to archive`);
+        warnings.push(`${card.baseName}: only camera originals, nothing to add to the vault`);
         continue;
       }
       const { pairs, alreadyIngested, generatedWebTarget } = artworkPaths;
@@ -1501,7 +1501,7 @@ export async function planIngest(
         true,
       );
       if (viewPaths.pairs.length === 0) {
-        warnings.push(`${card.baseName}: only camera originals, nothing to archive`);
+        warnings.push(`${card.baseName}: only camera originals, nothing to add to the vault`);
         continue;
       }
       const { pairs, alreadyIngested, generatedWebTarget } = viewPaths;
@@ -1598,7 +1598,7 @@ export async function planIngest(
         true,
       );
       if (pairs.length === 0) {
-        warnings.push(`${card.baseName}: only camera originals, nothing to archive`);
+        warnings.push(`${card.baseName}: only camera originals, nothing to add to the vault`);
         continue;
       }
       if (alreadyIngested) {
@@ -1831,31 +1831,31 @@ export async function planIngest(
   if (missingDimensionTitles.size > 0) {
     const sample = [...missingDimensionTitles].slice(0, 3).join(', ');
     warnings.push(
-      `${missingDimensionTitles.size} work(s) have no dimensions (folder names omit them): ${sample}`,
+      `Artworks without dimensions, so their folder names leave them out: ${missingDimensionTitles.size} (${sample})`,
     );
   }
   if (derivedTitleCards.length > 0) {
     warnings.push(
-      `${derivedTitleCards.length} card(s) had no work title; a title was derived from the filename`,
+      `Shots without an artwork title, so the title was taken from the file name: ${derivedTitleCards.length}`,
     );
   }
   if (missingYearTitles.size > 0) {
     const sample = [...missingYearTitles].slice(0, 3).join(', ');
-    warnings.push(`${missingYearTitles.size} work(s) are missing year: ${sample}`);
+    warnings.push(`Artworks without a year: ${missingYearTitles.size} (${sample})`);
   }
   if (missingMediumTitles.size > 0) {
     const sample = [...missingMediumTitles].slice(0, 3).join(', ');
-    warnings.push(`${missingMediumTitles.size} work(s) are missing medium: ${sample}`);
+    warnings.push(`Artworks without a medium: ${missingMediumTitles.size} (${sample})`);
   }
   if (missingTypeTitles.size > 0) {
     const sample = [...missingTypeTitles].slice(0, 3).join(', ');
-    warnings.push(`${missingTypeTitles.size} work(s) are missing artwork type: ${sample}`);
+    warnings.push(`Artworks without a type: ${missingTypeTitles.size} (${sample})`);
   }
   if (missingPhotographerCards.length > 0) {
-    warnings.push(`${missingPhotographerCards.length} card(s) are missing photographer`);
+    warnings.push(`Shots without a photographer: ${missingPhotographerCards.length}`);
   }
   if (missingCreditCards.length > 0) {
-    warnings.push(`${missingCreditCards.length} card(s) are missing photo credit`);
+    warnings.push(`Shots without a photo credit: ${missingCreditCards.length}`);
   }
 
   const validation = validateDestinationPaths(

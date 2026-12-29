@@ -105,7 +105,7 @@ describe('Phase 2 Tasks 2 & 3: Vaults, safe switching, and vault-wide collection
       await svc.switchVault(resA.vault.id);
       fs.rmSync(missingDir, { recursive: true, force: true });
 
-      await expect(svc.switchVault(resMissing.vault.id)).rejects.toThrow(/does not exist/i);
+      await expect(svc.switchVault(resMissing.vault.id)).rejects.toThrow(/is not there/i);
       // Vault A must still be open, intact, and active!
       expect(svc.getSummary()?.archiveRootNfc).toBe(path.resolve(vaultA));
       expect(svc.getVaultState().activeVaultId).toBe(resA.vault.id);

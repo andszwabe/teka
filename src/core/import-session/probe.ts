@@ -94,8 +94,8 @@ export function detectSourceKind(resolvedPath: string): 'folder' | 'zip' {
 
   throw new ImportRefusalError(
     'SOURCE_UNREADABLE',
-    `"${path.basename(resolvedPath)}" is not a folder or a .zip archive. Drop a delivery folder or a .zip file instead.`,
-    ['Choose a folder containing the photographs, or a .zip archive of that folder.'],
+    `"${path.basename(resolvedPath)}" is not a folder or a .zip file. Drop a delivery folder or a .zip file instead.`,
+    ['Choose a folder containing the photographs, or a .zip file of that folder.'],
   );
 }
 
@@ -103,7 +103,7 @@ function unreadable(sourcePath: string, detail: string): ImportRefusalError {
   return new ImportRefusalError(
     'SOURCE_UNREADABLE',
     `The source at ${sourcePath} cannot be read: ${detail}.`,
-    ['Check that the folder or archive still exists and that you can open it.'],
+    ['Check that the folder or .zip file still exists and that you can open it.'],
   );
 }
 
@@ -336,7 +336,7 @@ export async function probeSource(
               stage: 'extracting',
               done: extract.done,
               total: extract.total,
-              label: 'Extracting archive',
+              label: 'Unpacking the .zip file',
             });
           }
         }

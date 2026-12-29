@@ -367,7 +367,7 @@ describe('probeSource & extractZipSource — runtime folder/zip detection (S4-04
       expect(probeErr).toBeInstanceOf(ImportRefusalError);
       expect((probeErr as ImportRefusalError).code).toBe('SOURCE_UNREADABLE');
       expect((probeErr as ImportRefusalError).message).toContain('fake.zip');
-      expect((probeErr as ImportRefusalError).message).toContain('not a folder or a .zip archive');
+      expect((probeErr as ImportRefusalError).message).toContain('not a folder or a .zip file');
       expect(fs.existsSync(markerPath)).toBe(false);
 
       const extractErr = await extractZipSource(fakeZipPath, cacheDir, { platform: 'linux' }).catch(

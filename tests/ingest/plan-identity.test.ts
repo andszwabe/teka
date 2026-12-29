@@ -142,7 +142,7 @@ describe('Ingest plan identity and the occupancy re-check', () => {
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, intruderBytes);
 
-      await expect(svc.executeIngest(handle.planId)).rejects.toThrow(/already exist|Refusing/i);
+      await expect(svc.executeIngest(handle.planId)).rejects.toThrow(/Nothing was imported|same name/i);
       // Not overwritten: the intruder's bytes are exactly what the plan found on arrival.
       expect(fs.readFileSync(target)).toEqual(intruderBytes);
 

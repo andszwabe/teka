@@ -192,7 +192,7 @@ describe('an open vault whose folder changes', () => {
     ops.close();
 
     // With the folder there, the interrupted write is finished first.
-    await expect(svc.openArchive(vault)).rejects.toThrow(/requires recovery/);
+    await expect(svc.openArchive(vault)).rejects.toThrow(/last save in this vault was interrupted/);
 
     fs.renameSync(vault, moved);
     await svc.checkVaultLink();
