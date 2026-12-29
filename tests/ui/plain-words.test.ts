@@ -185,7 +185,9 @@ describe('plain words', () => {
   });
 
   it('shows no internal code in the shared messages or the text of these components', () => {
-    const shared = Object.values(plainWords).map((value) =>
+    const { countWords, ...messages } = plainWords;
+    expect(countWords([1, 'artwork'], [3, 'view'])).toBe('1 artwork · 3 views');
+    const shared = Object.values(messages).map((value) =>
       typeof value === 'function' ? value('photo.jpg') : value,
     );
     for (const sentence of [...shared, HISTORY_CORRUPT_SAVE_MESSAGE]) {

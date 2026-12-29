@@ -11,6 +11,7 @@ import {
   describeGroupLabel,
   type CardDraft,
 } from '../../../shared/ingest-draft';
+import { IN_VAULT_LABEL } from '../../../shared/plain-words';
 import { useResizablePanelWidth } from '../../hooks/useResizablePanelWidth';
 
 export const CARD_RAIL_DEFAULT_WIDTH = 576;
@@ -25,9 +26,9 @@ function classificationBadgeLabel(cls: IngestClassification): string {
     case 'other':
       return 'Other';
     case 'exclude':
-      return 'Exclude';
+      return 'Rejected';
     default:
-      return 'Unassigned';
+      return 'Not classified';
   }
 }
 
@@ -59,7 +60,7 @@ export const CardRail: React.FC<CardRailProps> = ({
     const { width, isDragging, handleProps } = useResizablePanelWidth({
       defaultWidth: CARD_RAIL_DEFAULT_WIDTH,
       minWidth: CARD_RAIL_MIN_WIDTH,
-      ariaLabel: 'Resize incoming cards rail',
+      ariaLabel: 'Resize shots rail',
     });
     return (
       <aside
@@ -84,7 +85,7 @@ export const CardRail: React.FC<CardRailProps> = ({
           className="px-3 py-2 border-b text-[11px] flex items-center justify-between shrink-0"
           style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
         >
-          <span className="uppercase tracking-[0.06em]">Incoming Cards</span>
+          <span className="uppercase tracking-[0.06em]">Shots</span>
           <span data-testid="ingest-rail-count" className="tabular-nums">
             {remainingCount}
           </span>
@@ -203,7 +204,7 @@ export const CardRail: React.FC<CardRailProps> = ({
                           backgroundColor: 'var(--surface-subtle)',
                         }}
                       >
-                        Archived
+                        {IN_VAULT_LABEL}
                       </span>
                     ) : (
                       <span

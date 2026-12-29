@@ -34,6 +34,7 @@ import {
   formatCommitButtonLabel,
   formatEditedCleanupCopy,
   formatPartialCommitCopy,
+  formatResumeNotice,
   isPartialCommitResult,
   notInVaultYetSentence,
   summarizeEditedCopies,
@@ -490,7 +491,7 @@ export const ImportReviewContent: React.FC<ImportReviewContentProps> = ({
             className="font-medium"
             style={{ color: 'var(--alert-error)' }}
           >
-            Could not be planned — left for Resume
+            Cannot be added yet — left for Resume
           </div>
           <ul className="m-0 pl-4 flex flex-col gap-1 text-[12px]">
             {failedCards.map((entry) => {
@@ -601,14 +602,14 @@ export const ImportReviewContent: React.FC<ImportReviewContentProps> = ({
 
       {plan.summary.missingMetadata.length > 0 && (
         <div data-testid="import-missing-metadata" style={{ color: 'var(--text-secondary)' }}>
-          Requires metadata: {plan.summary.missingMetadata.join('; ')}
+          Details missing: {plan.summary.missingMetadata.join('; ')}
         </div>
       )}
 
       {!plan.summary.validationValid && (
         <div data-testid="import-validation-error" style={{ color: 'var(--alert-error)' }}>
           These photos cannot be added yet:{' '}
-          {plan.summary.validationErrors[0] ?? 'the plan did not validate.'}
+          {plan.summary.validationErrors[0] ?? 'go back to Classify and check each shot.'}
         </div>
       )}
 
@@ -947,7 +948,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
     const nextCards = swapCardMaster(cardsRef.current, cardId, fsPath);
     cardsRef.current = nextCards;
     setCards(nextCards);
-    setMasterNotice(`${name} is archived as the master.`);
+    setMasterNotice(`${name} is now the master.`);
     if (!sessionId || !root) return;
     void trackWrite(
       window.teka.pickImportMaster(root, sessionId, cardId, fsPath),
@@ -984,7 +985,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
         // appear, nothing moved: leave the panel open so the artist can cancel, and touch no state.
         const idx = cardsReply.data.findIndex((card) => card.cardId === newCardId);
         if (idx < 0) {
-          setError('Nothing was split — those files are no longer on that card.');
+          setError('Nothing was split — those files are no longer part of that shot.');
           return;
         }
         const prevCards = cardsRef.current;
@@ -1295,6 +1296,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
   const handleImportEnterClassify = async (handoff: {
     sessionId: string;
     editedDir: string;
+    resumed?: boolean;
   }): Promise<void> => {
     if (!targetArchiveRoot.trim()) {
       setError('Open a vault before importing.');
@@ -1372,13 +1374,13 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
         (card) => (hydrated[card.cardId]?.classification ?? 'unassigned') !== 'unassigned',
       ).length;
       setResumeNotice(
-        committedCount > 0
-          ? `Resumed — ${committedCount} archived · ${remainingCount} ${
-              remainingCount === 1 ? 'shot' : 'shots'
-            } left`
-          : classified === cardsReply.data.length
-            ? `Resumed — all ${cardsReply.data.length} shots are classified`
-            : `Resumed — ${classified} of ${cardsReply.data.length} shots classified`,
+        formatResumeNotice({
+          resumed: handoff.resumed === true,
+          shotCount: cardsReply.data.length,
+          classifiedCount: classified,
+          inVaultCount: committedCount,
+          remainingCount,
+        }),
       );
 
       setImportSessionId(record.id);
@@ -1877,12 +1879,10 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
       label: h.label ?? h.value,
       badge:
         h.source === 'session'
-          ? 'Session'
-          : h.source === 'vault'
+          ? 'Recent'
+          : h.source === 'vault' || h.source === 'archive'
             ? 'Vault'
-            : h.source === 'archive'
-              ? 'Archive'
-              : undefined,
+            : undefined,
     }));
     // Always keep the built-in seeds behind the learned values: a vault with an empty vocabulary must still offer
     // `on canvas`, `oil`, the event kinds and so on, or the field is unusable on first run.

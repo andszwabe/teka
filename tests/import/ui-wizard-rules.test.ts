@@ -18,6 +18,7 @@ import {
   formatCopyOriginalsButtonLabel,
   formatCountsLine,
   formatOutliersLine,
+  formatResumeNotice,
   hostGalleriesVisible,
   isStudioImportName,
   notInVaultYetSentence,
@@ -50,6 +51,22 @@ function eventDraft(overrides: Partial<EventDraft> = {}): EventDraft {
 }
 
 describe('import wizard rules', () => {
+  it('says "Resumed" only for an import that was really resumed', () => {
+    const counts = { shotCount: 5, classifiedCount: 3, inVaultCount: 0, remainingCount: 5 };
+    expect(formatResumeNotice({ ...counts, resumed: false })).toBeNull();
+    expect(formatResumeNotice({ ...counts, resumed: false, classifiedCount: 5 })).toBeNull();
+
+    expect(formatResumeNotice({ ...counts, resumed: true })).toBe(
+      'Resumed — 3 of 5 shots classified',
+    );
+    expect(formatResumeNotice({ ...counts, resumed: true, classifiedCount: 5 })).toBe(
+      'Resumed — all 5 shots classified',
+    );
+    expect(
+      formatResumeNotice({ ...counts, resumed: true, inVaultCount: 4, remainingCount: 1 }),
+    ).toBe('Resumed — 4 in your vault · 1 shot left');
+  });
+
   it('prefills a Fair title from the venue and the year of the opening date', () => {
     const draft = setEventKind(
       eventDraft({ venue: 'Galeria Repassage', openingDate: '2026-11-14' }),

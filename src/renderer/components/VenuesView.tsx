@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { countWords } from '../../shared/plain-words';
 import type { VenueSummary } from '../../shared/types';
 
 interface VenuesViewProps {
@@ -136,7 +137,7 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
                       {venue.years.length > 0 ? venue.years.join(', ') : '—'}
                     </div>
                     <div className="text-[11px] tabular-nums text-right" style={{ color: 'var(--text-muted)' }}>
-                      {venue.eventCount} {venue.eventCount === 1 ? 'event' : 'events'} · {venue.artworkCount}w
+                      {countWords([venue.eventCount, 'event'], [venue.artworkCount, 'artwork'])}
                     </div>
                   </button>
 
@@ -202,7 +203,7 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
                               </div>
                             </div>
                             <span className="text-[11px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
-                              {ev.artworkCount}w · {ev.viewCount}v
+                              {countWords([ev.artworkCount, 'artwork'], [ev.viewCount, 'view'])}
                             </span>
                           </button>
                         );

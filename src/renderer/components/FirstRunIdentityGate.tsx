@@ -198,7 +198,7 @@ export const FirstRunIdentityGate: React.FC<FirstRunIdentityGateProps> = ({
       value: hit.city,
       label: hit.city,
       detail: hit.countryName || hit.countryCode || undefined,
-      badge: hit.source === 'archive' ? 'Archive' : undefined,
+      badge: hit.source === 'archive' ? 'Vault' : undefined,
       payload: hit,
     }));
   };
@@ -359,7 +359,7 @@ export const FirstRunIdentityGate: React.FC<FirstRunIdentityGateProps> = ({
         </label>
         <section className="flex flex-col gap-3 border-t pt-4" style={{ borderColor: 'var(--border-hairline)' }}>
           <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
-            Archive Defaults (optional)
+            Filled in for you on new imports (optional)
           </div>
           <div className="flex flex-col gap-1 text-[11px]">
             <span style={{ color: 'var(--text-muted)' }}>Default Artwork Type</span>
@@ -483,11 +483,11 @@ export const FirstRunIdentityGate: React.FC<FirstRunIdentityGateProps> = ({
               className={inputClass}
             />
             <span style={{ color: 'var(--text-muted)' }}>
-              Tokens: {'{artist} {photographer} {venue} {gallery} {year}'}.
+              TEKA fills in {'{artist}, {photographer}, {venue}, {gallery} and {year}'} for you.
             </span>
           </label>
           <div data-testid="first-run-represented-galleries" className="flex flex-col gap-1.5 text-[11px]">
-            <span style={{ color: 'var(--text-muted)' }}>Represented Galleries (optional)</span>
+            <span style={{ color: 'var(--text-muted)' }}>Galleries that represent the artist (optional)</span>
             <div className="flex items-center gap-2">
               <input
                 data-testid="first-run-represented-galleries-input"
@@ -552,7 +552,7 @@ export const FirstRunIdentityGate: React.FC<FirstRunIdentityGateProps> = ({
               </div>
             )}
             <span style={{ color: 'var(--text-muted)' }}>
-              Optional. Add 0 or more galleries. Stored only in this vault profile; never written to image metadata.
+              Kept with this vault only; never written into your images.
             </span>
           </div>
         </section>

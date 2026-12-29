@@ -275,8 +275,26 @@ describe('onboarding', () => {
     await type('onboarding-surname', 'Broodthaers');
     await click('onboarding-next');
     expect(find('onboarding-birth-date-notice')!.textContent).toBe(
-      'It cannot be changed later. It becomes part of your vault folder’s name and is kept in the vault profile.',
+      'The date becomes part of your vault folder’s name, so anyone you share the folder with can see it. If you skip this, the folder name has no date. You cannot change this later.',
     );
+  });
+
+  it('lets the date of birth be skipped, and then leaves it out of the folder name', async () => {
+    const onCreate = vi.fn(async (_input: CreateVaultInput): Promise<CreateVaultResult> => created);
+    await open(makeProps({ onCreate }));
+    await click('onboarding-new-user');
+    await type('onboarding-first-name', 'Marcel');
+    await type('onboarding-surname', 'Broodthaers');
+    await click('onboarding-next');
+    // A date typed first and then skipped is forgotten too.
+    await type('onboarding-birth-date', '1924-01-28');
+    await click('onboarding-skip-birth-date');
+    expect(step()).toBe('role');
+    await click('onboarding-role-artist');
+    expect(find('onboarding-folder-preview')!.textContent).toBe('Marcel-Broodthaers_teka');
+    await click('onboarding-pick-folder');
+    await click('onboarding-next');
+    expect(onCreate.mock.calls[0][0].birthDate).toBeUndefined();
   });
 
   it('offers Artist, Curator and Gallerist', async () => {

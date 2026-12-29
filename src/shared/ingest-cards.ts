@@ -33,16 +33,26 @@ export function cardMasterCandidates(card: IngestCard): IngestCardFile[] {
   );
 }
 
+/** What the picture comparison found, in the artist's words; null when there is nothing to say. */
+export function fileVerdictWords(file: IngestCardFile): string | null {
+  switch (file.verdict) {
+    case 'divergent':
+      return 'may be a different shot';
+    case 'uncertain':
+      return 'not sure it is the same shot';
+    case 'unverified':
+      return 'could not be compared';
+    default:
+      return null;
+  }
+}
+
 export function cardFlagWords(card: IngestCard): string[] {
   const words = new Set<string>();
-  if (card.files.some((file) => file.verdict === 'divergent')) {
-    words.add('cannot confirm same frame');
-  }
-  if (card.files.some((file) => file.verdict === 'uncertain')) {
-    words.add('frame not confirmed');
-  }
-  if (card.files.some((file) => file.verdict === 'unverified')) {
-    words.add('not checked');
+  for (const verdict of ['divergent', 'uncertain', 'unverified'] as const) {
+    const file = card.files.find((entry) => entry.verdict === verdict);
+    const found = file ? fileVerdictWords(file) : null;
+    if (found) words.add(found);
   }
   for (const flag of card.flags) {
     switch (flag.code) {

@@ -12,9 +12,11 @@ import {
   cardMasterCandidates,
   cardPrimaryFileName,
   cardState,
+  fileVerdictWords,
   largestCardImage,
 } from '../../../shared/ingest-cards';
 import { formatPixelDimensions } from '../../../shared/media-format';
+import { IN_VAULT_LABEL, REJECT_HELP, SHOT_IN_VAULT_NOTICE } from '../../../shared/plain-words';
 import { useResizablePanelWidth } from '../../hooks/useResizablePanelWidth';
 import { ZoomableImageViewer, incomingPreviewUrl } from '../ZoomableImageViewer';
 
@@ -46,6 +48,12 @@ const STATE_DOT: Record<string, string> = {
   flagged: '◐',
 };
 
+const STATE_TITLE: Record<string, string> = {
+  undecided: 'Not classified yet',
+  decided: 'Classified',
+  flagged: 'Needs a look',
+};
+
 function classificationOf(draft: CardDraft | undefined): IngestClassification {
   return draft?.classification ?? 'unassigned';
 }
@@ -55,10 +63,9 @@ function fileBadges(file: IngestCardFile): string[] {
   if (file.imageRole === 'master') badges.push('master');
   if (file.imageRole === 'web') badges.push('web');
   if (file.variantLabel) badges.push('re-edit');
-  if (file.verdict === 'unverified') badges.push('unverified');
-  if (file.verdict === 'divergent') badges.push('divergent');
-  if (file.verdict === 'uncertain') badges.push('uncertain');
-  if (file.flags.length > 0) badges.push('outlier');
+  const verdict = fileVerdictWords(file);
+  if (verdict) badges.push(verdict);
+  if (file.flags.length > 0) badges.push('needs a look');
   return badges;
 }
 
@@ -142,7 +149,7 @@ const ClassifyRail: React.FC<{
               <span
                 className="text-[12px] shrink-0"
                 aria-hidden="true"
-                title={state}
+                title={STATE_TITLE[state]}
               >
                 {STATE_DOT[state]}
               </span>
@@ -166,7 +173,7 @@ const ClassifyRail: React.FC<{
                         backgroundColor: 'var(--surface-subtle)',
                       }}
                     >
-                      Archived
+                      {IN_VAULT_LABEL}
                     </span>
                   ) : (
                     <span
@@ -174,7 +181,7 @@ const ClassifyRail: React.FC<{
                       style={{ color: 'var(--text-muted)' }}
                     >
                       {classification === 'unassigned'
-                        ? 'undecided'
+                        ? 'not classified'
                         : classification === 'exclude'
                           ? 'rejected'
                           : classification}
@@ -241,7 +248,7 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
   const classified = cards.filter(
     (card) => classificationOf(drafts[card.cardId]) !== 'unassigned',
   ).length;
-  const keptOut = cards.filter(
+  const rejected = cards.filter(
     (card) => classificationOf(drafts[card.cardId]) === 'exclude',
   ).length;
   const needLook = cards.filter((card) => cardFlagWords(card).length > 0).length;
@@ -250,6 +257,7 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
   const dims = image ? formatPixelDimensions(image.pixelWidth, image.pixelHeight) : null;
   const master = activeCard?.files.find((file) => file.imageRole === 'master') ?? null;
   const candidates = activeCard ? cardMasterCandidates(activeCard) : [];
+  const vaultFileCount = activeCard ? archivedFileCount(activeCard) : 0;
 
   return (
     <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
@@ -450,7 +458,7 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
                 color: 'var(--text-muted)',
               }}
             >
-              Archived — already written to the vault and read-only.
+              {SHOT_IN_VAULT_NOTICE}
             </div>
           )}
           <div className="tabular-nums">
@@ -459,16 +467,16 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
           <div className="tabular-nums">{activeCard?.files.length ?? 0} images</div>
           {dims && <div className="tabular-nums">{dims}</div>}
           <div className="flex flex-col gap-0.5">
-            <span style={{ color: 'var(--text-muted)' }}>Archived master</span>
+            <span style={{ color: 'var(--text-muted)' }}>Master</span>
             <span data-testid="classify-master-name" className="font-mono break-all">
               {master?.fileNameNfc ?? '—'}
             </span>
             <span data-testid="classify-archived-count" className="tabular-nums">
-              {activeCard ? archivedFileCount(activeCard) : 0} archived
+              {vaultFileCount} {vaultFileCount === 1 ? 'image' : 'images'} for the vault
             </span>
             {candidates.length > 1 && (
               <span style={{ color: 'var(--text-muted)' }}>
-                {candidates.length} candidate masters · M cycles
+                {candidates.length} images could be the master · press M to swap
               </span>
             )}
           </div>
@@ -504,11 +512,11 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
           <span>1 — this shot is an Artwork</span>
           {!isStudio && <span>2 — this shot is a View</span>}
           <span>3 — this shot is Other</span>
-          <span>X — reject; leave it out of the archive</span>
-          <span>← → or J K — move without deciding</span>
-          <span>M — swap the archived master</span>
+          <span>X — reject; it is not added to your vault</span>
+          <span>← → or J K — next or previous shot</span>
+          <span>M — swap the master</span>
           <span>S — split this shot into two</span>
-          <span>? — show or hide this map</span>
+          <span>? — show or hide these keys</span>
         </div>
       )}
 
@@ -568,7 +576,7 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
           data-testid="classify-exclude"
           aria-pressed={classification === 'exclude'}
           disabled={!activeCard || isArchived}
-          title="Reject will just skip the image, won't import it into your TEKA"
+          title={REJECT_HELP}
           onClick={() => activeCard && !isArchived && onClassify(activeCard.cardId, 'exclude')}
           className="h-8 px-3 text-[12px] border cursor-pointer disabled:opacity-40 disabled:cursor-default"
           style={{
@@ -610,8 +618,8 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
         className="px-4 py-1.5 border-t text-[11px] tabular-nums shrink-0"
         style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
       >
-        {classified} of {cards.length} shots classified · {keptOut} kept out · {needLook} need a
-        look
+        {classified} of {cards.length} shots classified · {rejected} rejected · {needLook}{' '}
+        {needLook === 1 ? 'needs' : 'need'} a look
       </div>
     </div>
   );

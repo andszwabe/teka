@@ -937,6 +937,7 @@ describe('FIX-3 resume feedback and stage landing', () => {
           expect(onEnterClassify).toHaveBeenCalledWith({
             sessionId: 'ses_browse',
             editedDir: '/vault/imports/2026-05-04 Studio/edited',
+            resumed: true,
           });
           expect(container.querySelector('[data-testid="import-resuming-status"]')).not.toBeNull();
 

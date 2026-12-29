@@ -46,6 +46,7 @@ import type {
   SaveVaultNameResult,
 } from '../shared/ipc';
 import { clampGridColumns, GRID_COLUMNS_DEFAULT, gridColumnsForZoom } from '../shared/grid-density';
+import { normalizeTheme, saveTheme, THEME_DEFAULT, type Theme } from '../shared/theme';
 import {
   getActiveDateFormat,
   setActiveDateFormat,
@@ -742,10 +743,12 @@ export interface AppInitialState {
 
 export interface AppProps {
   initialState?: AppInitialState;
+  /** The theme chosen last time, read before the first paint. */
+  initialTheme?: Theme;
 }
 
-export const App: React.FC<AppProps> = ({ initialState } = {}) => {
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEFAULT } = {}) => {
+  const [theme, setTheme] = useState<Theme>(initialTheme);
   const [startup, setStartup] = useState<StartupPhase>(
     initialState ? (initialState.startup ?? 'app') : 'checking',
   );
@@ -1169,6 +1172,21 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
       setAppSettings(saved);
     });
   }, []);
+
+  const persistTheme = useCallback((next: Theme) => {
+    // The same queue as grid zoom: both rewrite the whole settings, so they take turns.
+    densitySaveQueueRef.current = densitySaveQueueRef.current
+      .then(async () => setAppSettings(await saveTheme(next, window.teka)))
+      .catch(() => {
+        // The window already shows the new theme; only remembering it failed.
+      });
+  }, []);
+
+  const handleToggleTheme = useCallback(() => {
+    const next: Theme = theme === 'light' ? 'dark' : 'light';
+    setTheme(next);
+    persistTheme(next);
+  }, [theme, persistTheme]);
 
   const handleAdjustGridColumns = useCallback(
     (delta: number) => {
@@ -1765,7 +1783,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
       // When the vault folder is the reason, the banner says so.
       const link = await window.teka.getVaultLinkStatus?.().catch(() => null);
       if (!link || (link.state === 'ok' && link.scanProblem === null)) {
-        setErrorMessage(err instanceof Error ? err.message : 'The archive could not be read');
+        setErrorMessage(err instanceof Error ? err.message : 'The vault could not be read.');
       }
     } finally {
       setLoading(false);
@@ -2480,7 +2498,7 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
           needsFirstRunIdentity || !vaultLinked ? undefined : () => setShowExportModal(true)
         }
         theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+        onToggleTheme={handleToggleTheme}
         loading={loading}
         onOpenSettings={needsFirstRunIdentity ? undefined : handleOpenSettings}
       />
@@ -3090,6 +3108,8 @@ export const App: React.FC<AppProps> = ({ initialState } = {}) => {
             setAppSettings(updated);
             gridColumnsRef.current = clamped;
             setGridColumns(clamped);
+            // A Settings draft kept from before the last theme switch still carries the old theme.
+            if (normalizeTheme(updated.theme) !== theme) persistTheme(theme);
           }}
           vaultState={vaultState}
           onAddVault={() => void handlePickAndAddVault()}

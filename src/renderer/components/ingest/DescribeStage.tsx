@@ -9,6 +9,7 @@ import type {
 import { PHOTO_CREDIT_HELP_TEXT, resolveCredit } from '../../../shared/credit';
 import { cardPrimaryFileName } from '../../../shared/ingest-cards';
 import { personNames } from '../../../shared/person-names';
+import { REJECT_HELP, SHOT_IN_VAULT_NOTICE } from '../../../shared/plain-words';
 import { resolveCreditArtistName } from '../../../shared/profile';
 import { cardEmbeddedFields, embeddedFieldHint } from '../../../shared/embedded-fields';
 import {
@@ -340,7 +341,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
               color: 'var(--text-muted)',
             }}
           >
-            Archived — already written to the vault and read-only.
+            {SHOT_IN_VAULT_NOTICE}
           </div>
         )}
 
@@ -471,7 +472,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
               />
               <FileHint inFile={embedded?.imageVariant} shown={activeDraft.imageVariant} />
               <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                Optional — added to the archive filename after Shot Variant.
+                Optional — added to the file name after Shot Variant.
               </span>
             </label>
 
@@ -754,7 +755,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                     value: c.title,
                     label: c.title,
                     detail: metaParts.length > 0 ? metaParts.join(' · ') : undefined,
-                    badge: c.source === 'session' ? 'Session' : 'Archive',
+                    badge: c.source === 'session' ? 'This import' : 'Vault',
                     payload: c,
                   };
                 });
@@ -857,8 +858,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
 
         {activeDraft.classification === 'exclude' && (
           <p className="text-[12px] m-0" style={{ color: 'var(--text-muted)' }}>
-            Marked Excluded. This item will not be copied into the archive; the source stays
-            untouched.
+            {REJECT_HELP}
           </p>
         )}
 

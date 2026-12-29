@@ -92,7 +92,7 @@ export function StepRaws({
         className="m-0 text-[12px] whitespace-pre-line"
         style={{ color: 'var(--text-secondary)' }}
       >
-        {`${originalsSentence(rawsByExtension)}\nTEKA never edits, renames or archives a camera original. It keeps them exactly as they are.`}
+        {`${originalsSentence(rawsByExtension)}\nTEKA never edits or renames a camera original. It keeps them exactly as they are.`}
       </p>
 
       <button
@@ -144,7 +144,7 @@ export function StepRaws({
             className="text-[12px] whitespace-pre-line"
             style={{ color: 'var(--text-secondary)' }}
           >
-            {'They are copied to  raw/  and kept out of everything else. The images you already exported are\nwhat gets classified and archived.'}
+            {'They are copied to  raw/  and left alone. The images you already exported are\nwhat you classify and add to your vault.'}
           </span>
         </span>
       </button>

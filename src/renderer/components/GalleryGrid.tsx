@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { clampGridColumns } from '../../shared/grid-density';
+import { countWords } from '../../shared/plain-words';
 import type { ImageStack as ImageStackModel } from '../../shared/types';
 import { GridDensityControls } from './GridDensityControls';
 import { ImageStack } from './ImageStack';
@@ -233,7 +234,7 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
             onAdjustGridColumns={onAdjustGridColumns}
           />
           <div className="text-[12px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-            {stacks.length} {stacks.length === 1 ? 'item' : 'items'}
+            {countWords([stacks.length, 'shot'])}
           </div>
         </div>
       </div>
@@ -242,7 +243,7 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4">
         {stacks.length === 0 ? (
           <div className="py-16 text-center text-[13px]" style={{ color: 'var(--text-muted)' }}>
-            No items match the current view or filters.
+            No shots match the current view or filters.
           </div>
         ) : (
           <div
@@ -277,7 +278,7 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
                       {row.yearLabel}
                     </h2>
                     <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                      {row.count} {row.count === 1 ? 'item' : 'items'}
+                      {countWords([row.count, 'shot'])}
                     </span>
                   </div>
                 );

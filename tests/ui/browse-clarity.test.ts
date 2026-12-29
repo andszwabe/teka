@@ -693,7 +693,7 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
       expect(formatCardTextPreview('abcdefghij', 5)).toBe('abcde…');
     });
 
-    it('renders ImageStack text previews, PDF Accompanying Text fallback, and Cloud Only placeholders', () => {
+    it('renders ImageStack text previews, PDF Accompanying Text fallback, and Only in Google Drive placeholders', () => {
       const { ImageStack } = imageStackMod;
 
       const txtFile = makeFileRecord({
@@ -796,7 +796,9 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
           onOpenLoupe: () => {},
         }),
       );
-      expect(cloudHtml).toContain('Cloud Only');
+      expect(cloudHtml).toContain('Only in Google Drive');
+      // The tooltip says what to do about it.
+      expect(cloudHtml).toContain('make it available offline in Google Drive');
       expect(cloudHtml).not.toContain('data-testid="stack-text-preview"');
     });
 

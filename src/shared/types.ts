@@ -620,6 +620,8 @@ export interface AppSettings {
    * so it follows the person rather than the archive; grid density is a separate setting.
    */
   interfaceScale?: number;
+  /** Light or dark, as last chosen in the top bar (default `light`). */
+  theme?: 'light' | 'dark';
   /** Look for a newer TEKA once after launch (packaged builds only; default `true`). */
   checkForUpdatesOnStartup?: boolean;
   /** Download a newer TEKA without asking, where it can update in place (default `false`). */

@@ -562,7 +562,7 @@ describe('REL-3: batch save refusals and completeFirstRunIdentity IPC', () => {
     );
     expect(submitOk?.ok).toBe(true);
     expect(resetCalls).toBe(1);
-    expect(statusNote).toBe('Updated 2 stacks.');
+    expect(statusNote).toBe('Saved 2 shots.');
 
     // Multi-select DetailsPanel SSR renders refusal banner and A2 retire button.
     const multiStacks = [
@@ -583,7 +583,7 @@ describe('REL-3: batch save refusals and completeFirstRunIdentity IPC', () => {
         }),
       ),
     );
-    expect(corruptHtml).toContain('2 Stacks Selected');
+    expect(corruptHtml).toContain('2 shots selected');
     expect(corruptHtml).toContain('data-testid="metadata-history-refusal"');
     expect(corruptHtml).not.toContain('HISTORY_CORRUPT');
     expect(corruptHtml).toContain(HISTORY_CORRUPT_SAVE_MESSAGE);

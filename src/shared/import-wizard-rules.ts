@@ -401,6 +401,26 @@ export function formatResumeProgress(
   return formatResumePartialProgress(session) ?? session.progress;
 }
 
+/** The line above the shots after a resume; null when the import was only just copied. */
+export function formatResumeNotice(input: {
+  resumed: boolean;
+  shotCount: number;
+  classifiedCount: number;
+  inVaultCount: number;
+  remainingCount: number;
+}): string | null {
+  if (!input.resumed) return null;
+  const { shotCount, classifiedCount, inVaultCount, remainingCount } = input;
+  if (inVaultCount > 0) {
+    return `Resumed — ${inVaultCount} in your vault · ${remainingCount} ${
+      remainingCount === 1 ? 'shot' : 'shots'
+    } left`;
+  }
+  return classifiedCount === shotCount
+    ? `Resumed — all ${shotCount} shots classified`
+    : `Resumed — ${classifiedCount} of ${shotCount} shots classified`;
+}
+
 export type EventAutofillField =
   | 'eventName'
   | 'kind'

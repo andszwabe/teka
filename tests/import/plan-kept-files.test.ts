@@ -118,14 +118,14 @@ describe('planImport on a shot series', () => {
     const line009 = summary.kept.find((line) => line.file.includes('_009.jpg'));
     expect(line009).toBeDefined();
     expect(line009?.shot).toContain('009');
-    expect(line009?.reason).toBe('a re-edit is archived instead');
+    expect(line009?.reason).toBe('a re-edit is added instead');
 
     const line013 = summary.kept.find(
       (line) => line.file.includes('_013.jpg') && !line.file.includes('shadow ss'),
     );
     expect(line013).toBeDefined();
     expect(line013?.shot).toContain('013');
-    expect(line013?.reason).toBe('a re-edit is archived instead');
+    expect(line013?.reason).toBe('a re-edit is added instead');
 
     const uncertain013 = summary.kept.find((line) => line.file.includes('shadow ss'));
     expect(uncertain013).toBeDefined();

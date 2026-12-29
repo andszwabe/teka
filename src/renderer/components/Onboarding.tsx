@@ -29,6 +29,10 @@ export const ONBOARDING_QUESTIONS: Readonly<Record<OnboardingStep, string>> = {
   folder: 'Where should your vault be kept?',
 };
 
+export const BIRTH_DATE_NOTICE =
+  'The date becomes part of your vault folder’s name, so anyone you share the folder with can see it. ' +
+  'If you skip this, the folder name has no date. You cannot change this later.';
+
 export interface OnboardingNameDraft {
   firstName: string;
   secondName: string;
@@ -388,7 +392,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
         text={text}
         onSubmit={() => {
           if (normalizeBirthDate(birthDate)) goTo('role');
-          else setError('Enter your date of birth.');
+          else setError('Enter your date of birth, or skip this question.');
         }}
       >
         <div data-empty={!birthDate}>
@@ -405,11 +409,21 @@ export const Onboarding: React.FC<OnboardingProps> = ({
           />
         </div>
         <p data-testid="onboarding-birth-date-notice" className="onboarding__note font-editorial">
-          It cannot be changed later. It becomes part of your vault folder’s name and is kept in the
-          vault profile.
+          {BIRTH_DATE_NOTICE}
         </p>
         <ErrorLine message={error} />
         <Next />
+        <button
+          type="button"
+          data-testid="onboarding-skip-birth-date"
+          onClick={() => {
+            // Also forgets a date typed before, so a skipped date is never in the folder name.
+            setBirthDate('');
+            goTo('role');
+          }}
+        >
+          Skip
+        </button>
       </Question>
     );
   } else if (step === 'role') {

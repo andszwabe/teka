@@ -107,7 +107,7 @@ export const PastImportRow: React.FC<{ entry: PastImport }> = ({ entry }) => {
         ))}
         {entry.unreadableReports.map((fileName) => (
           <div key={fileName} className="text-[11px]" style={{ color: 'var(--alert-error)' }}>
-            {fileName} is damaged or cloud-only and could not be read.
+            {fileName} could not be read. It is damaged, or it is only in Google Drive.
           </div>
         ))}
       </div>
@@ -162,12 +162,12 @@ export const SettingsDiagnostics: React.FC<{
       )}
       {!vault && (
         <div className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
-          Open an archive to see its past imports.
+          Open a vault to see its past imports.
         </div>
       )}
       {pastImports?.length === 0 && (
         <div data-testid="past-imports-empty" className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
-          No imports in this archive yet. Each import leaves its report here.
+          No imports in this vault yet. Each import leaves its report here.
         </div>
       )}
       {pastImports && pastImports.length > 0 && (

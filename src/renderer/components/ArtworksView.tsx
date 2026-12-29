@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { resolveCreators } from '../../shared/creators';
 import { clampGridColumns } from '../../shared/grid-density';
+import { ONLY_IN_DRIVE_HELP, ONLY_IN_DRIVE_LABEL } from '../../shared/plain-words';
 import type {
   ArtworkDetail,
   ArtworkSummary,
@@ -607,10 +608,11 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
                         >
                           {isCloud ? (
                             <span
-                              className="text-[10px] uppercase tracking-[0.06em]"
+                              title={ONLY_IN_DRIVE_HELP}
+                              className="text-[10px] uppercase tracking-[0.06em] px-2 text-center"
                               style={{ color: 'var(--text-muted)' }}
                             >
-                              Cloud Only
+                              {ONLY_IN_DRIVE_LABEL}
                             </span>
                           ) : thumbUrl ? (
                             <img

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { formatAssetRoleLabel } from '../../shared/asset-roles';
 import { stackNeedsMetadata } from '../../shared/ingest-draft';
 import { formatStackComposition } from '../../shared/media-format';
+import { ONLY_IN_DRIVE_LABEL } from '../../shared/plain-words';
 import { DEFAULT_REQUIRED_FIELDS } from '../../shared/required-fields';
 import type {
   ArchiveSummary,
@@ -145,7 +146,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
               className="text-[10px] uppercase tracking-[0.08em]"
               style={{ color: 'var(--text-muted)' }}
             >
-              Stacks ({visibleStacks.length})
+              Shots ({visibleStacks.length})
             </span>
             <button
               type="button"
@@ -159,7 +160,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                 borderColor: needsMetadataOnly ? 'var(--accent-bg)' : 'var(--border-hairline)',
               }}
             >
-              Needs metadata ({needsMetadataCount})
+              Details missing ({needsMetadataCount})
             </button>
           </div>
 
@@ -186,7 +187,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
             <div className="p-4 text-[12px]" style={{ color: 'var(--text-muted)' }}>
               {needsMetadataOnly
                 ? 'All artworks in this selection already have titles and dimensions.'
-                : 'No stacks match the current Browse filters.'}
+                : 'No shots match the current Browse filters.'}
             </div>
           ) : (
             visibleStacks.map((stack) => {
@@ -233,7 +234,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                     ) : (
                       <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
                         {thumbFile?.isDataless
-                          ? 'CLOUD'
+                          ? 'Drive'
                           : stack.files[0]?.extension.replace(/^\./, '').toUpperCase() || 'FILE'}
                       </span>
                     )}
@@ -255,7 +256,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                           color: 'var(--text-secondary)',
                         }}
                       >
-                        Needs metadata
+                        Details missing
                       </span>
                     )}
                   </div>
@@ -283,9 +284,9 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
             >
               {isCloudPlaceholder ? (
                 <div className="flex flex-col items-center gap-2" style={{ color: 'var(--text-muted)' }}>
-                  <span className="text-[12px] uppercase tracking-[0.06em]">Cloud Only</span>
+                  <span className="text-[12px] uppercase tracking-[0.06em]">{ONLY_IN_DRIVE_LABEL}</span>
                   <span className="text-[11px]">
-                    Download in Google Drive to inspect locally.
+                    To see it here, make it available offline in Google Drive.
                   </span>
                 </div>
               ) : previewUrl ? (
@@ -337,7 +338,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
             className="flex-1 flex items-center justify-center text-[13px]"
             style={{ color: 'var(--text-muted)' }}
           >
-            Select a stack to inspect and edit its metadata.
+            Select a shot to see and edit its details.
           </div>
         )}
       </main>

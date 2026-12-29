@@ -118,6 +118,7 @@ import { CreateVaultError, SaveVaultNameError, computeVaultIdentityStatus, isVau
 import { deriveEventComposition, matchPeopleSuggestions } from '../shared/event-participants';
 import { clampGridColumns, GRID_COLUMNS_DEFAULT } from '../shared/grid-density';
 import { INTERFACE_SCALE_DEFAULT, normalizeInterfaceScale } from '../shared/interface-scale';
+import { normalizeTheme } from '../shared/theme';
 import { exportTypeKeyForPack } from '../shared/export-destination';
 import { extractLegacyTekaTokens } from '../shared/keywords';
 import type { EventFields } from '../shared/event-fields';
@@ -2136,6 +2137,7 @@ export class ArchiveService {
       ...merged,
       gridColumns: clampGridColumns(merged.gridColumns),
       interfaceScale: normalizeInterfaceScale(merged.interfaceScale),
+      theme: normalizeTheme(merged.theme),
       checkForUpdatesOnStartup: merged.checkForUpdatesOnStartup !== false,
       installUpdatesAutomatically: merged.installUpdatesAutomatically === true,
     };
@@ -2155,6 +2157,7 @@ export class ArchiveService {
       ...settings,
       gridColumns: clampGridColumns(settings.gridColumns),
       interfaceScale: normalizeInterfaceScale(settings.interfaceScale),
+      theme: normalizeTheme(settings.theme),
       exportPacks: packs,
       requiredFields: normalizeRequiredFields(settings.requiredFields),
       checkForUpdatesOnStartup: settings.checkForUpdatesOnStartup !== false,

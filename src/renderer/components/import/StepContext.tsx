@@ -373,12 +373,10 @@ export function StepContext({
             label: h.label ?? h.value,
             badge:
               h.source === 'session'
-                ? 'Session'
-                : h.source === 'vault'
+                ? 'Recent'
+                : h.source === 'vault' || h.source === 'archive'
                   ? 'Vault'
-                  : h.source === 'archive'
-                    ? 'Archive'
-                    : undefined,
+                  : undefined,
           });
         }
       } catch {
@@ -893,7 +891,7 @@ export function StepContext({
                   value: h.city,
                   label: h.city,
                   detail: h.countryName || h.countryCode || undefined,
-                  badge: h.source === 'archive' ? 'Archive' : undefined,
+                  badge: h.source === 'archive' ? 'Vault' : undefined,
                   payload: h,
                 }));
               }}
@@ -1071,7 +1069,7 @@ export function StepContext({
               style={!creditTouched && creditValue ? { color: 'var(--text-autofill)' } : undefined}
             />
             <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-              IPTC Credit Line — what the supplier requires when published.
+              The credit line to print when the photo is published.
             </span>
           </label>
         </div>

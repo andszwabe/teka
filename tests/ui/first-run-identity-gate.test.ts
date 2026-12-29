@@ -1617,7 +1617,7 @@ describe('GAP-3: FirstRunIdentityGate archive defaults and represented galleries
     }
 
     expect(freshHtml).toContain(
-      'Optional. Add 0 or more galleries. Stored only in this vault profile; never written to image metadata.',
+      'Kept with this vault only; never written into your images.',
     );
     expect(freshHtml).not.toContain('data-testid="first-run-display-name"');
     expect(freshHtml).not.toContain('starts as');

@@ -114,7 +114,7 @@ function keptReason(file: IngestCardFile): string {
     case 'unverified':
       return 'the pixels could not be checked';
     default:
-      return 'a re-edit is archived instead';
+      return 'a re-edit is added instead';
   }
 }
 
@@ -375,8 +375,8 @@ export async function planImport(
       .join(', ');
     throw new ImportRefusalError(
       'NO_ARCHIVABLE_FILE',
-      `${withoutArchivable.length} shot${withoutArchivable.length === 1 ? ' has' : 's have'} no file that can be archived: ${named}${withoutArchivable.length > 5 ? ', …' : ''}.`,
-      ['Choose a master, join the card back, or reject it.'],
+      `${withoutArchivable.length} shot${withoutArchivable.length === 1 ? ' has' : 's have'} no image that can be added to the vault: ${named}${withoutArchivable.length > 5 ? ', …' : ''}.`,
+      ['Return to Classify and choose a master for the shot, or reject it.'],
     );
   }
 

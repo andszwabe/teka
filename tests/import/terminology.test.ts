@@ -235,6 +235,7 @@ const SCAN_TARGETS = [
   path.join(REPO_ROOT, 'src', 'renderer', 'components', 'import'),
   path.join(REPO_ROOT, 'src', 'renderer', 'components', 'TopBar.tsx'),
   path.join(REPO_ROOT, 'src', 'renderer', 'components', 'IngestWizard.tsx'),
+  path.join(REPO_ROOT, 'src', 'shared', 'import-wizard-rules.ts'),
 ];
 
 function scannedFiles(): SourceFile[] {

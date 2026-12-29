@@ -5,6 +5,7 @@ import {
   exportTypeKeyForPack,
   resolveExportDestination,
 } from '../../shared/export-destination';
+import { countWords } from '../../shared/plain-words';
 import type { ExportPackDefinition, ExportPackPreview } from '../../shared/types';
 
 interface ExportModalProps {
@@ -158,7 +159,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     try {
       if (mode === 'csv') {
         const res = await window.teka.exportCsv(targetKeys, dest, shouldRemember);
-        setStatus(`Exported ${res.rowCount} rows to ${res.outputPath}`);
+        setStatus(`Spreadsheet with ${countWords([res.rowCount, 'row'])} saved to ${res.outputPath}`);
       } else if (mode === 'folder') {
         const res = await window.teka.exportShareFolder(
           targetKeys,
@@ -166,7 +167,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           includeTexts,
           shouldRemember,
         );
-        setStatus(`Copied ${res.filesCopied} files to ${res.outputDir}`);
+        setStatus(`Copied ${countWords([res.filesCopied, 'file'])} to ${res.outputDir}`);
       } else {
         const res = await window.teka.exportShareZip(
           targetKeys,
@@ -174,14 +175,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           includeTexts,
           shouldRemember,
         );
-        setStatus(`Created ZIP archive (${res.filesAdded} files) at ${res.outputPath}`);
+        setStatus(`ZIP file with ${countWords([res.filesAdded, 'file'])} saved to ${res.outputPath}`);
       }
       clearRunOverride(exportKey);
       if (shouldRemember) {
         await refreshRememberedDirs();
       }
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : 'Export failed');
+      setStatus(err instanceof Error ? err.message : 'The export did not work. Please try again.');
     } finally {
       setBusy(false);
     }
@@ -203,14 +204,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     try {
       const res = await window.teka.exportPack(pack.slug, targetKeys, dest, shouldRemember);
       setStatus(
-        `Exported ${pack.label} (${res.captionsRowCount} artworks, ${res.filesWritten} files incl. captions.csv) to ${res.outputPath}`,
+        `Exported “${pack.label}”: ${countWords([res.captionsRowCount, 'artwork'], [res.filesWritten, 'file'])}, saved to ${res.outputPath}`,
       );
       clearRunOverride(exportKey);
       if (shouldRemember) {
         await refreshRememberedDirs();
       }
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : 'Pack export failed');
+      setStatus(err instanceof Error ? err.message : 'The export did not work. Please try again.');
     } finally {
       setBusy(false);
     }
@@ -230,7 +231,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             readOnly
             value={resolvedPath}
             title={resolvedPath}
-            aria-label={`Export destination for ${exportKey}`}
+            aria-label="Where the export goes"
             data-testid={`export-dest-${exportKey}`}
             className="flex-1 min-w-0 h-7 px-2 text-[11px] font-mono border outline-none truncate"
             style={{
@@ -264,7 +265,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   setRememberOverride((prev) => ({ ...prev, [exportKey]: e.target.checked }))
                 }
               />
-              <span>Remember this folder for future runs</span>
+              <span>Use this folder next time too</span>
             </label>
             <button
               type="button"
@@ -293,16 +294,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   const scopeLabel =
     scope === 'selected' && selectedShotKeys.length > 0
-      ? 'Current selection'
+      ? 'Selected shots'
       : scope === 'view'
-        ? 'Current view / filter'
-        : 'Entire vault';
+        ? 'What you see now'
+        : 'Whole vault';
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="On-Demand Export"
+      aria-label="Export"
       data-testid="export-dialog"
       className="fixed inset-0 z-50 flex items-center justify-center p-6"
       style={{ backgroundColor: 'rgba(20, 20, 20, 0.5)' }}
@@ -318,9 +319,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       >
         <div className="flex items-baseline justify-between">
           <div>
-            <h2 className="font-editorial text-[22px] font-normal m-0">On-Demand Export</h2>
+            <h2 className="font-editorial text-[22px] font-normal m-0">Export</h2>
             <div className="text-[11px] tabular-nums mt-0.5" style={{ color: 'var(--text-muted)' }}>
-              {scopeLabel} · {scopeCount} {scopeCount === 1 ? 'stack' : 'stacks'}
+              {scopeLabel} · {countWords([scopeCount, 'shot'])}
             </div>
           </div>
           <button
@@ -334,15 +335,15 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         </div>
 
         <p className="text-[12px] m-0" style={{ color: 'var(--text-secondary)' }}>
-          Destinations default to the vault&apos;s <span className="font-mono">_exports</span>{' '}
-          folder (or the last remembered folder). Click <strong>Choose…</strong> to override for
-          this run only. Exports never write inside artwork folders.
+          TEKA puts copies in the <span className="font-mono">_exports</span> folder of your vault,
+          or in the folder you asked it to remember. Click <strong>Choose…</strong> for another
+          place. Your artwork folders stay as they are.
         </p>
 
         {/* Scope Selector */}
         <div className="flex flex-col gap-2 text-[12px]">
           <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
-            Scope
+            What to export
           </div>
           <label className="flex items-center gap-2 cursor-pointer">
             <input
@@ -350,7 +351,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               checked={scope === 'view'}
               onChange={() => setScope('view')}
             />
-            <span className="tabular-nums">Current view / filter ({visibleShotKeys.length})</span>
+            <span className="tabular-nums">What you see now ({visibleShotKeys.length})</span>
           </label>
           <label className="flex items-center gap-2 cursor-pointer">
             <input
@@ -360,7 +361,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               onChange={() => setScope('selected')}
             />
             <span className="tabular-nums">
-              Current selection ({selectedShotKeys.length})
+              Selected shots ({selectedShotKeys.length})
             </span>
           </label>
           <label className="flex items-center gap-2 cursor-pointer">
@@ -369,20 +370,73 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               checked={scope === 'all'}
               onChange={() => setScope('all')}
             />
-            <span className="tabular-nums">Entire vault ({totalArchiveCount})</span>
+            <span className="tabular-nums">Whole vault ({totalArchiveCount})</span>
           </label>
         </div>
 
-        <label className="flex items-center gap-2 text-[12px] cursor-pointer">
-          <input
-            type="checkbox"
-            checked={includeTexts}
-            onChange={(e) => setIncludeTexts(e.target.checked)}
-          />
-          <span>Include accompanying event texts in Share Pack</span>
-        </label>
+        {/* JPEGs: what most people come here for */}
+        <section
+          data-testid="export-jpegs-section"
+          className="border-t pt-4 flex flex-col gap-2.5"
+          style={{ borderColor: 'var(--border-hairline)' }}
+        >
+          <div
+            className="p-2.5 border flex flex-col gap-2"
+            style={{ backgroundColor: 'var(--surface-app)', borderColor: 'var(--border-hairline)' }}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[12px] font-medium">Folder of JPEGs</span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleExport('folder')}
+                className="h-8 px-3 text-[12px] font-medium border cursor-pointer shrink-0 disabled:opacity-40"
+                style={{
+                  backgroundColor: 'var(--accent-bg)',
+                  color: 'var(--accent-fg)',
+                  borderColor: 'var(--accent-bg)',
+                }}
+              >
+                Export folder
+              </button>
+            </div>
+            {renderDestinationRow('share_folder', 'folder', shareFolderDest)}
+          </div>
 
-        {/* Saved Destination Packs */}
+          <div
+            className="p-2.5 border flex flex-col gap-2"
+            style={{ backgroundColor: 'var(--surface-app)', borderColor: 'var(--border-hairline)' }}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[12px] font-medium">The same JPEGs in one ZIP file</span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleExport('zip')}
+                className="h-8 px-3 text-[12px] border cursor-pointer shrink-0 disabled:opacity-40"
+                style={{
+                  backgroundColor: 'var(--surface-panel)',
+                  borderColor: 'var(--border-hairline)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                Export ZIP
+              </button>
+            </div>
+            {renderDestinationRow('share_zip', 'zip', shareZipDest)}
+          </div>
+
+          <label className="flex items-center gap-2 text-[12px] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={includeTexts}
+              onChange={(e) => setIncludeTexts(e.target.checked)}
+            />
+            <span>Also export the texts that belong to the events</span>
+          </label>
+        </section>
+
+        {/* Saved exports */}
         <section
           data-testid="export-packs-section"
           className="border-t pt-4 flex flex-col gap-2.5"
@@ -393,16 +447,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               className="text-[10px] uppercase tracking-[0.08em]"
               style={{ color: 'var(--text-muted)' }}
             >
-              Saved Destination Packs
+              Saved exports
             </span>
             <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-              JPEGs + captions.csv (manage in Settings)
+              JPEGs with a list of captions. Change them in Settings → Advanced.
             </span>
           </div>
 
           {packs.length === 0 ? (
             <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              No saved packs configured.
+              No saved exports yet.
             </div>
           ) : (
             <div className="flex flex-col gap-2">
@@ -441,12 +495,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                           className="text-[11px] tabular-nums"
                           style={{ color: 'var(--text-secondary)' }}
                         >
-                          {matchCount} {matchCount === 1 ? 'item' : 'items'} ({jpegCount}{' '}
-                          {jpegCount === 1 ? 'JPEG' : 'JPEGs'}
+                          {countWords([matchCount, 'shot'], [jpegCount, 'JPEG'])}
                           {pack.includeTexts && (preview?.textFiles ?? 0) > 0
-                            ? `, ${preview.textFiles} ${preview.textFiles === 1 ? 'text' : 'texts'}`
-                            : ''}
-                          ) · {pack.destinations.join(', ') || 'no destinations'}
+                            ? ` · ${countWords([preview.textFiles, 'text'])}`
+                            : ''}{' '}
+                          · {pack.destinations.length > 0
+                            ? `marked for ${pack.destinations.join(', ')}`
+                            : 'nothing chosen in Settings yet'}
                         </div>
                       </div>
                       <button
@@ -455,12 +510,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                         onClick={() => void handleRunPack(pack)}
                         className="h-8 px-3 text-[12px] font-medium border cursor-pointer shrink-0 disabled:opacity-40"
                         style={{
-                          backgroundColor: 'var(--accent-bg)',
-                          color: 'var(--accent-fg)',
-                          borderColor: 'var(--accent-bg)',
+                          backgroundColor: 'var(--surface-panel)',
+                          color: 'var(--text-primary)',
+                          borderColor: 'var(--border-hairline)',
                         }}
                       >
-                        Run Pack
+                        Export
                       </button>
                     </div>
                     {renderDestinationRow(exportKey, pack.format, resolvedPath)}
@@ -471,90 +526,32 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           )}
         </section>
 
-        {/* General Exports */}
+        {/* Spreadsheet */}
         <section
           className="border-t pt-4 flex flex-col gap-2.5"
           style={{ borderColor: 'var(--border-hairline)' }}
         >
-          <span
-            className="text-[10px] uppercase tracking-[0.08em]"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            On-Demand Exports
-          </span>
-
-          {/* CSV Export */}
           <div
             className="p-2.5 border flex flex-col gap-2"
             style={{ backgroundColor: 'var(--surface-app)', borderColor: 'var(--border-hairline)' }}
           >
             <div className="flex items-center justify-between gap-3">
-              <span className="text-[12px] font-medium">
-                CSV Spreadsheet (numeric cm columns)
-              </span>
+              <span className="text-[12px] font-medium">Spreadsheet (CSV), sizes in cm</span>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void handleExport('csv')}
-                className="h-8 px-3 text-[12px] font-medium border cursor-pointer shrink-0 disabled:opacity-40"
+                className="h-8 px-3 text-[12px] border cursor-pointer shrink-0 disabled:opacity-40"
                 style={{
-                  backgroundColor: 'var(--accent-bg)',
-                  color: 'var(--accent-fg)',
-                  borderColor: 'var(--accent-bg)',
+                  backgroundColor: 'var(--surface-panel)',
+                  borderColor: 'var(--border-hairline)',
+                  color: 'var(--text-primary)',
                 }}
               >
-                Export CSV
+                Export spreadsheet
               </button>
             </div>
             {renderDestinationRow('csv', 'csv', csvDest)}
-          </div>
-
-          {/* Share Pack Folder */}
-          <div
-            className="p-2.5 border flex flex-col gap-2"
-            style={{ backgroundColor: 'var(--surface-app)', borderColor: 'var(--border-hairline)' }}
-          >
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-[12px] font-medium">Share Pack (Folder of JPEGs)</span>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleExport('folder')}
-                className="h-8 px-3 text-[12px] border cursor-pointer shrink-0 disabled:opacity-40"
-                style={{
-                  backgroundColor: 'var(--surface-panel)',
-                  borderColor: 'var(--border-hairline)',
-                  color: 'var(--text-primary)',
-                }}
-              >
-                Export Folder
-              </button>
-            </div>
-            {renderDestinationRow('share_folder', 'folder', shareFolderDest)}
-          </div>
-
-          {/* Share Pack ZIP */}
-          <div
-            className="p-2.5 border flex flex-col gap-2"
-            style={{ backgroundColor: 'var(--surface-app)', borderColor: 'var(--border-hairline)' }}
-          >
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-[12px] font-medium">Share Pack (ZIP Archive)</span>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleExport('zip')}
-                className="h-8 px-3 text-[12px] border cursor-pointer shrink-0 disabled:opacity-40"
-                style={{
-                  backgroundColor: 'var(--surface-panel)',
-                  borderColor: 'var(--border-hairline)',
-                  color: 'var(--text-primary)',
-                }}
-              >
-                Export ZIP
-              </button>
-            </div>
-            {renderDestinationRow('share_zip', 'zip', shareZipDest)}
           </div>
         </section>
 

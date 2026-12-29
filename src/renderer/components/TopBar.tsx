@@ -13,6 +13,7 @@ import type {
   VenueFilter,
   ViewMode,
 } from '../../shared/types';
+import { ONLY_IN_DRIVE_LABEL } from '../../shared/plain-words';
 import { formatArtworkTypeLabel } from '../../shared/vocabularies';
 
 const STAGES: Array<{ id: AppStage; label: string; shortcut: string }> = [
@@ -430,10 +431,10 @@ export const TopBar: React.FC<TopBarProps> = ({
               disabled={loading}
               title={
                 summary.watch.reason === 'too-many-open-files'
-                  ? 'The system ran out of file handles for watching. Click to rescan for external changes.'
+                  ? 'This computer has too many files open, so TEKA does not notice changes made outside it. Click to read the vault again.'
                   : summary.watch.reason === 'watch-limit'
-                    ? 'The system limit on watched files was reached. Click to rescan for external changes.'
-                    : 'Watching could not start for this folder. Click to rescan for external changes.'
+                    ? 'Your vault has more folders than this computer can keep an eye on, so TEKA does not notice changes made outside it. Click to read the vault again.'
+                    : 'TEKA does not notice changes made to this folder outside it. Click to read the vault again.'
               }
               className="h-8 px-2.5 flex items-center text-[11px] border cursor-pointer disabled:opacity-50"
               style={{
@@ -442,7 +443,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 backgroundColor: 'var(--surface-panel)',
               }}
             >
-              {loading ? 'Indexing…' : 'Not watching — rescan to update'}
+              {loading ? 'Reading the vault…' : 'May be out of date — read again'}
             </button>
           )}
 
@@ -469,7 +470,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               data-testid="topbar-export-btn"
               onClick={onOpenExport}
               disabled={!onOpenExport || !summary}
-              title={summary ? 'Export CSV or share pack' : 'Open a vault first'}
+              title={summary ? 'Export JPEGs or a spreadsheet' : 'Open a vault first'}
               className="h-8 px-3 text-[12px] border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               style={{
                 backgroundColor: 'var(--surface-panel)',
@@ -497,8 +498,9 @@ export const TopBar: React.FC<TopBarProps> = ({
 
           <button
             type="button"
+            data-testid="topbar-theme-btn"
             onClick={onToggleTheme}
-            aria-label="Toggle light or dark monochrome theme"
+            aria-label={theme === 'light' ? 'Switch to dark' : 'Switch to light'}
             className="h-8 px-2.5 text-[12px] border cursor-pointer"
             style={{
               backgroundColor: 'var(--surface-panel)',
@@ -922,7 +924,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   borderColor: cloudOnly ? 'var(--accent-bg)' : 'var(--border-hairline)',
                 }}
               >
-                Cloud Only
+                {ONLY_IN_DRIVE_LABEL}
               </button>
             </>
           )}

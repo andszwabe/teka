@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { formatAssetRoleLabel, getAssetRoleBadgeLabel } from '../../shared/asset-roles';
 import { formatStackComposition } from '../../shared/media-format';
+import { ONLY_IN_DRIVE_HELP, ONLY_IN_DRIVE_LABEL } from '../../shared/plain-words';
 import type { FileRecord, ImageStack as ImageStackModel } from '../../shared/types';
 import {
   createShotStackButtonClickHandler,
@@ -324,7 +325,11 @@ export const ImageStack: React.FC<ImageStackProps> = ({
         )}
 
         {isCloudPlaceholder ? (
-          <div className="flex flex-col items-center gap-2" style={{ color: 'var(--text-muted)' }}>
+          <div
+            title={ONLY_IN_DRIVE_HELP}
+            className="flex flex-col items-center gap-2 px-2 text-center"
+            style={{ color: 'var(--text-muted)' }}
+          >
             {/* Subtle outline monochrome cloud SVG */}
             <svg
               width="28"
@@ -333,11 +338,11 @@ export const ImageStack: React.FC<ImageStackProps> = ({
               fill="none"
               stroke="currentColor"
               strokeWidth="1.5"
-              aria-label="Cloud only"
+              aria-hidden="true"
             >
               <path d="M6.5 19h11a4.5 4.5 0 0 0 .9-8.9A6 6 0 0 0 6.8 8.2 4 4 0 0 0 6.5 19Z" />
             </svg>
-            <span className="text-[11px] tracking-[0.04em] uppercase">Cloud Only</span>
+            <span className="text-[11px] tracking-[0.04em] uppercase">{ONLY_IN_DRIVE_LABEL}</span>
           </div>
         ) : thumbUrl && !imgFailed ? (
           <img
@@ -421,7 +426,7 @@ export const ImageStack: React.FC<ImageStackProps> = ({
         {/* Subtle outline cloud indicator if any constituent file is cloud-only */}
         {stack.hasCloudOnlyFiles && !isCloudPlaceholder && (
           <span
-            title="Contains cloud-only files"
+            title="Some files of this shot are only in Google Drive. To use them here, make them available offline in Google Drive."
             className="absolute top-2 right-2 p-1 border"
             style={{
               backgroundColor: 'var(--surface-panel)',
@@ -487,7 +492,7 @@ export const ImageStack: React.FC<ImageStackProps> = ({
         {showStackIndicators && stack.files.length > 1 && (
           <span
             data-testid="stack-count-indicator"
-            title={`${stack.files.length} files in stack`}
+            title={`${stack.files.length} files in this shot`}
             className={`absolute border tabular-nums ${
               compact
                 ? 'bottom-1 right-1 px-1 py-0 text-[8px]'

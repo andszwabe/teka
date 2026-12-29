@@ -10,6 +10,7 @@ import type {
   VenueSummary,
   ViewMode,
 } from '../../shared/types';
+import { countWords } from '../../shared/plain-words';
 
 interface LeftSidebarProps {
   summary: ArchiveSummary | null;
@@ -516,10 +517,10 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                       <div className="text-[11px] tabular-nums truncate" style={{ color: 'var(--text-muted)' }}>
                         {[ev.kind, ev.year, ev.venue].filter(Boolean).join(' · ') || 'Event'}
                       </div>
+                      <div className="text-[11px] tabular-nums truncate" style={{ color: 'var(--text-muted)' }}>
+                        {countWords([ev.artworkCount, 'artwork'], [ev.viewCount, 'view'])}
+                      </div>
                     </div>
-                    <span className="text-[11px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
-                      {ev.artworkCount}w · {ev.viewCount}v
-                    </span>
                   </button>
                 );
               })
@@ -570,7 +571,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                       </div>
                     </div>
                     <span className="text-[11px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
-                      {v.eventCount}e
+                      {countWords([v.eventCount, 'event'])}
                     </span>
                   </button>
                 );
@@ -633,10 +634,10 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                           .map((r) => (r === 'text_author' ? 'text author' : r))
                           .join(' · ')}
                       </div>
+                      <div className="text-[11px] tabular-nums truncate" style={{ color: 'var(--text-muted)' }}>
+                        {countWords([p.artworkCount, 'artwork'], [p.eventCount, 'event'])}
+                      </div>
                     </div>
-                    <span className="text-[11px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
-                      {p.artworkCount}w · {p.eventCount}e
-                    </span>
                   </button>
                 );
               })

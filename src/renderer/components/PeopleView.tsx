@@ -5,6 +5,7 @@ import type {
   PersonRole,
   PersonSummary,
 } from '../../shared/types';
+import { countWords } from '../../shared/plain-words';
 
 interface PeopleViewProps {
   people: PersonSummary[];
@@ -165,7 +166,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
             >
               <span>Name</span>
               <span>Roles</span>
-              <span className="text-right">Archive</span>
+              <span className="text-right">In your vault</span>
             </div>
 
             {displayedPeople.map((person) => {
@@ -233,7 +234,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                     </div>
 
                     <div className="text-[11px] tabular-nums text-right" style={{ color: 'var(--text-muted)' }}>
-                      {person.artworkCount}w · {person.eventCount}e
+                      {countWords([person.artworkCount, 'artwork'], [person.eventCount, 'event'])}
                     </div>
                   </button>
 

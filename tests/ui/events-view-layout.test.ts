@@ -334,7 +334,7 @@ describe('EventsView layout & column grids (S3-S12)', () => {
     expect(localThumb).not.toContain('object-contain');
 
     const cloudThumb = extractElementsByTestId(rows[1], 'event-row-thumbnail')[0];
-    expect(cloudThumb).toContain('CLOUD');
+    expect(cloudThumb).toContain('Drive');
 
     const emptyThumb = extractElementsByTestId(rows[2], 'event-row-thumbnail')[0];
     expect(emptyThumb).toContain('No view');
@@ -345,7 +345,7 @@ describe('EventsView layout & column grids (S3-S12)', () => {
     expect(rows[0]).toContain('Solo');
     expect(rows[0]).toContain('2026-05-01 – 2026-06-15');
     expect(rows[0]).toContain('Iolas Gallery, Warsaw, Poland');
-    expect(rows[0]).toContain('2w · 3v · 6f');
+    expect(rows[0]).toContain('2 artworks · 3 views · 6 files');
 
     const textOnly = html.replace(/<[^>]+>/g, ' ');
     expect(textOnly).not.toMatch(/\bingest\b/i);

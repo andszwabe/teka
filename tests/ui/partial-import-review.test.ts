@@ -293,7 +293,7 @@ describe('S4-14: partial-import Review, CardRail archived state, and Resume bann
       'Your originals are not deleted or changed. They stay where they are.',
     );
     expect(reviewTitledHtml).toContain('data-testid="import-failed-cards"');
-    expect(reviewTitledHtml).toContain('Could not be planned — left for Resume');
+    expect(reviewTitledHtml).toContain('Cannot be added yet — left for Resume');
     expect(reviewTitledHtml).not.toMatch(/<details[^>]*data-testid="import-failed-cards"/);
     expect(reviewTitledHtml).toContain('Shared Piece');
     expect(reviewTitledHtml).toContain('shared-piece_web_wall.jpg');
@@ -485,7 +485,7 @@ describe('S4-14: partial-import Review, CardRail archived state, and Resume bann
     expect(fullHtml).not.toContain('data-testid="import-partial-committed"');
   });
 
-  it('lands on the first uncommitted shot, marks 2 of 3 as Archived and read-only, counts remaining, and shows remaining shots in ResumeBanner', () => {
+  it('lands on the first uncommitted shot, marks 2 of 3 as in your vault and read-only, counts remaining, and shows remaining shots in ResumeBanner', () => {
     const cards: IngestCard[] = [
       makeCard('card-1', 'shot_001'),
       makeCard('card-2', 'shot_002'),
@@ -548,7 +548,7 @@ describe('S4-14: partial-import Review, CardRail archived state, and Resume bann
     expect(rowMatches[0][0]).toContain('data-archived="true"');
     expect(rowMatches[0][0]).toContain('opacity-60');
     expect(rowMatches[0][0]).toContain('data-testid="ingest-card-archived-badge"');
-    expect(rowMatches[0][0]).toContain('Archived');
+    expect(rowMatches[0][0]).toContain('In your vault');
     expect(rowMatches[0][0]).toMatch(/<button[^>]*disabled(?:="")?/);
 
     expect(rowMatches[1][0]).toContain('data-card-id="card-2"');
@@ -731,7 +731,7 @@ describe('S4-14: partial-import Review, CardRail archived state, and Resume bann
     expect(archivedCardBtn).toContain('data-archived="true"');
     expect(archivedCardBtn).toContain('opacity-60');
     expect(archivedCardBtn).toContain('data-testid="classify-card-archived-badge"');
-    expect(archivedCardBtn).toContain('Archived');
+    expect(archivedCardBtn).toContain('In your vault');
     expect(isDisabled(archivedCardBtn)).toBe(false);
 
     expect(editableCardBtn).not.toBe('');

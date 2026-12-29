@@ -19,7 +19,12 @@ import {
   type TitleValidation,
 } from '../../shared/name-key';
 import { personNames } from '../../shared/person-names';
-import { SKIP_CHANGE_LABEL } from '../../shared/plain-words';
+import {
+  ONLY_IN_DRIVE_HELP,
+  ONLY_IN_DRIVE_LABEL,
+  SKIP_CHANGE_LABEL,
+  countWords,
+} from '../../shared/plain-words';
 import {
   DEFAULT_REQUIRED_FIELDS,
   clearAutofilled,
@@ -261,7 +266,7 @@ export async function executeBatchSaveSubmit(
     if (res.ok) {
       if (!deps.historyBatchSave) await deps.onRefresh?.();
       deps.resetForm();
-      deps.setStatusNote(`Updated ${res.data.updatedStacks} stacks.`);
+      deps.setStatusNote(`Saved ${countWords([res.data.updatedStacks, 'shot'])}.`);
     } else {
       deps.setStatusNote(deps.historyBatchSave ? null : res.message);
     }
@@ -269,7 +274,7 @@ export async function executeBatchSaveSubmit(
   }
   await deps.fallbackBatchSave(shotKeys, patch);
   deps.resetForm();
-  deps.setStatusNote(`Updated ${shotKeys.length} stacks.`);
+  deps.setStatusNote(`Saved ${countWords([shotKeys.length, 'shot'])}.`);
   return null;
 }
 
@@ -1262,7 +1267,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   };
 
   const buildDraftMetadata = (): DualLayerMetadata => {
-    if (!selectedStack) throw new Error('No stack is selected.');
+    if (!selectedStack) throw new Error('No shot is selected.');
     const metadata = buildDetailsMetadata(
       {
         assetType,
@@ -1358,7 +1363,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
           setStatusNote(
             input.propagate
               ? `Saved in ${res.data.updatedFiles} ${res.data.updatedFiles === 1 ? 'file' : 'files'}.`
-              : 'Saved in the photo file.',
+              : 'Saved.',
           );
         } else if (res.code === 'RENAME_CONFIRMATION_REQUIRED' && res.renamePreview) {
           setSingleSaveState('idle');
@@ -1374,7 +1379,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         await onSaveStackMetadata(selectedStack.shotKey, draft);
         settleBaselineAfterSave(selectedStack);
         setSingleSaveState('saved');
-        setStatusNote('Saved in the photo file.');
+        setStatusNote('Saved.');
       }
     } catch (err) {
       setSingleSaveState('error');
@@ -1421,10 +1426,14 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       const res = await window.teka.generateMissingJpeg(selectedStack.shotKey, assignProfile);
       await onRefresh?.();
       setStatusNote(
-        `Generated ${res.width}×${res.height} sRGB 4:4:4 web JPEG (${res.outOfGamutPercent.toFixed(1)}% out-of-gamut).`,
+        `Web JPEG made (${res.width}×${res.height} pixels).${
+          res.outOfGamutPercent >= 1
+            ? ` About ${Math.round(res.outOfGamutPercent)}% of the picture has colors too strong for the web, so they look slightly softer in the JPEG. The master is not changed.`
+            : ''
+        }`,
       );
     } catch (err) {
-      setStatusNote(err instanceof Error ? err.message : 'JPEG generation failed');
+      setStatusNote(err instanceof Error ? err.message : 'The web JPEG could not be made.');
     } finally {
       setGeneratingJpeg(false);
     }
@@ -1440,7 +1449,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       setRenaming(false);
       await onRefresh?.();
       setRenameStackSaveState('saved');
-      setStatusNote('Renamed stack atomically.');
+      setStatusNote('Shot renamed.');
     } catch (err) {
       setRenameStackSaveState('error');
       setStatusNote(err instanceof Error ? err.message : 'Rename failed');
@@ -1677,12 +1686,10 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       label: h.label ?? h.value,
       badge:
         h.source === 'session'
-          ? 'Session'
-          : h.source === 'vault'
+          ? 'Recent'
+          : h.source === 'vault' || h.source === 'archive'
             ? 'Vault'
-            : h.source === 'archive'
-              ? 'Archive'
-              : undefined,
+            : undefined,
     }));
   };
 
@@ -1922,10 +1929,10 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         <form onSubmit={(e) => void handleBatchApply(e)} className="p-5 flex flex-col gap-4">
           <div className="border-b pb-3" style={{ borderColor: 'var(--border-hairline)' }}>
             <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
-              Multi-Select Batch Edit
+              Edit together
             </div>
             <h2 className="font-editorial text-[22px] font-normal m-0 mt-1 tabular-nums">
-              {selectedStacks.length} Stacks Selected
+              {selectedStacks.length} shots selected
             </h2>
           </div>
 
@@ -1978,8 +1985,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
             type="submit"
             data-testid="batch-apply-btn"
             state={batchSaveState}
-            label="Apply to Selected Stacks"
-            savingLabel="Writing…"
+            label="Apply to selected shots"
+            savingLabel="Saving…"
             disabled={saving}
             className="h-8 px-3 text-[12px] font-medium border cursor-pointer disabled:opacity-50"
           />
@@ -1994,17 +2001,17 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         </form>
       ) : !selectedStack ? (
         <div className="p-5 flex flex-col gap-4">
-          <div className="font-editorial text-[20px]">Archive Overview</div>
+          <div className="font-editorial text-[20px]">Vault Overview</div>
           {summary ? (
             <dl className="grid grid-cols-2 gap-y-3 gap-x-2 text-[12px] m-0">
               <div>
-                <dt style={{ color: 'var(--text-muted)' }}>Stacks / Items</dt>
+                <dt style={{ color: 'var(--text-muted)' }}>Shots</dt>
                 <dd className="m-0 mt-0.5 text-[15px] tabular-nums font-medium">
                   {summary.totalStacks}
                 </dd>
               </div>
               <div>
-                <dt style={{ color: 'var(--text-muted)' }}>Indexed Files</dt>
+                <dt style={{ color: 'var(--text-muted)' }}>Files</dt>
                 <dd className="m-0 mt-0.5 text-[15px] tabular-nums font-medium">
                   {summary.totalFiles}
                 </dd>
@@ -2024,7 +2031,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
             </dl>
           ) : (
             <p className="text-[12px] m-0" style={{ color: 'var(--text-muted)' }}>
-              Select an item to inspect or edit its metadata. Hold Ctrl/Cmd to multi-select.
+              Select a shot to see and edit its details. Hold Ctrl/Cmd to select several.
             </p>
           )}
           {renderHistoryControls()}
@@ -2155,7 +2162,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                       setRenameBase(e.target.value);
                       setRenameStackSaveState('idle');
                     }}
-                    aria-label="New stack base filename"
+                    aria-label="New file name for this shot"
                     className={inputClass}
                   />
                   <SaveButton
@@ -2491,7 +2498,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                       className={inputClass}
                     />
                     <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                      Optional — added to the archive filename after Shot Variant; saving renames the shot.
+                      Optional — added to the file name after Shot Variant; saving renames the shot.
                     </span>
                   </label>
                 </>
@@ -2533,7 +2540,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                           value: w.title,
                           label: w.title,
                           detail: metaParts.length > 0 ? metaParts.join(' · ') : undefined,
-                          badge: 'Archive',
+                          badge: 'Vault',
                           payload: w,
                         };
                       });
@@ -2943,7 +2950,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                         value: h.city,
                         label: h.city,
                         detail: h.countryName || h.countryCode || undefined,
-                        badge: h.source === 'archive' ? 'Archive' : undefined,
+                        badge: h.source === 'archive' ? 'Vault' : undefined,
                         payload: h,
                       }));
                     }}
@@ -2996,11 +3003,11 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                         <span style={{ color: 'var(--text-muted)' }}>Country</span>
                         {hasDerivedCountry ? (
                           <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                            {countryAmbiguous ? 'derived · ambiguous' : 'derived'}
+                            {countryAmbiguous ? 'from the city · please check' : 'from the city'}
                           </span>
                         ) : hasCityText ? (
                           <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                            not in gazetteer
+                            city not known — type the country
                           </span>
                         ) : null}
                       </div>
@@ -3456,7 +3463,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                 </pre>
               ) : (
                 <div className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
-                  Binary document ({selectedStack.files[0]?.extension}). Open externally to edit.
+                  TEKA cannot show this document ({selectedStack.files[0]?.extension}). Open it in
+                  another program.
                 </div>
               )}
             </section>
@@ -3474,17 +3482,11 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                 className="text-[10px] uppercase tracking-[0.08em]"
                 style={{ color: 'var(--text-muted)' }}
               >
-                Color Profile & web JPEG
+                Color & web JPEG
               </div>
-              {colorInfo && (
-                <div className="tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                  {colorInfo.profileDescription ?? 'Untagged'} · {colorInfo.space} · {colorInfo.depth}
-                  {colorInfo.width > 0 ? ` · ${colorInfo.width}×${colorInfo.height}` : ''}
-                </div>
-              )}
-              {colorInfo?.warnings.map((w, idx) => (
+              {colorInfo && colorInfo.warnings.length > 0 && (
                 <div
-                  key={idx}
+                  data-testid="color-profile-notice"
                   className="p-2 border"
                   style={{
                     borderColor: 'var(--border-strong)',
@@ -3492,22 +3494,39 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                     color: 'var(--text-primary)',
                   }}
                 >
-                  {w}
+                  {colorInfo.isUntagged
+                    ? 'This image has no color profile, so its colors may look different on another screen.'
+                    : 'Check the colors of the web JPEG against the master.'}
                 </div>
-              ))}
+              )}
+              {colorInfo && (
+                <details data-testid="color-profile-details" style={{ color: 'var(--text-secondary)' }}>
+                  <summary className="cursor-pointer">Details</summary>
+                  <div className="tabular-nums mt-1">
+                    {colorInfo.profileDescription ?? 'No color profile'} · {colorInfo.space} ·{' '}
+                    {colorInfo.depth}
+                    {colorInfo.width > 0 ? ` · ${colorInfo.width}×${colorInfo.height}` : ''}
+                  </div>
+                  {colorInfo.warnings.map((w, idx) => (
+                    <div key={idx} className="mt-1">
+                      {w}
+                    </div>
+                  ))}
+                </details>
+              )}
               {selectedStack.hasMaster && !selectedStack.hasJpeg && (
                 <div className="flex flex-col gap-2 pt-1">
                   {colorInfo?.isUntagged && (
                     <label className="flex flex-col gap-1 text-[11px]">
                       <span style={{ color: 'var(--text-muted)' }}>
-                        Assign Source Profile (Convert to sRGB)
+                        Color profile the image was edited in
                       </span>
                       <select
                         value={assignProfile}
                         onChange={(e) => setAssignProfile(e.target.value as SourceProfileChoice)}
                         className={inputClass}
                       >
-                        <option value="srgb">sRGB IEC61966-2.1 (Default)</option>
+                        <option value="srgb">sRGB (choose this if you are not sure)</option>
                         <option value="adobe-rgb">Adobe RGB (1998)</option>
                         <option value="prophoto">ProPhoto RGB</option>
                       </select>
@@ -3525,7 +3544,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                       borderColor: 'var(--accent-bg)',
                     }}
                   >
-                    {generatingJpeg ? 'Generating web JPEG…' : 'Generate web JPEG (sRGB 4:4:4)'}
+                    {generatingJpeg ? 'Making web JPEG…' : 'Make web JPEG'}
                   </button>
                 </div>
               )}
@@ -3542,7 +3561,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                 className="text-[10px] uppercase tracking-[0.08em]"
                 style={{ color: 'var(--text-muted)' }}
               >
-                Files in Stack
+                Files of this shot
               </span>
               <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
                 {selectedStack.files.length}
@@ -3559,19 +3578,18 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   color: 'var(--text-primary)',
                 }}
               >
-                <span className="font-medium uppercase tracking-[0.06em] text-[10px] mr-1.5">
-                  Ambiguous
-                </span>
-                <span style={{ color: 'var(--text-secondary)' }}>
+                <div>Two files of this shot look alike. Check that the right one is the master.</div>
+                <details className="mt-1 text-[10px]" style={{ color: 'var(--text-secondary)' }}>
+                  <summary className="cursor-pointer">Details</summary>
                   {selectedStack.ambiguousReason}
-                </span>
+                </details>
               </div>
             )}
 
             <div className="flex flex-col gap-1.5">
               {selectedStack.files.map((file) => {
                 const dimsLabel = formatPixelDimensions(file.pixelWidth, file.pixelHeight);
-                const sizeLabel = file.isDataless ? 'Cloud Only' : formatBytes(file.stSize);
+                const sizeLabel = file.isDataless ? ONLY_IN_DRIVE_LABEL : formatBytes(file.stSize);
                 return (
                   <div
                     key={file.fileId}
@@ -3589,6 +3607,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                           ` · ${formatAssetRoleLabel(file.assetRole)}`}
                       </span>
                       <span
+                        title={file.isDataless ? ONLY_IN_DRIVE_HELP : undefined}
                         className="text-[11px] tabular-nums text-right"
                         style={{ color: 'var(--text-muted)' }}
                       >

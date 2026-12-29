@@ -558,7 +558,7 @@ describe('Shot focus vs checkbox selection mode (S3-S13 / #32)', () => {
 
     expect(focusedAppHtml).not.toContain('data-testid="selection-dock"');
     expect(focusedAppHtml).toContain('Blue Field — Shot A');
-    expect(focusedAppHtml).not.toContain('Stacks Selected');
+    expect(focusedAppHtml).not.toContain('shots selected');
 
     const focusedCards = extractElementsByTestId(focusedAppHtml, 'stack-card');
     expect(focusedCards).toHaveLength(2);
@@ -606,7 +606,7 @@ describe('Shot focus vs checkbox selection mode (S3-S13 / #32)', () => {
 
     expect(multiSelectedAppHtml).toContain('data-testid="selection-dock"');
     expect(multiSelectedAppHtml).toContain('2 selected');
-    expect(multiSelectedAppHtml).toContain('2 Stacks Selected');
+    expect(multiSelectedAppHtml).toContain('2 shots selected');
   });
 
   it('EventsView wires focusedShotKey and selectedShotKeys across installation views and texts', () => {

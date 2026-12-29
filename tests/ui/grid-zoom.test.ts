@@ -656,7 +656,7 @@ describe('S11a grid zoom and toolbar actions', () => {
         ),
       );
       expect(degraded).toContain('data-testid="watch-degraded-notice"');
-      expect(degraded).toContain('Not watching — rescan to update');
+      expect(degraded).toContain('May be out of date — read again');
     });
 
     it('adds Rescan to Settings → Diagnostics', () => {

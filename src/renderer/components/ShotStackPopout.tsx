@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { formatAssetRoleLabel } from '../../shared/asset-roles';
 import { formatPixelDimensions } from '../../shared/media-format';
+import { ONLY_IN_DRIVE_HELP, ONLY_IN_DRIVE_LABEL } from '../../shared/plain-words';
 import { canServeAsShotCover } from '../../shared/shot-cover';
 import type { FileRecord, ImageStack } from '../../shared/types';
 
@@ -327,10 +328,11 @@ function ShotStackTile({
             />
           ) : (
             <span
+              title={file.isDataless ? ONLY_IN_DRIVE_HELP : undefined}
               className="text-[11px] uppercase tracking-[0.06em] px-2 text-center"
               style={{ color: 'var(--text-muted)' }}
             >
-              {file.isDataless ? 'Cloud Only' : 'No Preview'}
+              {file.isDataless ? ONLY_IN_DRIVE_LABEL : 'No Preview'}
             </span>
           )}
           {cover && (

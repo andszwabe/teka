@@ -804,7 +804,7 @@ describe('StepSource progress bar while analysing', () => {
         expect(initialBar).not.toBeNull();
         expect(initialBar!.getAttribute('role')).toBe('progressbar');
         expect(initialBar!.getAttribute('aria-valuenow')).toBeNull();
-        expect(initialBar!.textContent).toContain('Analysing delivery…');
+        expect(initialBar!.textContent).toContain('Looking through the photos…');
         expect(initialBar!.textContent).not.toContain('0%');
 
         await act(async () => {

@@ -25,12 +25,11 @@ import type {
 } from '../../src/shared/types';
 import { cleanupTempDir, createTempDir } from '../fixtures/helpers';
 
-type SettingsTabId = 'app-settings';
+type SettingsTabId = 'you' | 'vault' | 'import' | 'display' | 'advanced';
 
 interface SettingsTabDefinition {
   id: SettingsTabId;
   label: string;
-  panelId: string;
 }
 
 type SettingsSaveStatus = 'idle' | 'saving' | 'saved' | 'error';
@@ -833,7 +832,7 @@ describe('SettingsDrawer surface & defaults', () => {
     expect(html).toContain('4 files · 3 shots · Partial · 1 failed · 1 warning · 1 unreadable report');
     expect(html).toContain('Stopped: The disk is full.');
     expect(html).toContain('shot-004 — Not enough space.');
-    expect(html).toContain('import-report.previous-01.json is damaged or cloud-only');
+    expect(html).toContain('import-report.previous-01.json could not be read.');
   });
 
   it('adds non-empty hover tooltips on every settings field, checkbox, wrapper, and role button', () => {
@@ -1255,11 +1254,11 @@ describe('SettingsDrawer surface & defaults', () => {
     expect(headerEndIdx).toBeGreaterThan(-1);
     expect(tablistIdx).toBeGreaterThan(headerEndIdx);
     const headerMarkup = savedHtml.slice(0, tablistIdx);
-    expect(headerMarkup).not.toContain('Settings saved locally');
+    expect(headerMarkup).not.toContain('Your settings are saved');
     expect(headerMarkup).not.toContain('data-testid="settings-save-status"');
 
     const footerIdx = savedHtml.indexOf('data-testid="settings-modal-footer"');
-    const scrollablePanelIdx = savedHtml.indexOf('data-testid="settings-tabpanel-app-settings"');
+    const scrollablePanelIdx = savedHtml.indexOf('data-testid="settings-tabpanel"');
     expect(scrollablePanelIdx).toBeGreaterThan(-1);
     expect(footerIdx).toBeGreaterThan(scrollablePanelIdx);
 
@@ -1337,15 +1336,26 @@ describe('SettingsDrawer surface & defaults', () => {
     expect(getAttr(idleBtnMatch![0], 'style')).not.toContain('--btn-success-bg');
   });
 
-  it('splits Settings with "App Settings" as its first tab and tabpanel (N-28a)', () => {
+  /** The markup of every group of one tab; groups follow each other and never nest. */
+  function groupMarkup(html: string, tab: string): string {
+    return html
+      .split('data-settings-group="')
+      .slice(1)
+      .filter((part) => part.startsWith(`${tab}"`))
+      .join('');
+  }
+
+  it('splits Settings into You, Vault, Import, Display and Advanced', () => {
     const { SETTINGS_TABS, DEFAULT_SETTINGS_TAB } = settingsDrawerMod;
 
-    expect(DEFAULT_SETTINGS_TAB).toBe('app-settings');
-    expect(SETTINGS_TABS[0]).toEqual({
-      id: 'app-settings',
-      label: 'App Settings',
-      panelId: 'settings-tabpanel-app-settings',
-    });
+    expect(DEFAULT_SETTINGS_TAB).toBe('you');
+    expect(SETTINGS_TABS.map((tab) => tab.label)).toEqual([
+      'You',
+      'Vault',
+      'Import',
+      'Display',
+      'Advanced',
+    ]);
 
     const html = renderDrawer(makeInitialData());
 
@@ -1354,23 +1364,37 @@ describe('SettingsDrawer surface & defaults', () => {
     expect(getAttr(tablistMatch![0], 'role')).toBe('tablist');
 
     const tabMatch = html.match(
-      /<button\b[^>]*data-testid="settings-tab-app-settings"[^>]*>([\s\S]*?)<\/button>/i,
+      /<button\b[^>]*data-testid="settings-tab-you"[^>]*>([\s\S]*?)<\/button>/i,
     );
     expect(tabMatch).not.toBeNull();
     expect(getAttr(tabMatch![0], 'role')).toBe('tab');
     expect(getAttr(tabMatch![0], 'aria-selected')).toBe('true');
-    expect(getAttr(tabMatch![0], 'aria-controls')).toBe('settings-tabpanel-app-settings');
-    expect(tabMatch![1]).toBe('App Settings');
+    expect(getAttr(tabMatch![0], 'aria-controls')).toBe('settings-tabpanel');
+    expect(tabMatch![1]).toBe('You');
 
-    const panelMatch = html.match(
-      /<div\b[^>]*data-testid="settings-tabpanel-app-settings"[^>]*>/i,
-    );
+    const panelMatch = html.match(/<div\b[^>]*data-testid="settings-tabpanel"[^>]*>/i);
     expect(panelMatch).not.toBeNull();
     expect(getAttr(panelMatch![0], 'role')).toBe('tabpanel');
-    expect(getAttr(panelMatch![0], 'aria-labelledby')).toBe('settings-tab-app-settings');
+    expect(getAttr(panelMatch![0], 'aria-labelledby')).toBe('settings-tab-you');
     expect(getAttr(panelMatch![0], 'class') ?? '').toContain('overflow-y-auto');
-    expect(html).toContain('data-testid="settings-profile-section"');
-    expect(html).toContain('data-testid="settings-vaults-section"');
+
+    expect(groupMarkup(html, 'you')).toContain('data-testid="settings-profile-section"');
+    expect(groupMarkup(html, 'vault')).toContain('data-testid="settings-vaults-section"');
+    expect(groupMarkup(html, 'vault')).toContain('data-testid="settings-main-language"');
+    expect(groupMarkup(html, 'import')).toContain('data-testid="settings-required-fields"');
+    expect(groupMarkup(html, 'display')).toContain('data-testid="settings-date-format"');
+    expect(groupMarkup(html, 'advanced')).toContain('data-testid="settings-packs-section"');
+    expect(html).not.toContain('Pipeline');
+  });
+
+  it('shows only the groups of the open Settings tab', () => {
+    const html = renderDrawer(makeInitialData({ activeTab: 'display' }));
+    const groups = html.match(/<div\b[^>]*data-settings-group="[^"]+"[^>]*>/g) ?? [];
+    expect(groups.length).toBeGreaterThanOrEqual(5);
+    for (const group of groups) {
+      const open = getAttr(group, 'data-settings-group') === 'display';
+      expect(/\bhidden=""/.test(group), group).toBe(!open);
+    }
   });
 
   it('keeps Display Name editable after first run while Role stays read-only, and always saves the profile (D-141)', async () => {
@@ -1812,7 +1836,7 @@ describe('SettingsDrawer surface & defaults', () => {
     expect(emptyGalleriesHtml).toContain('data-testid="settings-add-gallery"');
     expect(emptyGalleriesHtml).not.toContain('data-testid="settings-represented-gallery-chip"');
     expect(emptyGalleriesHtml).toContain(
-      'Stored only in this vault profile; never written to image metadata.',
+      'Kept with this vault only; never written into your images.',
     );
 
     const withGalleriesHtml = renderDrawer(
@@ -2660,6 +2684,21 @@ describe('SettingsDrawer surface & defaults', () => {
         await app.click('topbar-settings-btn');
         expect(app.find('settings-default-city')!.value).toBe('Warsaw');
         expect(app.find('settings-unsaved-notice')).toBeNull();
+      } finally {
+        await app.unmount();
+      }
+    });
+
+    it('remembers the theme when it is switched, and keeps every other setting', async () => {
+      let stored = makeInitialData().settings;
+      const saveAppSettings = vi.fn(async (s: AppSettings) => (stored = s));
+      const app = await mountApp({}, { teka: { getAppSettings: async () => stored, saveAppSettings } });
+      try {
+        const before = stored;
+        expect(app.find('topbar-theme-btn')!.textContent).toBe('Dark');
+        await app.click('topbar-theme-btn');
+        expect(app.find('topbar-theme-btn')!.textContent).toBe('Light');
+        expect(saveAppSettings).toHaveBeenCalledExactlyOnceWith({ ...before, theme: 'dark' });
       } finally {
         await app.unmount();
       }

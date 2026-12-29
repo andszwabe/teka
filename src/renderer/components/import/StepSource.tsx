@@ -30,9 +30,9 @@ const inputClass =
 
 function formatProbeProgress(progress: TaskProgress | null): TaskProgress {
   if (!progress) {
-    return { task: 'probe', done: 0, total: 0, label: 'Analysing delivery…' };
+    return { task: 'probe', done: 0, total: 0, label: 'Looking through the photos…' };
   }
-  const baseLabel = progress.label?.trim() || 'Analysing delivery…';
+  const baseLabel = progress.label?.trim() || 'Looking through the photos…';
   if (progress.total > 0) {
     const countText = `${progress.done} of ${progress.total}`;
     const label = baseLabel.includes(countText) ? baseLabel : `${baseLabel} (${countText})`;
@@ -72,12 +72,12 @@ export function StepSource({
   const readSource = async (candidate: string): Promise<void> => {
     const trimmed = candidate.trim();
     if (!trimmed) {
-      setLocalError('Choose a delivery folder or archive first.');
+      setLocalError('Choose a folder or a ZIP file first.');
       return;
     }
     const seq = ++probeSeqRef.current;
     setLoading(true);
-    setProbeProgress({ task: 'probe', done: 0, total: 0, label: 'Analysing delivery…' });
+    setProbeProgress({ task: 'probe', done: 0, total: 0, label: 'Looking through the photos…' });
     setLocalError(null);
     setVaultRefusal(null);
     try {
@@ -183,12 +183,12 @@ export function StepSource({
     const files = event.dataTransfer?.files;
     if (!files || files.length === 0) {
       setLocalError(
-        'Drop a delivery folder or a .zip archive here, or use Choose folder… / Choose .zip…',
+        'Drop a folder of photos or a ZIP file here, or use Choose folder… / Choose .zip…',
       );
       return;
     }
     if (files.length > 1) {
-      setLocalError('Drop one delivery folder or one .zip archive at a time.');
+      setLocalError('Drop one folder or one ZIP file at a time.');
       return;
     }
 
@@ -284,7 +284,7 @@ export function StepSource({
           color: dragActive ? 'var(--text-primary)' : 'var(--text-muted)',
         }}
       >
-        {dragActive ? 'Drop to read delivery…' : 'Drop a delivery folder or .zip archive here'}
+        {dragActive ? 'Drop to start…' : 'Drop a folder of photos or a ZIP file here'}
       </div>
 
       {showPaste && (

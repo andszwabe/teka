@@ -32,6 +32,8 @@ export interface ImportFlowEnterClassify {
   sessionId: string;
   /** The copied `edited/` folder the cards are derived from. */
   editedDir: string;
+  /** The artist came back to shots that were already open for classifying; false right after the copy. */
+  resumed?: boolean;
 }
 
 export interface ImportFlowProps {
@@ -737,6 +739,7 @@ export function ImportFlow({
           await onEnterClassify({
             sessionId: record.id,
             editedDir: joinedEditedDir(sessionDir),
+            resumed: true,
           });
           return;
         }

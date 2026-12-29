@@ -72,7 +72,7 @@ function awaitingEditsRefusal(to: ImportStage): ImportRefusalError {
     `Cannot move an import session from "awaiting-edits" to "${to}": the camera originals are in "raw/", and TEKA waits for your exported files in "edited/". Press Resume: it re-reads the source and continues from there.`,
     [
       'Export the edited files from your editor into the session\'s "edited/" folder, then press Resume.',
-      'TEKA never edits, renames or archives a camera original; the originals stay in "raw/".',
+      'TEKA never edits or renames a camera original; the originals stay in "raw/".',
     ],
   );
 }

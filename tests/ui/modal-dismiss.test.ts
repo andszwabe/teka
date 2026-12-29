@@ -217,7 +217,7 @@ describe('Settings modal window & dismiss behavior', () => {
     expect(dialogClass).not.toContain('border-l');
 
     expect(html).toContain('<h2 id="settings-modal-title"');
-    expect(html).toContain('Advanced Settings</h2>');
+    expect(html).toContain('>Settings</h2>');
     expect(html).toContain('data-testid="settings-modal-close"');
 
     // Form contents stay intact inside the modal.

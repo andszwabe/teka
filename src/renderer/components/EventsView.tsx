@@ -6,6 +6,7 @@ import type {
   RecordDisagreement,
 } from '../../shared/types';
 import { formatIsoDate, type ResolvedDateFormat } from '../../shared/date-format';
+import { ONLY_IN_DRIVE_HELP, ONLY_IN_DRIVE_LABEL, countWords } from '../../shared/plain-words';
 import { DisagreementsNotice, type EventCorrectionActions } from './DisagreementsNotice';
 import { EmptyVault } from './EmptyVault';
 import { ImageStack } from './ImageStack';
@@ -187,7 +188,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                 />
               ) : (
                 <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                  {event.previewFile?.isDataless ? 'CLOUD' : 'No view'}
+                  {event.previewFile?.isDataless ? 'Drive' : 'No view'}
                 </span>
               )}
             </div>
@@ -385,10 +386,11 @@ export const EventsView: React.FC<EventsViewProps> = ({
                       >
                         {isCloud ? (
                           <span
-                            className="text-[10px] uppercase tracking-[0.06em]"
+                            title={ONLY_IN_DRIVE_HELP}
+                            className="text-[10px] uppercase tracking-[0.06em] px-2 text-center"
                             style={{ color: 'var(--text-muted)' }}
                           >
-                            Cloud Only
+                            {ONLY_IN_DRIVE_LABEL}
                           </span>
                         ) : thumbUrl ? (
                           <img
@@ -582,7 +584,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                         className="text-[10px] uppercase tracking-[0.06em]"
                         style={{ color: 'var(--text-muted)' }}
                       >
-                        {ev.previewFile?.isDataless ? 'CLOUD' : 'No view'}
+                        {ev.previewFile?.isDataless ? 'Drive' : 'No view'}
                       </span>
                     )}
                   </div>
@@ -647,7 +649,11 @@ export const EventsView: React.FC<EventsViewProps> = ({
                       className="text-[11px] tabular-nums text-right"
                       style={{ color: 'var(--text-muted)' }}
                     >
-                      {ev.artworkCount}w · {ev.viewCount}v · {ev.fileCount}f
+                      {countWords(
+                        [ev.artworkCount, 'artwork'],
+                        [ev.viewCount, 'view'],
+                        [ev.fileCount, 'file'],
+                      )}
                     </div>
                   </div>
                 </button>

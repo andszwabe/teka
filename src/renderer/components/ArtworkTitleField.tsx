@@ -112,7 +112,7 @@ export const ArtworkTitleField: React.FC<ArtworkTitleFieldProps> = ({
         value: c.title,
         label: c.title,
         detail: formatTitleCandidateDetail(c),
-        badge: c.source === 'session' ? 'Session' : 'Archive',
+        badge: c.source === 'session' ? 'This import' : 'Vault',
         payload: c,
         separatorBefore,
         autoAccept: !similar,

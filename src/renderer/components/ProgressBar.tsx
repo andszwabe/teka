@@ -6,10 +6,10 @@ export interface ProgressBarProps {
 }
 
 const DEFAULT_LABELS: Record<TaskProgress['task'], string> = {
-  probe: 'Analysing delivery',
+  probe: 'Looking through the photos',
   copy: 'Copying',
-  plan: 'Planning',
-  commit: 'Committing',
+  plan: 'Preparing',
+  commit: 'Adding to your vault',
 };
 
 /** The one long-process bar: a label, a percentage and a plain filled track. */

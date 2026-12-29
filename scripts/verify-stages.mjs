@@ -2901,7 +2901,7 @@ try {
     // Kept lines name non-archivable rasters on a card; a rejected card's archivable file is not
     // one, so the re-edit line stays the only one.
     report.reviewCheck.keptLines.length === 1 &&
-    report.reviewCheck.keptLines[0].includes('a re-edit is archived instead') &&
+    report.reviewCheck.keptLines[0].includes('a re-edit is added instead') &&
     report.reviewCheck.commitLabel === 'Add to vault' &&
     report.reviewCheck.hasOneTwoX === false &&
     report.copyCheck.editedFileCount === 9 &&

@@ -75,17 +75,17 @@ const ALL_DESTINATIONS: RoutingDestination[] = ['website', 'instagram', 'press',
 
 export const SETTINGS_FIELD_TOOLTIPS = {
   displayName: 'Name shown in TEKA for your profile. Stored locally; never written into artwork files.',
-  role: 'Choose whether this profile manages one artist archive or several artists as a gallery.',
+  role: 'Choose whether you keep one artist’s work or the work of several artists.',
   vaultName: 'The person this vault belongs to. Write the name as it is spelled; TEKA names the vault folder after it.',
-  roleLocked: 'Account type (Artist, Curator or Gallerist) is chosen at first-run setup and is read-only in Settings.',
-  roleArtist: 'An artist vault holds your own works and profile defaults.',
-  roleCurator: 'A curator profile keeps an archive of works by one or more artists.',
+  roleLocked: 'Artist, Curator or Gallerist. You chose this when you first set up TEKA, and it cannot be changed here.',
+  roleArtist: 'An artist vault holds your own works.',
+  roleCurator: 'A curator keeps works by one or more artists.',
   roleGallerist: 'A gallerist profile can hold vaults for several artists and switch between them.',
   mainLanguage:
     'Language of artwork titles and file names. Changing it does not rename anything by itself; names change on the next save.',
   secondLanguage:
-    'Optional second language for a display-only title. It is stored inside the file and never used in a folder or file name.',
-  preferencesPath: 'Local folder where TEKA stores preferences and the vault list, outside synced archives.',
+    'Optional second language for titles. It is kept inside the file and never used in a folder or file name.',
+  preferencesPath: 'The folder on this computer where TEKA keeps your settings and the list of your vaults.',
   vaultLabel: 'Display name for this vault inside TEKA; does not rename the folder on disk.',
   vaultArtistName: 'Default artist name associated with this vault when browsing or importing as a gallerist.',
   artistName: 'Default artist name pre-filled on new artwork imports and written to artwork metadata.',
@@ -93,25 +93,25 @@ export const SETTINGS_FIELD_TOOLTIPS = {
   defaultArtworkType: 'Single default artwork type pre-filled on new artwork imports (for example: Painting).',
   defaultCity: 'Default city pre-filled on new studio and event imports.',
   defaultCountry: 'Default country pre-filled on new studio and event imports.',
-  defaultCopyright: 'Default copyright notice embedded in artwork metadata during import. Supports {artist} and {year}; {year} follows the artwork year, then the event year, then the photo capture year. Leave blank to omit.',
+  defaultCopyright: 'Copyright notice written into each image on import. TEKA fills in {artist} and {year}: the year of the artwork, then of the event, then of the photo. Leave empty for none.',
   defaultCreditLine:
-    'Published photo credit line required by the image supplier (written to IPTC Credit Line, separate from the camera photographer). Supports {artist}, {photographer}, {venue}, {gallery}, and {year}.',
+    'The credit line to print when the photo is published. TEKA fills in {artist}, {photographer}, {venue}, {gallery} and {year}.',
   representedGalleries:
-    'Optional list of galleries representing this artist or archive. Stored only in this vault profile; never written to image metadata.',
-  artworkFilenameTemplate: 'Pattern for renamed artwork files. Leave blank to use the default title_dims_tier_variant naming.',
-  exhibitionFilenameTemplate: 'Pattern for renamed exhibition and event documentation files. Leave blank for YY_event_view_NN_tier.',
-  folderStructurePreset: 'How TEKA arranges year, artwork, and event folders inside your archive during import.',
-  showStackIndicators: 'Show a compact badge on stacked cards indicating how many files (master, web, raw) belong to that shot.',
-  jpegLongEdge: 'Maximum width or height in pixels for auto-generated web/share JPEGs (1200–4800 px).',
-  enableTpdfDither: 'Apply triangular-PDF dithering when converting 16-bit masters to 8-bit JPEGs to avoid banding in smooth gradients.',
-  exportPackLabel: 'Display name for this export pack in the Export dialog.',
-  exportPackSlug: 'Folder or archive name suffix for this export pack (creates pack-<slug>).',
-  exportPackIncludeTexts: 'Include accompanying text files (statements, press notes) when exporting this pack.',
+    'Galleries that represent this artist. Kept with this vault only; never written into your images.',
+  artworkFilenameTemplate: 'How TEKA names artwork files. Leave empty for the usual names: title, size, then master or web.',
+  exhibitionFilenameTemplate: 'How TEKA names photos from events. Leave empty for the usual names: year, event, view, number, then master or web.',
+  folderStructurePreset: 'How TEKA arranges the folders in your vault when you import.',
+  showStackIndicators: 'Show on each shot how many files it has (master, web, RAW).',
+  jpegLongEdge: 'The longest side of the web JPEGs TEKA makes, from 1200 to 4800 pixels.',
+  enableTpdfDither: 'Skies and soft shadows can show visible steps in a JPEG. TEKA smooths them out when it makes the web JPEG.',
+  exportPackLabel: 'The name shown in the Export window.',
+  exportPackSlug: 'The exported folder or ZIP file is named “pack-” followed by this.',
+  exportPackIncludeTexts: 'Also export text files, such as statements and press notes.',
   dateFormat:
-    'How dates are shown and typed. Files, filenames and embedded metadata always keep YYYY-MM-DD.',
+    'How dates are shown and typed in TEKA. In files and file names, dates are always written year first: 2026-12-04.',
   interfaceScale:
     "Size of TEKA's own text and controls (80%–140%). Changes apply immediately and never change how many pictures fit in the grid.",
-  sessionRootPath: 'Folder inside the archive that keeps the originals, exports and report of every import.',
+  sessionRootPath: 'The folder in your vault that keeps the originals, exports and report of every import.',
 } as const;
 
 export const REQUIRED_FIELD_TOOLTIPS: Readonly<Record<string, string>> = {
@@ -129,7 +129,7 @@ export const REQUIRED_FIELD_TOOLTIPS: Readonly<Record<string, string>> = {
 export function getRequiredFieldTooltip(key: string, label: string): string {
   return (
     REQUIRED_FIELD_TOOLTIPS[key] ??
-    `Highlight ${label} when empty during Describe and in Needs metadata.`
+    `Highlight ${label} when it is empty.`
   );
 }
 
@@ -285,23 +285,43 @@ export function createBackdropDismissController(
   };
 }
 
-export type SettingsTabId = 'app-settings';
+export type SettingsTabId = 'you' | 'vault' | 'import' | 'display' | 'advanced';
 
 export interface SettingsTabDefinition {
   id: SettingsTabId;
   label: string;
-  panelId: string;
 }
 
-export const DEFAULT_SETTINGS_TAB: SettingsTabId = 'app-settings';
+export const DEFAULT_SETTINGS_TAB: SettingsTabId = 'you';
 
 export const SETTINGS_TABS: readonly SettingsTabDefinition[] = [
-  {
-    id: 'app-settings',
-    label: 'App Settings',
-    panelId: 'settings-tabpanel-app-settings',
-  },
+  { id: 'you', label: 'You' },
+  { id: 'vault', label: 'Vault' },
+  { id: 'import', label: 'Import' },
+  { id: 'display', label: 'Display' },
+  { id: 'advanced', label: 'Advanced' },
 ] as const;
+
+/** One panel serves every tab; `SettingsGroup` shows the part that belongs to the open one. */
+export const SETTINGS_TABPANEL_ID = 'settings-tabpanel';
+
+/** Hidden groups stay mounted, so nothing typed on one tab is lost by opening another. */
+const SettingsGroup: React.FC<{
+  tab: SettingsTabId;
+  activeTab: SettingsTabId;
+  children: React.ReactNode;
+}> = ({ tab, activeTab, children }) => {
+  const open = tab === activeTab;
+  return (
+    <div
+      data-settings-group={tab}
+      hidden={!open}
+      className={open ? 'flex flex-col gap-5' : undefined}
+    >
+      {children}
+    </div>
+  );
+};
 
 export type SettingsSaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -1133,7 +1153,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           style={{ borderColor: 'var(--border-hairline)' }}
         >
           <h2 id="settings-modal-title" className="font-editorial text-[20px] font-normal m-0">
-            Advanced Settings
+            Settings
           </h2>
           <button
             type="button"
@@ -1197,7 +1217,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 id={`settings-tab-${tab.id}`}
                 data-testid={`settings-tab-${tab.id}`}
                 aria-selected={selected}
-                aria-controls={tab.panelId}
+                aria-controls={SETTINGS_TABPANEL_ID}
                 tabIndex={selected ? 0 : -1}
                 onClick={() => setActiveTab(tab.id)}
                 className="py-2 text-[12px] border-b-2 cursor-pointer transition-colors"
@@ -1213,14 +1233,14 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           })}
         </div>
 
-        {activeTab === 'app-settings' && (
-          <div
-            role="tabpanel"
-            id="settings-tabpanel-app-settings"
-            data-testid="settings-tabpanel-app-settings"
-            aria-labelledby="settings-tab-app-settings"
-            className="flex-1 overflow-y-auto p-5 flex flex-col gap-5"
-          >
+        <div
+          role="tabpanel"
+          id={SETTINGS_TABPANEL_ID}
+          data-testid={SETTINGS_TABPANEL_ID}
+          aria-labelledby={`settings-tab-${activeTab}`}
+          className="flex-1 overflow-y-auto p-5 flex flex-col gap-5"
+        >
+          <SettingsGroup tab="you" activeTab={activeTab}>
           <section data-testid="settings-profile-section" className="flex flex-col gap-3">
             <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
               Profile
@@ -1347,68 +1367,11 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 </p>
               </div>
             )}
-            <label className="flex flex-col gap-1 text-[11px]" title={SETTINGS_FIELD_TOOLTIPS.mainLanguage}>
-              <span style={{ color: 'var(--text-muted)' }}>Language of Titles</span>
-              <select
-                data-testid="settings-main-language"
-                value={mainLanguage}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  setMainLanguage(next);
-                  if (secondLanguage === next) setSecondLanguage(null);
-                }}
-                title={SETTINGS_FIELD_TOOLTIPS.mainLanguage}
-                className={inputClass}
-              >
-                {LANGUAGE_OPTIONS.map((option) => (
-                  <option key={option.code} value={option.code}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 text-[11px]" title={SETTINGS_FIELD_TOOLTIPS.secondLanguage}>
-              <span style={{ color: 'var(--text-muted)' }}>Second Language (optional)</span>
-              <select
-                data-testid="settings-second-language"
-                value={secondLanguage ?? ''}
-                onChange={(e) => setSecondLanguage(e.target.value || null)}
-                title={SETTINGS_FIELD_TOOLTIPS.secondLanguage}
-                className={inputClass}
-              >
-                <option value="">None</option>
-                {LANGUAGE_OPTIONS.filter((option) => option.code !== mainLanguage).map((option) => (
-                  <option key={option.code} value={option.code}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-              <span data-testid="settings-language-note" style={{ color: 'var(--text-muted)' }}>
-                The second title is display-only and never used in folder or file names.
-              </span>
-            </label>
-            {prefsPath && (
-              <div className="flex flex-col gap-1 text-[11px]" title={SETTINGS_FIELD_TOOLTIPS.preferencesPath}>
-                <span style={{ color: 'var(--text-muted)' }}>Profile & Vaults Storage</span>
-                <input
-                  readOnly
-                  aria-readonly="true"
-                  data-testid="settings-preferences-path"
-                  value={prefsPath}
-                  onFocus={(e) => e.currentTarget.select()}
-                  title={SETTINGS_FIELD_TOOLTIPS.preferencesPath}
-                  className={`${inputClass} font-mono text-[11px]`}
-                  style={{ color: 'var(--text-secondary)' }}
-                />
-              </div>
-            )}
           </section>
+          </SettingsGroup>
 
-          <section
-            data-testid="settings-vaults-section"
-            className="flex flex-col gap-3 border-t pt-4"
-            style={{ borderColor: 'var(--border-hairline)' }}
-          >
+          <SettingsGroup tab="vault" activeTab={activeTab}>
+          <section data-testid="settings-vaults-section" className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <span
                 className="text-[10px] uppercase tracking-[0.08em]"
@@ -1612,7 +1575,55 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
 
           <section className="flex flex-col gap-3 border-t pt-4" style={{ borderColor: 'var(--border-hairline)' }}>
             <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
-              Artist Profile Defaults
+              Titles
+            </div>
+            <label className="flex flex-col gap-1 text-[11px]" title={SETTINGS_FIELD_TOOLTIPS.mainLanguage}>
+              <span style={{ color: 'var(--text-muted)' }}>Language of Titles</span>
+              <select
+                data-testid="settings-main-language"
+                value={mainLanguage}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setMainLanguage(next);
+                  if (secondLanguage === next) setSecondLanguage(null);
+                }}
+                title={SETTINGS_FIELD_TOOLTIPS.mainLanguage}
+                className={inputClass}
+              >
+                {LANGUAGE_OPTIONS.map((option) => (
+                  <option key={option.code} value={option.code}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-[11px]" title={SETTINGS_FIELD_TOOLTIPS.secondLanguage}>
+              <span style={{ color: 'var(--text-muted)' }}>Second Language (optional)</span>
+              <select
+                data-testid="settings-second-language"
+                value={secondLanguage ?? ''}
+                onChange={(e) => setSecondLanguage(e.target.value || null)}
+                title={SETTINGS_FIELD_TOOLTIPS.secondLanguage}
+                className={inputClass}
+              >
+                <option value="">None</option>
+                {LANGUAGE_OPTIONS.filter((option) => option.code !== mainLanguage).map((option) => (
+                  <option key={option.code} value={option.code}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <span data-testid="settings-language-note" style={{ color: 'var(--text-muted)' }}>
+                The second title is only shown in TEKA, never used in folder or file names.
+              </span>
+            </label>
+          </section>
+          </SettingsGroup>
+
+          <SettingsGroup tab="import" activeTab={activeTab}>
+          <section className="flex flex-col gap-3">
+            <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
+              Filled in for you on new imports
             </div>
             <label className="flex flex-col gap-1 text-[11px]" title={SETTINGS_FIELD_TOOLTIPS.artistName}>
               <span style={{ color: 'var(--text-muted)' }}>Artist Name</span>
@@ -1764,10 +1775,15 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 className={inputClass}
               />
               <span style={{ color: 'var(--text-muted)' }}>
-                Tokens: {'{artist} {photographer} {venue} {gallery} {year}'}. Empty = no credit
-                line; with a known event venue the default renders “© Artist, courtesy of Venue”.
+                TEKA fills in {'{artist}, {photographer}, {venue}, {gallery} and {year}'} for you.
+                Leave empty for no credit line.
               </span>
             </label>
+          </section>
+          </SettingsGroup>
+
+          <SettingsGroup tab="you" activeTab={activeTab}>
+          <section className="flex flex-col gap-3 border-t pt-4" style={{ borderColor: 'var(--border-hairline)' }}>
             <div
               data-testid="settings-represented-galleries"
               title={SETTINGS_FIELD_TOOLTIPS.representedGalleries}
@@ -1778,7 +1794,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 title={SETTINGS_FIELD_TOOLTIPS.representedGalleries}
                 style={{ color: 'var(--text-muted)' }}
               >
-                Represented Galleries (optional)
+                Galleries that represent the artist (optional)
               </label>
               <div className="flex items-center gap-1.5">
                 <input
@@ -1847,21 +1863,23 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 </div>
               )}
               <span style={{ color: 'var(--text-muted)' }}>
-                Stored only in this vault profile; never written to image metadata.
+                Kept with this vault only; never written into your images.
               </span>
             </div>
           </section>
+          </SettingsGroup>
 
-          <section className="flex flex-col gap-3 border-t pt-4" style={{ borderColor: 'var(--border-hairline)' }}>
+          <SettingsGroup tab="advanced" activeTab={activeTab}>
+          <section className="flex flex-col gap-3">
             <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
-              Naming & Folder Structure
+              File and folder names
             </div>
             <label
               className="flex flex-col gap-1 text-[11px]"
               title={SETTINGS_FIELD_TOOLTIPS.artworkFilenameTemplate}
             >
               <span style={{ color: 'var(--text-muted)' }}>
-                Artwork Filename Template (blank = default title_dims_tier_variant)
+                Pattern for artwork file names (leave empty for the usual names)
               </span>
               <input
                 value={settings.artworkFilenameTemplate}
@@ -1878,7 +1896,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               title={SETTINGS_FIELD_TOOLTIPS.exhibitionFilenameTemplate}
             >
               <span style={{ color: 'var(--text-muted)' }}>
-                Event Filename Template (blank = default YY_event_view_NN_tier)
+                Pattern for event file names (leave empty for the usual names)
               </span>
               <input
                 value={settings.exhibitionFilenameTemplate}
@@ -1894,7 +1912,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               className="flex flex-col gap-1 text-[11px]"
               title={SETTINGS_FIELD_TOOLTIPS.folderStructurePreset}
             >
-              <span style={{ color: 'var(--text-muted)' }}>Folder Structure Preset</span>
+              <span style={{ color: 'var(--text-muted)' }}>How folders are arranged</span>
               {/* Legacy compat: stored preset key stays 'default_yy' / 'exhibition_grouped'. */}
               <select
                 value={settings.folderStructurePreset}
@@ -1907,15 +1925,17 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 title={SETTINGS_FIELD_TOOLTIPS.folderStructurePreset}
                 className={inputClass}
               >
-                <option value="default_yy">YYYY / title_dims & YY_venue_event (Default)</option>
-                <option value="exhibition_grouped">Event-Grouped Subfolders</option>
+                <option value="default_yy">By year (the usual way)</option>
+                <option value="exhibition_grouped">By event</option>
               </select>
             </label>
           </section>
+          </SettingsGroup>
 
-          <section className="flex flex-col gap-3 border-t pt-4" style={{ borderColor: 'var(--border-hairline)' }}>
+          <SettingsGroup tab="display" activeTab={activeTab}>
+          <section className="flex flex-col gap-3">
             <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
-              Display & Share (_S) JPEG Pipeline
+              Display
             </div>
             <label
               className="flex flex-col gap-1 text-[11px]"
@@ -1964,13 +1984,21 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 }
                 title={SETTINGS_FIELD_TOOLTIPS.showStackIndicators}
               />
-              <span>Show optional file count indicator on stacked cards</span>
+              <span>Show how many files each shot has</span>
             </label>
+          </section>
+          </SettingsGroup>
+
+          <SettingsGroup tab="advanced" activeTab={activeTab}>
+          <section className="flex flex-col gap-3 border-t pt-4" style={{ borderColor: 'var(--border-hairline)' }}>
+            <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
+              Web JPEG
+            </div>
             <label
               className="flex flex-col gap-1 text-[11px]"
               title={SETTINGS_FIELD_TOOLTIPS.jpegLongEdge}
             >
-              <span style={{ color: 'var(--text-muted)' }}>Share (_S) Long Edge (px)</span>
+              <span style={{ color: 'var(--text-muted)' }}>Longest side, in pixels</span>
               <input
                 type="number"
                 min={1200}
@@ -1998,21 +2026,23 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 }
                 title={SETTINGS_FIELD_TOOLTIPS.enableTpdfDither}
               />
-              <span>Enable TPDF 16→8-bit dithering on auto-generated Share (_S) JPEGs</span>
+              <span>Keep smooth gradients free of visible bands</span>
             </label>
           </section>
+          </SettingsGroup>
 
+          <SettingsGroup tab="import" activeTab={activeTab}>
           <section
             data-testid="settings-required-fields"
             className="flex flex-col gap-2.5 border-t pt-4"
             style={{ borderColor: 'var(--border-hairline)' }}
           >
             <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
-              Required Fields (Highlight When Empty)
+              Remind me when these are empty
             </div>
             <p className="text-[11px] m-0" style={{ color: 'var(--text-secondary)' }}>
-              Empty required fields show a thin red border and appear in Describe → Needs metadata.
-              Nothing ever blocks ingest or saving.
+              TEKA marks these with a thin red border until you fill them in. You can always import
+              and save without them.
             </p>
             <div className="grid grid-cols-2 gap-1.5">
               {CONFIGURABLE_REQUIRED_FIELDS.map((field) => {
@@ -2044,7 +2074,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               })}
             </div>
           </section>
+          </SettingsGroup>
 
+          <SettingsGroup tab="advanced" activeTab={activeTab}>
           <section
             data-testid="settings-packs-section"
             className="flex flex-col gap-3 border-t pt-4"
@@ -2055,7 +2087,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 className="text-[10px] uppercase tracking-[0.08em]"
                 style={{ color: 'var(--text-muted)' }}
               >
-                Export Packs
+                Saved exports
               </span>
               <button
                 type="button"
@@ -2066,7 +2098,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   while (existingSlugs.has(slug)) slug = `custom-${++n}`;
                   const nextPack: ExportPackDefinition = {
                     slug,
-                    label: `Pack ${n}`,
+                    label: `Export ${n}`,
                     destinations: ['website'],
                     includeTexts: true,
                     format: 'folder',
@@ -2079,13 +2111,14 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 className="h-6 px-2 text-[11px] border cursor-pointer"
                 style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' }}
               >
-                + Add Pack
+                + Add
               </button>
             </div>
 
             {settings.exportPacks.length === 0 ? (
               <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                No saved packs. Add a pack to export destination-flagged items.
+                No saved exports yet. Add one to export the images you marked for the website,
+                Instagram, press or portfolio in one go.
               </div>
             ) : (
               <div className="flex flex-col gap-3">
@@ -2118,7 +2151,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                           className="flex flex-col gap-0.5 text-[10px]"
                           title={SETTINGS_FIELD_TOOLTIPS.exportPackLabel}
                         >
-                          <span style={{ color: 'var(--text-muted)' }}>Label</span>
+                          <span style={{ color: 'var(--text-muted)' }}>Name</span>
                           <input
                             value={pack.label}
                             onChange={(e) => updatePack({ label: e.target.value })}
@@ -2130,7 +2163,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                           className="flex flex-col gap-0.5 text-[10px]"
                           title={SETTINGS_FIELD_TOOLTIPS.exportPackSlug}
                         >
-                          <span style={{ color: 'var(--text-muted)' }}>Slug (pack-&lt;slug&gt;)</span>
+                          <span style={{ color: 'var(--text-muted)' }}>Folder name, after “pack-”</span>
                           <input
                             value={pack.slug}
                             onChange={(e) => updatePack({ slug: e.target.value })}
@@ -2146,7 +2179,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                               exportPacks: settings.exportPacks.filter((_, i) => i !== idx),
                             })
                           }
-                          aria-label={`Delete pack ${pack.label}`}
+                          aria-label={`Delete saved export ${pack.label}`}
                           className="h-7 px-2 text-[11px] border cursor-pointer"
                           style={{
                             borderColor: 'var(--border-hairline)',
@@ -2165,7 +2198,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                               key={dest}
                               type="button"
                               onClick={() => toggleDest(dest)}
-                              title={`Include files flagged for ${dest} in this export pack.`}
+                              title={`Include images marked for ${dest}.`}
                               className="h-6 px-2 border capitalize cursor-pointer"
                               style={{
                                 backgroundColor: active ? 'var(--accent-bg)' : 'var(--surface-panel)',
@@ -2202,8 +2235,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                                 onClick={() => updatePack({ format: fmt })}
                                 title={
                                   fmt === 'folder'
-                                    ? 'Export pack files into a plain folder.'
-                                    : 'Export pack files bundled into a single ZIP archive.'
+                                    ? 'Export into an ordinary folder.'
+                                    : 'Export as one ZIP file.'
                                 }
                                 className="h-6 px-2 border uppercase text-[10px] cursor-pointer"
                                 style={{
@@ -2224,18 +2257,20 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </div>
             )}
           </section>
+          </SettingsGroup>
 
+          <SettingsGroup tab="import" activeTab={activeTab}>
           <section
             data-testid="settings-session-root-section"
             className="flex flex-col gap-3 border-t pt-4"
             style={{ borderColor: 'var(--border-hairline)' }}
           >
             <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
-              Import Sessions Root
+              Imports folder
             </div>
             {!activeVaultPath ? (
               <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                No active vault selected.
+                No vault is open.
               </div>
             ) : (
               <>
@@ -2243,7 +2278,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   className="flex flex-col gap-1 text-[11px]"
                   title={SETTINGS_FIELD_TOOLTIPS.sessionRootPath}
                 >
-                  <span style={{ color: 'var(--text-muted)' }}>Current Path</span>
+                  <span style={{ color: 'var(--text-muted)' }}>TEKA keeps the originals and the report of every import here</span>
                   <input
                     readOnly
                     aria-readonly="true"
@@ -2258,7 +2293,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </>
             )}
           </section>
+          </SettingsGroup>
 
+          <SettingsGroup tab="advanced" activeTab={activeTab}>
           <UpdateControls
             checkOnStartup={settings.checkForUpdatesOnStartup ?? true}
             onCheckOnStartupChange={(enabled) =>
@@ -2277,11 +2314,11 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             style={{ borderColor: 'var(--border-hairline)' }}
           >
             <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
-              Diagnostics
+              Check the vault
             </div>
             <div className="flex items-center justify-between gap-3">
               <p className="text-[11px] m-0 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                Re-read the archive folder from disk. Nothing is renamed, moved or deleted.
+                Read the vault folder again. Nothing is renamed, moved or deleted.
               </p>
               <button
                 type="button"
@@ -2291,19 +2328,36 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 className="h-7 px-2.5 text-[11px] border cursor-pointer shrink-0 disabled:opacity-40"
                 style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' }}
               >
-                Rescan
+                Read again
               </button>
             </div>
             <p className="text-[11px] m-0 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              Past imports, read from the report each import leaves in its own folder: what was
-              written, what was left out and why. Which export came from which camera original is
-              recorded in the archived files themselves.
+              Past imports: what was added to your vault, what was left out and why.
             </p>
             <SettingsDiagnostics vaultPath={activeVaultPath} systemDate={settings?.systemDate} />
           </section>
 
-          </div>
-        )}
+          {prefsPath && (
+            <section
+              className="flex flex-col gap-1 border-t pt-4 text-[11px]"
+              style={{ borderColor: 'var(--border-hairline)' }}
+              title={SETTINGS_FIELD_TOOLTIPS.preferencesPath}
+            >
+              <span style={{ color: 'var(--text-muted)' }}>Where TEKA keeps these settings</span>
+              <input
+                readOnly
+                aria-readonly="true"
+                data-testid="settings-preferences-path"
+                value={prefsPath}
+                onFocus={(e) => e.currentTarget.select()}
+                title={SETTINGS_FIELD_TOOLTIPS.preferencesPath}
+                className={`${inputClass} font-mono text-[11px]`}
+                style={{ color: 'var(--text-secondary)' }}
+              />
+            </section>
+          )}
+          </SettingsGroup>
+        </div>
 
         <div
           data-testid="settings-modal-footer"
@@ -2317,7 +2371,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             aria-live="polite"
             title={
               saveFeedback.status === 'saved'
-                ? 'Settings saved locally (outside archive).'
+                ? 'Your settings are saved on this computer.'
                 : undefined
             }
             className="text-[12px]"

@@ -474,7 +474,7 @@ function resumeProgress(stage: ImportStage): string {
     case 'raws':
       return 'camera originals need a decision';
     case 'summary':
-      return 'ready to import';
+      return 'ready to copy';
     case 'copy':
       return 'copying in progress';
     case 'classify':
@@ -482,9 +482,9 @@ function resumeProgress(stage: ImportStage): string {
     case 'describe':
       return 'description in progress';
     case 'review':
-      return 'ready to commit';
+      return 'ready to add to your vault';
     case 'commit':
-      return 'commit in progress';
+      return 'adding to your vault';
     case 'awaiting-edits':
       return 'waiting for the edited files';
     default:
@@ -1334,7 +1334,7 @@ export function registerIpcHandlers(
     const opts: Electron.OpenDialogOptions = {
       title: 'Select Incoming Delivery ZIP',
       properties: ['openFile'],
-      filters: [{ name: 'ZIP Archive', extensions: ['zip'] }],
+      filters: [{ name: 'ZIP file', extensions: ['zip'] }],
     };
     const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
     if (res.canceled || res.filePaths.length === 0) return null;
@@ -1543,13 +1543,13 @@ export function registerIpcHandlers(
         return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0];
       }
       const opts: Electron.SaveDialogOptions = {
-        title: mode === 'csv' ? 'Export Inventory CSV' : 'Export ZIP Archive',
+        title: mode === 'csv' ? 'Export spreadsheet' : 'Export ZIP file',
         defaultPath:
           defaultPathOrName || (mode === 'csv' ? 'teka-inventory.csv' : 'teka-share-pack.zip'),
         filters:
           mode === 'csv'
-            ? [{ name: 'CSV Spreadsheet', extensions: ['csv'] }]
-            : [{ name: 'ZIP Archive', extensions: ['zip'] }],
+            ? [{ name: 'Spreadsheet (CSV)', extensions: ['csv'] }]
+            : [{ name: 'ZIP file', extensions: ['zip'] }],
       };
       const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
       return res.canceled || !res.filePath ? null : res.filePath;
