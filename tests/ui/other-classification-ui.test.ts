@@ -41,12 +41,10 @@ interface ClassifyStageProps {
   activeCardIdx: number;
   captureType: BatchIngestDefaults['captureType'];
   masterNotice: string | null;
-  showKeyMap: boolean;
   splitOpen: boolean;
   onSelect: (idx: number) => void;
   onClassify: (cardId: string, classification: IngestClassification) => void;
   onPickMaster: (cardId: string, fsPath: string) => void;
-  onToggleKeyMap: () => void;
   onToggleSplit: () => void;
   onCloseSplit: () => void;
   onSplit: (cardId: string, fsPaths: string[]) => void | Promise<void>;
@@ -294,12 +292,10 @@ describe('Other classification UI (S6-7b)', () => {
           activeCardIdx: 0,
           captureType,
           masterNotice: null,
-          showKeyMap: true,
           splitOpen: false,
           onSelect: () => {},
           onClassify: () => {},
           onPickMaster: () => {},
-          onToggleKeyMap: () => {},
           onToggleSplit: () => {},
           onCloseSplit: () => {},
           onSplit: () => {},
@@ -309,12 +305,10 @@ describe('Other classification UI (S6-7b)', () => {
     const eventHtml = renderClassify('exhibition');
     expect(buttonTag(eventHtml, 'classify-other')).toContain('aria-pressed="true"');
     expect(eventHtml).toContain('3</span>Other</button>');
-    expect(eventHtml).toContain('3 — this shot is Other');
 
     const studioHtml = renderClassify('studio');
     expect(buttonTag(studioHtml, 'classify-other')).toContain('aria-pressed="true"');
     expect(buttonTag(studioHtml, 'classify-view')).toBe('');
-    expect(studioHtml).toContain('3 — this shot is Other');
     expect(studioHtml).toContain(
       'Studio import — every shot is an artwork, other, or rejected; there are no views.',
     );

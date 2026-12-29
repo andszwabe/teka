@@ -5,7 +5,7 @@ import type {
   IngestCardFile,
   IngestClassification,
 } from '../../../shared/types';
-import { canEditShot, type CardDraft } from '../../../shared/ingest-draft';
+import { canEditShot, remainingToClassify, type CardDraft } from '../../../shared/ingest-draft';
 import {
   archivedFileCount,
   cardFlagWords,
@@ -30,13 +30,16 @@ export interface ClassifyStageProps {
   captureType: BatchIngestDefaults['captureType'];
   /** The last master swap, named in words; null before the first `M`. */
   masterNotice: string | null;
-  showKeyMap: boolean;
+  /** How many shots the last "All remaining" classified, while it can still be taken back. */
+  bulkCount?: number | null;
+  onClassifyRemaining?: () => void;
+  onUndoBulk?: () => void;
   /** Split mode is open: the file list shows a checkbox per file plus confirm/cancel. */
   splitOpen: boolean;
   onSelect: (idx: number) => void;
   onClassify: (cardId: string, classification: IngestClassification) => void;
   onPickMaster: (cardId: string, fsPath: string) => void;
-  onToggleKeyMap: () => void;
+  onShowShortcuts?: () => void;
   onToggleSplit: () => void;
   onCloseSplit: () => void;
   onSplit: (cardId: string, fsPaths: string[]) => void | Promise<void>;
@@ -217,12 +220,14 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
   activeCardIdx,
   captureType,
   masterNotice,
-  showKeyMap,
+  bulkCount = null,
+  onClassifyRemaining,
+  onUndoBulk,
   splitOpen,
   onSelect,
   onClassify,
   onPickMaster,
-  onToggleKeyMap,
+  onShowShortcuts,
   onToggleSplit,
   onCloseSplit,
   onSplit,
@@ -248,6 +253,7 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
   const classified = cards.filter(
     (card) => classificationOf(drafts[card.cardId]) !== 'unassigned',
   ).length;
+  const remaining = remainingToClassify(cards, drafts).length;
   const rejected = cards.filter(
     (card) => classificationOf(drafts[card.cardId]) === 'exclude',
   ).length;
@@ -491,32 +497,40 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
               <span>{cardFlagWords(activeCard).join(' · ')}</span>
             </div>
           )}
-          <button
-            type="button"
-            data-testid="classify-keymap-toggle"
-            onClick={onToggleKeyMap}
-            className="mt-auto self-start h-6 px-2 text-[10px] border cursor-pointer"
-            style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
-          >
-            ? keys
-          </button>
+          {onShowShortcuts && (
+            <button
+              type="button"
+              data-testid="classify-shortcuts-btn"
+              onClick={onShowShortcuts}
+              className="mt-auto self-start h-6 px-2 text-[10px] border cursor-pointer"
+              style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
+            >
+              ? keys
+            </button>
+          )}
         </aside>
       </div>
 
-      {showKeyMap && (
+      {bulkCount !== null && (
         <div
-          data-testid="classify-keymap"
-          className="px-4 py-2 border-t text-[11px] grid grid-cols-2 gap-x-6 gap-y-1 shrink-0"
-          style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+          data-testid="classify-bulk-notice"
+          role="status"
+          className="px-4 py-1.5 border-t text-[11px] flex items-center gap-3 shrink-0"
+          style={{ borderColor: 'var(--border-hairline)' }}
         >
-          <span>1 — this shot is an Artwork</span>
-          {!isStudio && <span>2 — this shot is a View</span>}
-          <span>3 — this shot is Other</span>
-          <span>X — reject; it is not added to your vault</span>
-          <span>← → or J K — next or previous shot</span>
-          <span>M — swap the master</span>
-          <span>S — split this shot into two</span>
-          <span>? — show or hide these keys</span>
+          <span>
+            {bulkCount === 1 ? '1 shot is now Artwork.' : `${bulkCount} shots are now Artwork.`}
+          </span>
+          <button
+            type="button"
+            data-testid="classify-bulk-undo"
+            title="Undo (Ctrl+Z)"
+            onClick={onUndoBulk}
+            className="h-6 px-2 border cursor-pointer"
+            style={{ borderColor: 'var(--border-hairline)' }}
+          >
+            Undo
+          </button>
         </div>
       )}
 
@@ -603,6 +617,18 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
             style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
           >
             <span className="tabular-nums mr-1.5">M</span>Swap master
+          </button>
+        )}
+
+        {onClassifyRemaining && remaining > 0 && (
+          <button
+            type="button"
+            data-testid="classify-all-remaining"
+            onClick={onClassifyRemaining}
+            className="h-8 px-3 text-[12px] border cursor-pointer"
+            style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+          >
+            <span className="tabular-nums mr-1.5">A</span>All remaining are Artwork ({remaining})
           </button>
         )}
 

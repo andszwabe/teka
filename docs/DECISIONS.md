@@ -431,7 +431,7 @@ Artwork-level notes are a separate future feature, stored per artwork.
   renames are expected early, to correct mistakes.
 - Any edit that would break a link the artist already made shows a plain-language notice before applying, using placed
   images in InDesign and Photoshop as the reference cases.
-- Undo remains available for a renaming save, and a large job asks first.
+- Undo remains available for a renaming save. A large undo no longer asks first; it runs and says so (D-170).
 - A visible change history, where clicking an entry returns the archive to that point, is desired but not scheduled.
 
 ## D-140 · `{year}` in the default copyright resolves artwork-first
@@ -949,6 +949,16 @@ medium risk mostly in release workflows and two-feed selection.
   beside it and asks the questions for a new vault; the open vault stays on the list.
 - **An empty vault says so** and offers Import. "No artworks match the current filters" is shown only when filters are on.
 - **The role question says that the choice is permanent.**
+
+## D-170 · A large undo runs at once and offers Redo
+
+- **Owner decision (2026-12-28).** It changes D-139, where an undo that moves more than 20 files asked first. The question
+  guarded an act that can be reversed.
+- **Now:** the undo runs at once, from the button and from Ctrl+Z. A notice then says how many files went back to their
+  previous names, that links to them (an image placed in InDesign, a file opened from Photoshop) will break again, and
+  offers "Redo".
+- **The engine never refuses an undo because of its size.** `UNDO_CONFIRMATION_REQUIRED` and `confirmLarge` are gone.
+- **Unchanged:** a save that renames files still warns before it runs.
 
 ## Open questions
 

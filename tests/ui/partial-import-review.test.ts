@@ -79,12 +79,10 @@ interface ClassifyStageProps {
   activeCardIdx: number;
   captureType: BatchIngestDefaults['captureType'];
   masterNotice: string | null;
-  showKeyMap: boolean;
   splitOpen: boolean;
   onSelect: (idx: number) => void;
   onClassify: (cardId: string, classification: IngestClassification) => void;
   onPickMaster: (cardId: string, fsPath: string) => void;
-  onToggleKeyMap: () => void;
   onToggleSplit: () => void;
   onCloseSplit: () => void;
   onSplit: (cardId: string, fsPaths: string[]) => void | Promise<void>;
@@ -706,12 +704,10 @@ describe('S4-14: partial-import Review, CardRail archived state, and Resume bann
           activeCardIdx,
           captureType: 'exhibition',
           masterNotice: null,
-          showKeyMap: false,
           splitOpen,
           onSelect: () => undefined,
           onClassify: () => undefined,
           onPickMaster: () => undefined,
-          onToggleKeyMap: () => undefined,
           onToggleSplit: () => undefined,
           onCloseSplit: () => undefined,
           onSplit: () => undefined,

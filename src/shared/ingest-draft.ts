@@ -426,6 +426,19 @@ export function nextUndecidedCardIndex(
   return from;
 }
 
+/** The shots nobody has classified yet and that can still be changed. */
+export function remainingToClassify(
+  cards: readonly IngestCard[],
+  drafts: Readonly<Record<string, CardDraft>>,
+): string[] {
+  return cards
+    .map((card) => card.cardId)
+    .filter((cardId) => {
+      const draft = drafts[cardId];
+      return Boolean(draft) && canEditShot(draft) && draft.classification === 'unassigned';
+    });
+}
+
 /**
  * Describe order: artworks first, then views, others and rejects — so a view can point at works that
  * already carry a title in this session. Stable within a group; the plan keeps card order.

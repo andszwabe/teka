@@ -48,7 +48,6 @@ interface ClassifyStageModule {
     activeCardIdx: number;
     captureType: 'exhibition' | 'studio' | 'mixed';
     masterNotice: string | null;
-    showKeyMap: boolean;
     splitOpen: boolean;
     onSelect: (idx: number) => void;
     onClassify: (
@@ -56,7 +55,6 @@ interface ClassifyStageModule {
       classification: 'artwork' | 'view' | 'exclude' | 'unassigned',
     ) => void;
     onPickMaster: (cardId: string, fsPath: string) => void;
-    onToggleKeyMap: () => void;
     onToggleSplit: () => void;
     onCloseSplit: () => void;
     onSplit: (cardId: string, fsPaths: string[]) => void | Promise<void>;
@@ -701,12 +699,10 @@ describe('S4-09: import left panel defaults, drag resize, clamping, and filename
             activeCardIdx: 0,
             captureType: 'exhibition',
             masterNotice: null,
-            showKeyMap: false,
             splitOpen: false,
             onSelect: () => {},
             onClassify: () => {},
             onPickMaster: () => {},
-            onToggleKeyMap: () => {},
             onToggleSplit: () => {},
             onCloseSplit: () => {},
             onSplit: () => {},
@@ -758,12 +754,10 @@ describe('S4-09: import left panel defaults, drag resize, clamping, and filename
             activeCardIdx: 0,
             captureType: 'studio',
             masterNotice: null,
-            showKeyMap: false,
             splitOpen: false,
             onSelect: () => {},
             onClassify: () => {},
             onPickMaster: () => {},
-            onToggleKeyMap: () => {},
             onToggleSplit: () => {},
             onCloseSplit: () => {},
             onSplit: () => {},
@@ -881,12 +875,10 @@ describe('S4-09: import left panel defaults, drag resize, clamping, and filename
             activeCardIdx: 0,
             captureType: 'exhibition',
             masterNotice: null,
-            showKeyMap: false,
             splitOpen: false,
             onSelect: () => {},
             onClassify: () => {},
             onPickMaster: () => {},
-            onToggleKeyMap: () => {},
             onToggleSplit: () => {},
             onCloseSplit: () => {},
             onSplit: () => {},
@@ -998,12 +990,10 @@ describe('S4-09: import left panel defaults, drag resize, clamping, and filename
             activeCardIdx: 0,
             captureType: 'exhibition',
             masterNotice: null,
-            showKeyMap: false,
             splitOpen: false,
             onSelect: () => {},
             onClassify: () => {},
             onPickMaster: () => {},
-            onToggleKeyMap: () => {},
             onToggleSplit: () => {},
             onCloseSplit: () => {},
             onSplit: () => {},
@@ -1064,12 +1054,10 @@ describe('S4-09: import left panel defaults, drag resize, clamping, and filename
                   activeCardIdx: 0,
                   captureType: 'exhibition',
                   masterNotice: null,
-                  showKeyMap: false,
                   splitOpen: false,
                   onSelect: () => {},
                   onClassify: () => {},
                   onPickMaster: () => {},
-                  onToggleKeyMap: () => {},
                   onToggleSplit: () => {},
                   onCloseSplit: () => {},
                   onSplit: () => {},

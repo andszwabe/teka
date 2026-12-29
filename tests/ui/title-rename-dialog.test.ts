@@ -273,7 +273,11 @@ describe('mistyped-title rename confirmation dialog (S6-17)', () => {
     throw new Error(`Timed out waiting for data-testid="${testId}"`);
   }
 
-  async function mountDescribeWithSharedWork({ cards, view } = makeSessionFixture()) {
+  async function mountDescribeWithSharedWork(
+    { cards, view } = makeSessionFixture(),
+    readyTestId = 'ingest-title-input',
+    extraTeka: Record<string, unknown> = {},
+  ) {
     const persisted = new Map<string, Record<string, string | string[]>>();
     const describeImportShot = vi.fn(
       async (
@@ -332,6 +336,7 @@ describe('mistyped-title rename confirmation dialog (S6-17)', () => {
       suggestField: vi.fn(async () => []),
       recordSessionSuggestion: vi.fn(async () => {}),
       nextStudioImportName: vi.fn(async () => 'studio_import_1'),
+      ...extraTeka,
     };
 
     await act(async () => {
@@ -348,10 +353,12 @@ describe('mistyped-title rename confirmation dialog (S6-17)', () => {
       );
     });
 
-    await waitForTestId('ingest-title-input');
-    expect(dom.container.querySelector('[data-card-id="card-1"]')?.getAttribute('aria-selected')).toBe(
-      'true',
-    );
+    await waitForTestId(readyTestId);
+    if (readyTestId === 'ingest-title-input') {
+      expect(
+        dom.container.querySelector('[data-card-id="card-1"]')?.getAttribute('aria-selected'),
+      ).toBe('true');
+    }
     return { persisted, describeImportShot, getImportPlan };
   }
 
@@ -495,6 +502,81 @@ describe('mistyped-title rename confirmation dialog (S6-17)', () => {
     expect(persisted.has('card-3')).toBe(false);
   });
 
+  it('Enter lands on Rename for all, and Esc goes back to the title without deciding (S6-32)', async () => {
+    const { persisted } = await mountDescribeWithSharedWork();
+    await triggerNearMissModal('Blue Hores');
+    const doc = dom.doc as { activeElement: { getAttribute(name: string): string | null } };
+    expect(doc.activeElement.getAttribute('data-testid')).toBe('title-rename-all');
+
+    await dispatchWindowKey({ key: 'Escape' });
+    expect(find('title-rename-ask')).toBeNull();
+    expect(doc.activeElement.getAttribute('data-testid')).toBe('ingest-title-input');
+    expect(find('ingest-title-input')?.value).toBe('Blue Hores');
+
+    // Nothing was decided, so Enter asks the same question again.
+    await act(async () => {
+      find('ingest-title-input')!.dispatchEvent(
+        new (KeyEvent())('keydown', { bubbles: true, cancelable: true, key: 'Enter' }),
+      );
+    });
+    await waitForTestId('title-rename-ask');
+    expect(persisted.has('card-2')).toBe(false);
+  });
+
+  it('A classifies all remaining shots, and Ctrl+Z or Undo takes it back (S6-32)', async () => {
+    const fixture = makePhotographerFixture();
+    fixture.view.record.stage = 'classify';
+    for (const cardId of ['card-1', 'card-3']) {
+      fixture.view.record.shots[cardId].classification = null;
+    }
+    // A shot in the vault sends the import straight to its first open shot; here all are open.
+    delete fixture.view.record.shots['card-4'].committedAt;
+    const decideImportShot = vi.fn(async (..._args: unknown[]) => ({
+      schemaVersion: 2,
+      ok: true,
+      data: {},
+    }));
+    const states = () =>
+      dom.container
+        .querySelectorAll('[data-testid="classify-card"]')
+        .map((card) => card.getAttribute('data-state'));
+    const decisions = () => {
+      const calls = decideImportShot.mock.calls.map((call) => [call[2], call[3]]);
+      decideImportShot.mockClear();
+      return calls;
+    };
+    await mountDescribeWithSharedWork(fixture, 'classify-progress', { decideImportShot });
+    const before = states();
+    expect(find('classify-all-remaining')?.textContent).toContain(
+      'All remaining are Artwork (2)',
+    );
+
+    await dispatchWindowKey({ key: 'a' });
+    expect(decisions()).toEqual([
+      ['card-1', 'artwork'],
+      ['card-3', 'artwork'],
+    ]);
+    expect(states()).not.toContain('undecided');
+    expect(find('classify-all-remaining')).toBeNull();
+    expect(find('classify-bulk-notice')?.textContent).toContain('2 shots are now Artwork.');
+
+    await dispatchWindowKey({ key: 'z', ctrlKey: true });
+    expect(decisions()).toEqual([
+      ['card-1', null],
+      ['card-3', null],
+    ]);
+    expect(states()).toEqual(before);
+    expect(find('classify-bulk-notice')).toBeNull();
+
+    await dispatchWindowKey({ key: 'Z', ctrlKey: true, shiftKey: true });
+    expect(decisions()).toHaveLength(2);
+    await act(async () => {
+      find('classify-bulk-undo')!.click();
+    });
+    expect(decisions()).toHaveLength(2);
+    expect(states()).toEqual(before);
+  });
+
   describe('changing a field for all other shots (S6-20)', () => {
     const shownPhotographer = () => find('ingest-photographer-input')?.value;
 
@@ -559,6 +641,41 @@ describe('mistyped-title rename confirmation dialog (S6-17)', () => {
       }
       expect(persisted.has('card-4')).toBe(false);
       expect(persisted.has('card-5')).toBe(false);
+    });
+
+    it('Ctrl+Shift+A applies the change and Ctrl+Z takes it back, also while typing (S6-32)', async () => {
+      await mountDescribeWithSharedWork(makePhotographerFixture());
+      await editPhotographer();
+      const input = find('ingest-photographer-input')!;
+      const pressInField = (init: FakeKeyEventInit) =>
+        act(async () => {
+          input.dispatchEvent(
+            new (KeyEvent())('keydown', { bubbles: true, cancelable: true, ctrlKey: true, ...init }),
+          );
+        });
+      const applied = () => find('session-wide-applied-photographer');
+
+      // The typing came last, so Ctrl+Z belongs to the field.
+      await pressInField({ key: 'z' });
+      expect(shownPhotographer()).toBe(EDITED);
+
+      await pressInField({ key: 'A', shiftKey: true });
+      expect(applied()?.textContent).toBe('Applied to 2 other shots.');
+
+      await pressInField({ key: 'z' });
+      expect(applied()).toBeNull();
+      expect(find('session-wide-all')?.textContent).toBe('All other shots (2)');
+      expect(shownPhotographer()).toBe(EDITED);
+
+      await pressInField({ key: 'Z', shiftKey: true });
+      expect(applied()).not.toBeNull();
+      await act(async () => {
+        find('session-wide-undo-photographer')!.click();
+      });
+      for (const cardId of ['card-2', 'card-3']) {
+        await selectCardRow(cardId);
+        expect(shownPhotographer(), cardId).toBe(DELIVERED);
+      }
     });
 
     it('"This shot" only puts the question away', async () => {

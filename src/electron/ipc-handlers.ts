@@ -964,7 +964,7 @@ export function registerIpcHandlers(
       importsRoot: string,
       id: string,
       cardId: string,
-      classification: 'artwork' | 'view' | 'other' | 'reject',
+      classification: 'artwork' | 'view' | 'other' | 'reject' | null,
     ) =>
       importWriteReply(() =>
         decideShot(
@@ -1289,13 +1289,7 @@ export function registerIpcHandlers(
       archiveService.saveMetadataCommand(validateMetadataSaveCommandInput(input)),
   );
 
-  handleSafe(
-    'teka:undoMetadataSave',
-    async (_event, options?: { confirmLarge?: boolean }) =>
-      archiveService.undoMetadataSave(
-        options?.confirmLarge === true ? { confirmLarge: true } : undefined,
-      ),
-  );
+  handleSafe('teka:undoMetadataSave', async () => archiveService.undoMetadataSave());
 
   handleSafe('teka:redoMetadataSave', async () => archiveService.redoMetadataSave());
 

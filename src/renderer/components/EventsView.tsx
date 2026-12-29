@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   EventDetail,
   EventSummary,
@@ -10,6 +10,7 @@ import { ONLY_IN_DRIVE_HELP, ONLY_IN_DRIVE_LABEL, countWords } from '../../share
 import { DisagreementsNotice, type EventCorrectionActions } from './DisagreementsNotice';
 import { EmptyVault } from './EmptyVault';
 import { ImageStack } from './ImageStack';
+import { ARROW_CARD_FOCUS_CLASS, useArrowCards } from '../lib/arrow-cards';
 import { useDateFormat } from './DateField';
 
 export const EVENT_INSTALLATION_VIEWS_COLUMNS = 3;
@@ -47,6 +48,8 @@ interface EventsViewProps extends EventCorrectionActions {
   onSelectEvent: (eventId: string | null) => void;
   onOpenArtwork: (invNo: string) => void;
   onSelectStack: (shotKey: string) => void;
+  /** An arrow key reached this shot. Unlike a click it never changes the selection. */
+  onFocusStack?: (shotKey: string) => void;
   onToggleSelectStack?: (shotKey: string) => void;
   onOpenLoupe: (shotKey: string) => void;
   showStackIndicators?: boolean;
@@ -101,6 +104,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
   onSelectEvent,
   onOpenArtwork,
   onSelectStack,
+  onFocusStack,
   onToggleSelectStack,
   onOpenLoupe,
   onEditEvent,
@@ -114,6 +118,13 @@ export const EventsView: React.FC<EventsViewProps> = ({
   const dateFormat = useDateFormat();
   const [fetchedDisagreements, setFetchedDisagreements] = useState<RecordDisagreement[]>([]);
   const detailEventId = detail?.event.eventId ?? null;
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  useArrowCards({
+    containerRef: scrollRef,
+    focusedShotKey,
+    onFocusShot: onFocusStack,
+    onOpenLoupe,
+  });
 
   useEffect(() => {
     if (disagreementsProp !== undefined || !detailEventId) {
@@ -278,7 +289,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-5 flex flex-col gap-7">
+        <div ref={scrollRef} className="flex-1 overflow-y-auto px-6 py-5 flex flex-col gap-7">
           <DisagreementsNotice
             disagreements={eventDisagreements}
             onEditEvent={onEditEvent}
@@ -313,6 +324,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                   <ImageStack
                     key={stack.shotKey}
                     stack={stack}
+                    arrowCard
                     focused={focusedShotKey === stack.shotKey}
                     selected={selectedSet.has(stack.shotKey)}
                     selectionMode={selectionMode}
@@ -370,8 +382,9 @@ export const EventsView: React.FC<EventsViewProps> = ({
                       data-testid="event-work-item"
                       data-artwork-inv-no={artwork.artworkInvNo}
                       data-manually-added={isManuallyAdded ? 'true' : 'false'}
+                      data-arrow-card="true"
                       onClick={() => onOpenArtwork(artwork.artworkInvNo)}
-                      className="text-left flex flex-col border cursor-pointer select-none outline-none transition-colors min-w-0 overflow-hidden p-0 hover:bg-[var(--surface-subtle)]"
+                      className={`text-left flex flex-col border cursor-pointer select-none ${ARROW_CARD_FOCUS_CLASS} transition-colors min-w-0 overflow-hidden p-0 hover:bg-[var(--surface-subtle)]`}
                       style={{
                         backgroundColor: 'var(--surface-panel)',
                         borderColor: isManuallyAdded ? '#ea580c' : 'var(--border-hairline)',
@@ -477,6 +490,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                   <ImageStack
                     key={txt.shotKey}
                     stack={txt}
+                    arrowCard
                     focused={focusedShotKey === txt.shotKey}
                     selected={selectedSet.has(txt.shotKey)}
                     selectionMode={selectionMode}
@@ -518,7 +532,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-6 py-4">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto px-6 py-4">
         {events.length === 0 ? (
           <EmptyVault
             vaultEmpty={vaultEmpty}
@@ -563,8 +577,9 @@ export const EventsView: React.FC<EventsViewProps> = ({
                   type="button"
                   data-testid="event-row"
                   data-event-id={ev.eventId}
+                  data-arrow-card="true"
                   onClick={() => onSelectEvent(ev.eventId)}
-                  className="w-full h-36 p-0 text-left flex items-stretch overflow-hidden border-b last:border-b-0 cursor-pointer transition-colors hover:bg-[var(--surface-subtle)]"
+                  className={`w-full h-36 p-0 text-left flex items-stretch overflow-hidden border-b last:border-b-0 cursor-pointer ${ARROW_CARD_FOCUS_CLASS} transition-colors hover:bg-[var(--surface-subtle)]`}
                   style={{ borderColor: 'var(--border-hairline)' }}
                 >
                   <div

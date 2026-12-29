@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { PendingTransactionInfo } from '../../shared/types';
+import { useModalEscape } from '../lib/modal-escape';
 
 interface CrashRecoveryModalProps {
   transactions: PendingTransactionInfo[];
@@ -12,6 +13,15 @@ export const CrashRecoveryModal: React.FC<CrashRecoveryModalProps> = ({
 }) => {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const recommendedRef = useRef<HTMLButtonElement | null>(null);
+  const firstTxId = transactions[0]?.txId ?? null;
+
+  // The recommended answer has the focus. Escape does nothing: the saved files are half done until
+  // the user chooses one of the two ways out.
+  useEffect(() => {
+    if (firstTxId) recommendedRef.current?.focus();
+  }, [firstTxId]);
+  useModalEscape(firstTxId !== null);
 
   if (transactions.length === 0) return null;
 
@@ -33,6 +43,10 @@ export const CrashRecoveryModal: React.FC<CrashRecoveryModalProps> = ({
       style={{ backgroundColor: 'rgba(20, 20, 20, 0.6)' }}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="crash-recovery-title"
+        data-testid="crash-recovery-dialog"
         className="w-full max-w-lg border p-6 flex flex-col gap-4"
         style={{
           backgroundColor: 'var(--surface-panel)',
@@ -40,7 +54,9 @@ export const CrashRecoveryModal: React.FC<CrashRecoveryModalProps> = ({
         }}
       >
         <div>
-          <h2 className="font-editorial text-[22px] font-normal m-0">TEKA closed while saving</h2>
+          <h2 id="crash-recovery-title" className="font-editorial text-[22px] font-normal m-0">
+            TEKA closed while saving
+          </h2>
           <p className="text-[12px] mt-1.5 mb-0" style={{ color: 'var(--text-secondary)' }}>
             Some of your changes were saved and some were not. TEKA kept a copy of the files as they
             were. You can finish saving, or put everything back as it was before.
@@ -59,7 +75,7 @@ export const CrashRecoveryModal: React.FC<CrashRecoveryModalProps> = ({
         )}
 
         <div className="flex flex-col gap-2">
-          {transactions.map((tx) => (
+          {transactions.map((tx, index) => (
             <div
               key={tx.txId}
               className="p-3 border flex flex-wrap items-center justify-between gap-3"
@@ -81,6 +97,7 @@ export const CrashRecoveryModal: React.FC<CrashRecoveryModalProps> = ({
               <div className="flex gap-2 shrink-0">
                 <button
                   type="button"
+                  data-testid="crash-recovery-rollback"
                   disabled={busyId === tx.txId}
                   onClick={() => void handleAction(tx.txId, 'rollback')}
                   className="h-8 px-3 text-[12px] border cursor-pointer disabled:opacity-50"
@@ -90,6 +107,8 @@ export const CrashRecoveryModal: React.FC<CrashRecoveryModalProps> = ({
                 </button>
                 <button
                   type="button"
+                  ref={index === 0 ? recommendedRef : undefined}
+                  data-testid="crash-recovery-resume"
                   disabled={busyId === tx.txId}
                   onClick={() => void handleAction(tx.txId, 'resume')}
                   className="h-8 px-3 text-[12px] font-medium border cursor-pointer disabled:opacity-50"

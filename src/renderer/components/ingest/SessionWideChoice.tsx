@@ -6,6 +6,10 @@ export interface SessionWideOffer {
   otherCount: number;
   /** Set once the value was repeated: how many shots took it. */
   appliedCount?: number;
+  /** Ctrl+Shift+A applies this one: it is the field changed last. */
+  shortcut?: boolean;
+  /** The change was the last one made to the other shots, so it can be taken back. */
+  canUndo?: boolean;
 }
 
 export interface SessionWideChoiceProps {
@@ -13,6 +17,7 @@ export interface SessionWideChoiceProps {
   offers: readonly SessionWideOffer[];
   onThisShot?: (field: SessionWideField) => void;
   onAllOtherShots?: (field: SessionWideField) => void;
+  onUndo?: () => void;
 }
 
 /** Shown under a field after the user changed it. Until a button is pressed only this shot changed. */
@@ -21,19 +26,33 @@ export const SessionWideChoice: React.FC<SessionWideChoiceProps> = ({
   offers,
   onThisShot,
   onAllOtherShots,
+  onUndo,
 }) => {
   const offer = offers.find((entry) => entry.field === field);
   if (!offer) return null;
   if (offer.appliedCount !== undefined) {
     return (
-      <span
-        role="status"
-        data-testid={`session-wide-applied-${field}`}
-        className="text-[10px]"
-        style={{ color: 'var(--text-secondary)' }}
-      >
-        Applied to {offer.appliedCount} other shot{offer.appliedCount === 1 ? '' : 's'}.
-      </span>
+      <div className="flex items-center gap-2 text-[10px]">
+        <span
+          role="status"
+          data-testid={`session-wide-applied-${field}`}
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          Applied to {offer.appliedCount} other shot{offer.appliedCount === 1 ? '' : 's'}.
+        </span>
+        {offer.canUndo && onUndo && (
+          <button
+            type="button"
+            data-testid={`session-wide-undo-${field}`}
+            title="Undo (Ctrl+Z)"
+            onClick={onUndo}
+            className="h-5 px-1.5 border cursor-pointer"
+            style={{ borderColor: 'var(--border-hairline)' }}
+          >
+            Undo
+          </button>
+        )}
+      </div>
     );
   }
   if (offer.otherCount === 0) return null;
@@ -46,7 +65,7 @@ export const SessionWideChoice: React.FC<SessionWideChoiceProps> = ({
       style={{ borderColor: 'var(--border-hairline)', backgroundColor: 'var(--surface-app)' }}
     >
       <span style={{ color: 'var(--text-secondary)' }}>Changed for this shot only. Apply to:</span>
-      <div className="flex gap-1.5">
+      <div className="flex items-center gap-1.5">
         <button
           type="button"
           data-testid="session-wide-this"
@@ -66,6 +85,11 @@ export const SessionWideChoice: React.FC<SessionWideChoiceProps> = ({
         >
           All other shots ({offer.otherCount})
         </button>
+        {offer.shortcut && (
+          <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+            Ctrl+Shift+A
+          </span>
+        )}
       </div>
     </div>
   );

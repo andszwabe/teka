@@ -2514,6 +2514,28 @@ describe('SettingsDrawer surface & defaults', () => {
         });
         await settle();
       },
+      press: async (key: string, held: { ctrlKey?: boolean; shiftKey?: boolean } = {}) => {
+        await act(async () => {
+          win.dispatchEvent(
+            Object.assign(new FakeEvent('keydown', { bubbles: true, cancelable: true, key }), {
+              ctrlKey: false,
+              metaKey: false,
+              altKey: false,
+              shiftKey: false,
+              ...held,
+            }),
+          );
+        });
+        await settle();
+      },
+      /** A click on a submit button submits its form in a browser; the minimal DOM does not do that. */
+      submitOnClick: (testId: string) => {
+        const button = find(testId)!;
+        button.addEventListener('click', () => {
+          button.dispatchEvent(new FakeEvent('submit', { bubbles: true, cancelable: true }));
+        });
+      },
+      focusedTestId: () => doc.activeElement.getAttribute('data-testid'),
       unmount: async () => {
         await act(async () => root.unmount());
         vi.unstubAllGlobals();
@@ -2602,14 +2624,124 @@ describe('SettingsDrawer surface & defaults', () => {
       };
     }
 
-    function mountWithShot(strict = false) {
+    function mountWithShot(strict = false, teka: Record<string, unknown> = {}) {
       const shot = makeShot();
       return mountApp(
         // The People view has no photo grid, which the minimal DOM cannot lay out.
         { viewMode: 'people', stacks: [shot], focusedShotKey: shot.shotKey },
-        { teka: { listStacks: async () => [shot] }, strict },
+        { teka: { listStacks: async () => [shot], ...teka }, strict },
       );
     }
+
+    it('? shows the shortcuts and Esc closes them; Ctrl+, opens Settings (S6-32)', async () => {
+      const app = await mountWithShot();
+      try {
+        await app.press('?');
+        expect(app.find('shortcuts-dialog')).not.toBeNull();
+        expect(app.focusedTestId()).toBe('shortcuts-close');
+        // Nothing under the list reacts while it is open.
+        await app.press(',', { ctrlKey: true });
+        expect(app.find('settings-modal')).toBeNull();
+        await app.press('Escape');
+        expect(app.find('shortcuts-dialog')).toBeNull();
+
+        await app.press(',', { ctrlKey: true });
+        expect(app.find('settings-modal')).not.toBeNull();
+      } finally {
+        await app.unmount();
+      }
+    });
+
+    it('Ctrl+S saves the text just typed in Settings (S6-32)', async () => {
+      const { settings } = makeInitialData();
+      const saveArtistProfile = vi.fn(async (p: ArtistProfile) => p);
+      const app = await mountApp(
+        { showSettings: true },
+        {
+          teka: {
+            getAppSettings: async () => settings,
+            saveUserProfile: async (u: UserProfile) => u,
+            saveArtistProfile,
+            saveAppSettings: async (s: AppSettings) => s,
+          },
+        },
+      );
+      try {
+        app.submitOnClick('settings-save-btn');
+        await app.type('settings-default-city', 'Krakow');
+        await app.press('s', { ctrlKey: true });
+        expect(saveArtistProfile).toHaveBeenCalledTimes(1);
+        expect(saveArtistProfile.mock.calls[0][0].defaultCity).toBe('Krakow');
+        expect(app.find('settings-modal')).not.toBeNull();
+      } finally {
+        await app.unmount();
+      }
+    });
+
+    it('Ctrl+S saves in the details panel; a large undo runs at once and offers Redo (S6-32, D-170)', async () => {
+      const command = {
+        txId: 'tx-save',
+        sequence: 1,
+        label: 'Rename Edited',
+        timestamp: '2026-12-29T12:00:00.000Z',
+        fileCount: 1,
+      };
+      let done: 'nothing' | 'saved' | 'undone' = 'nothing';
+      const getMetadataHistoryStatus = async () => ({
+        historySessionId: 'session-1',
+        canUndo: done === 'saved',
+        canRedo: done === 'undone',
+        undoLabel: done === 'saved' ? 'Undo: Rename Edited' : null,
+        redoLabel: done === 'undone' ? 'Redo: Rename Edited' : null,
+        undoCommand: done === 'saved' ? command : null,
+        redoCommand: done === 'undone' ? command : null,
+        undoDepth: done === 'saved' ? 1 : 0,
+        redoDepth: done === 'undone' ? 1 : 0,
+        undoFileOps: done === 'saved' ? 21 : 0,
+        blockedReason: null,
+        blockedMessage: null,
+        nextSteps: null,
+      });
+      const step = (next: typeof done, txId: string) =>
+        vi.fn(async (..._args: unknown[]) => {
+          done = next;
+          return { ok: true, code: 'DONE', data: { txId, updatedFiles: 1, fileOpsReversed: 21 } };
+        });
+      const saveMetadataCommand = step('saved', 'tx-save');
+      const undoMetadataSave = step('undone', 'tx-undo');
+      const redoMetadataSave = step('saved', 'tx-redo');
+      const original = makeShot();
+      const edited = JSON.parse(JSON.stringify(original).replaceAll('Original', 'Edited'));
+      const app = await mountWithShot(false, {
+        getSummary: async () => null,
+        listStacks: async () => [done === 'saved' ? edited : original],
+        getMetadataHistoryStatus,
+        saveMetadataCommand,
+        undoMetadataSave,
+        redoMetadataSave,
+      });
+      try {
+        app.submitOnClick('details-save-btn');
+        await app.type('details-title-input', 'Edited');
+        await app.press('s', { ctrlKey: true });
+        expect(saveMetadataCommand).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(saveMetadataCommand.mock.calls[0])).toContain('Edited');
+        expect(app.find('large-undo-notice')).toBeNull();
+
+        await app.press('z', { ctrlKey: true });
+        expect(undoMetadataSave).toHaveBeenCalledExactlyOnceWith();
+        expect(app.find('large-undo-notice')!.textContent).toContain(
+          '21 files are back to their previous names.',
+        );
+        expect(app.find('large-undo-notice')!.textContent).toContain('InDesign');
+
+        await app.click('large-undo-redo');
+        expect(redoMetadataSave).toHaveBeenCalledTimes(1);
+        expect(app.find('large-undo-notice')).toBeNull();
+      } finally {
+        await app.unmount();
+      }
+    });
 
     // The app runs in StrictMode, which mounts every panel twice in development.
     it.each([false, true])(

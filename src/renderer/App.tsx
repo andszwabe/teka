@@ -26,6 +26,7 @@ import type {
   VenueFilter,
   VenueSummary,
 } from '../shared/types';
+import { LARGE_UNDO_FILE_OPS } from '../shared/history';
 import type {
   MetadataHistoryRefusal,
   MetadataHistoryResult,
@@ -79,6 +80,7 @@ import type { CorrectEventReply, EventCorrection } from '../shared/event-fields'
 import { EventEditDialog } from './components/EventEditDialog';
 import { EventsView } from './components/EventsView';
 import { SelectionDock } from './components/SelectionDock';
+import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { ExportModal } from './components/ExportModal';
 import { GalleryGrid } from './components/GalleryGrid';
 import { clearTextSnippetCache } from './components/ImageStack';
@@ -100,6 +102,7 @@ import {
   resolveActiveEditableElement,
   type EscapeDocumentLike,
 } from './lib/keyboard-focus';
+import { useModalEscape } from './lib/modal-escape';
 import { TopBar, hasOpenDialog } from './components/TopBar';
 import { VenuesView } from './components/VenuesView';
 import { UpdateNotice } from './components/UpdateNotice';
@@ -837,6 +840,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   const [pendingImportResumeId, setPendingImportResumeId] = useState<string | null>(null);
   const [selectionDockOpen, setSelectionDockOpen] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(initialState?.showSettings ?? false);
   const [vaultIdentityStatus, setVaultIdentityStatus] = useState<VaultIdentityStatus | null>(
@@ -905,6 +909,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   const historyBusyRef = useRef(false);
   const [historyRefusal, setHistoryRefusal] = useState<MetadataHistoryRefusal | null>(null);
   const [dirtyDraftNotice, setDirtyDraftNotice] = useState<string | null>(null);
+  const [largeUndo, setLargeUndo] = useState<MetadataHistoryUiContext['largeUndo']>(null);
   const [rehydrateSeq, setRehydrateSeq] = useState(0);
   const detailsDirtyRef = useRef(false);
   // Typed text outlives the screen it was typed on.
@@ -921,6 +926,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     setMetadataHistoryStatus(EMPTY_METADATA_HISTORY_STATUS);
     setHistoryRefusal(null);
     setDirtyDraftNotice(null);
+    setLargeUndo(null);
   }, []);
 
   const refreshMetadataHistoryStatus = useCallback(async () => {
@@ -1070,6 +1076,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     startup !== 'app' ||
     showExportModal ||
     showSettings ||
+    showShortcuts ||
     needsFirstRunIdentity ||
     Boolean(pendingArtistReplacePath) ||
     pendingVaultCopy !== null ||
@@ -1098,6 +1105,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   }, []);
 
   useEffect(() => attachEscapeBlurListener(window), []);
+  useModalEscape(Boolean(pendingArtistReplacePath), () => setPendingArtistReplacePath(null));
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -2034,7 +2042,6 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   const runMetadataHistoryStep = useCallback(
     async (
       direction: 'undo' | 'redo',
-      options?: { confirmLarge?: boolean },
     ): Promise<MetadataHistoryResult<{ txId: string }> | null> => {
       if (historyBusyRef.current || !summaryRef.current) return null;
       if (detailsDirtyRef.current) {
@@ -2043,14 +2050,21 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       }
       historyBusyRef.current = true;
       setHistoryBusy(true);
+      const undoneTxId = metadataHistoryStatusRef.current.undoCommand?.txId;
       try {
         const res =
           direction === 'undo'
-            ? await window.teka.undoMetadataSave(options)
+            ? await window.teka.undoMetadataSave()
             : await window.teka.redoMetadataSave();
         if (res.ok) {
           setHistoryRefusal(null);
           setDirtyDraftNotice(null);
+          // Undoing many files at once says so and offers Redo; it does not ask first (D-170).
+          setLargeUndo(
+            direction === 'undo' && res.data.fileOpsReversed > LARGE_UNDO_FILE_OPS
+              ? { fileCount: res.data.fileOpsReversed, redoTxId: undoneTxId ?? res.data.txId }
+              : null,
+          );
           await refreshArchiveViews();
           await refreshStacks();
           await refreshMetadataHistoryStatus();
@@ -2069,7 +2083,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   );
 
   const handleUndoMetadataSave = useCallback(
-    (options?: { confirmLarge?: boolean }) => runMetadataHistoryStep('undo', options),
+    () => runMetadataHistoryStep('undo'),
     [runMetadataHistoryStep],
   );
 
@@ -2155,6 +2169,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       busy: historyBusy,
       refusal: historyRefusal,
       dirtyDraftNotice,
+      largeUndo,
       rehydrateSeq,
       onDismissRefusal,
       onDismissDirtyNotice,
@@ -2172,6 +2187,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       historyBusy,
       historyRefusal,
       dirtyDraftNotice,
+      largeUndo,
       rehydrateSeq,
       onDismissRefusal,
       onDismissDirtyNotice,
@@ -2421,6 +2437,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         }
         onStageChange={handleStageChange}
         shortcutsDisabled={isModalOrGateOpen}
+        onOpenShortcuts={() => setShowShortcuts(true)}
         viewMode={viewMode}
         displayName={userProfile.displayName}
         summary={summary}
@@ -2805,6 +2822,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
                   }}
                   onOpenEvent={openEventFromAnywhere}
                   onSelectStack={handleClickShot}
+                  onFocusStack={handleFocusShot}
                   onToggleSelectStack={handleToggleShotSelection}
                   onOpenLoupe={handleOpenLoupe}
                   onReorderShots={handleReorderArtworkShots}
@@ -2836,6 +2854,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
                 }
                 onOpenArtwork={openArtworkFromAnywhere}
                 onSelectStack={handleClickShot}
+                onFocusStack={handleFocusShot}
                 onToggleSelectStack={handleToggleShotSelection}
                 onOpenLoupe={handleOpenLoupe}
                 onEditEvent={handleEditEvent}
@@ -3007,6 +3026,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
             archiveArtworks={artworks}
             requiredFields={appSettings?.requiredFields}
             onClose={() => handleStageChange('browse')}
+            onShowShortcuts={() => setShowShortcuts(true)}
             onCompleted={async (targetRoot) => {
               await openVaultAtPath(targetRoot, false, {
                 announceHistoryCleared:
@@ -3152,6 +3172,8 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
+                autoFocus
+                data-testid="artist-replace-cancel"
                 onClick={() => setPendingArtistReplacePath(null)}
                 className="h-8 px-3 text-[12px] border cursor-pointer"
                 style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
@@ -3160,6 +3182,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
               </button>
               <button
                 type="button"
+                data-testid="artist-replace-confirm"
                 onClick={() => {
                   const target = pendingArtistReplacePath;
                   setPendingArtistReplacePath(null);
@@ -3183,6 +3206,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
 
       {vaultCopyDialog}
       {newVaultDialog}
+      {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
 
       {editingEventId && (
         <EventEditDialog

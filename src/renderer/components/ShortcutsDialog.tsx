@@ -1,0 +1,185 @@
+import React, { useEffect, useRef, useState } from 'react';
+
+export interface ShortcutGroup {
+  title: string;
+  keys: ReadonlyArray<readonly [keys: string, what: string]>;
+}
+
+/** Every keyboard shortcut TEKA has. A shortcut that is added, changed or removed is changed here too. */
+export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
+  {
+    title: 'Everywhere',
+    keys: [
+      ['?', 'Show these shortcuts'],
+      ['Ctrl + 1', 'Browse'],
+      ['Ctrl + 2', 'Describe'],
+      ['Ctrl + 3', 'Import'],
+      ['Ctrl + K', 'Search'],
+      ['Ctrl + ,', 'Settings'],
+      ['Alt + ← →', 'Back and forward'],
+      ['Esc', 'Leave a field, or close a window'],
+    ],
+  },
+  {
+    title: 'Browse',
+    keys: [
+      ['← → ↑ ↓', 'Go to another artwork, event or photo'],
+      ['Enter', 'Open it'],
+      ['Space', 'Show the photo large'],
+      ['Shift + ← → ↑ ↓', 'Move an image within its artwork'],
+      ['Ctrl + E', 'Export'],
+      ['Ctrl + =', 'Bigger pictures'],
+      ['Ctrl + −', 'Smaller pictures'],
+      ['Ctrl + 0', 'Usual picture size'],
+    ],
+  },
+  {
+    title: 'Large photo',
+    keys: [
+      ['← →', 'Previous or next photo'],
+      ['Esc or Space', 'Close'],
+    ],
+  },
+  {
+    title: 'Details and Settings',
+    keys: [
+      ['Ctrl + S', 'Save'],
+      ['Enter', 'Save, or add what you typed to a list'],
+      ['Ctrl + Z', 'Undo the last save'],
+      ['Ctrl + Shift + Z', 'Redo it'],
+      ['↑ ↓ or J K', 'Previous or next shot in Describe'],
+    ],
+  },
+  {
+    title: 'Import: before the shots',
+    keys: [
+      ['1 or 2', 'Pick the first or second choice'],
+      ['Enter', 'Continue'],
+      ['Esc', 'Back'],
+    ],
+  },
+  {
+    title: 'Import: working through the shots',
+    keys: [
+      ['Ctrl + Enter', 'Continue to the next step'],
+      ['← → ↑ ↓ or J K', 'Previous or next shot'],
+      ['Ctrl + Tab', 'Next shot, also while typing'],
+      ['Ctrl + Shift + Tab', 'Previous shot, also while typing'],
+      ['+ − 0', 'Zoom the photo in, out, or back to fit'],
+    ],
+  },
+  {
+    title: 'Import: Classify',
+    keys: [
+      ['1', 'This shot is an Artwork'],
+      ['2', 'This shot is a View (not in a studio import)'],
+      ['3', 'This shot is Other'],
+      ['X', 'Reject; it is not added to your vault'],
+      ['A', 'All remaining shots are Artwork'],
+      ['M', 'Swap the master'],
+      ['S', 'Split this shot into two'],
+      ['Ctrl + Z', 'Take back the last classification'],
+      ['Ctrl + Shift + Z', 'Do it again'],
+    ],
+  },
+  {
+    title: 'Import: Describe',
+    keys: [
+      ['Ctrl + Shift + A', 'Apply the field you just changed to all other shots'],
+      ['Ctrl + Z', 'Take that back'],
+      ['Ctrl + Shift + Z', 'Do it again'],
+    ],
+  },
+];
+
+export interface ShortcutsDialogProps {
+  onClose: () => void;
+}
+
+export const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ onClose }) => {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Read while rendering: by the time an effect runs, Close already has the focus.
+  const [focusedBefore] = useState(() => document.activeElement as HTMLElement | null);
+  useEffect(() => () => focusedBefore?.focus?.(), [focusedBefore]);
+
+  // Only this window reacts to keys while it is open. Tab, Enter and scrolling still work by themselves.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      event.stopPropagation();
+      if (event.key !== 'Escape' && event.key !== '?') return;
+      event.preventDefault();
+      onCloseRef.current();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+
+  return (
+    <div
+      data-testid="shortcuts-backdrop"
+      className="fixed inset-0 z-[70] flex items-center justify-center p-6"
+      style={{ backgroundColor: 'rgba(20, 20, 20, 0.5)' }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="shortcuts-title"
+        data-testid="shortcuts-dialog"
+        className="w-full max-w-3xl max-h-[86vh] border flex flex-col"
+        style={{ backgroundColor: 'var(--surface-panel)', borderColor: 'var(--border-strong)' }}
+      >
+        <div
+          className="px-5 py-4 border-b flex items-center justify-between shrink-0"
+          style={{ borderColor: 'var(--border-hairline)' }}
+        >
+          <h2 id="shortcuts-title" className="font-editorial text-[20px] font-normal m-0">
+            Keyboard shortcuts
+          </h2>
+          <button
+            type="button"
+            autoFocus
+            data-testid="shortcuts-close"
+            onClick={onClose}
+            className="h-7 px-2.5 text-[12px] border cursor-pointer"
+            style={{ borderColor: 'var(--border-hairline)' }}
+          >
+            Close
+          </button>
+        </div>
+        <div className="p-5 overflow-y-auto grid grid-cols-2 gap-x-8 gap-y-5 text-[12px]">
+          {SHORTCUT_GROUPS.map((group) => (
+            <section key={group.title} className="flex flex-col gap-1.5">
+              <h3
+                className="text-[10px] uppercase tracking-[0.08em] font-normal m-0"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {group.title}
+              </h3>
+              <dl className="m-0 grid grid-cols-[130px_1fr] gap-x-3 gap-y-1">
+                {group.keys.map(([keys, what]) => (
+                  <React.Fragment key={`${keys} ${what}`}>
+                    <dt className="tabular-nums">{keys}</dt>
+                    <dd className="m-0" style={{ color: 'var(--text-secondary)' }}>
+                      {what}
+                    </dd>
+                  </React.Fragment>
+                ))}
+              </dl>
+            </section>
+          ))}
+        </div>
+        <p
+          className="px-5 py-3 border-t text-[11px] m-0 shrink-0"
+          style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
+        >
+          On a Mac you can press Cmd instead of Ctrl, except with Tab.
+        </p>
+      </div>
+    </div>
+  );
+};

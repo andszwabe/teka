@@ -54,6 +54,7 @@ import {
   type ComboboxOption,
 } from '../SmartCombobox';
 import { ZoomableImageViewer, incomingPreviewUrl } from '../ZoomableImageViewer';
+import { useModalEscape } from '../../lib/modal-escape';
 import { SessionWideChoice, type SessionWideOffer } from './SessionWideChoice';
 
 const toComboboxOptions = (vals: readonly string[]): ComboboxOption[] =>
@@ -134,6 +135,10 @@ export interface DescribeStageProps {
   renameAsk?: { oldTitle: string; newTitle: string } | null;
   onRenameForAll?: () => void;
   onMakeNewWork?: () => void;
+  /** Esc: nothing is decided and the title field opens again. */
+  onRenameCancel?: () => void;
+  /** Opens the title field again; see `ArtworkTitleField`. */
+  titleEditRequest?: { previous: string } | null;
   onPrevShot?: () => void;
   prevShotDisabled?: boolean;
   onNextShot: () => void;
@@ -142,6 +147,7 @@ export interface DescribeStageProps {
   sessionWideOffers?: readonly SessionWideOffer[];
   onSessionWideThisShot?: (field: SessionWideField) => void;
   onSessionWideAllShots?: (field: SessionWideField) => void;
+  onSessionWideUndo?: () => void;
 }
 
 const sizeText = (parts: ReadonlyArray<number | string | null>): string =>
@@ -198,6 +204,8 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
   renameAsk = null,
   onRenameForAll,
   onMakeNewWork,
+  onRenameCancel,
+  titleEditRequest = null,
   onPrevShot,
   prevShotDisabled = false,
   onNextShot,
@@ -205,7 +213,9 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
   sessionWideOffers = [],
   onSessionWideThisShot,
   onSessionWideAllShots,
+  onSessionWideUndo,
 }) => {
+  useModalEscape(Boolean(renameAsk), onRenameCancel);
   const isArchived = !canEditShot(activeDraft);
   const originalFileName = cardPrimaryFileName(activeCard).trim();
   const previewFile = activeCard.previewFsPath
@@ -242,6 +252,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
       offers={sessionWideOffers}
       onThisShot={onSessionWideThisShot}
       onAllOtherShots={onSessionWideAllShots}
+      onUndo={onSessionWideUndo}
     />
   );
   return (
@@ -365,6 +376,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                 candidates={allCandidates}
                 autofilled={Boolean(activeDraft.autofilledFields?.workTitle)}
                 requiredEmpty={isReq('title') && !activeDraft.workTitle.trim()}
+                editRequest={titleEditRequest}
                 onChange={(nextVal, meta) => {
                   const linked = allCandidates.find(
                     (c) => c.invNo === activeDraft.artworkInvNo,
@@ -1276,7 +1288,6 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                 type="button"
                 data-testid="title-rename-make-new"
                 onClick={onMakeNewWork}
-                autoFocus
                 className="h-7 px-3 border cursor-pointer"
                 style={{ borderColor: 'var(--border-hairline)' }}
               >
@@ -1286,6 +1297,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                 type="button"
                 data-testid="title-rename-all"
                 onClick={onRenameForAll}
+                autoFocus
                 className="h-7 px-3 border cursor-pointer"
                 style={{
                   backgroundColor: 'var(--accent-bg)',

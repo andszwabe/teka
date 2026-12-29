@@ -36,6 +36,8 @@ interface ArtworkTitleFieldProps {
   className?: string;
   autofilled?: boolean;
   requiredEmpty?: boolean;
+  /** A new object opens the field again with the typed text; Escape then puts `previous` back. */
+  editRequest?: { previous: string } | null;
 }
 
 export const ArtworkTitleField: React.FC<ArtworkTitleFieldProps> = ({
@@ -50,6 +52,7 @@ export const ArtworkTitleField: React.FC<ArtworkTitleFieldProps> = ({
   className,
   autofilled = false,
   requiredEmpty = false,
+  editRequest = null,
 }) => {
   const suggestions = useMemo(() => matchTitleCandidates(value, candidates, 6), [value, candidates]);
   const exactMatch = useMemo(() => findExactTitleMatch(value, candidates), [value, candidates]);
@@ -81,6 +84,24 @@ export const ArtworkTitleField: React.FC<ArtworkTitleFieldProps> = ({
     input?.focus();
     input?.select();
   }, [editing]);
+
+  const seenRequestRef = useRef<{ previous: string } | null>(null);
+  useEffect(() => {
+    if (!editRequest || seenRequestRef.current === editRequest) return;
+    seenRequestRef.current = editRequest;
+    committedValueRef.current = editRequest.previous;
+    // The typed title still has no answer, so leaving the field asks again.
+    typedRef.current = true;
+    cancelledRef.current = false;
+    const input = fieldRef.current?.querySelector('input');
+    if (input) {
+      input.focus();
+      input.select();
+      return;
+    }
+    focusAfterEditRef.current = true;
+    setEditing(true);
+  }, [editRequest]);
 
   const beginEdit = () => {
     focusAfterEditRef.current = true;

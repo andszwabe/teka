@@ -145,7 +145,7 @@ const api: TekaApi = {
     importsRoot: string,
     id: string,
     cardId: string,
-    classification: 'artwork' | 'view' | 'other' | 'reject',
+    classification: 'artwork' | 'view' | 'other' | 'reject' | null,
   ) => ipcRenderer.invoke('teka:decideImportShot', importsRoot, id, cardId, classification),
   describeImportShot: (
     importsRoot: string,
@@ -244,8 +244,7 @@ const api: TekaApi = {
   getMetadataHistoryStatus: () => ipcRenderer.invoke('teka:getMetadataHistoryStatus'),
   saveMetadataCommand: (input: MetadataSaveCommandInput) =>
     ipcRenderer.invoke('teka:saveMetadataCommand', input),
-  undoMetadataSave: (options?: { confirmLarge?: boolean }) =>
-    ipcRenderer.invoke('teka:undoMetadataSave', options),
+  undoMetadataSave: () => ipcRenderer.invoke('teka:undoMetadataSave'),
   redoMetadataSave: () => ipcRenderer.invoke('teka:redoMetadataSave'),
   retireMetadataHistoryCommand: (targetTxId: string, reason: MetadataRetirementReason) =>
     ipcRenderer.invoke('teka:retireMetadataHistoryCommand', targetTxId, reason),

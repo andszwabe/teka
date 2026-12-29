@@ -463,11 +463,12 @@ export function setSource(
   });
 }
 
+/** Records one shot's decision; `null` takes it back, so the shot is undecided again. */
 export function decideShot(
   importsRoot: string,
   id: string,
   cardId: string,
-  cls: 'artwork' | 'view' | 'other' | 'reject',
+  cls: 'artwork' | 'view' | 'other' | 'reject' | null,
 ): SessionRecord {
   return mutateSession(importsRoot, id, (record) => {
     if (SHOT_MUTATION_FORBIDDEN_STAGES.has(record.stage)) {

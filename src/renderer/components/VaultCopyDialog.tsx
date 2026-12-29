@@ -1,5 +1,6 @@
 import React from 'react';
 import type { AddVaultInput, VaultEntry } from '../../shared/types';
+import { useModalEscape } from '../lib/modal-escape';
 
 export interface VaultCopyDialogProps {
   /** The vault on the list, still at its folder. */
@@ -17,11 +18,13 @@ export const VaultCopyDialog: React.FC<VaultCopyDialogProps> = ({
   onChoose,
   onCancel,
 }) => {
-  const button = (testId: string, label: string, onClick: () => void) => (
+  useModalEscape(true, onCancel);
+  const button = (testId: string, label: string, onClick: () => void, autoFocus = false) => (
     <button
       type="button"
       data-testid={testId}
       onClick={onClick}
+      autoFocus={autoFocus}
       className="h-8 px-3 text-[12px] border cursor-pointer"
       style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' }}
     >
@@ -63,7 +66,7 @@ export const VaultCopyDialog: React.FC<VaultCopyDialogProps> = ({
           a vault of its own, with its own undo history. No photographs are changed either way.
         </p>
         <div className="flex justify-end gap-2 pt-1">
-          {button('vault-copy-cancel', 'Cancel', onCancel)}
+          {button('vault-copy-cancel', 'Cancel', onCancel, true)}
           {button('vault-copy-separate', 'Keep both', () => onChoose('separate'))}
           {button('vault-copy-use', 'Use this folder instead', () => onChoose('use-this'))}
         </div>

@@ -159,12 +159,10 @@ interface ClassifyStageModule {
     activeCardIdx: number;
     captureType: BatchIngestDefaults['captureType'];
     masterNotice: string | null;
-    showKeyMap: boolean;
     splitOpen: boolean;
     onSelect: (idx: number) => void;
     onClassify: (cardId: string, classification: 'artwork' | 'view' | 'exclude' | 'unassigned') => void;
     onPickMaster: (cardId: string, fsPath: string) => void;
-    onToggleKeyMap: () => void;
     onToggleSplit: () => void;
     onCloseSplit: () => void;
     onSplit: (cardId: string, fsPaths: string[]) => void | Promise<void>;
@@ -835,12 +833,10 @@ describe('S4-07: ZoomableImageViewer, protocol size=view, ClassifyStage, and inc
         activeCardIdx: 0,
         captureType: 'studio',
         masterNotice: null,
-        showKeyMap: false,
         splitOpen: false,
         onSelect: () => {},
         onClassify: () => {},
         onPickMaster: () => {},
-        onToggleKeyMap: () => {},
         onToggleSplit: () => {},
         onCloseSplit: () => {},
         onSplit: () => {},

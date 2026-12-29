@@ -18,6 +18,7 @@ import { DisagreementsNotice } from './DisagreementsNotice';
 import { EmptyVault } from './EmptyVault';
 import { GridDensityControls } from './GridDensityControls';
 import { ImageStack } from './ImageStack';
+import { ARROW_CARD_FOCUS_CLASS, useArrowCards } from '../lib/arrow-cards';
 
 const MIN_CARD_WIDTH_PX = 64;
 
@@ -74,6 +75,8 @@ interface ArtworksViewProps {
   onSelectArtwork: (invNo: string | null) => void;
   onOpenEvent: (eventId: string) => void;
   onSelectStack: (shotKey: string) => void;
+  /** An arrow key reached this shot. Unlike a click it never changes the selection. */
+  onFocusStack?: (shotKey: string) => void;
   onToggleSelectStack?: (shotKey: string) => void;
   onOpenLoupe: (shotKey: string) => void;
   onReorderShots?: (orderedShotKeys: string[]) => Promise<void>;
@@ -96,6 +99,7 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
   onSelectArtwork,
   onOpenEvent,
   onSelectStack,
+  onFocusStack,
   onToggleSelectStack,
   onOpenLoupe,
   onReorderShots,
@@ -116,9 +120,9 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
   const [isReordering, setIsReordering] = useState(false);
   const [reorderError, setReorderError] = useState<string | null>(null);
   const draggedShotKeyRef = useRef<string | null>(null);
+  /** The order being saved now; `queued` is the order to save after it. */
+  const orderSaveRef = useRef<{ queued: string[] | null } | null>(null);
   const activeArtworkInvNo = detail?.artwork.artworkInvNo ?? null;
-  const activeArtworkInvNoRef = useRef<string | null>(activeArtworkInvNo);
-  activeArtworkInvNoRef.current = activeArtworkInvNo;
   const [fetchedDisagreements, setFetchedDisagreements] = useState<RecordDisagreement[]>([]);
 
   useEffect(() => {
@@ -158,12 +162,61 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
     setOptimisticOrder(null);
     setIsReordering(false);
     setReorderError(null);
+    orderSaveRef.current = null;
   }, [activeArtworkInvNo]);
 
   const orderedArtworkShots = useMemo(
     () => (detail ? applyShotOrder(detail.artworkShots, optimisticOrder) : []),
     [detail, optimisticOrder],
   );
+
+  /** Puts one image at the place of another, by drag or by keys. Keys may move on while a save runs. */
+  const moveShot = (sourceKey: string, targetKey: string) => {
+    if (!onReorderShots) return;
+    const nextKeys = computeReorderedShotKeys(
+      orderedArtworkShots.map((s) => s.shotKey),
+      sourceKey,
+      targetKey,
+    );
+    if (!nextKeys) return;
+    setOptimisticOrder(nextKeys);
+    setReorderError(null);
+    if (orderSaveRef.current) {
+      orderSaveRef.current.queued = nextKeys;
+      return;
+    }
+    const save: { queued: string[] | null } = { queued: nextKeys };
+    orderSaveRef.current = save;
+    setIsReordering(true);
+    const run = async () => {
+      let failure: string | null = null;
+      try {
+        // Several quick moves are saved as one: only the order they ended in.
+        while (save.queued) {
+          const order = save.queued;
+          save.queued = null;
+          await onReorderShots(order);
+        }
+      } catch (err) {
+        failure = err instanceof Error ? err.message : 'Failed to save image order.';
+      }
+      // Another artwork is open by now, and its order is its own.
+      if (orderSaveRef.current !== save) return;
+      orderSaveRef.current = null;
+      setOptimisticOrder(null);
+      setReorderError(failure);
+      setIsReordering(false);
+    };
+    void run();
+  };
+
+  useArrowCards({
+    containerRef: scrollRef,
+    focusedShotKey,
+    onFocusShot: onFocusStack,
+    onOpenLoupe,
+    onMoveShot: moveShot,
+  });
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -247,7 +300,7 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
                   className="text-[11px]"
                   style={{ color: 'var(--text-muted)' }}
                 >
-                  {isReordering ? 'Saving order…' : 'Drag to reorder'}
+                  {isReordering ? 'Saving order…' : 'Drag to reorder, or Shift + arrow keys'}
                 </span>
               )}
               <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
@@ -285,6 +338,7 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
                 <ImageStack
                   key={stack.shotKey}
                   stack={stack}
+                  arrowCard
                   focused={focusedShotKey === stack.shotKey}
                   selected={selectedSet.has(stack.shotKey)}
                   selectionMode={selectionMode}
@@ -352,40 +406,8 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
                           draggedShotKeyRef.current = null;
                           setDraggedShotKey(null);
                           setDropTargetShotKey(null);
-                          if (!source || !onReorderShots || isReordering) return;
-                          const nextKeys = computeReorderedShotKeys(
-                            orderedArtworkShots.map((s) => s.shotKey),
-                            source,
-                            stack.shotKey,
-                          );
-                          if (!nextKeys) return;
-                          const startedInvNo = activeArtworkInvNoRef.current;
-                          setOptimisticOrder(nextKeys);
-                          setIsReordering(true);
-                          setReorderError(null);
-                          void onReorderShots(nextKeys)
-                            .then(
-                              () => {
-                                if (activeArtworkInvNoRef.current === startedInvNo) {
-                                  setOptimisticOrder(null);
-                                }
-                              },
-                              (err) => {
-                                if (activeArtworkInvNoRef.current === startedInvNo) {
-                                  setOptimisticOrder(null);
-                                  setReorderError(
-                                    err instanceof Error
-                                      ? err.message
-                                      : 'Failed to save image order.',
-                                  );
-                                }
-                              },
-                            )
-                            .finally(() => {
-                              if (activeArtworkInvNoRef.current === startedInvNo) {
-                                setIsReordering(false);
-                              }
-                            });
+                          if (!source || isReordering) return;
+                          moveShot(source, stack.shotKey);
                         }
                       : undefined
                   }
@@ -592,8 +614,9 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
                         type="button"
                         data-testid="artwork-card"
                         data-artwork-inv-no={art.artworkInvNo}
+                        data-arrow-card="true"
                         onClick={() => onSelectArtwork(art.artworkInvNo)}
-                        className="text-left flex flex-col border cursor-pointer select-none outline-none transition-colors min-w-0 overflow-hidden p-0"
+                        className={`text-left flex flex-col border cursor-pointer select-none ${ARROW_CARD_FOCUS_CLASS} transition-colors min-w-0 overflow-hidden p-0`}
                         style={{
                           backgroundColor: 'var(--surface-panel)',
                           borderColor: 'var(--border-hairline)',

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ONLY_IN_DRIVE_NEXT_STEP } from '../../shared/plain-words';
 import type { ImageStack } from '../../shared/types';
+import { hasOpenDialog } from './TopBar';
 
 interface LoupeOverlayProps {
   stacks: ImageStack[];
@@ -21,6 +22,8 @@ export const LoupeOverlay: React.FC<LoupeOverlayProps> = ({
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
+      // The list of keyboard shortcuts can be open in front of the photo.
+      if (hasOpenDialog()) return;
       if (e.key === 'Escape' || e.key === ' ' || e.key.toLowerCase() === 'g') {
         e.preventDefault();
         e.stopPropagation();

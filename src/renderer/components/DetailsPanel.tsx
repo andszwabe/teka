@@ -102,6 +102,7 @@ import {
   type ComboboxOption,
 } from './SmartCombobox';
 import { SaveButton, type SaveButtonState } from './SaveButton';
+import { useSaveShortcut } from './save-shortcut';
 
 /**
  * Renders a file name so that a long name wraps, but the extension never splits
@@ -227,9 +228,9 @@ export interface MetadataHistoryUiContext {
     shotKeys: string[],
     patch: BatchMetadataPatch,
   ) => Promise<MetadataHistoryResult<{ txId: string; updatedFiles: number; updatedStacks: number }>>;
-  onUndoMetadataSave: (options?: {
-    confirmLarge?: boolean;
-  }) => Promise<MetadataHistoryResult<{ txId: string }> | null>;
+  /** The last undo, when it moved many files back; `redoTxId` is the change Redo would bring back. */
+  largeUndo?: { fileCount: number; redoTxId: string } | null;
+  onUndoMetadataSave: () => Promise<MetadataHistoryResult<{ txId: string }> | null>;
   onRedoMetadataSave: () => Promise<MetadataHistoryResult<{ txId: string }> | null>;
   onRetireMetadataHistoryCommand: (
     targetTxId: string,
@@ -713,8 +714,13 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     propagate: boolean;
     preview: NonNullable<MetadataHistoryRefusal['renamePreview']>;
   } | null>(null);
-  const [undoConfirmation, setUndoConfirmation] = useState<{ fileOps: number } | null>(null);
-  const [undoNotice, setUndoNotice] = useState<string | null>(null);
+  useSaveShortcut(
+    isMulti
+      ? '[data-testid="batch-apply-btn"]'
+      : selectedStack
+        ? '[data-testid="details-save-btn"]'
+        : null,
+  );
   const [renaming, setRenaming] = useState(false);
   const [renamingArtwork, setRenamingArtwork] = useState(false);
   const [artworkRenameValue, setArtworkRenameValue] = useState('');
@@ -1717,41 +1723,16 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       return;
     }
     if (action === 'undo') {
-      setUndoNotice(null);
-      // D-139(c): a large undo is still allowed, but it asks first instead of moving dozens of files
-      // back on one silent click.
-      if (historyStatus.undoFileOps > LARGE_UNDO_FILE_OPS) {
-        setUndoConfirmation({ fileOps: historyStatus.undoFileOps });
-        return;
-      }
       const res = await historyCtx?.onUndoMetadataSave();
       if (res?.ok) {
         setStatusNote('Undid last save.');
       }
       return;
     }
-    setUndoNotice(null);
     const res = await historyCtx?.onRedoMetadataSave();
     if (res?.ok) {
       setStatusNote('Redid save.');
     }
-  };
-
-  const confirmUndoMetadataSave = async () => {
-    if (undoConfirmation === null) return;
-    setUndoConfirmation(null);
-    setUndoNotice(null);
-    const res = await historyCtx?.onUndoMetadataSave({ confirmLarge: true });
-    if (res?.ok) {
-      setStatusNote('Undid last save.');
-    } else if (res?.code === 'UNDO_CONFIRMATION_REQUIRED') {
-      historyCtx?.onDismissRefusal();
-      setUndoNotice([res.message, res.nextSteps].filter(Boolean).join('\n'));
-    }
-  };
-
-  const cancelUndoMetadataSave = () => {
-    setUndoConfirmation(null);
   };
 
   const renderHistoryControls = () => {
@@ -1771,6 +1752,11 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     const blockedOrRefusal = displayedRefusal !== null || historyStatus.blockedReason !== null;
     const displayMessage = displayedRefusal?.message ?? historyStatus.blockedMessage;
     const displayNextSteps = displayedRefusal?.nextSteps ?? historyStatus.nextSteps;
+    // A newer save or undo takes the change off the top of the redo list, and the notice with it.
+    const largeUndone =
+      historyCtx?.largeUndo && historyCtx.largeUndo.redoTxId === historyStatus.redoCommand?.txId
+        ? historyCtx.largeUndo
+        : null;
     const historyBtnClass =
       'w-full h-7 px-2 text-[11px] border text-left truncate cursor-pointer disabled:opacity-40 disabled:cursor-default';
     const historyBtnStyle = { backgroundColor: 'var(--surface-app)', borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' };
@@ -1802,58 +1788,29 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
           </button>
         </div>
 
-        {undoConfirmation !== null && (
+        {largeUndone !== null && (
           <div
-            data-testid="undo-confirm-sheet"
+            data-testid="large-undo-notice"
+            role="status"
             className="p-2.5 border flex flex-col gap-2 text-[11px]"
             style={{
               borderColor: 'var(--border-strong)',
               backgroundColor: 'var(--surface-app)',
             }}
           >
-            <div className="font-medium">Undo this change?</div>
             <div>
-              Undoing will move {undoConfirmation.fileOps}{' '}
-              {undoConfirmation.fileOps === 1 ? 'file' : 'files'} back to their previous names.
-              Links to them — an image placed in InDesign, a file opened from Photoshop —{' '}
-              {'will break again.'}
+              {`${largeUndone.fileCount} files are back to their previous names. Links to them — an image placed in InDesign, a file opened from Photoshop — will break again.`}
             </div>
-            <div className="flex gap-1.5">
-              <button
-                type="button"
-                data-testid="undo-cancel"
-                onClick={cancelUndoMetadataSave}
-                className="h-7 px-2 border cursor-pointer"
-                style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                data-testid="undo-confirm"
-                disabled={historyBusy || saving}
-                onClick={() => void confirmUndoMetadataSave()}
-                className="flex-1 h-7 px-2 border cursor-pointer font-medium disabled:opacity-40"
-                style={{
-                  backgroundColor: 'var(--accent-bg)',
-                  color: 'var(--accent-fg)',
-                  borderColor: 'var(--accent-bg)',
-                }}
-              >
-                Undo anyway
-              </button>
-            </div>
-          </div>
-        )}
-
-        {undoNotice !== null && (
-          <div
-            data-testid="undo-confirm-notice"
-            role="status"
-            className="p-2 border text-[11px] whitespace-pre-line"
-            style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--surface-app)', color: 'var(--text-primary)' }}
-          >
-            {undoNotice}
+            <button
+              type="button"
+              data-testid="large-undo-redo"
+              disabled={!historyStatus.canRedo || historyBusy || saving}
+              onClick={() => void handleHistoryButtonClick('redo')}
+              className="self-start h-7 px-3 border cursor-pointer disabled:opacity-40"
+              style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
+            >
+              Redo
+            </button>
           </div>
         )}
 
@@ -1987,6 +1944,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
             state={batchSaveState}
             label="Apply to selected shots"
             savingLabel="Saving…"
+            title="Save (Ctrl+S)"
             disabled={saving}
             className="h-8 px-3 text-[12px] font-medium border cursor-pointer disabled:opacity-50"
           />
@@ -2161,6 +2119,12 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                     onChange={(e) => {
                       setRenameBase(e.target.value);
                       setRenameStackSaveState('idle');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter') return;
+                      e.preventDefault();
+                      if (saving || renameBase.trim() === selectedStack.baseName) return;
+                      void handleRenameSubmit();
                     }}
                     aria-label="New file name for this shot"
                     className={inputClass}
@@ -3191,6 +3155,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   state={singleSaveState}
                   label="Save Metadata"
                   savingLabel="Saving…"
+                  title="Save (Ctrl+S)"
                   disabled={saving || !titleValidation.ok}
                   className="flex-1 h-8 text-[12px] font-medium border cursor-pointer disabled:opacity-50"
                 />

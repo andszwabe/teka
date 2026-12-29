@@ -23,50 +23,21 @@ function sliceFrom(source: string, startMarker: string, endMarker: string): stri
 }
 
 /**
- * S3c-4 / D-139(c): a large rename may still be undone, but never silently. The status reports how many
- * moves the next undo would reverse, the engine refuses without `confirmLarge`, and the panel asks first.
+ * S3c-4 / D-139(c), D-170: a large undo runs at once, but never silently. The status reports how many
+ * moves the next undo would reverse, and the panel says afterwards what happened and offers Redo.
  */
 describe('large undo notice (S3c-4)', () => {
   it('places the threshold at 20 file moves in the shared contract', () => {
     expect(LARGE_UNDO_FILE_OPS).toBe(20);
   });
 
-  it('keeps the sheet beside the undo control and passes confirmLarge only from its handler', () => {
-    const historyControls = sliceFrom(
-      detailsSource,
-      'const handleHistoryButtonClick = async',
-      'const confirmUndoMetadataSave = async () => {',
-    );
-    expect(historyControls).toContain('historyStatus.undoFileOps > LARGE_UNDO_FILE_OPS');
-    expect(historyControls).toContain('setUndoConfirmation');
-    // The ordinary click path never confirms on its own.
-    expect(historyControls).not.toContain('confirmLarge: true');
-
-    const confirmHandler = sliceFrom(
-      detailsSource,
-      'const confirmUndoMetadataSave = async () => {',
-      'const cancelUndoMetadataSave = () => {',
-    );
-    expect(confirmHandler).toContain('onUndoMetadataSave({ confirmLarge: true })');
-    expect(detailsSource.match(/confirmLarge: true/g)).toHaveLength(1);
-
-    const sheet = sliceFrom(detailsSource, '{undoConfirmation !== null && (', '{undoNotice !== null && (');
-    expect(sheet).toContain('data-testid="undo-confirm-sheet"');
-    expect(sheet).toContain('data-testid="undo-confirm"');
-    expect(sheet).toContain('data-testid="undo-cancel"');
-    expect(sheet).toContain('Undo this change?');
-    expect(sheet).toContain('Undo anyway');
-    expect(sheet).toContain('Cancel');
-    expect(sheet).toContain('InDesign');
-    expect(sheet).toContain('Photoshop');
-    expect(sheet).toContain('will break again');
-    expect(sheet).toContain('undoConfirmation.fileOps');
-
+  it('says beside the undo control what to expect, and asks nothing', () => {
+    expect(detailsSource).not.toContain('undo-confirm-sheet');
     const undoTitle = sliceFrom(detailsSource, 'const largeUndo =', 'const redoTitle =');
     expect(undoTitle).toContain('Undo will move ${historyStatus.undoFileOps} files back');
   });
 
-  describe('engine confirmation gate', () => {
+  describe('engine', () => {
     let engine: PersistentExifToolEngine;
     const tempRoots: string[] = [];
 
@@ -170,8 +141,8 @@ describe('large undo notice (S3c-4)', () => {
       return parseDualLayerMetadata(await engine.readRawTags(target)).artworks[0]?.title;
     }
 
-    it('reports the top entry move count, refuses without confirmation, and moves nothing', async () => {
-      const { service, archiveDir } = await openVault('refuse');
+    it('reports the top entry move count, undoes it at once, and redo restores it', async () => {
+      const { service, archiveDir } = await openVault('at-once');
       try {
         const { folder, invNo } = await seedWork(service, archiveDir);
         await service.renameArtworkTo(
@@ -188,39 +159,27 @@ describe('large undo notice (S3c-4)', () => {
         const status = await service.getMetadataHistoryStatus();
         expect(status.undoFileOps).toBe(expectedMoves);
 
-        const refused = await service.undoMetadataSave();
-        expect(refused.ok).toBe(false);
-        if (refused.ok) throw new Error('undo should have asked first');
-        expect(refused.code).toBe('UNDO_CONFIRMATION_REQUIRED');
-        expect(refused.message).toContain(`${expectedMoves}`);
-        expect(refused.message).toContain('files back to their previous names');
-        expect(refused.nextSteps).toBe('Confirm to undo it.');
-        expect(refused.renamePreview).toEqual({
-          folderCount: 0,
-          fileCount: expectedMoves,
-          folderName: '',
-          currentFolder: '',
-        });
-
-        // Zero disk changes: the tree is still at the renamed paths and still carries the new title.
-        expect(fs.existsSync(folder)).toBe(false);
-        expect(fs.existsSync(newFolder)).toBe(true);
-        expect(fs.existsSync(newWeb)).toBe(true);
-        expect(fs.existsSync(path.join(newFolder, 'ciche-ogrody_40x30cm_side_extra_17.jpg'))).toBe(
-          true,
-        );
-        expect(await titleAt(newWeb)).toBe('Ciche ogrody');
-
-        const confirmed = await service.undoMetadataSave({ confirmLarge: true });
-        expect(confirmed.ok).toBe(true);
-        if (!confirmed.ok) throw new Error(confirmed.message);
-        expect(confirmed.data.fileOpsReversed).toBe(expectedMoves);
+        const undone = await service.undoMetadataSave();
+        if (!undone.ok) throw new Error(undone.message);
+        expect(undone.data.fileOpsReversed).toBe(expectedMoves);
+        // The notice stays for as long as this change is the next one to redo.
+        const afterUndo = await service.getMetadataHistoryStatus();
+        expect(afterUndo.canRedo).toBe(true);
+        expect(afterUndo.redoCommand?.txId).toBe(status.undoCommand?.txId);
         expect(fs.existsSync(newFolder)).toBe(false);
         expect(fs.existsSync(folder)).toBe(true);
         expect(fs.existsSync(path.join(folder, 'nowy-obraz_40x30cm_side_extra_17.jpg'))).toBe(true);
         expect(await titleAt(path.join(folder, 'nowy-obraz_40x30cm_web_crop.jpg'))).toBe(
           'Nowy obraz',
         );
+
+        const redone = await service.redoMetadataSave();
+        if (!redone.ok) throw new Error(redone.message);
+        expect(fs.existsSync(folder)).toBe(false);
+        expect(fs.existsSync(path.join(newFolder, 'ciche-ogrody_40x30cm_side_extra_17.jpg'))).toBe(
+          true,
+        );
+        expect(await titleAt(newWeb)).toBe('Ciche ogrody');
       } finally {
         await service.closeArchive();
       }

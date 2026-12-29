@@ -85,7 +85,7 @@ export function isHistoryCollisionName(name: string): boolean {
 export const HISTORY_CORRUPT_SAVE_MESSAGE =
   'TEKA cannot read its record of earlier changes, so saving and undo are paused. Your files have not been changed.';
 
-/** The point where an undo stops being instant and asks before moving files back (D-139(c)). */
+/** An undo that moves more files than this is followed by a notice about links and a Redo (D-170). */
 export const LARGE_UNDO_FILE_OPS = 20;
 
 /**
@@ -164,7 +164,6 @@ export type MetadataHistoryRefusalCode =
   | 'HISTORY_AMBIGUOUS_ID'
   | 'HISTORY_UNSUPPORTED'
   | 'RENAME_CONFIRMATION_REQUIRED'
-  | 'UNDO_CONFIRMATION_REQUIRED'
   | 'RENAME_CONFLICT';
 
 export type MetadataHistoryCode = MetadataHistoryRefusalCode | 'HISTORY_RESTORE_VERIFIED';
@@ -183,11 +182,7 @@ export interface MetadataHistoryRefusal {
   readonly details?: string;
   readonly commandTxId?: string;
   readonly affectedPaths?: string[];
-  /**
-   * Filled for `RENAME_CONFIRMATION_REQUIRED`: the folder and counts a save would rename. Filled for
-   * `UNDO_CONFIRMATION_REQUIRED`: `folderCount`/`folderName`/`currentFolder` are empty and `fileCount`
-   * is the number of moves the undo would reverse.
-   */
+  /** Filled for `RENAME_CONFIRMATION_REQUIRED`: the folder and counts a save would rename. */
   readonly renamePreview?: {
     folderName: string;
     currentFolder: string;

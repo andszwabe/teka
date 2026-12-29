@@ -101,11 +101,12 @@ function stageArg(args: Record<string, unknown>): ImportStage {
 
 function classificationArg(
   args: Record<string, unknown>,
-): 'artwork' | 'view' | 'other' | 'reject' {
+): 'artwork' | 'view' | 'other' | 'reject' | null {
   const value = args.cls;
+  if (value === 'undecided') return null;
   if (value !== 'artwork' && value !== 'view' && value !== 'other' && value !== 'reject') {
     throw new TypeError(
-      `decideShot: unknown classification "${String(args.cls)}"; expected artwork, view, other or reject.`,
+      `decideShot: unknown classification "${String(args.cls)}"; expected artwork, view, other, reject or undecided.`,
     );
   }
   return value;

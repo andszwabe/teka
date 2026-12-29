@@ -15,6 +15,7 @@ import type {
 } from '../../shared/types';
 import { ONLY_IN_DRIVE_LABEL } from '../../shared/plain-words';
 import { formatArtworkTypeLabel } from '../../shared/vocabularies';
+import { resolveActiveEditableElement } from '../lib/keyboard-focus';
 
 const STAGES: Array<{ id: AppStage; label: string; shortcut: string }> = [
   { id: 'browse', label: 'Browse', shortcut: '1' },
@@ -63,6 +64,7 @@ export interface TopBarProps {
   onToggleTheme: () => void;
   loading: boolean;
   onOpenSettings?: () => void;
+  onOpenShortcuts?: () => void;
   /** Quiet update control shown between search and the utility actions (Browse only). */
   updateNotice?: React.ReactNode;
   shortcutsDisabled?: boolean;
@@ -200,6 +202,21 @@ export function attachSearchShortcutListener(
   return () => win.removeEventListener('keydown', handleKey);
 }
 
+export type AppShortcut = 'shortcuts' | 'settings' | 'export';
+
+export function resolveAppShortcut(
+  event: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean },
+  context: { stage: AppStage; editableFocus: boolean; shortcutsDisabled: boolean; dialogOpen: boolean },
+): AppShortcut | null {
+  if (context.shortcutsDisabled || context.dialogOpen || event.altKey) return null;
+  if (!event.ctrlKey && !event.metaKey) {
+    return event.key === '?' && !context.editableFocus ? 'shortcuts' : null;
+  }
+  if (event.shiftKey) return null;
+  if (event.key === ',') return 'settings';
+  return event.key.toLowerCase() === 'e' && context.stage === 'browse' ? 'export' : null;
+}
+
 export const TopBar: React.FC<TopBarProps> = ({
   stage,
   onStageChange,
@@ -237,6 +254,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleTheme,
   loading,
   onOpenSettings,
+  onOpenShortcuts,
   updateNotice,
   shortcutsDisabled = false,
 }) => {
@@ -258,6 +276,30 @@ export const TopBar: React.FC<TopBarProps> = ({
       },
       getShortcutsDisabled: () => shortcutsDisabledRef.current,
     });
+  }, []);
+
+  const appShortcutsRef = useRef<Partial<Record<AppShortcut, () => void>>>({});
+  appShortcutsRef.current = {
+    shortcuts: onOpenShortcuts,
+    settings: onOpenSettings,
+    export: summary ? onOpenExport : undefined,
+  };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      const shortcut = resolveAppShortcut(event, {
+        stage: stageRef.current,
+        editableFocus: Boolean(resolveActiveEditableElement(event.target, document)),
+        shortcutsDisabled: shortcutsDisabledRef.current,
+        dialogOpen: hasOpenDialog(),
+      });
+      const run = shortcut && appShortcutsRef.current[shortcut];
+      if (!run) return;
+      event.preventDefault();
+      run();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, []);
 
   const selectStyle: React.CSSProperties = {
@@ -470,7 +512,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               data-testid="topbar-export-btn"
               onClick={onOpenExport}
               disabled={!onOpenExport || !summary}
-              title={summary ? 'Export JPEGs or a spreadsheet' : 'Open a vault first'}
+              title={summary ? 'Export JPEGs or a spreadsheet (Ctrl+E)' : 'Open a vault first'}
               className="h-8 px-3 text-[12px] border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               style={{
                 backgroundColor: 'var(--surface-panel)',
@@ -485,6 +527,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             data-testid="topbar-settings-btn"
+            title="Settings (Ctrl+,)"
             onClick={onOpenSettings}
             className="h-8 px-2.5 text-[12px] border cursor-pointer"
             style={{
@@ -510,6 +553,24 @@ export const TopBar: React.FC<TopBarProps> = ({
           >
             {theme === 'light' ? 'Dark' : 'Light'}
           </button>
+
+          {onOpenShortcuts && (
+            <button
+              type="button"
+              data-testid="topbar-shortcuts-btn"
+              onClick={onOpenShortcuts}
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts (?)"
+              className="h-8 w-8 text-[12px] border cursor-pointer"
+              style={{
+                backgroundColor: 'var(--surface-panel)',
+                borderColor: 'var(--border-hairline)',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              ?
+            </button>
+          )}
         </div>
       </div>
 

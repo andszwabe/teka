@@ -214,12 +214,12 @@ export interface TekaApi {
   openImportRawFolder(importsRoot: string, id: string): Promise<ImportReply<ImportOpenFolderResult>>;
   /** The session's derived cards, with its recorded overrides already applied (spec §10.1). */
   getImportCards(importsRoot: string, id: string): Promise<ImportReply<IngestCard[]>>;
-  /** Persist one classify decision against the session record. */
+  /** Persist one classify decision against the session record; `null` takes the decision back. */
   decideImportShot(
     importsRoot: string,
     id: string,
     cardId: string,
-    classification: 'artwork' | 'view' | 'other' | 'reject',
+    classification: 'artwork' | 'view' | 'other' | 'reject' | null,
   ): Promise<ImportReply<ImportSessionSnapshot>>;
   /** Merge one card's describe draft into the session record. */
   describeImportShot(
@@ -318,9 +318,7 @@ export interface TekaApi {
   saveMetadataCommand(
     input: MetadataSaveCommandInput,
   ): Promise<MetadataHistoryResult<{ txId: string; updatedFiles: number }>>;
-  undoMetadataSave(options?: {
-    confirmLarge?: boolean;
-  }): Promise<MetadataHistoryResult<{ txId: string; fileOpsReversed: number }>>;
+  undoMetadataSave(): Promise<MetadataHistoryResult<{ txId: string; fileOpsReversed: number }>>;
   redoMetadataSave(): Promise<MetadataHistoryResult<{ txId: string; fileOpsReversed: number }>>;
   retireMetadataHistoryCommand(
     targetTxId: string,

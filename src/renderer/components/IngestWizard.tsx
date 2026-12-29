@@ -21,12 +21,14 @@ import {
   otherShotsToChange,
   SESSION_WIDE_FIELDS,
   type SessionWideField,
-planTitleCorrection,
+  remainingToClassify,
+  planTitleCorrection,
   renameSessionWork,
   type BatchOverrideKey,
   type CardDraft,
   type IngestWizardStep,
 } from '../../shared/ingest-draft';
+import { applyDraftChanges, diffDrafts, type DraftChanges } from '../../shared/draft-undo';
 import { applyImportContextToDefaults } from '../../shared/import-context';
 import {
   ORIGINALS_NOT_DELETED_SENTENCE,
@@ -101,7 +103,28 @@ import { DescribeStage, resolveDescribePhotographerCredit } from './ingest/Descr
 import type { SessionWideOffer } from './ingest/SessionWideChoice';
 import { ImportFlow } from './import/ImportFlow';
 import { ProgressBar } from './ProgressBar';
+import { runWithTypedText } from './save-shortcut';
 import type { ComboboxOption } from './SmartCombobox';
+import { hasOpenDialog } from './TopBar';
+import { resolveActiveEditableElement } from '../lib/keyboard-focus';
+
+type DraftPass = 'classify' | 'describe';
+
+/** One undoable change of the classify or describe pass. */
+interface DraftStep {
+  changes: DraftChanges;
+  /** Set for "All remaining are Artwork": how many shots it classified. */
+  bulkCount?: number;
+  /** Set for "All other shots": the shot and field the value came from. */
+  wide?: { cardId: string; field: SessionWideField; appliedCount: number };
+}
+
+type DraftHistory = Record<DraftPass, { undo: readonly DraftStep[]; redo: readonly DraftStep[] }>;
+
+const EMPTY_DRAFT_HISTORY: DraftHistory = {
+  classify: { undo: [], redo: [] },
+  describe: { undo: [], redo: [] },
+};
 
 /**
  * Ctrl+Tab / Ctrl+Shift+Tab cycle shots like browser tabs. Unlike the plain navigation keys this
@@ -684,6 +707,8 @@ interface IngestWizardProps {
   onPendingResumeConsumed?: () => void;
   /** Opens a source folder refused as a vault, then leaves the wizard. */
   onOpenVault?: (vaultPath: string) => Promise<void> | void;
+  /** Opens the list of keyboard shortcuts. */
+  onShowShortcuts?: () => void;
 }
 
 export const IngestWizard: React.FC<IngestWizardProps> = ({
@@ -695,6 +720,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
   pendingResumeId,
   onPendingResumeConsumed,
   onOpenVault,
+  onShowShortcuts,
 }) => {
   const reqFieldSet = useMemo(
     () => new Set(normalizeRequiredFields(requiredFields)),
@@ -773,9 +799,20 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
   const [sessionWideEdit, setSessionWideEdit] = useState<{
     cardId: string;
     fields: Partial<Record<SessionWideField, { appliedCount?: number }>>;
+    /** The field changed last; Ctrl+Shift+A applies it. */
+    last?: SessionWideField;
   } | null>(null);
+  // Esc on the rename question opens the title field again with what was typed.
+  const [titleEditRequest, setTitleEditRequest] = useState<{
+    cardId: string;
+    previous: string;
+  } | null>(null);
+  const [draftHistory, setDraftHistory] = useState<DraftHistory>(EMPTY_DRAFT_HISTORY);
+  const draftHistoryRef = useRef<DraftHistory>(EMPTY_DRAFT_HISTORY);
+  // Ctrl+Z in a text field takes back typing, unless a change to many shots came after the typing.
+  const undoInFieldRef = useRef(false);
+  const applyLastToAllShotsRef = useRef<() => boolean>(() => false);
   const [masterNotice, setMasterNotice] = useState<string | null>(null);
-  const [showKeyMap, setShowKeyMap] = useState(false);
   const [splitOpen, setSplitOpen] = useState(false);
 
   const [plan, setPlan] = useState<ImportPlanHandle | null>(null);
@@ -888,6 +925,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
       flushNow();
       setActiveCardIdx(idx);
       setMasterNotice(null);
+      setTitleEditRequest(null);
       // The split panel belongs to the card it was opened on; a single-file card has no strip to
       // close it, so navigation ends split mode too.
       setSplitOpen(false);
@@ -895,18 +933,91 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
     [flushNow],
   );
 
-  /** One classification decision, recorded through the session verb. */
+  /** One classification decision, recorded through the session verb; undo can make it undecided. */
   const persistClassification = useCallback(
     (cardId: string, classification: IngestClassification) => {
       const sessionId = sessionIdRef.current;
       const root = importsRootRef.current;
-      const asSession = cardDraftClassification(classification);
-      if (!sessionId || !root || !asSession) return;
+      if (!sessionId || !root) return;
       void trackWrite(
-        window.teka.decideImportShot(root, sessionId, cardId, asSession),
+        window.teka.decideImportShot(
+          root,
+          sessionId,
+          cardId,
+          cardDraftClassification(classification),
+        ),
       ).catch((err) => setError(err instanceof Error ? err.message : String(err)));
     },
     [trackWrite],
+  );
+
+  const changeDraftHistory = useCallback((next: DraftHistory) => {
+    draftHistoryRef.current = next;
+    setDraftHistory(next);
+  }, []);
+
+  /** Makes the change from `before` to `after` undoable in its pass. */
+  const recordDraftStep = useCallback(
+    (
+      pass: DraftPass,
+      before: Record<string, CardDraft>,
+      after: Record<string, CardDraft>,
+      extra: Omit<DraftStep, 'changes'> = {},
+    ) => {
+      const changes = diffDrafts(before, after);
+      if (!changes) return;
+      undoInFieldRef.current = true;
+      const history = draftHistoryRef.current;
+      changeDraftHistory({
+        ...history,
+        [pass]: { undo: [...history[pass].undo, { ...extra, changes }], redo: [] },
+      });
+    },
+    [changeDraftHistory],
+  );
+
+  /** Undo or redo in one pass. Returns false when there is nothing to take back or do again. */
+  const runDraftStep = useCallback(
+    (pass: DraftPass, direction: 'undo' | 'redo'): boolean => {
+      const history = draftHistoryRef.current;
+      const { undo, redo } = history[pass];
+      const step = (direction === 'undo' ? undo : redo).at(-1);
+      if (!step) return false;
+      const before = draftsRef.current;
+      const { drafts: after, changedCardIds } = applyDraftChanges(before, step.changes, direction);
+      draftsRef.current = after;
+      setDrafts(after);
+      changeDraftHistory({
+        ...history,
+        [pass]:
+          direction === 'undo'
+            ? { undo: undo.slice(0, -1), redo: [...redo, step] }
+            : { undo: [...undo, step], redo: redo.slice(0, -1) },
+      });
+      undoInFieldRef.current = true;
+      for (const cardId of changedCardIds) {
+        if (after[cardId].classification !== before[cardId].classification) {
+          persistClassification(cardId, after[cardId].classification);
+        }
+      }
+      // Show the shot it was about; a change to all remaining shots leaves the view where it is.
+      const shownCardId = step.wide?.cardId ?? (step.bulkCount === undefined ? changedCardIds[0] : null);
+      const shownIdx = cardsRef.current.findIndex((card) => card.cardId === shownCardId);
+      if (shownIdx >= 0 && shownIdx !== activeCardIdxRef.current) selectCard(shownIdx);
+      const { wide } = step;
+      if (wide) {
+        setSessionWideEdit((prev) => ({
+          cardId: wide.cardId,
+          fields: {
+            ...(prev?.cardId === wide.cardId ? prev.fields : {}),
+            [wide.field]: direction === 'undo' ? {} : { appliedCount: wide.appliedCount },
+          },
+          last: wide.field,
+        }));
+      }
+      return true;
+    },
+    [changeDraftHistory, persistClassification, selectCard],
   );
 
   /** Mixed-capture branch toggle: switching a card to Studio turns a view back into an artwork. */
@@ -1179,7 +1290,10 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
         const next = updateCardDraft(prev, cardId, patch);
         return next[cardId] ? { ...next, [cardId]: prefillViewWorks(next[cardId], card) } : next;
       };
-      const prospective = classify(draftsRef.current);
+      const before = draftsRef.current;
+      const prospective = classify(before);
+      if (stepRef.current === 'classify') recordDraftStep('classify', before, prospective);
+      draftsRef.current = prospective;
       setDrafts(classify);
       // The works a view takes from its file are works of this session, like the ones typed into it.
       const draftWorks = prospective[cardId]?.createdWorks ?? [];
@@ -1197,8 +1311,21 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
       const nextIdx = nextUndecidedCardIndex(cardsRef.current, prospective, from);
       if (nextIdx !== from) setActiveCardIdx(nextIdx);
     },
-    [persistClassification],
+    [persistClassification, recordDraftStep],
   );
+
+  /** `A`: every shot nobody has classified yet becomes an Artwork, as one step to undo. */
+  const classifyRemaining = useCallback(() => {
+    const before = draftsRef.current;
+    const cardIds = remainingToClassify(cardsRef.current, before);
+    if (cardIds.length === 0) return;
+    const after = { ...before };
+    for (const cardId of cardIds) after[cardId] = { ...before[cardId], classification: 'artwork' };
+    recordDraftStep('classify', before, after, { bulkCount: cardIds.length });
+    draftsRef.current = after;
+    setDrafts(after);
+    for (const cardId of cardIds) persistClassification(cardId, 'artwork');
+  }, [persistClassification, recordDraftStep]);
 
   /** Prev/next follows the describe order, so J/K walks works before views. */
   const moveCard = useCallback(
@@ -1214,11 +1341,12 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
   useAdvanceShortcut(renameAsk ? null : ingestAdvanceSelector(step));
 
   // Keyboard shortcuts: ↑/↓ and J/K/←/→ navigate on both passes. 1/2/3/X decide on the classify
-  // pass only — describe edits metadata and never classification. M swaps the archived master
-  // there, and ? shows the map on request.
+  // pass only — describe edits metadata and never classification. M swaps the archived master there
+  // and A classifies all remaining shots. A new key also goes into `ShortcutsDialog`.
   useEffect(() => {
     if ((step !== 'classify' && step !== 'describe') || cards.length === 0 || renameAsk) return;
     const onKey = (e: KeyboardEvent) => {
+      if (hasOpenDialog()) return;
       const cycle = shotCycleDelta(e);
       if (cycle !== 0) {
         e.preventDefault();
@@ -1266,12 +1394,11 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
           e.preventDefault();
           setSplitOpen((value) => !value);
         }
-      } else if (e.key === '?') {
+      } else if (step === 'classify' && keyLower === 'a') {
         e.preventDefault();
-        setShowKeyMap((value) => !value);
-      } else if (e.key === 'Escape') {
-        if (splitOpen) setSplitOpen(false);
-        else setShowKeyMap(false);
+        classifyRemaining();
+      } else if (e.key === 'Escape' && splitOpen) {
+        setSplitOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -1285,9 +1412,38 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
     selectCard,
     moveCard,
     decideCard,
+    classifyRemaining,
     handlePickMaster,
     renameAsk,
   ]);
+
+  // Ctrl+Z / Ctrl+Shift+Z for the shots, and Ctrl+Shift+A for "All other shots", also while typing.
+  useEffect(() => {
+    if ((step !== 'classify' && step !== 'describe') || busy || renameAsk) return;
+    const onInput = () => {
+      undoInFieldRef.current = false;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || !(e.ctrlKey || e.metaKey) || hasOpenDialog()) return;
+      const keyLower = e.key.toLowerCase();
+      let handled = false;
+      if (keyLower === 'z') {
+        if (resolveActiveEditableElement(e.target, document) && !undoInFieldRef.current) return;
+        handled = runDraftStep(step, e.shiftKey ? 'redo' : 'undo');
+      } else if (keyLower === 'a' && e.shiftKey && step === 'describe') {
+        handled = runWithTypedText(document, () => applyLastToAllShotsRef.current());
+      }
+      if (!handled) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener('input', onInput, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('input', onInput, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [step, busy, renameAsk, runDraftStep]);
 
   /**
    * The import flow's hand-off (I7's missing half): the session already exists and the copy already
@@ -1388,7 +1544,8 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
       setImportSessionName(record.folderName);
       setEditedDir(handoff.editedDir);
       setMasterNotice(null);
-      setShowKeyMap(false);
+      setTitleEditRequest(null);
+      changeDraftHistory(EMPTY_DRAFT_HISTORY);
       setSplitOpen(false);
       hydratedRef.current = true;
 
@@ -1433,6 +1590,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
       }
     }
     setActiveCardIdx(firstDescribeCardIndex(cards, drafts));
+    setTitleEditRequest(null);
     setResumeNotice(null);
     setStep('describe');
   };
@@ -1591,6 +1749,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
     autofillOverrides?: Readonly<Record<string, boolean>>,
   ) => {
     if (!activeCard || !canEditShot(activeDraft)) return;
+    undoInFieldRef.current = false;
     const changedWide = SESSION_WIDE_FIELDS.filter((field) => dirtyKeys.includes(field));
     if (changedWide.length > 0) {
       setSessionWideEdit((prev) => ({
@@ -1599,6 +1758,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
           ...(prev?.cardId === activeCard.cardId ? prev.fields : {}),
           ...Object.fromEntries(changedWide.map((field) => [field, {}])),
         },
+        last: changedWide[0],
       }));
     }
     if (
@@ -1683,8 +1843,15 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
   const sessionWideOffers: SessionWideOffer[] = SESSION_WIDE_FIELDS.flatMap((field) => {
     const edit = sessionWideFields[field];
     if (!edit || !activeCard) return [];
+    const lastWide = draftHistory.describe.undo.at(-1)?.wide;
     return [
-      { field, otherCount: otherShotsToChange(drafts, activeCard.cardId, field).length, ...edit },
+      {
+        field,
+        otherCount: otherShotsToChange(drafts, activeCard.cardId, field).length,
+        shortcut: sessionWideEdit?.last === field,
+        canUndo: lastWide?.cardId === activeCard.cardId && lastWide.field === field,
+        ...edit,
+      },
     ];
   });
 
@@ -1701,26 +1868,38 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
   const handleSessionWideAllShots = (field: SessionWideField) => {
     if (!activeCard || !canEditShot(activeDraft)) return;
     const { cardId } = activeCard;
-    const appliedCount = otherShotsToChange(drafts, cardId, field).length;
-    setDrafts((prev) =>
-      applyFieldToOtherShots(prev, cardId, field, (draft) =>
-        resolveDescribePhotographerCredit({
-          creditTemplate,
-          artistName: batchDefaults.artistName,
-          userDisplayName,
-          photographer: draft.photographer,
-          venue: draft.venue || batchDefaults.venue || '',
-          year: draft.year || batchDefaults.year,
-        }),
-      ),
+    const before = draftsRef.current;
+    const appliedCount = otherShotsToChange(before, cardId, field).length;
+    const after = applyFieldToOtherShots(before, cardId, field, (draft) =>
+      resolveDescribePhotographerCredit({
+        creditTemplate,
+        artistName: batchDefaults.artistName,
+        userDisplayName,
+        photographer: draft.photographer,
+        venue: draft.venue || batchDefaults.venue || '',
+        year: draft.year || batchDefaults.year,
+      }),
     );
+    recordDraftStep('describe', before, after, { wide: { cardId, field, appliedCount } });
+    draftsRef.current = after;
+    setDrafts(after);
     setSessionWideEdit((prev) => ({
       cardId,
       fields: {
         ...(prev?.cardId === cardId ? prev.fields : {}),
         [field]: { appliedCount },
       },
+      last: field,
     }));
+  };
+
+  applyLastToAllShotsRef.current = () => {
+    const offer = sessionWideOffers.find(
+      (entry) => entry.shortcut && entry.appliedCount === undefined && entry.otherCount > 0,
+    );
+    if (!offer) return false;
+    handleSessionWideAllShots(offer.field);
+    return true;
   };
 
   const handleAcceptTitleCandidate = (candidate: TitleCandidate) => {
@@ -1762,6 +1941,17 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
     if (!renameAsk) return;
     addSessionWork(renameAsk.cardId, renameAsk.artwork);
     setRenameAsk(null);
+  };
+
+  const handleRenameCancel = () => {
+    if (!renameAsk) return;
+    const { cardId, invNo, oldTitle } = renameAsk;
+    // The next Enter asks again.
+    unlinkedRef.current = { cardId, invNo };
+    setRenameAsk(null);
+    const idx = cards.findIndex((card) => card.cardId === cardId);
+    if (idx >= 0 && idx !== activeCardIdx) selectCard(idx);
+    setTitleEditRequest({ cardId, previous: oldTitle });
   };
 
   const handleCreateOrLinkTitle = (cleanTitle: string) => {
@@ -2022,12 +2212,14 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
             activeCardIdx={activeCardIdx}
             captureType={batchDefaults.captureType}
             masterNotice={masterNotice}
-            showKeyMap={showKeyMap}
+            bulkCount={draftHistory.classify.undo.at(-1)?.bulkCount ?? null}
+            onClassifyRemaining={classifyRemaining}
+            onUndoBulk={() => runDraftStep('classify', 'undo')}
             splitOpen={splitOpen}
             onSelect={selectCard}
             onClassify={decideCard}
             onPickMaster={handlePickMaster}
-            onToggleKeyMap={() => setShowKeyMap((value) => !value)}
+            onShowShortcuts={onShowShortcuts}
             onToggleSplit={() => {
               if (!canEditShot(activeDraft)) return;
               setSplitOpen((value) => !value);
@@ -2084,6 +2276,10 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
             }
             onRenameForAll={handleRenameForAll}
             onMakeNewWork={handleMakeNewWork}
+            onRenameCancel={handleRenameCancel}
+            titleEditRequest={
+              titleEditRequest?.cardId === activeCard.cardId ? titleEditRequest : null
+            }
             onPrevShot={() => moveCard(-1)}
             prevShotDisabled={prevShotDisabled}
             onNextShot={() => moveCard(1)}
@@ -2091,6 +2287,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
             sessionWideOffers={sessionWideOffers}
             onSessionWideThisShot={handleSessionWideThisShot}
             onSessionWideAllShots={handleSessionWideAllShots}
+            onSessionWideUndo={() => runDraftStep('describe', 'undo')}
           />
           </div>
         </>

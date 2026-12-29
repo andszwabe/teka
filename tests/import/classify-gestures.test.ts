@@ -150,6 +150,24 @@ describe('classify decisions through the session record', () => {
     expect(rederived.map((card) => card.cardId)).toEqual(cards.map((card) => card.cardId));
   }, 240000);
 
+  it('takes a decision back through the headless verb', async () => {
+    const cardId = cards[3].cardId;
+    for (const [cls, stored] of [
+      ['artwork', 'artwork'],
+      ['undecided', null],
+    ]) {
+      const reply = await runImportCommand('decideShot', {
+        importsRoot: session.importsRoot,
+        sessionId: session.record.id,
+        cardId,
+        cls,
+      });
+      expect(reply.ok).toBe(true);
+      const reread = getSession(session.importsRoot, session.record.id);
+      expect(reread.shots[cardId].classification).toBe(stored);
+    }
+  });
+
   it('merges describeShot patches instead of replacing the describe object', () => {
     const cardId = cards[0].cardId;
     describeShot(session.importsRoot, session.record.id, cardId, { workTitle: 'Światło' });

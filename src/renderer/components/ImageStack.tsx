@@ -3,6 +3,7 @@ import { formatAssetRoleLabel, getAssetRoleBadgeLabel } from '../../shared/asset
 import { formatStackComposition } from '../../shared/media-format';
 import { ONLY_IN_DRIVE_HELP, ONLY_IN_DRIVE_LABEL } from '../../shared/plain-words';
 import type { FileRecord, ImageStack as ImageStackModel } from '../../shared/types';
+import { ARROW_CARD_FOCUS_CLASS } from '../lib/arrow-cards';
 import {
   createShotStackButtonClickHandler,
   getShotStackCoverIndex,
@@ -11,6 +12,8 @@ import {
 
 interface ImageStackProps {
   stack: ImageStackModel;
+  /** The page moves the focus between its cards with the arrow keys (`useArrowCards`). */
+  arrowCard?: boolean;
   selected: boolean;
   focused?: boolean;
   selectionMode?: boolean;
@@ -125,6 +128,7 @@ export function formatCardTextPreview(
 
 export const ImageStack: React.FC<ImageStackProps> = ({
   stack,
+  arrowCard = false,
   selected,
   focused = false,
   selectionMode = false,
@@ -235,6 +239,7 @@ export const ImageStack: React.FC<ImageStackProps> = ({
       data-selection-mode={selectionMode ? 'true' : 'false'}
       data-role={stack.assetRole}
       data-shot-key={stack.shotKey}
+      data-arrow-card={arrowCard ? 'true' : undefined}
       data-stack-order={stack.stackOrder != null ? String(stack.stackOrder) : ''}
       draggable={draggable || undefined}
       data-dragging={isDragging ? 'true' : undefined}
@@ -255,7 +260,9 @@ export const ImageStack: React.FC<ImageStackProps> = ({
       onDragEnd={onDragEnd}
       className={`group relative flex flex-col border ${
         draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-      } select-none outline-none transition-colors min-w-0 overflow-hidden`}
+      } select-none ${
+        arrowCard ? ARROW_CARD_FOCUS_CLASS : 'outline-none'
+      } transition-colors min-w-0 overflow-hidden`}
       style={{
         backgroundColor: 'var(--surface-panel)',
         borderColor: selected ? 'var(--text-primary)' : showFocusHighlight ? 'var(--border-strong)' : 'var(--border-hairline)',

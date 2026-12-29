@@ -67,7 +67,6 @@ import type {
 } from '../shared/types';
 import {
   HISTORY_CORRUPT_SAVE_MESSAGE,
-  LARGE_UNDO_FILE_OPS,
   HistoryConflictError,
   HistoryCorruptError,
   HistoryUnsupportedError,
@@ -552,8 +551,6 @@ export interface MetadataHistoryExecuteOptions {
   txOptions?: TxExecuteOptions;
   /** Test-only hook invoked after service preconditions pass and before `txEngine.execute`. */
   beforeEngineExecute?: () => Promise<void>;
-  /** D-139(c): the renderer confirmed undoing a rename larger than {@link LARGE_UNDO_FILE_OPS}. */
-  confirmLarge?: boolean;
 }
 
 /**
@@ -4637,28 +4634,6 @@ export class ArchiveService {
       const to = resolveVaultPath(vaultRoot, op.to);
       if (from === null || to === null) return refuseOutside(from === null ? op.from : op.to);
       savedFileOps.push({ from, to, kind: op.kind });
-    }
-
-    // D-139(c): a large rename is still undoable, but never silently. Refuse before touching any
-    // path so the caller can present a notice and ask; `confirmLarge` carries the user's answer.
-    if (
-      direction === 'undo' &&
-      savedFileOps.length > LARGE_UNDO_FILE_OPS &&
-      options?.confirmLarge !== true
-    ) {
-      const moveCount = savedFileOps.length;
-      return {
-        ok: false,
-        code: 'UNDO_CONFIRMATION_REQUIRED',
-        message: `This undo will move ${moveCount} files back to their previous names.`,
-        nextSteps: 'Confirm to undo it.',
-        renamePreview: {
-          folderCount: 0,
-          fileCount: moveCount,
-          folderName: '',
-          currentFolder: '',
-        },
-      };
     }
 
     const fileOps =

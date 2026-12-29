@@ -54,7 +54,13 @@ import { SaveButton } from './SaveButton';
 import { InterfaceScaleControl } from './InterfaceScaleControl';
 import { changeInterfaceScale } from '../../shared/interface-scale';
 import { DraftStore } from '../lib/draft-store';
-import { handleEscapeToBlur, type EscapeDocumentLike } from '../lib/keyboard-focus';
+import { attachModalEscapeListener } from '../lib/modal-escape';
+export {
+  attachModalEscapeListener,
+  type ModalKeyboardEventLike,
+  type ModalWindowLike,
+} from '../lib/modal-escape';
+import { useSaveShortcut } from './save-shortcut';
 import { SmartCombobox } from './SmartCombobox';
 import {
   DATE_FORMAT_OPTIONS,
@@ -184,28 +190,6 @@ export interface FocusableElement {
   isConnected?: boolean;
 }
 
-export interface ModalKeyboardEventLike {
-  key: string;
-  target?: unknown;
-  preventDefault: () => void;
-  stopPropagation: () => void;
-  stopImmediatePropagation?: () => void;
-}
-
-export interface ModalWindowLike {
-  document?: EscapeDocumentLike | null;
-  addEventListener: (
-    type: 'keydown',
-    listener: (e: ModalKeyboardEventLike) => void,
-    options?: boolean,
-  ) => void;
-  removeEventListener: (
-    type: 'keydown',
-    listener: (e: ModalKeyboardEventLike) => void,
-    options?: boolean,
-  ) => void;
-}
-
 export interface BackdropDismissController {
   onMouseDown: (e: { target: unknown; currentTarget: unknown }) => void;
   onClick: (e: { target: unknown; currentTarget: unknown }) => void;
@@ -240,30 +224,6 @@ export function restoreFocusToElement(target: FocusableElement | null | undefine
   }
   target.focus();
   return true;
-}
-
-export function attachModalEscapeListener(
-  win: ModalWindowLike | null | undefined,
-  onDismiss: () => void,
-): () => void {
-  if (!win) return () => {};
-  const handleKey = (e: ModalKeyboardEventLike) => {
-    if (e.key !== 'Escape') return;
-    const activeDoc =
-      win.document !== undefined
-        ? win.document
-        : typeof document !== 'undefined'
-          ? document
-          : null;
-    if (handleEscapeToBlur(e, activeDoc)) {
-      return;
-    }
-    e.preventDefault();
-    e.stopPropagation();
-    onDismiss();
-  };
-  win.addEventListener('keydown', handleKey, true);
-  return () => win.removeEventListener('keydown', handleKey, true);
 }
 
 export function createBackdropDismissController(
@@ -841,6 +801,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
       confirmFolderName ? () => setConfirmFolderName(null) : handleDismiss,
     );
   }, [handleDismiss, confirmFolderName]);
+
+  useSaveShortcut('[data-testid="settings-save-btn"]', true);
 
   const isReady = Boolean(userProfile && profile && settings);
   useEffect(() => {

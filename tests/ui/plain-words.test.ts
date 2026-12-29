@@ -162,7 +162,9 @@ describe('plain words', () => {
     const withoutDetails = markup.replace(/<details[\s\S]*?<\/details>/g, '');
     expect(withoutDetails).toContain('TEKA closed while saving');
     expect(withoutDetails).toContain('1 of 3 steps done');
-    expect(withoutDetails).not.toMatch(/metadata_save|transaction|roll ?back|COMMITTING/i);
+    // Attributes (e.g. data-testid="crash-recovery-rollback") are not shown to the user.
+    const visibleText = withoutDetails.replace(/<[^>]*>/g, ' ');
+    expect(visibleText).not.toMatch(/metadata_save|transaction|roll ?back|COMMITTING/i);
     expect(markup).toContain('metadata_save');
   });
 
