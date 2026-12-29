@@ -96,8 +96,9 @@ export interface DualLayerWriteOptions {
    */
   keepEmbedded?: readonly KeptEmbeddedField[];
   /**
-   * Import only (D-166): clearing the photographer or copyright also removes the camera's EXIF `Artist`
-   * or `Copyright`, which the import form showed. A save in the vault leaves EXIF alone.
+   * Import only (D-166): when writing or clearing the photographer or copyright, also remove the
+   * camera's EXIF `Artist` or `Copyright` so the file carries one answer per fact. A field kept
+   * undecided (`keepEmbedded` with a blank value) and saves in the vault leave EXIF alone.
    */
   clearExifRights?: boolean;
 }
@@ -773,11 +774,15 @@ export function buildDualLayerWritePlan(
   if (!meta.eventTitle?.trim()) args.push('-XMP-iptcExt:Event=');
   if (!meta.photographer?.trim() && !keeps('photographer')) {
     args.push('-XMP-dc:Creator=', '-IPTC:By-line=');
-    if (options.clearExifRights) args.push('-EXIF:Artist=');
+  }
+  if (options.clearExifRights && (meta.photographer?.trim() || !keeps('photographer'))) {
+    args.push('-EXIF:Artist=');
   }
   if (!meta.copyright?.trim() && !keeps('copyright')) {
     args.push('-XMP-dc:Rights=', '-IPTC:CopyrightNotice=');
-    if (options.clearExifRights) args.push('-EXIF:Copyright=');
+  }
+  if (options.clearExifRights && (meta.copyright?.trim() || !keeps('copyright'))) {
+    args.push('-EXIF:Copyright=');
   }
   if (!meta.captionExtra?.trim()) args.push('-XMP-photoshop:Instructions=');
   if (!primaryTitle.trim()) {

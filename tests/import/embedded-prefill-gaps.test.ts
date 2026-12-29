@@ -490,13 +490,153 @@ describe('Photographer and copyright from EXIF (S6-23)', () => {
     expect(cleared['IPTC:By-line']).toBeUndefined();
     expect(cleared['IFD0:Artist']).toBeUndefined();
     expect(cleared['XMP-dc:Rights']).toBe('Camera Notice');
+    expect(cleared['IFD0:Copyright']).toBeUndefined();
     const kept = await engine.readRawTags(bothTarget);
     expect([kept['XMP-dc:Creator']].flat()).toEqual(['Delivered Photographer']);
+    expect(kept['IFD0:Artist']).toBeUndefined();
 
     const delivered = path.join(path.dirname(vault), 'delivery', 'shot_001.jpg');
     const pixels = await imageDataHash(delivered);
     expect(pixels).toBeTruthy();
     expect(await imageDataHash(exifOnlyTarget)).toBe(pixels);
+  }, 120000);
+
+  it('remove EXIF Artist and Copyright whenever import writes XMP, keeping pixels identical', async () => {
+    const { vault, importsRoot, id, cards } = await startImport({
+      name: 'exif-one-answer',
+      captureType: 'studio',
+      secondLanguage: null,
+      files: {
+        'shot_001.jpg': [
+          '-XMP-dc:Title=Kept Work',
+          '-EXIF:Artist=Camera Owner',
+          '-EXIF:Copyright=Camera Notice',
+          '-XMP-tiff:Artist=TIFF Artist',
+        ],
+        'shot_002.jpg': [
+          '-XMP-dc:Title=Replaced Work',
+          '-EXIF:Artist=Old Owner',
+          '-EXIF:Copyright=Old Notice',
+        ],
+        'shot_003.jpg': [
+          '-XMP-dc:Title=Cleared Work',
+          '-EXIF:Artist=Old Owner',
+          '-EXIF:Copyright=Old Notice',
+        ],
+        'shot_004.jpg': ['-XMP-dc:Title=No EXIF Work'],
+        'shot_005.jpg': [
+          '-XMP-dc:Title=Photographer Only',
+          '-EXIF:Artist=Only Photographer',
+        ],
+        'shot_006.jpg': [
+          '-XMP-dc:Title=Copyright Only',
+          '-EXIF:Copyright=Only Notice',
+        ],
+      },
+    });
+    const drafts = hydrateDraftsFromSession(
+      cards,
+      createDefaultBatchDefaults(),
+      getSession(importsRoot, id).shots,
+    );
+    const cardOf = (title: string): IngestCard => {
+      const card = cards.find((entry) => drafts[entry.cardId].workTitle === title);
+      if (!card) throw new Error(`No shot is titled ${title}.`);
+      return card;
+    };
+    const keptCard = cardOf('Kept Work');
+    const replacedCard = cardOf('Replaced Work');
+    const clearedCard = cardOf('Cleared Work');
+    const noExifCard = cardOf('No EXIF Work');
+    const photographerOnlyCard = cardOf('Photographer Only');
+    const copyrightOnlyCard = cardOf('Copyright Only');
+
+    for (const card of cards) decideShot(importsRoot, id, card.cardId, 'artwork');
+    describeShot(importsRoot, id, replacedCard.cardId, {
+      photographer: 'New Photographer',
+      copyright: 'New Notice',
+    });
+    describeShot(importsRoot, id, clearedCard.cardId, {
+      photographer: '',
+      copyright: '',
+    });
+    setStage(importsRoot, id, 'describe');
+
+    const { planId } = await planImport(importsRoot, id);
+    const opOf = (card: IngestCard): IngestOperation => {
+      const op = getPlannedImport(planId)?.operations.find(
+        (entry) => entry.cardId === card.cardId && entry.action === 'embed_and_copy',
+      );
+      if (!op || !op.sourcePath) throw new Error('The import planned no embedded copy.');
+      return op;
+    };
+    const ops = {
+      kept: opOf(keptCard),
+      replaced: opOf(replacedCard),
+      cleared: opOf(clearedCard),
+      noExif: opOf(noExifCard),
+      photographerOnly: opOf(photographerOnlyCard),
+      copyrightOnly: opOf(copyrightOnlyCard),
+    };
+    const beforePixels = {
+      kept: await imageDataHash(ops.kept.sourcePath!),
+      replaced: await imageDataHash(ops.replaced.sourcePath!),
+      cleared: await imageDataHash(ops.cleared.sourcePath!),
+      noExif: await imageDataHash(ops.noExif.sourcePath!),
+      photographerOnly: await imageDataHash(ops.photographerOnly.sourcePath!),
+      copyrightOnly: await imageDataHash(ops.copyrightOnly.sourcePath!),
+    };
+    await commitImport(importsRoot, id, planId);
+
+    const tagsOf = async (op: IngestOperation): Promise<RawTagRecord> =>
+      engine.readRawTags(op.targetPath);
+
+    const keptTags = await tagsOf(ops.kept);
+    expect([keptTags['XMP-dc:Creator']].flat()).toEqual(['Camera Owner']);
+    expect(keptTags['IPTC:By-line']).toBe('Camera Owner');
+    expect(keptTags['IFD0:Artist']).toBeUndefined();
+    expect(keptTags['XMP-dc:Rights']).toBe('Camera Notice');
+    expect(keptTags['IPTC:CopyrightNotice']).toBe('Camera Notice');
+    expect(keptTags['IFD0:Copyright']).toBeUndefined();
+    expect(keptTags['XMP-tiff:Artist']).toBe('TIFF Artist');
+
+    const replacedTags = await tagsOf(ops.replaced);
+    expect([replacedTags['XMP-dc:Creator']].flat()).toEqual(['New Photographer']);
+    expect(replacedTags['IFD0:Artist']).toBeUndefined();
+    expect(replacedTags['XMP-dc:Rights']).toBe('New Notice');
+    expect(replacedTags['IFD0:Copyright']).toBeUndefined();
+
+    const clearedTags = await tagsOf(ops.cleared);
+    expect(clearedTags['XMP-dc:Creator']).toBeUndefined();
+    expect(clearedTags['IPTC:By-line']).toBeUndefined();
+    expect(clearedTags['IFD0:Artist']).toBeUndefined();
+    expect(clearedTags['XMP-dc:Rights']).toBeUndefined();
+    expect(clearedTags['IPTC:CopyrightNotice']).toBeUndefined();
+    expect(clearedTags['IFD0:Copyright']).toBeUndefined();
+
+    const noExifTags = await tagsOf(ops.noExif);
+    expect(noExifTags['XMP-dc:Creator']).toBeUndefined();
+    expect(noExifTags['XMP-dc:Rights']).toBeUndefined();
+    expect(noExifTags['IFD0:Artist']).toBeUndefined();
+    expect(noExifTags['IFD0:Copyright']).toBeUndefined();
+
+    const photogTags = await tagsOf(ops.photographerOnly);
+    expect([photogTags['XMP-dc:Creator']].flat()).toEqual(['Only Photographer']);
+    expect(photogTags['IFD0:Artist']).toBeUndefined();
+    expect(photogTags['XMP-dc:Rights']).toBeUndefined();
+    expect(photogTags['IFD0:Copyright']).toBeUndefined();
+
+    const copyTags = await tagsOf(ops.copyrightOnly);
+    expect(copyTags['XMP-dc:Creator']).toBeUndefined();
+    expect(copyTags['IFD0:Artist']).toBeUndefined();
+    expect(copyTags['XMP-dc:Rights']).toBe('Only Notice');
+    expect(copyTags['IFD0:Copyright']).toBeUndefined();
+
+    expect(archivedJpegs(vault).length).toBeGreaterThanOrEqual(6);
+    for (const key of Object.keys(ops) as Array<keyof typeof ops>) {
+      expect(beforePixels[key]).toBeTruthy();
+      expect(await imageDataHash(ops[key].targetPath)).toBe(beforePixels[key]);
+    }
   }, 120000);
 
   it('ignore blank EXIF text, and give way to XMP in another file of the shot', () => {
@@ -540,6 +680,13 @@ describe('Photographer and copyright from EXIF (S6-23)', () => {
     expect(neither['IFD0:Make']).toBe('Example');
     expect(neither['IFD0:Artist']).toBeUndefined();
     expect(neither['IFD0:Copyright']).toBeUndefined();
+
+    const undecidedPlan = buildDualLayerWritePlan(meta, {
+      clearExifRights: true,
+      keepEmbedded: ['photographer', 'copyright'],
+    });
+    expect(undecidedPlan.args).not.toContain('-EXIF:Artist=');
+    expect(undecidedPlan.args).not.toContain('-EXIF:Copyright=');
   }, 120000);
 });
 

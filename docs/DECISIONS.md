@@ -898,6 +898,10 @@ medium risk mostly in release workflows and two-feed selection.
   or only spaces is ignored.
 - **Writing:** a kept value goes to the XMP and IPTC fields TEKA writes. A cleared field removes those and the EXIF tag, so
   neither is left behind. A field nobody decided keeps all of them. Pixels are never touched.
+- **Update (2026-12-28 — one answer per file):** when TEKA writes Photographer or Copyright into XMP at import (kept
+  prefilled value, replaced value, or cleared field), it always removes `EXIF:Artist` / `EXIF:Copyright` via
+  `-EXIF:Artist=` / `-EXIF:Copyright=`, so EXIF cannot contradict XMP. Same-named tags outside EXIF stay. Prefill
+  precedence is unchanged (XMP over EXIF; the file's value over the import's first step).
 - **Only on import:** saving a file that is already in the vault does not change its EXIF `Artist` or `Copyright`.
 
 ## D-167 · Visible works follow the user's classification, not only the file's tag
