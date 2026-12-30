@@ -65,6 +65,7 @@ import {
   EMPTY_METADATA_HISTORY_STATUS,
   MetadataHistoryContext,
   createDetailsDrafts,
+  unsavedShotKeys,
   type MetadataHistoryUiContext,
 } from './components/DetailsPanel';
 import { EmptyState } from './components/EmptyState';
@@ -77,7 +78,7 @@ import { VaultLinkBanner } from './components/VaultLinkBanner';
 import { LINKED_VAULT_STATUS, type VaultLinkStatus } from '../shared/vault-link';
 import { DEFAULT_USER_DISPLAY_NAME, type VaultIdentityStatus } from '../shared/profile';
 import type { CorrectEventReply, EventCorrection } from '../shared/event-fields';
-import { EventEditDialog, type EventDatesDraft } from './components/EventEditDialog';
+import { EventPanel, type EventDraft } from './components/EventPanel';
 import { EventsView } from './components/EventsView';
 import {
   CATEGORY_TABPANEL_ID,
@@ -430,7 +431,44 @@ export function resolvePanelShotKey(input: {
 }
 
 export const DIRTY_DRAFT_NAV_MESSAGE = 'Save or discard your changes before going back.';
-export const DIRTY_DRAFT_EVENT_MESSAGE = 'Save or discard your changes before editing the event.';
+export const DIRTY_DRAFT_EVENT_MESSAGE = 'Save or discard your changes before saving the event.';
+
+/** Names the photos of this event that have typed changes not saved yet; null when none has. */
+export function describeDraftsBlockingEvent(
+  detail: EventDetail | null,
+  eventId: string,
+  unsavedKeys: readonly string[],
+): string | null {
+  if (!detail || unsavedKeys.length === 0) return null;
+  const unsaved = new Set(unsavedKeys);
+  const shots = [...detail.views, ...detail.artworks.flatMap((a) => a.shots), ...detail.texts];
+  const named = new Set(
+    shots
+      .filter((s) => unsaved.has(s.shotKey))
+      .filter((s) => !s.metadata?.eventId || s.metadata.eventId === eventId)
+      .map((s) => `“${s.displayTitle}”`),
+  );
+  return named.size > 0
+    ? `Save or discard your changes to ${[...named].join(', ')} before saving the event.`
+    : null;
+}
+
+/**
+ * Which panel stands on the right: a checked or clicked photo comes first, then the open event.
+ * A photo counts only while the open event's page shows it.
+ */
+export function resolveRightPanel(input: {
+  stage: NavigationStage;
+  viewMode: NavigationViewMode;
+  eventId: string | null;
+  checkedCount: number;
+  focusedShotKey: string | null;
+  visibleShotKeys: readonly string[];
+}): 'photo' | 'event' {
+  const { stage, viewMode, eventId, checkedCount, focusedShotKey, visibleShotKeys } = input;
+  if (stage !== 'browse' || viewMode !== 'events' || !eventId || checkedCount > 0) return 'photo';
+  return focusedShotKey && visibleShotKeys.includes(focusedShotKey) ? 'photo' : 'event';
+}
 
 export interface MetadataShortcutInput {
   key: string;
@@ -490,7 +528,7 @@ export function describeUnsavedWork(input: {
   /** Titles of the photos that have a new name typed but not applied. */
   renamedTitles: readonly string[];
   batch: boolean;
-  /** Titles of the events that have an unfinished date typed in Edit event. */
+  /** Titles of the events that have typed changes not saved yet. */
   eventTitles: readonly string[];
   settings: boolean;
 }): string | null {
@@ -500,7 +538,7 @@ export function describeUnsavedWork(input: {
     ...input.renamedTitles.map((title) => `a new name for ${nameOf(title)}`),
     ...(input.batch ? ['the edit for several photos'] : []),
     ...input.eventTitles.map((title) =>
-      title.trim() ? `an unfinished date for “${title.trim()}”` : 'an unfinished date for an event',
+      title.trim() ? `the event “${title.trim()}”` : 'an event',
     ),
     ...(input.settings ? ['Settings'] : []),
   ];
@@ -910,7 +948,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   const [selectionDockOpen, setSelectionDockOpen] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
-  const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [focusEventTitle, setFocusEventTitle] = useState(false);
   const [showSettings, setShowSettings] = useState(initialState?.showSettings ?? false);
   const [vaultIdentityStatus, setVaultIdentityStatus] = useState<VaultIdentityStatus | null>(
     initialState?.vaultIdentityStatus ?? null,
@@ -984,7 +1022,10 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   // Typed text outlives the screen it was typed on.
   const [detailsDrafts] = useState(createDetailsDrafts);
   const [settingsDrafts] = useState(() => new DraftStore<SettingsDraft>());
-  const [eventDateDrafts] = useState(() => new DraftStore<EventDatesDraft>());
+  const [eventDrafts] = useState(() => new DraftStore<EventDraft>());
+  /** Permanent id → the guessed id it replaced at its first save, so undo and redo find the event. */
+  const confirmedEventIdsRef = useRef(new Map<string, string>());
+  const photoPanelShownRef = useRef(true);
   const historyEpochRef = useRef(0);
   const stageRef = useRef<NavigationStage>(stage);
   stageRef.current = stage;
@@ -1133,7 +1174,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         shotTitles: detailsDrafts.shots.unsaved().map((entry) => entry.draft.title),
         renamedTitles: detailsDrafts.renames.unsaved().map((entry) => entry.shownTitle),
         batch: detailsDrafts.batch.unsaved().length > 0,
-        eventTitles: eventDateDrafts.unsaved().map((entry) => entry.eventTitle),
+        eventTitles: eventDrafts.unsaved().map((entry) => entry.eventTitle),
         settings: settingsDrafts.unsaved().length > 0,
       });
       if (!unsaved) return;
@@ -1143,7 +1184,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [detailsDrafts, eventDateDrafts, settingsDrafts]);
+  }, [detailsDrafts, eventDrafts, settingsDrafts]);
 
   // Finishing an interrupted write needs the vault folder, so finding the folder comes first.
   const offeredRecovery = vaultLinked ? pendingRecovery : [];
@@ -1991,6 +2032,23 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     [refreshArchiveViews, refreshStacks, refreshMetadataHistoryStatus],
   );
 
+  /**
+   * Why the event cannot be saved yet: typed changes to one of its photos would later write old event
+   * details back, and the photo on screen is read again after a save. Null when nothing is in the way.
+   */
+  const findDraftBlockingEvent = useCallback(
+    async (eventId: string): Promise<string | null> => {
+      const unsaved = unsavedShotKeys(detailsDrafts, summaryRef.current?.archiveHash ?? null);
+      if (unsaved.length > 0) {
+        const detail = await window.teka.listEventDetail(eventId).catch(() => null);
+        const named = describeDraftsBlockingEvent(detail, eventId, unsaved);
+        if (named) return named;
+      }
+      return photoPanelShownRef.current && detailsDirtyRef.current ? DIRTY_DRAFT_EVENT_MESSAGE : null;
+    },
+    [detailsDrafts],
+  );
+
   const handleCorrectEvent = useCallback(
     async (eventId: string, correction: EventCorrection): Promise<CorrectEventReply> => {
       if (historyBusyRef.current) {
@@ -1999,6 +2057,8 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       historyBusyRef.current = true;
       setHistoryBusy(true);
       try {
+        const blocked = await findDraftBlockingEvent(eventId);
+        if (blocked) return { ok: false, message: blocked, files: [] };
         const reply = await window.teka.correctEvent(eventId, correction).catch(
           (): CorrectEventReply => ({
             ok: false,
@@ -2009,6 +2069,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         if (!reply.ok) return reply;
         setHistoryRefusal(null);
         // A guessed event gets its permanent id now; the page open on it follows.
+        if (reply.eventId !== eventId) confirmedEventIdsRef.current.set(reply.eventId, eventId);
         const moved =
           reply.eventId !== eventId && navLocationRef.current.selection.eventId === eventId;
         if (moved) {
@@ -2032,32 +2093,45 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         setHistoryBusy(false);
       }
     },
-    [commitNavigation, refreshArchiveViews, refreshStacks, refreshMetadataHistoryStatus],
+    [
+      commitNavigation,
+      findDraftBlockingEvent,
+      refreshArchiveViews,
+      refreshStacks,
+      refreshMetadataHistoryStatus,
+    ],
   );
 
-  // Saving an event reloads Details, so text typed there is settled first.
-  const refuseEventEditForDraft = useCallback((): boolean => {
-    if (!detailsDirtyRef.current) return false;
-    setDirtyDraftNotice(DIRTY_DRAFT_EVENT_MESSAGE);
-    return true;
-  }, []);
-
+  /** Opens the event's page with its details in the panel, ready to type in. */
   const handleEditEvent = useCallback(
     (eventId: string) => {
-      if (!refuseEventEditForDraft()) setEditingEventId(eventId);
+      updateSelectedShotKeys([]);
+      commitNavigation((prev) => ({
+        ...prev,
+        viewMode: 'events',
+        selection: {
+          ...prev.selection,
+          eventId,
+          artworkInvNo: null,
+          folderPathNfc: null,
+          loupeShotKey: null,
+          shotKeys: [],
+        },
+      }));
+      setFocusEventTitle(true);
     },
-    [refuseEventEditForDraft],
+    [commitNavigation, updateSelectedShotKeys],
   );
+  const handleEventTitleFocused = useCallback(() => setFocusEventTitle(false), []);
 
   const handleCorrectEventFromNotice = useCallback(
     (eventId: string, correction: EventCorrection) => {
-      if (refuseEventEditForDraft()) return;
       setErrorMessage(null);
       void handleCorrectEvent(eventId, correction).then((reply) => {
         if (!reply.ok) setErrorMessage([reply.message, reply.files.join(', ')].filter(Boolean).join(' '));
       });
     },
-    [handleCorrectEvent, refuseEventEditForDraft],
+    [handleCorrectEvent],
   );
 
   const handleSaveStackMetadata = useCallback(
@@ -2142,6 +2216,19 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           );
           await refreshArchiveViews();
           await refreshStacks();
+          const openId = navLocationRef.current.selection.eventId;
+          if (openId && !(await window.teka.listEventDetail(openId))) {
+            // Undoing the first save of a guessed event takes its permanent id away; Redo gives it back.
+            const confirmed = confirmedEventIdsRef.current;
+            const other =
+              confirmed.get(openId) ?? [...confirmed].find(([, guessed]) => guessed === openId)?.[0];
+            const next = other && (await window.teka.listEventDetail(other)) ? other : null;
+            commitNavigation(
+              (prev) => ({ ...prev, selection: { ...prev.selection, eventId: next } }),
+              undefined,
+              next !== null,
+            );
+          }
           await refreshMetadataHistoryStatus();
           setRehydrateSeq((s) => s + 1);
         } else {
@@ -2154,7 +2241,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         setHistoryBusy(false);
       }
     },
-    [refreshArchiveViews, refreshStacks, refreshMetadataHistoryStatus],
+    [commitNavigation, refreshArchiveViews, refreshStacks, refreshMetadataHistoryStatus],
   );
 
   const handleUndoMetadataSave = useCallback(
@@ -2343,6 +2430,20 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     }
     return stacks.map((s) => s.shotKey);
   }, [viewMode, artworkDetail, eventDetail, stacks]);
+
+  const rightPanel = resolveRightPanel({
+    stage,
+    viewMode,
+    eventId: selectedEventId,
+    checkedCount: checkedStacks.length,
+    focusedShotKey,
+    visibleShotKeys,
+  });
+  photoPanelShownRef.current = rightPanel === 'photo';
+  // The same panel stays while a guessed event receives its permanent id, typed text included.
+  const eventPanelKey = `${summary?.archiveHash ?? ''}:${
+    selectedEventId ? (confirmedEventIdsRef.current.get(selectedEventId) ?? selectedEventId) : ''
+  }`;
 
   const heading = useMemo(() => {
     if (!summary) return { title: 'Vault', subtitle: '' };
@@ -2968,7 +3069,27 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
               />
             )}
 
+            {rightPanel === 'event' && selectedEventId ? (
+              <EventPanel
+                key={eventPanelKey}
+                eventId={selectedEventId}
+                drafts={eventDrafts}
+                draftKey={eventPanelKey}
+                revision={eventDetail}
+                focusTitle={focusEventTitle}
+                onTitleFocused={handleEventTitleFocused}
+                onSave={handleCorrectEvent}
+              />
+            ) : (
             <DetailsPanel
+              onBackToEvent={
+                viewMode === 'events' &&
+                selectedEventId &&
+                checkedStacks.length === 0 &&
+                inspectorStacks.length === 1
+                  ? () => commitNavigation((prev) => applyFocusShot(prev, null))
+                  : undefined
+              }
               summary={summary}
               selectedStacks={inspectorStacks}
               allArtworks={artworks}
@@ -2996,6 +3117,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
                 }));
               }}
             />
+            )}
           </>
         )}
 
@@ -3253,17 +3375,6 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       {vaultCopyDialog}
       {newVaultDialog}
       {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
-
-      {editingEventId && (
-        <EventEditDialog
-          key={editingEventId}
-          eventId={editingEventId}
-          drafts={eventDateDrafts}
-          draftKey={`${summary?.archiveHash ?? ''}:${editingEventId}`}
-          onSave={handleCorrectEvent}
-          onClose={() => setEditingEventId(null)}
-        />
-      )}
 
       <CrashRecoveryModal
         transactions={offeredRecovery}

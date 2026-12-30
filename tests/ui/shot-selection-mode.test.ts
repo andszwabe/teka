@@ -70,6 +70,19 @@ interface AppModule {
     artworkDetail: ArtworkDetail | null;
     focusedShotKey: string | null;
   }) => string | null;
+  resolveRightPanel: (input: {
+    stage: AppStage;
+    viewMode: NavigationViewMode;
+    eventId: string | null;
+    checkedCount: number;
+    focusedShotKey: string | null;
+    visibleShotKeys: readonly string[];
+  }) => 'photo' | 'event';
+  describeDraftsBlockingEvent: (
+    detail: unknown,
+    eventId: string,
+    unsavedKeys: readonly string[],
+  ) => string | null;
 }
 
 interface ImageStackModule {
@@ -669,6 +682,39 @@ describe('Shot focus vs checkbox selection mode (S3-S13 / #32)', () => {
     expect(cards[1]).toContain('data-focused="false"');
     expect(html).toContain('data-testid="details-year-input"');
     expect(html).toContain('data-testid="details-save-btn"');
+  });
+
+  it('91 s2: an open event shows its own details until a photo on its page is clicked or checked', () => {
+    const { resolveRightPanel } = appMod;
+    const open = {
+      stage: 'browse' as const,
+      viewMode: 'events' as const,
+      eventId: 'ev-1',
+      checkedCount: 0,
+      focusedShotKey: null,
+      visibleShotKeys: ['shot-a'],
+    };
+    expect(resolveRightPanel(open)).toBe('event');
+    expect(resolveRightPanel({ ...open, focusedShotKey: 'shot-a' })).toBe('photo');
+    expect(resolveRightPanel({ ...open, focusedShotKey: 'elsewhere' })).toBe('event');
+    expect(resolveRightPanel({ ...open, checkedCount: 2 })).toBe('photo');
+    expect(resolveRightPanel({ ...open, eventId: null })).toBe('photo');
+    expect(resolveRightPanel({ ...open, viewMode: 'artworks' })).toBe('photo');
+  });
+
+  it('91 s2: saving an event is held back by unsaved text on one of its photos, which is named', () => {
+    const { describeDraftsBlockingEvent } = appMod;
+    const own = makeStack('shot-a', 'Blue Field');
+    const other = makeStack('shot-b', 'Red Field');
+    other.metadata = { ...other.metadata!, eventId: 'ev-2' };
+    const detail = { views: [own], artworks: [{ shots: [other] }], texts: [] };
+
+    expect(describeDraftsBlockingEvent(detail, 'ev-1', ['shot-a'])).toBe(
+      `Save or discard your changes to “${own.displayTitle}” before saving the event.`,
+    );
+    // Another event's photo, and one that is not on this page, are not touched by the save.
+    expect(describeDraftsBlockingEvent(detail, 'ev-1', ['shot-b', 'shot-z'])).toBeNull();
+    expect(describeDraftsBlockingEvent(detail, 'ev-1', [])).toBeNull();
   });
 
   it('91 s1: opening or leaving an artwork or event forgets the earlier photo; revealing its folder keeps it', () => {

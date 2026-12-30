@@ -278,6 +278,14 @@ describe('Edit event through IPC, on a real vault', () => {
       expect(isPermanentEventId(reply.eventId)).toBe(true);
       const confirmed = (await window.teka.listEvents()).find((e) => e.eventId === reply.eventId);
       expect(confirmed?.unconfirmed ?? false).toBe(false);
+
+      // The window follows the event through undo and redo: one id is live at a time.
+      expect((await window.teka.undoMetadataSave()).ok).toBe(true);
+      expect(await window.teka.listEventDetail(reply.eventId)).toBeNull();
+      expect(await window.teka.listEventDetail(event.eventId)).not.toBeNull();
+      expect((await window.teka.redoMetadataSave()).ok).toBe(true);
+      expect(await window.teka.listEventDetail(reply.eventId)).not.toBeNull();
+      expect(await window.teka.listEventDetail(event.eventId)).toBeNull();
     } finally {
       await svc.close();
     }

@@ -72,7 +72,7 @@ function formatCompositionLabel(comp: EventSummary['composition']): string | nul
 const UnconfirmedLabel: React.FC = () => (
   <span
     data-testid="event-unconfirmed"
-    title="Guessed from the folder name. Open the event, choose Edit event and save to confirm it."
+    title="Guessed from the folder name. Open the event and press Save in Event details to confirm it."
     className="text-[10px] uppercase tracking-[0.06em] px-1.5 py-0.5 border shrink-0"
     style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
   >

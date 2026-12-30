@@ -138,6 +138,8 @@ interface DetailsPanelProps extends EventCorrectionActions {
   onRescan?: () => Promise<void>;
   onRefresh?: () => Promise<void>;
   onRevealFolder?: (folderPathNfc: string) => void;
+  /** Given when the photo was opened from an event's page; leads back to the event's own details. */
+  onBackToEvent?: () => void;
 }
 
 function formatBytes(bytes: number): string {
@@ -386,6 +388,15 @@ export function createDetailsDrafts(): DetailsDrafts {
 
 const shotDraftKey = (vaultKey: string | null, shotKey: string): string =>
   `${vaultKey ?? ''}\0${shotKey}`;
+
+/** The photos of this vault that have typed changes not saved yet, the one on screen included. */
+export function unsavedShotKeys(drafts: DetailsDrafts, vaultKey: string | null): string[] {
+  const prefix = shotDraftKey(vaultKey, '');
+  return drafts.shots
+    .unsavedKeys()
+    .filter((key) => key.startsWith(prefix))
+    .map((key) => key.slice(prefix.length));
+}
 
 export interface SavedSingleDraftEntry {
   draft: DetailsSingleDraftSnapshot;
@@ -675,6 +686,204 @@ export function resolveMetadataHistoryButtonAction(input: {
   return input.direction;
 }
 
+/** Says why something was refused while there is unsaved text, with the way out. */
+const DirtyDraftNotice: React.FC<{
+  message: string;
+  onDiscard: () => void;
+  onDismiss: () => void;
+}> = ({ message, onDiscard, onDismiss }) => (
+  <div data-testid="metadata-dirty-draft-notice" role="status" className="mt-1.5 p-2 border flex flex-col gap-1.5 text-[11px]" style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--surface-app)', color: 'var(--text-primary)' }}>
+    <div>{message}</div>
+    <div className="flex items-center gap-1.5">
+      <button type="button" data-testid="details-discard-draft-btn" onClick={onDiscard} className="h-6 px-2 text-[11px] border cursor-pointer" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}>
+        Discard changes
+      </button>
+      <button type="button" onClick={onDismiss} className="h-6 px-2 text-[11px] border cursor-pointer" style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}>
+        Dismiss
+      </button>
+    </div>
+  </div>
+);
+
+interface HistoryControlsProps {
+  isDirty: boolean;
+  saving: boolean;
+  onDiscard: () => void;
+  onStatus: (note: string) => void;
+  /** The refused-while-unsaved message to show here; null when there is none or it shows elsewhere. */
+  dirtyNotice: string | null;
+  onLocalDirtyNotice: (message: string) => void;
+  onDismissNotice: () => void;
+}
+
+/** Undo, Redo and why one of them was refused; the same block in the photo and the event panel. */
+export const HistoryControls: React.FC<HistoryControlsProps> = ({
+  isDirty,
+  saving,
+  onDiscard,
+  onStatus,
+  dirtyNotice,
+  onLocalDirtyNotice,
+  onDismissNotice,
+}) => {
+  const historyCtx = useContext(MetadataHistoryContext);
+  const historyStatus = historyCtx?.status ?? EMPTY_METADATA_HISTORY_STATUS;
+  const historyBusy = historyCtx?.busy ?? false;
+  const historyRefusal = historyCtx?.refusal ?? null;
+
+  const handleHistoryButtonClick = async (direction: 'undo' | 'redo') => {
+    const action = resolveMetadataHistoryButtonAction({
+      direction,
+      isDirty,
+      busy: historyBusy || saving,
+      canUndo: historyStatus.canUndo,
+      canRedo: historyStatus.canRedo,
+      blockedReason: historyStatus.blockedReason,
+    });
+    if (action === 'refuse_dirty') {
+      historyCtx?.onDismissDirtyNotice();
+      onLocalDirtyNotice(DIRTY_DRAFT_UNDO_MESSAGE);
+      return;
+    }
+    if (action === 'ignore') {
+      return;
+    }
+    if (action === 'undo') {
+      const res = await historyCtx?.onUndoMetadataSave();
+      if (res?.ok) {
+        onStatus('Undid last save.');
+      }
+      return;
+    }
+    const res = await historyCtx?.onRedoMetadataSave();
+    if (res?.ok) {
+      onStatus('Redid save.');
+    }
+  };
+
+  const undoTitle = historyStatus.undoLabel
+    ? `${historyStatus.undoLabel} — Metadata history (Ctrl/Cmd+Z)`
+    : 'Nothing to undo — Metadata history (Ctrl/Cmd+Z)';
+  const largeUndo = historyStatus.undoFileOps > LARGE_UNDO_FILE_OPS;
+  const undoButtonTitle = largeUndo
+    ? `Undo will move ${historyStatus.undoFileOps} files back`
+    : undoTitle;
+  const redoTitle = historyStatus.redoLabel
+    ? `${historyStatus.redoLabel} — Metadata history (Ctrl/Cmd+Shift+Z)`
+    : 'Nothing to redo — Metadata history (Ctrl/Cmd+Shift+Z)';
+  const displayedRefusal =
+    historyRefusal?.code === 'RENAME_CONFIRMATION_REQUIRED' ? null : historyRefusal;
+  const blockedOrRefusal = displayedRefusal !== null || historyStatus.blockedReason !== null;
+  const displayMessage = displayedRefusal?.message ?? historyStatus.blockedMessage;
+  const displayNextSteps = displayedRefusal?.nextSteps ?? historyStatus.nextSteps;
+  // A newer save or undo takes the change off the top of the redo list, and the notice with it.
+  const largeUndone =
+    historyCtx?.largeUndo && historyCtx.largeUndo.redoTxId === historyStatus.redoCommand?.txId
+      ? historyCtx.largeUndo
+      : null;
+  const historyBtnClass =
+    'w-full h-7 px-2 text-[11px] border text-left truncate cursor-pointer disabled:opacity-40 disabled:cursor-default';
+  const historyBtnStyle = { backgroundColor: 'var(--surface-app)', borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' };
+
+  return (
+    <div data-testid="details-history-controls" className="flex flex-col gap-1.5 pt-2 border-t" style={{ borderColor: 'var(--border-hairline)' }}>
+      <div className="flex flex-col gap-1.5">
+        <button
+          type="button"
+          data-testid="metadata-undo-btn"
+          disabled={!historyStatus.canUndo || historyBusy || saving || Boolean(historyStatus.blockedReason)}
+          title={undoButtonTitle}
+          onClick={() => void handleHistoryButtonClick('undo')}
+          className={historyBtnClass}
+          style={historyBtnStyle}
+        >
+          {historyStatus.undoLabel ?? 'Undo'}
+        </button>
+        <button
+          type="button"
+          data-testid="metadata-redo-btn"
+          disabled={!historyStatus.canRedo || historyBusy || saving || Boolean(historyStatus.blockedReason)}
+          title={redoTitle}
+          onClick={() => void handleHistoryButtonClick('redo')}
+          className={historyBtnClass}
+          style={historyBtnStyle}
+        >
+          {historyStatus.redoLabel ?? 'Redo'}
+        </button>
+      </div>
+
+      {largeUndone !== null && (
+        <div
+          data-testid="large-undo-notice"
+          role="status"
+          className="p-2.5 border flex flex-col gap-2 text-[11px]"
+          style={{
+            borderColor: 'var(--border-strong)',
+            backgroundColor: 'var(--surface-app)',
+          }}
+        >
+          <div>
+            {`${largeUndone.fileCount} files are back to their previous names. Links to them — an image placed in InDesign, a file opened from Photoshop — will break again.`}
+          </div>
+          <button
+            type="button"
+            data-testid="large-undo-redo"
+            disabled={!historyStatus.canRedo || historyBusy || saving}
+            onClick={() => void handleHistoryButtonClick('redo')}
+            className="self-start h-7 px-3 border cursor-pointer disabled:opacity-40"
+            style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
+          >
+            Redo
+          </button>
+        </div>
+      )}
+
+      {dirtyNotice !== null && (
+        <DirtyDraftNotice message={dirtyNotice} onDiscard={onDiscard} onDismiss={onDismissNotice} />
+      )}
+
+      {blockedOrRefusal && (
+        <div data-testid="metadata-history-refusal" role="alert" className="p-2.5 border flex flex-col gap-1.5 text-[11px]" style={{ borderColor: 'var(--alert-error)', backgroundColor: 'var(--surface-app)', color: 'var(--text-primary)' }}>
+          {displayMessage && <div>{displayMessage}</div>}
+          {displayNextSteps && <div style={{ color: 'var(--text-secondary)' }}>{displayNextSteps}</div>}
+          {displayedRefusal?.affectedPaths && displayedRefusal.affectedPaths.length > 0 && (
+            <ul data-testid="metadata-refusal-paths" className="m-0 pl-4 flex flex-col gap-0.5 text-[10px] font-mono" style={{ color: 'var(--text-secondary)' }}>
+              {displayedRefusal.affectedPaths.map((p) => (
+                <li key={p} className="break-all">{p}</li>
+              ))}
+            </ul>
+          )}
+          {displayedRefusal?.details && (
+            <details className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
+              <summary className="cursor-pointer">Details</summary>
+              <div className="break-all">{displayedRefusal.details}</div>
+            </details>
+          )}
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            {isRetirableRefusal(displayedRefusal) && historyStatus.blockedReason === null && (
+              <button
+                type="button"
+                data-testid="metadata-retire-conflict-btn"
+                disabled={historyBusy || saving}
+                onClick={() => void historyCtx?.onRetireMetadataHistoryCommand(displayedRefusal.commandTxId, displayedRefusal.code)}
+                className="h-6 px-2 text-[11px] border cursor-pointer disabled:opacity-40"
+                style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
+              >
+                {SKIP_CHANGE_LABEL}
+              </button>
+            )}
+            {displayedRefusal !== null && (
+              <button type="button" data-testid="metadata-refusal-dismiss-btn" onClick={() => historyCtx?.onDismissRefusal()} className="h-6 px-2 text-[11px] border cursor-pointer" style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}>
+                Dismiss
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   testId,
   summary,
@@ -686,6 +895,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   onRescan,
   onRefresh,
   onRevealFolder,
+  onBackToEvent,
   onEditEvent,
   onCorrectEvent,
   dateFormat,
@@ -702,9 +912,6 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   const isMulti = selectedStacks.length > 1;
 
   const historyCtx = useContext(MetadataHistoryContext);
-  const historyStatus = historyCtx?.status ?? EMPTY_METADATA_HISTORY_STATUS;
-  const historyBusy = historyCtx?.busy ?? false;
-  const historyRefusal = historyCtx?.refusal ?? null;
   const rehydrateSeq = historyCtx?.rehydrateSeq ?? 0;
   const [ownDrafts] = useState(createDetailsDrafts);
   const drafts = historyCtx?.drafts ?? ownDrafts;
@@ -1818,175 +2025,35 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     }
   };
 
-  const handleHistoryButtonClick = async (direction: 'undo' | 'redo') => {
-    const action = resolveMetadataHistoryButtonAction({
-      direction,
-      isDirty,
-      busy: historyBusy || saving,
-      canUndo: historyStatus.canUndo,
-      canRedo: historyStatus.canRedo,
-      blockedReason: historyStatus.blockedReason,
-    });
-    if (action === 'refuse_dirty') {
-      historyCtx?.onDismissDirtyNotice();
-      setLocalDirtyNotice(DIRTY_DRAFT_UNDO_MESSAGE);
-      return;
-    }
-    if (action === 'ignore') {
-      return;
-    }
-    if (action === 'undo') {
-      const res = await historyCtx?.onUndoMetadataSave();
-      if (res?.ok) {
-        setStatusNote('Undid last save.');
-      }
-      return;
-    }
-    const res = await historyCtx?.onRedoMetadataSave();
-    if (res?.ok) {
-      setStatusNote('Redid save.');
-    }
-  };
-
   // A refused rename answers beside the rename box, not at the bottom of the form.
   const dirtyNoticeAtRename = activeDirtyNotice === DIRTY_DRAFT_RENAME_MESSAGE;
 
-  const renderDirtyNotice = () => (
-    <div data-testid="metadata-dirty-draft-notice" role="status" className="mt-1.5 p-2 border flex flex-col gap-1.5 text-[11px]" style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--surface-app)', color: 'var(--text-primary)' }}>
-      <div>{activeDirtyNotice}</div>
-      <div className="flex items-center gap-1.5">
-        <button type="button" data-testid="details-discard-draft-btn" onClick={handleDiscardDraft} className="h-6 px-2 text-[11px] border cursor-pointer" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}>
-          Discard changes
-        </button>
-        <button type="button" onClick={() => { setLocalDirtyNotice(null); historyCtx?.onDismissDirtyNotice(); }} className="h-6 px-2 text-[11px] border cursor-pointer" style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}>
-          Dismiss
-        </button>
-      </div>
-    </div>
-  );
-
-  const renderHistoryControls = () => {
-    if (summary === null) return null;
-    const undoTitle = historyStatus.undoLabel
-      ? `${historyStatus.undoLabel} — Metadata history (Ctrl/Cmd+Z)`
-      : 'Nothing to undo — Metadata history (Ctrl/Cmd+Z)';
-    const largeUndo = historyStatus.undoFileOps > LARGE_UNDO_FILE_OPS;
-    const undoButtonTitle = largeUndo
-      ? `Undo will move ${historyStatus.undoFileOps} files back`
-      : undoTitle;
-    const redoTitle = historyStatus.redoLabel
-      ? `${historyStatus.redoLabel} — Metadata history (Ctrl/Cmd+Shift+Z)`
-      : 'Nothing to redo — Metadata history (Ctrl/Cmd+Shift+Z)';
-    const displayedRefusal =
-      historyRefusal?.code === 'RENAME_CONFIRMATION_REQUIRED' ? null : historyRefusal;
-    const blockedOrRefusal = displayedRefusal !== null || historyStatus.blockedReason !== null;
-    const displayMessage = displayedRefusal?.message ?? historyStatus.blockedMessage;
-    const displayNextSteps = displayedRefusal?.nextSteps ?? historyStatus.nextSteps;
-    // A newer save or undo takes the change off the top of the redo list, and the notice with it.
-    const largeUndone =
-      historyCtx?.largeUndo && historyCtx.largeUndo.redoTxId === historyStatus.redoCommand?.txId
-        ? historyCtx.largeUndo
-        : null;
-    const historyBtnClass =
-      'w-full h-7 px-2 text-[11px] border text-left truncate cursor-pointer disabled:opacity-40 disabled:cursor-default';
-    const historyBtnStyle = { backgroundColor: 'var(--surface-app)', borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' };
-
-    return (
-      <div data-testid="details-history-controls" className="flex flex-col gap-1.5 pt-2 border-t" style={{ borderColor: 'var(--border-hairline)' }}>
-        <div className="flex flex-col gap-1.5">
-          <button
-            type="button"
-            data-testid="metadata-undo-btn"
-            disabled={!historyStatus.canUndo || historyBusy || saving || Boolean(historyStatus.blockedReason)}
-            title={undoButtonTitle}
-            onClick={() => void handleHistoryButtonClick('undo')}
-            className={historyBtnClass}
-            style={historyBtnStyle}
-          >
-            {historyStatus.undoLabel ?? 'Undo'}
-          </button>
-          <button
-            type="button"
-            data-testid="metadata-redo-btn"
-            disabled={!historyStatus.canRedo || historyBusy || saving || Boolean(historyStatus.blockedReason)}
-            title={redoTitle}
-            onClick={() => void handleHistoryButtonClick('redo')}
-            className={historyBtnClass}
-            style={historyBtnStyle}
-          >
-            {historyStatus.redoLabel ?? 'Redo'}
-          </button>
-        </div>
-
-        {largeUndone !== null && (
-          <div
-            data-testid="large-undo-notice"
-            role="status"
-            className="p-2.5 border flex flex-col gap-2 text-[11px]"
-            style={{
-              borderColor: 'var(--border-strong)',
-              backgroundColor: 'var(--surface-app)',
-            }}
-          >
-            <div>
-              {`${largeUndone.fileCount} files are back to their previous names. Links to them — an image placed in InDesign, a file opened from Photoshop — will break again.`}
-            </div>
-            <button
-              type="button"
-              data-testid="large-undo-redo"
-              disabled={!historyStatus.canRedo || historyBusy || saving}
-              onClick={() => void handleHistoryButtonClick('redo')}
-              className="self-start h-7 px-3 border cursor-pointer disabled:opacity-40"
-              style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
-            >
-              Redo
-            </button>
-          </div>
-        )}
-
-        {activeDirtyNotice !== null && !dirtyNoticeAtRename && renderDirtyNotice()}
-
-        {blockedOrRefusal && (
-          <div data-testid="metadata-history-refusal" role="alert" className="p-2.5 border flex flex-col gap-1.5 text-[11px]" style={{ borderColor: 'var(--alert-error)', backgroundColor: 'var(--surface-app)', color: 'var(--text-primary)' }}>
-            {displayMessage && <div>{displayMessage}</div>}
-            {displayNextSteps && <div style={{ color: 'var(--text-secondary)' }}>{displayNextSteps}</div>}
-            {displayedRefusal?.affectedPaths && displayedRefusal.affectedPaths.length > 0 && (
-              <ul data-testid="metadata-refusal-paths" className="m-0 pl-4 flex flex-col gap-0.5 text-[10px] font-mono" style={{ color: 'var(--text-secondary)' }}>
-                {displayedRefusal.affectedPaths.map((p) => (
-                  <li key={p} className="break-all">{p}</li>
-                ))}
-              </ul>
-            )}
-            {displayedRefusal?.details && (
-              <details className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
-                <summary className="cursor-pointer">Details</summary>
-                <div className="break-all">{displayedRefusal.details}</div>
-              </details>
-            )}
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              {isRetirableRefusal(displayedRefusal) && historyStatus.blockedReason === null && (
-                <button
-                  type="button"
-                  data-testid="metadata-retire-conflict-btn"
-                  disabled={historyBusy || saving}
-                  onClick={() => void historyCtx?.onRetireMetadataHistoryCommand(displayedRefusal.commandTxId, displayedRefusal.code)}
-                  className="h-6 px-2 text-[11px] border cursor-pointer disabled:opacity-40"
-                  style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
-                >
-                  {SKIP_CHANGE_LABEL}
-                </button>
-              )}
-              {displayedRefusal !== null && (
-                <button type="button" data-testid="metadata-refusal-dismiss-btn" onClick={() => historyCtx?.onDismissRefusal()} className="h-6 px-2 text-[11px] border cursor-pointer" style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}>
-                  Dismiss
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-    );
+  const dismissDirtyNotice = () => {
+    setLocalDirtyNotice(null);
+    historyCtx?.onDismissDirtyNotice();
   };
+
+  const renderDirtyNotice = () =>
+    activeDirtyNotice !== null && (
+      <DirtyDraftNotice
+        message={activeDirtyNotice}
+        onDiscard={handleDiscardDraft}
+        onDismiss={dismissDirtyNotice}
+      />
+    );
+
+  const renderHistoryControls = () =>
+    summary !== null && (
+      <HistoryControls
+        isDirty={isDirty}
+        saving={saving}
+        onDiscard={handleDiscardDraft}
+        onStatus={setStatusNote}
+        dirtyNotice={dirtyNoticeAtRename ? null : activeDirtyNotice}
+        onLocalDirtyNotice={setLocalDirtyNotice}
+        onDismissNotice={dismissDirtyNotice}
+      />
+    );
 
   const inputClass =
     'w-full h-7 px-2 text-[12px] border outline-none bg-[var(--surface-app)] border-[var(--border-hairline)] text-[var(--text-primary)]';
@@ -2114,6 +2181,17 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         </div>
       ) : (
         <div className="p-5 flex flex-col gap-5">
+          {onBackToEvent && (
+            <button
+              type="button"
+              data-testid="details-back-to-event"
+              onClick={onBackToEvent}
+              className="self-start text-[11px] cursor-pointer"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              ← Event details
+            </button>
+          )}
           {/* Header */}
           <div className="border-b pb-3" style={{ borderColor: 'var(--border-hairline)' }}>
             <div

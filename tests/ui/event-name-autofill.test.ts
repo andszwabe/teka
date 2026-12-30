@@ -1033,46 +1033,64 @@ describe('StepContext event-name searchable autofill (S4-10)', () => {
     }
   });
 
-  it('Edit event dialog: one save sends the whole event once, and a refusal stays on screen', async () => {
-    const { EventEditDialog } = (await server.ssrLoadModule(
-      '/src/renderer/components/EventEditDialog.tsx',
-    )) as unknown as { EventEditDialog: React.FC<Record<string, unknown>> };
-    const dom = createMinimalDom(async () => [], {
-      getEventFields: async () => ({
-        title: 'Quiet Room',
-        kind: 'gallery',
-        year: '2026',
-        yearFromFolder: false,
-        openingDate: '',
-        closingDate: '',
-        venue: 'Example Gallery',
-        city: '',
-        country: '',
-        curators: ['Marcel Broodthaers'],
-        textAuthors: [],
-      }),
-    });
+  const loadEventPanel = async () => {
+    const { EventPanel, rebaseEventDraft } = (await server.ssrLoadModule(
+      '/src/renderer/components/EventPanel.tsx',
+    )) as unknown as {
+      EventPanel: React.FC<Record<string, unknown>>;
+      rebaseEventDraft: (
+        draft: Record<string, unknown>,
+        loaded: Record<string, unknown>,
+      ) => { draft: { fields: Record<string, unknown> }; overlap: boolean };
+    };
+    const { DraftStore } = (await server.ssrLoadModule('/src/renderer/lib/draft-store.ts')) as unknown as {
+      DraftStore: new () => { unsaved: () => Array<{ eventTitle: string }> };
+    };
+    return { EventPanel, rebaseEventDraft, DraftStore };
+  };
+
+  it('Event panel: one save sends the whole event once, and a refusal stays on screen', async () => {
+    const { EventPanel, DraftStore } = await loadEventPanel();
+    let stored = {
+      title: 'Quiet Room',
+      kind: 'gallery',
+      year: '2026',
+      yearFromFolder: false,
+      openingDate: '',
+      closingDate: '',
+      venue: 'Example Gallery',
+      city: '',
+      country: '',
+      curators: ['Marcel Broodthaers'],
+      textAuthors: [],
+    };
+    const dom = createMinimalDom(async () => [], { getEventFields: async () => ({ ...stored }) });
     const root = createRoot(dom.container as unknown as Element);
-    const onClose = vi.fn();
+    const drafts = new DraftStore();
     const onSave = vi
       .fn()
       .mockResolvedValueOnce({ ok: false, message: 'Nothing was changed.', files: ['a.jpg'] })
-      .mockResolvedValueOnce({ ok: true, eventId: 'ev-1', updatedFiles: 2 });
+      .mockImplementationOnce(async () => {
+        stored = { ...stored, title: 'Loud Room' };
+        return { ok: true, eventId: 'ev-1', updatedFiles: 2 };
+      });
     const get = (testId: string) => dom.container.querySelector(`[data-testid="${testId}"]`)!;
 
     try {
       await act(async () => {
         root.render(
-          React.createElement(EventEditDialog, {
+          React.createElement(EventPanel, {
             eventId: 'ev-1',
+            drafts,
+            draftKey: 'vault:ev-1',
             onSave,
-            onClose,
             dateFormat: 'YYYY-MM-DD',
           }),
         );
       });
       await dom.changeInput(get('event-edit-title'), 'Loud Room');
-      await dom.clickButton(get('event-edit-save'));
+      expect(get('event-unsaved').textContent).toContain('Not saved yet');
+      await dom.clickButton(get('event-panel-save-btn'));
       expect(onSave).toHaveBeenCalledTimes(1);
       expect(onSave).toHaveBeenCalledWith('ev-1', {
         title: 'Loud Room',
@@ -1088,10 +1106,13 @@ describe('StepContext event-name searchable autofill (S4-10)', () => {
       });
       expect(get('event-edit-problem').textContent).toContain('Nothing was changed.');
       expect(get('event-edit-title').value).toBe('Loud Room');
-      expect(onClose).not.toHaveBeenCalled();
+      expect(drafts.unsaved()).toHaveLength(1);
 
-      await dom.clickButton(get('event-edit-save'));
-      expect(onClose).toHaveBeenCalledTimes(1);
+      await dom.clickButton(get('event-panel-save-btn'));
+      expect(onSave).toHaveBeenCalledTimes(2);
+      expect(get('event-edit-title').value).toBe('Loud Room');
+      expect(dom.container.querySelector('[data-testid="event-unsaved"]')).toBeNull();
+      expect(drafts.unsaved()).toEqual([]);
     } finally {
       await act(async () => {
         root.unmount();
@@ -1100,10 +1121,28 @@ describe('StepContext event-name searchable autofill (S4-10)', () => {
     }
   });
 
-  it('Edit event dialog: an unfinished date comes back for its event, flagged, and is never saved', async () => {
-    const { EventEditDialog } = (await server.ssrLoadModule(
-      '/src/renderer/components/EventEditDialog.tsx',
-    )) as unknown as { EventEditDialog: React.FC<Record<string, unknown>> };
+  it('Event panel: typed fields stay and the others follow what the photos say now', async () => {
+    const { rebaseEventDraft } = await loadEventPanel();
+    const before = { title: 'Quiet Room', venue: 'Example Gallery', city: '' };
+    const draft = {
+      eventTitle: 'Quiet Room',
+      baseline: before,
+      fields: { ...before, title: 'Loud Room' },
+      openingDateText: '',
+      closingDateText: '',
+    };
+
+    const moved = rebaseEventDraft(draft, { ...before, city: 'Berlin' });
+    expect(moved.draft.fields).toEqual({ title: 'Loud Room', venue: 'Example Gallery', city: 'Berlin' });
+    expect(moved.overlap).toBe(false);
+
+    const clash = rebaseEventDraft(draft, { ...before, title: 'Third Room' });
+    expect(clash.draft.fields.title).toBe('Loud Room');
+    expect(clash.overlap).toBe(true);
+  });
+
+  it('Event panel: the whole draft comes back for its event; an unfinished date is never saved', async () => {
+    const { EventPanel, DraftStore } = await loadEventPanel();
     const dom = createMinimalDom(async () => [], {
       getEventFields: async () => ({
         title: 'Quiet Room',
@@ -1120,9 +1159,6 @@ describe('StepContext event-name searchable autofill (S4-10)', () => {
       }),
     });
     const root = createRoot(dom.container as unknown as Element);
-    const { DraftStore } = (await server.ssrLoadModule('/src/renderer/lib/draft-store.ts')) as unknown as {
-      DraftStore: new () => { unsaved: () => Array<{ eventTitle: string }> };
-    };
     const drafts = new DraftStore();
     const onSave = vi.fn(async () => ({ ok: true, eventId: 'ev-1', updatedFiles: 1 }));
     const get = (testId: string) => dom.container.querySelector(`[data-testid="${testId}"]`)!;
@@ -1130,12 +1166,12 @@ describe('StepContext event-name searchable autofill (S4-10)', () => {
     const open = (eventId: string) =>
       act(async () => {
         root.render(
-          React.createElement(EventEditDialog, {
+          React.createElement(EventPanel, {
             key: eventId,
             eventId,
             drafts,
+            draftKey: eventId,
             onSave,
-            onClose: () => undefined,
             dateFormat: 'YYYY-MM-DD',
           }),
         );
@@ -1143,9 +1179,11 @@ describe('StepContext event-name searchable autofill (S4-10)', () => {
 
     try {
       await open('ev-1');
+      await dom.changeInput(get('event-edit-title'), 'Loud Room');
+      await dom.changeInput(get('event-edit-venue'), 'Other Gallery');
       await dom.changeInput(get('event-edit-opening-date'), '2026-0');
       await dom.changeInput(get('event-edit-closing-date'), '2026-1');
-      await dom.clickButton(get('event-edit-save'));
+      await dom.clickButton(get('event-panel-save-btn'));
       expect(onSave).not.toHaveBeenCalled();
       expect(get('event-edit-problem').textContent).toContain('A date isn’t complete yet.');
       await close();
@@ -1156,21 +1194,33 @@ describe('StepContext event-name searchable autofill (S4-10)', () => {
       await close();
 
       await open('ev-1');
+      expect(get('event-edit-title').value).toBe('Loud Room');
+      expect(get('event-edit-venue').value).toBe('Other Gallery');
       expect(get('event-edit-opening-date').value).toBe('2026-0');
       expect(get('event-edit-closing-date').value).toBe('2026-1');
       expect(get('event-edit-opening-date-error').textContent).toBe("This date isn't complete yet.");
-      await dom.clickButton(get('event-edit-save'));
+      await dom.clickButton(get('event-panel-save-btn'));
       expect(onSave).not.toHaveBeenCalled();
 
       await dom.changeInput(get('event-edit-opening-date'), '2026-04-02');
       await dom.changeInput(get('event-edit-closing-date'), '');
-      expect(drafts.unsaved()).toEqual([]);
-      await dom.clickButton(get('event-edit-save'));
+      await dom.clickButton(get('event-panel-save-btn'));
       expect(onSave).toHaveBeenCalledTimes(1);
       expect(onSave).toHaveBeenCalledWith(
         'ev-1',
-        expect.objectContaining({ openingDate: '2026-04-02', closingDate: '' }),
+        expect.objectContaining({
+          title: 'Loud Room',
+          venue: 'Other Gallery',
+          openingDate: '2026-04-02',
+          closingDate: '',
+        }),
       );
+      expect(drafts.unsaved()).toEqual([]);
+
+      await dom.changeInput(get('event-edit-title'), 'Another Room');
+      await dom.clickButton(get('event-unsaved-discard-btn'));
+      expect(get('event-edit-title').value).toBe('Quiet Room');
+      expect(drafts.unsaved()).toEqual([]);
     } finally {
       await act(async () => {
         root.unmount();

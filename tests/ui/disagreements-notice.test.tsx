@@ -421,7 +421,7 @@ describe('DisagreementsNotice in DetailsPanel, EventsView, and ArtworksView', ()
     const label = /data-testid="event-edit"[^>]*>([^<]+)</.exec(html)?.[1];
     const tooltip = /data-testid="event-unconfirmed" title="([^"]+)"/.exec(html)?.[1];
     expect(label).toBe('Edit event');
-    expect(tooltip).toContain(`choose ${label} and save`);
+    expect(tooltip).toContain('press Save in Event details');
   });
 
   it('shows "Photos disagree" in ArtworksView detail only when the artwork disagrees', () => {
