@@ -193,6 +193,17 @@ export function validateLayoutManifest(
   };
 }
 
+/** Splits normalized text into paragraphs on blank lines; single newlines stay inside a paragraph. */
+function paragraphList(value: string | null | undefined): string[] {
+  if (typeof value !== 'string') return [];
+  const trimmed = value.replace(/\r\n?/g, '\n').trim();
+  if (!trimmed) return [];
+  return trimmed
+    .split(/\n[ \t]*\n+/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+}
+
 /**
  * Builds the exact safe template context documented for TEKA Layouts.
  * Normalizes blank strings to `null` so Liquid `{% if %}` checks behave predictably.
@@ -215,6 +226,7 @@ export function buildTemplateContext(
       fit: img.fit === 'cover' ? 'cover' : 'contain',
       title: img.showTitle ? nullableText(img.title) : null,
       description: img.showDescription ? nullableText(img.description) : null,
+      paragraphs: img.showDescription ? paragraphList(img.description) : [],
       caption: img.showCaption ? nullableText(img.caption) : null,
     };
   });
@@ -231,7 +243,10 @@ export function buildTemplateContext(
     text: {
       title: nullableText(slide.text.title),
       description: nullableText(slide.text.description),
+      paragraphs: paragraphList(slide.text.description),
       contact: nullableText(slide.text.contact),
+      year: nullableText(slide.text.year),
+      meta: nullableText(slide.text.meta),
     },
     images,
     theme: {

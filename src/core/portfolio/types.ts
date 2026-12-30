@@ -248,6 +248,8 @@ export interface DeckText {
   title?: string;
   description?: string;
   contact?: string;
+  year?: string | null;
+  meta?: string | null;
 }
 
 export interface DeckImage {
