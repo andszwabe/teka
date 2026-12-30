@@ -10,6 +10,7 @@ import {
   isValidWorkId,
   recordShotRef,
   resolveShotId,
+  resolveShotIds,
   slugifyVersionId,
 } from '../../src/core/portfolio/ids';
 import type { ShotIdentityFile, ShotIdentityRef } from '../../src/core/portfolio/types';
@@ -168,6 +169,60 @@ describe('portfolio IDs and rename-safe ShotId resolution', () => {
       };
       const file: ShotIdentityFile = { imageRole: 'web', imageDataHash: 'jpeg-scan:fresh' };
       expect(resolveShotId([file], refs)).toBe(deriveShotId([file]));
+    });
+
+    it('B4: resolveShotIds keeps both sibling exports sharing originalDocumentId when only A is recorded', () => {
+      const exportA: ShotIdentityFile[] = [
+        {
+          imageRole: 'web',
+          imageDataHash: 'jpeg-scan:export-a',
+          xmpDocId: 'xmp.did:export-a',
+          originalDocumentId: 'xmp.did:shared-raw',
+        },
+      ];
+      const exportB: ShotIdentityFile[] = [
+        {
+          imageRole: 'web',
+          imageDataHash: 'jpeg-scan:export-b',
+          xmpDocId: 'xmp.did:export-b',
+          originalDocumentId: 'xmp.did:shared-raw',
+        },
+      ];
+      const idA = deriveShotId(exportA)!;
+      const refs: Record<string, ShotIdentityRef> = {};
+      recordShotRef(refs, idA, exportA);
+
+      const resolved = resolveShotIds(
+        [
+          { key: 'b', files: exportB },
+          { key: 'a', files: exportA },
+        ],
+        refs,
+      );
+      expect(resolved.get('a')).toBe(idA);
+      expect(resolved.get('b')).toBe(deriveShotId(exportB));
+      expect(resolved.get('a')).not.toBe(resolved.get('b'));
+
+      // Ambiguous lineage (neither matches docId/contentHash; both share originalDocumentId) -> neither hijacked.
+      const retouchedA: ShotIdentityFile[] = [
+        { imageRole: 'web', imageDataHash: 'jpeg-scan:new-a', originalDocumentId: 'xmp.did:shared-raw' },
+      ];
+      const retouchedB: ShotIdentityFile[] = [
+        { imageRole: 'web', imageDataHash: 'jpeg-scan:new-b', originalDocumentId: 'xmp.did:shared-raw' },
+      ];
+      const refsLineageOnly: Record<string, ShotIdentityRef> = {
+        sh_unclaimed000000: { originalDocumentIds: ['xmp.did:shared-raw'] },
+      };
+      const ambiguous = resolveShotIds(
+        [
+          { key: 'a', files: retouchedA },
+          { key: 'b', files: retouchedB },
+        ],
+        refsLineageOnly,
+      );
+      expect(ambiguous.get('a')).toBe(deriveShotId(retouchedA));
+      expect(ambiguous.get('b')).toBe(deriveShotId(retouchedB));
+      expect(ambiguous.get('a')).not.toBe(ambiguous.get('b'));
     });
   });
 

@@ -17,6 +17,7 @@ import {
   type Settings,
   type ShotId,
   type ShotSettingsOverride,
+  type SlideAnchor,
   type SlideId,
   type SlideSettingsOverride,
   type TextSource,
@@ -481,28 +482,64 @@ export function resetSlideSetting(version: Version, slideId: SlideId, key: Setti
   return next;
 }
 
+export interface SetSlideTargetOptions {
+  shots?: readonly ShotId[];
+  anchor?: SlideAnchor;
+}
+
 /**
- * Sets a setting override on a single Slide, preserving its existing pinned `shots` list
- * or initializing it with `fallbackShots` (never mutates input).
+ * Sets a setting override on a single Slide, preserving its existing pinned `shots` list.
+ * Creating a new slide adjustment requires either non-empty `shots` (for photo slides)
+ * or an `anchor` (for text slides like `intro`, `project-opener`, `work-text`, `continuation`).
+ * Never mutates input.
  */
 export function setSlideSetting<K extends SlideSettingKey>(
   version: Version,
   slideId: SlideId,
   key: K,
   value: SettingValueMap[K],
-  fallbackShots: readonly ShotId[] = [],
+  target?: readonly ShotId[] | SetSlideTargetOptions,
 ): Version {
   assertSettingAllowedAtLevel(key, 'slide');
   const next = structuredClone(version);
   const existing = readOwn<Version['slides'][SlideId]>(next.slides, slideId);
+  const targetOptions: SetSlideTargetOptions = Array.isArray(target)
+    ? { shots: target }
+    : (target as SetSlideTargetOptions | undefined) ?? {};
+  const shots = targetOptions.shots ?? [];
+  const anchor = targetOptions.anchor;
+
   if (existing) {
     (existing.settings as Record<string, unknown>)[key] = value;
-  } else {
-    next.slides[slideId] = {
-      shots: [...fallbackShots],
-      settings: { [key]: value } as SlideSettingsOverride,
-    };
+    if (anchor !== undefined && existing.anchor === undefined) {
+      existing.anchor = structuredClone(anchor);
+    }
+    return next;
   }
+
+  if (anchor !== undefined) {
+    if (anchor.kind === 'work' && shots.length === 0) {
+      const message = 'Photo slides require at least one photo id to pin the slide adjustment.';
+      throw new PortfolioSchemaError(message, [{ path: `slides.${slideId}.shots`, message }]);
+    }
+    next.slides[slideId] = {
+      shots: [...shots],
+      settings: { [key]: value } as SlideSettingsOverride,
+      anchor: structuredClone(anchor),
+    };
+    return next;
+  }
+
+  if (shots.length === 0) {
+    const message =
+      'Creating a new slide adjustment requires photo ids for a photo slide or an anchor for a text slide.';
+    throw new PortfolioSchemaError(message, [{ path: `slides.${slideId}.shots`, message }]);
+  }
+
+  next.slides[slideId] = {
+    shots: [...shots],
+    settings: { [key]: value } as SlideSettingsOverride,
+  };
   return next;
 }
 

@@ -23,7 +23,9 @@ import {
   type ShotIdentityRef,
   type ShotSettingsOverride,
   type SlideAdjustment,
+  type SlideAnchor,
   type SlideId,
+  type SlideKind,
   type SlideSettingsOverride,
   type TextSource,
   type Version,
@@ -124,7 +126,9 @@ const VERSION_KEYS = new Set([
   'shots',
 ]);
 const SELECTION_KEYS = new Set(['mode', 'ids']);
-const SLIDE_ADJUSTMENT_KEYS = new Set(['shots', 'settings']);
+const SLIDE_ADJUSTMENT_KEYS = new Set(['shots', 'settings', 'anchor']);
+const SLIDE_ANCHOR_KEYS = new Set(['kind', 'sourceId', 'pageIndex', 'leadShotId']);
+const SLIDE_KINDS = new Set<SlideKind>(['intro', 'project-opener', 'work', 'work-text', 'continuation']);
 const LAYOUT_ROLE_KEYS = new Set<string>(LAYOUT_ROLES);
 
 const SHOT_SETTING_KEYS = new Set([
@@ -786,6 +790,66 @@ function parseVersionInternal(raw: unknown, expectedId?: VersionId): ParseResult
   return { ok: true, value, schema, readOnly: false, raw };
 }
 
+function parseSlideAnchor(
+  raw: unknown,
+  basePath: string,
+  issues: ValidationIssue[],
+): SlideAnchor | undefined {
+  if (!isPlainObject(raw)) {
+    issues.push({ path: basePath, message: 'Expected a slide anchor object.' });
+    return undefined;
+  }
+
+  let kind: SlideKind = 'work';
+  if (typeof raw.kind !== 'string' || !SLIDE_KINDS.has(raw.kind as SlideKind)) {
+    issues.push({
+      path: `${basePath}.kind`,
+      message: 'Expected "intro", "project-opener", "work", "work-text", or "continuation".',
+    });
+  } else {
+    kind = raw.kind as SlideKind;
+  }
+
+  let sourceId = '';
+  if (!isValidWorkId(raw.sourceId)) {
+    issues.push({ path: `${basePath}.sourceId`, message: 'Invalid slide anchor source id.' });
+  } else {
+    sourceId = raw.sourceId;
+  }
+
+  const anchor: SlideAnchor = { kind, sourceId };
+
+  if ('pageIndex' in raw && raw.pageIndex !== undefined) {
+    if (
+      typeof raw.pageIndex !== 'number' ||
+      !Number.isInteger(raw.pageIndex) ||
+      raw.pageIndex < 0
+    ) {
+      issues.push({
+        path: `${basePath}.pageIndex`,
+        message: 'Expected a non-negative whole page index.',
+      });
+    } else {
+      anchor.pageIndex = raw.pageIndex;
+    }
+  }
+
+  if ('leadShotId' in raw && raw.leadShotId !== undefined) {
+    if (raw.leadShotId === null) {
+      anchor.leadShotId = null;
+    } else if (!isValidShotId(raw.leadShotId)) {
+      issues.push({
+        path: `${basePath}.leadShotId`,
+        message: 'Expected a valid shot id or null.',
+      });
+    } else {
+      anchor.leadShotId = raw.leadShotId;
+    }
+  }
+
+  return anchor;
+}
+
 function parseSlidesMap(
   raw: Record<string, unknown>,
   issues: ValidationIssue[],
@@ -810,7 +874,11 @@ function parseSlidesMap(
       issues,
     );
     const settings = parseSlideSettings(entry.settings, `slides.${slideId}.settings`, issues);
-    out[slideId] = { shots, settings };
+    const anchor =
+      'anchor' in entry && entry.anchor !== undefined
+        ? parseSlideAnchor(entry.anchor, `slides.${slideId}.anchor`, issues)
+        : undefined;
+    out[slideId] = anchor !== undefined ? { shots, settings, anchor } : { shots, settings };
   }
   return out;
 }
@@ -1036,6 +1104,19 @@ export function serializeVersion(
     copyUnknownKeys(adjOut, existingAdj, SLIDE_ADJUSTMENT_KEYS);
     adjOut.shots = [...adj.shots];
     adjOut.settings = serializeSlideSettings(adj.settings, existingAdj?.settings);
+    if (adj.anchor !== undefined) {
+      const anchorOut: Record<string, unknown> = {};
+      copyUnknownKeys(
+        anchorOut,
+        existingAdj && isPlainObject(existingAdj.anchor) ? existingAdj.anchor : undefined,
+        SLIDE_ANCHOR_KEYS,
+      );
+      anchorOut.kind = adj.anchor.kind;
+      anchorOut.sourceId = adj.anchor.sourceId;
+      if (adj.anchor.pageIndex !== undefined) anchorOut.pageIndex = adj.anchor.pageIndex;
+      if (adj.anchor.leadShotId !== undefined) anchorOut.leadShotId = adj.anchor.leadShotId;
+      adjOut.anchor = anchorOut;
+    }
     slidesOut[slideId] = adjOut;
   }
   out.slides = slidesOut;

@@ -157,9 +157,17 @@ export interface VersionSelection {
   ids: WorkId[];
 }
 
+export interface SlideAnchor {
+  kind: SlideKind;
+  sourceId: string;
+  pageIndex?: number;
+  leadShotId?: ShotId | null;
+}
+
 export interface SlideAdjustment {
   shots: ShotId[];
   settings: SlideSettingsOverride;
+  anchor?: SlideAnchor;
 }
 
 export interface Version {
@@ -281,6 +289,8 @@ export interface DeckSlide {
 
 export type DeckWarningKind =
   | 'work-without-photos'
+  | 'work-omitted'
+  | 'missing-intro-photo'
   | 'orphaned-pin'
   | 'missing-shot-in-pin'
   | 'layout-fallback'

@@ -504,6 +504,31 @@ describe('settings inheritance matrix', () => {
       settings: { variant: 'text-left' },
     });
 
+    // M6: creating a new slide without shots or a text anchor throws PortfolioSchemaError.
+    expect(() => setSlideSetting(version, 'sl_empty', 'background', '#111111')).toThrow(
+      PortfolioSchemaError,
+    );
+    expect(() => setSlideSetting(version, 'sl_empty', 'background', '#111111', [])).toThrow(
+      PortfolioSchemaError,
+    );
+    expect(() =>
+      setSlideSetting(version, 'sl_work_no_shot', 'background', '#111111', {
+        shots: [],
+        anchor: { kind: 'work', sourceId: 'W-1' },
+      }),
+    ).toThrow(PortfolioSchemaError);
+
+    // M6: text slide with anchor is allowed with empty shots.
+    const textSlide = setSlideSetting(version, 'sl_text', 'background', '#F7F6F3', {
+      shots: [],
+      anchor: { kind: 'work-text', sourceId: 'W-1', pageIndex: 0, leadShotId: 'sh_1' },
+    });
+    expect(textSlide.slides.sl_text).toEqual({
+      shots: [],
+      settings: { background: '#F7F6F3' },
+      anchor: { kind: 'work-text', sourceId: 'W-1', pageIndex: 0, leadShotId: 'sh_1' },
+    });
+
     const unwrapped = unwrapResolvedSettings(resolveShotSettings(master, version, slideId, shotId));
     expect(unwrapped).toEqual({
       pageFormat: '16:9',

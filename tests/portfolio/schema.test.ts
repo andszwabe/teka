@@ -310,4 +310,56 @@ describe('portfolio schema validation and unknown-field preservation', () => {
       expect(futureVersion.value.name).toBe('Future Version');
     }
   });
+
+  it('round-trips SlideAdjustment.anchor preserving unknown keys and rejects malformed anchors', () => {
+    const raw: Record<string, unknown> = {
+      ...createDefaultVersion('anchor-test', 'Anchor Test'),
+      slides: {
+        sl_anchor00000001: {
+          shots: [],
+          settings: { showDescription: true },
+          anchor: {
+            kind: 'work-text',
+            sourceId: 'INV-1',
+            pageIndex: 0,
+            leadShotId: 'sh_1',
+            futureAnchorKey: 'keep-anchor',
+          },
+        },
+      },
+    };
+    const parsed = parseVersion(raw, 'anchor-test');
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.value.slides.sl_anchor00000001.anchor).toEqual({
+      kind: 'work-text',
+      sourceId: 'INV-1',
+      pageIndex: 0,
+      leadShotId: 'sh_1',
+    });
+
+    const serialized = serializeVersion(parsed.value, parsed.raw);
+    const outSlide = (serialized.slides as Record<string, Record<string, unknown>>)
+      .sl_anchor00000001;
+    expect((outSlide.anchor as Record<string, unknown>).futureAnchorKey).toBe('keep-anchor');
+
+    const bad = validateVersion({
+      ...createDefaultVersion('bad-anchor', 'Bad Anchor'),
+      slides: {
+        sl_bad: {
+          shots: [],
+          settings: {},
+          anchor: { kind: 'bogus', sourceId: '', pageIndex: -1, leadShotId: '  ' },
+        },
+      },
+    });
+    expect(bad.map((i) => i.path)).toEqual(
+      expect.arrayContaining([
+        'slides.sl_bad.anchor.kind',
+        'slides.sl_bad.anchor.sourceId',
+        'slides.sl_bad.anchor.pageIndex',
+        'slides.sl_bad.anchor.leadShotId',
+      ]),
+    );
+  });
 });

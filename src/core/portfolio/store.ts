@@ -1,9 +1,17 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { writeJsonAtomic } from '../import-session/atomic-json';
 import { ensureDirInVault } from '../vault/root-guard';
-import { isValidVersionId, slugifyVersionId } from './ids';
+import {
+  collectReferencedShotIdsFromMaster,
+  collectReferencedShotIdsFromVersion,
+  hasShotIdentityRefTokens,
+  isValidVersionId,
+  recordShotRefsForIds,
+  slugifyVersionId,
+} from './ids';
 import {
   PortfolioConflictError,
   PortfolioCorruptFileError,
@@ -25,6 +33,9 @@ import {
   DEFAULT_VERSION_NAME,
   PORTFOLIO_SCHEMA_VERSION,
   type Master,
+  type ShotId,
+  type ShotIdentityFile,
+  type ShotIdentityRef,
   type Version,
   type VersionId,
 } from './types';
@@ -53,7 +64,123 @@ export interface PortfolioState {
 }
 
 export interface SaveOptions {
+  /**
+   * SHA-256 revision returned by `loadMaster`/`loadVersion`/`save*`.
+   * P6 and UI callers should always pass this when updating an existing file so
+   * external edits are never overwritten silently.
+   */
   expectedRevision?: string;
+  /**
+   * When true, saving over an existing file without `expectedRevision` throws
+   * `PortfolioConflictError`. Defaults to false for backwards compatibility.
+   */
+  requireExpectedRevision?: boolean;
+  /**
+   * Identity files for referenced shots so photo-keyed choices (`excludedShots`,
+   * `hiddenShots`, `intro.shotId`, pinned `slides[*].shots`, `shots[*]`) record
+   * durable `Master.shotRefs` anchors automatically on save.
+   */
+  shotFilesById?:
+    | ReadonlyMap<ShotId, readonly ShotIdentityFile[]>
+    | Readonly<Record<ShotId, readonly ShotIdentityFile[]>>;
+  /**
+   * When true, throws `PortfolioSchemaError` if any referenced `ShotId` still lacks
+   * a durable anchor in `Master.shotRefs` after applying `shotFilesById`.
+   */
+  requireShotRefs?: boolean;
+}
+
+const LOCK_STALE_MS = 10_000;
+const LOCK_WAIT_MS = 1_000;
+const LOCK_RETRY_MS = 15;
+const LOCK_WAIT_BUFFER = new Int32Array(new SharedArrayBuffer(4));
+
+/**
+ * Returns the external (outside-vault) lock file path for a portfolio JSON file.
+ * Lock files are never placed inside the user's archive or `.teka/`.
+ */
+export function portfolioLockFilePath(filePath: string): string {
+  const hash = sha256Hex(path.resolve(filePath)).slice(0, 24);
+  return path.join(os.tmpdir(), 'teka-portfolio-locks', `${hash}.lock`);
+}
+
+function withFileLock<T>(filePath: string, fn: () => T): T {
+  const lockPath = portfolioLockFilePath(filePath);
+  fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  let acquired = false;
+
+  while (!acquired) {
+    try {
+      const fd = fs.openSync(lockPath, 'wx');
+      try {
+        fs.writeFileSync(fd, `${process.pid}:${Date.now()}\n`, 'utf8');
+      } finally {
+        fs.closeSync(fd);
+      }
+      acquired = true;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
+        throw err;
+      }
+      try {
+        const stat = fs.statSync(lockPath);
+        if (Date.now() - stat.mtimeMs > LOCK_STALE_MS) {
+          fs.rmSync(lockPath, { force: true });
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        throw new PortfolioConflictError(filePath);
+      }
+      Atomics.wait(LOCK_WAIT_BUFFER, 0, 0, LOCK_RETRY_MS);
+    }
+  }
+
+  try {
+    return fn();
+  } finally {
+    try {
+      fs.rmSync(lockPath, { force: true });
+    } catch {
+      // Best effort: stale lock recovery will reclaim it if unlink fails.
+    }
+  }
+}
+
+function findMissingShotRefIds(
+  shotIds: readonly ShotId[],
+  shotRefs: Readonly<Record<ShotId, ShotIdentityRef>> | undefined,
+): ShotId[] {
+  const missing: ShotId[] = [];
+  for (const id of shotIds) {
+    const ref =
+      shotRefs && Object.prototype.hasOwnProperty.call(shotRefs, id)
+        ? shotRefs[id]
+        : undefined;
+    if (!hasShotIdentityRefTokens(ref)) {
+      missing.push(id);
+    }
+  }
+  return missing;
+}
+
+function assertShotRefsPresent(
+  label: string,
+  missing: readonly ShotId[],
+): void {
+  if (missing.length === 0) return;
+  const issues: ValidationIssue[] = missing.map((id) => ({
+    path: `shotRefs.${id}`,
+    message: 'Missing durable identity anchor for referenced photo.',
+  }));
+  throw new PortfolioSchemaError(
+    `Cannot save ${label}: ${missing.length} referenced photo(s) lack identity anchors (${missing.slice(0, 5).join(', ')}).`,
+    issues,
+  );
 }
 
 export interface CreateVersionInput {
@@ -254,35 +381,59 @@ export function saveMaster(
   master: Master,
   options: SaveOptions = {},
 ): LoadedRecord<Master> {
-  assertNoIssues('portfolio master', validateMaster(master));
-
-  const filePath = portfolioMasterPath(vaultRoot);
-  const existing = readRawRecord(filePath);
-  let existingRaw: Record<string, unknown> | undefined;
-
-  if (existing !== null) {
-    const existingParsed = parseMasterOrThrowCorrupt(existing, filePath);
-    if (existingParsed.schema > PORTFOLIO_SCHEMA_VERSION) {
-      throw new PortfolioNewerSchemaError(filePath, existingParsed.schema);
+  const masterToSave = structuredClone(master);
+  const referencedIds = collectReferencedShotIdsFromMaster(masterToSave);
+  if (options.shotFilesById && referencedIds.length > 0) {
+    const nextRefs: Record<ShotId, ShotIdentityRef> = masterToSave.shotRefs
+      ? { ...masterToSave.shotRefs }
+      : {};
+    const changed = recordShotRefsForIds(nextRefs, referencedIds, options.shotFilesById);
+    if (changed || masterToSave.shotRefs !== undefined) {
+      masterToSave.shotRefs = nextRefs;
     }
-    if (options.expectedRevision !== undefined && existing.revision !== options.expectedRevision) {
-      throw new PortfolioConflictError(filePath);
-    }
-    existingRaw = existingParsed.raw;
-  } else if (options.expectedRevision !== undefined) {
-    throw new PortfolioConflictError(filePath);
   }
 
-  const payload = serializeMaster(master, existingRaw);
-  const revision = writePayloadAtomic(vaultRoot, filePath, payload);
-  return {
-    data: structuredClone(master),
-    readOnly: false,
-    schema: PORTFOLIO_SCHEMA_VERSION,
-    filePath,
-    revision,
-    created: existing === null,
-  };
+  assertNoIssues('portfolio master', validateMaster(masterToSave));
+
+  if (options.requireShotRefs && referencedIds.length > 0) {
+    assertShotRefsPresent(
+      'portfolio master',
+      findMissingShotRefIds(referencedIds, masterToSave.shotRefs),
+    );
+  }
+
+  const filePath = portfolioMasterPath(vaultRoot);
+  return withFileLock(filePath, () => {
+    const existing = readRawRecord(filePath);
+    let existingRaw: Record<string, unknown> | undefined;
+
+    if (existing !== null) {
+      const existingParsed = parseMasterOrThrowCorrupt(existing, filePath);
+      if (existingParsed.schema > PORTFOLIO_SCHEMA_VERSION) {
+        throw new PortfolioNewerSchemaError(filePath, existingParsed.schema);
+      }
+      if (options.requireExpectedRevision && options.expectedRevision === undefined) {
+        throw new PortfolioConflictError(filePath);
+      }
+      if (options.expectedRevision !== undefined && existing.revision !== options.expectedRevision) {
+        throw new PortfolioConflictError(filePath);
+      }
+      existingRaw = existingParsed.raw;
+    } else if (options.expectedRevision !== undefined) {
+      throw new PortfolioConflictError(filePath);
+    }
+
+    const payload = serializeMaster(masterToSave, existingRaw);
+    const revision = writePayloadAtomic(vaultRoot, filePath, payload);
+    return {
+      data: structuredClone(masterToSave),
+      readOnly: false,
+      schema: PORTFOLIO_SCHEMA_VERSION,
+      filePath,
+      revision,
+      created: existing === null,
+    };
+  });
 }
 
 export function listVersionIds(vaultRoot: string): VersionId[] {
@@ -322,6 +473,54 @@ export function loadVersion(vaultRoot: string, versionId: VersionId): LoadedReco
   };
 }
 
+function syncMasterShotRefsForVersion(
+  vaultRoot: string,
+  referencedIds: readonly ShotId[],
+  options: SaveOptions,
+): void {
+  const masterPath = portfolioMasterPath(vaultRoot);
+  withFileLock(masterPath, () => {
+    const existing = readRawRecord(masterPath);
+    let masterData: Master;
+    let existingRaw: Record<string, unknown> | undefined;
+
+    if (existing !== null) {
+      const parsed = parseMasterOrThrowCorrupt(existing, masterPath);
+      if (parsed.schema > PORTFOLIO_SCHEMA_VERSION) {
+        throw new PortfolioNewerSchemaError(masterPath, parsed.schema);
+      }
+      masterData = structuredClone(parsed.data);
+      existingRaw = parsed.raw;
+    } else {
+      masterData = createDefaultMaster();
+    }
+
+    let refsChanged = false;
+    if (options.shotFilesById) {
+      const nextRefs: Record<ShotId, ShotIdentityRef> = masterData.shotRefs
+        ? structuredClone(masterData.shotRefs)
+        : {};
+      refsChanged = recordShotRefsForIds(nextRefs, referencedIds, options.shotFilesById);
+      if (refsChanged) {
+        masterData.shotRefs = nextRefs;
+      }
+    }
+
+    if (options.requireShotRefs) {
+      assertShotRefsPresent(
+        'portfolio version',
+        findMissingShotRefIds(referencedIds, masterData.shotRefs),
+      );
+    }
+
+    if (refsChanged) {
+      assertNoIssues('portfolio master', validateMaster(masterData));
+      const payload = serializeMaster(masterData, existingRaw);
+      writePayloadAtomic(vaultRoot, masterPath, payload);
+    }
+  });
+}
+
 export function saveVersion(
   vaultRoot: string,
   version: Version,
@@ -329,33 +528,44 @@ export function saveVersion(
 ): LoadedRecord<Version> {
   assertNoIssues('portfolio version', validateVersion(version));
 
-  const filePath = portfolioVersionPath(vaultRoot, version.id);
-  const existing = readRawRecord(filePath);
-  let existingRaw: Record<string, unknown> | undefined;
-
-  if (existing !== null) {
-    const existingParsed = parseVersionOrThrowCorrupt(existing, filePath, version.id);
-    if (existingParsed.schema > PORTFOLIO_SCHEMA_VERSION) {
-      throw new PortfolioNewerSchemaError(filePath, existingParsed.schema);
-    }
-    if (options.expectedRevision !== undefined && existing.revision !== options.expectedRevision) {
-      throw new PortfolioConflictError(filePath);
-    }
-    existingRaw = existingParsed.raw;
-  } else if (options.expectedRevision !== undefined) {
-    throw new PortfolioConflictError(filePath);
+  // Fixed lock order: master first (if recording/checking shotRefs), then version.
+  const referencedIds = collectReferencedShotIdsFromVersion(version);
+  if (referencedIds.length > 0 && (options.shotFilesById || options.requireShotRefs)) {
+    syncMasterShotRefsForVersion(vaultRoot, referencedIds, options);
   }
 
-  const payload = serializeVersion(version, existingRaw);
-  const revision = writePayloadAtomic(vaultRoot, filePath, payload);
-  return {
-    data: structuredClone(version),
-    readOnly: false,
-    schema: PORTFOLIO_SCHEMA_VERSION,
-    filePath,
-    revision,
-    created: existing === null,
-  };
+  const filePath = portfolioVersionPath(vaultRoot, version.id);
+  return withFileLock(filePath, () => {
+    const existing = readRawRecord(filePath);
+    let existingRaw: Record<string, unknown> | undefined;
+
+    if (existing !== null) {
+      const existingParsed = parseVersionOrThrowCorrupt(existing, filePath, version.id);
+      if (existingParsed.schema > PORTFOLIO_SCHEMA_VERSION) {
+        throw new PortfolioNewerSchemaError(filePath, existingParsed.schema);
+      }
+      if (options.requireExpectedRevision && options.expectedRevision === undefined) {
+        throw new PortfolioConflictError(filePath);
+      }
+      if (options.expectedRevision !== undefined && existing.revision !== options.expectedRevision) {
+        throw new PortfolioConflictError(filePath);
+      }
+      existingRaw = existingParsed.raw;
+    } else if (options.expectedRevision !== undefined) {
+      throw new PortfolioConflictError(filePath);
+    }
+
+    const payload = serializeVersion(version, existingRaw);
+    const revision = writePayloadAtomic(vaultRoot, filePath, payload);
+    return {
+      data: structuredClone(version),
+      readOnly: false,
+      schema: PORTFOLIO_SCHEMA_VERSION,
+      filePath,
+      revision,
+      created: existing === null,
+    };
+  });
 }
 
 export function loadPortfolio(
@@ -401,7 +611,11 @@ export function loadPortfolio(
   return { master, versions, corruptVersions };
 }
 
-export function createVersion(vaultRoot: string, input: CreateVersionInput): LoadedRecord<Version> {
+export function createVersion(
+  vaultRoot: string,
+  input: CreateVersionInput,
+  options: SaveOptions = {},
+): LoadedRecord<Version> {
   const existingIds = new Set(listVersionIds(vaultRoot));
   const id = input.id ?? slugifyVersionId(input.name, existingIds);
   const filePath = portfolioVersionPath(vaultRoot, id);
@@ -421,7 +635,7 @@ export function createVersion(vaultRoot: string, input: CreateVersionInput): Loa
     ...(input.shots !== undefined ? { shots: structuredClone(input.shots) } : {}),
   };
 
-  return saveVersion(vaultRoot, version);
+  return saveVersion(vaultRoot, version, options);
 }
 
 export function duplicateVersion(

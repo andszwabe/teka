@@ -8,10 +8,12 @@ import {
 import {
   filterVisibleShots,
   resolveIntro,
+  resolveSettings,
   resolveShotSettings,
   resolveSlideSettings,
   resolveVersionSettings,
   resolveVersionWorks,
+  type ResolvedShotSettings,
   type ResolvedSlideSettings,
 } from './resolve';
 import {
@@ -41,7 +43,10 @@ import {
   type PageFormat,
   type ProjectId,
   type ShotId,
+  type SlideAdjustment,
   type SlideId,
+  type SlideKind,
+  type SlideSettingsOverride,
   type Snapshot,
   type SnapshotProject,
   type SnapshotShot,
@@ -79,7 +84,7 @@ export const BUILT_IN_LAYOUT_MANIFESTS: Readonly<Record<LayoutRole, LayoutManife
     id: 'pair',
     name: 'Two photos',
     role: 'pair',
-    variants: ['equal-height', 'captions-below'],
+    variants: ['equal-height'],
     images: { min: 2, max: 2 },
     textTiers: ['none', 'S'],
   },
@@ -90,7 +95,7 @@ export const BUILT_IN_LAYOUT_MANIFESTS: Readonly<Record<LayoutRole, LayoutManife
     role: 'wide',
     variants: ['text-below', 'text-left', 'full-bleed'],
     images: { min: 1, max: 1 },
-    textTiers: ['none', 'S', 'M', 'L', 'XL'],
+    textTiers: ['none', 'S', 'M'],
   },
 });
 
@@ -398,10 +403,154 @@ interface ComposeContext {
   version: Version;
   format: PageFormat;
   hintBySlideId: Map<SlideId, FitCheckHint>;
+  reservedPhotoPinIds: Set<SlideId>;
   consumedPinIds: Set<SlideId>;
+  usedSlideIds: Set<SlideId>;
+  workFirstSlideEmitted: Set<WorkId>;
   warnings: DeckWarning[];
   slides: DeckSlide[];
   customLayouts?: ComposeDeckInput['layouts'];
+}
+
+function allocateUniqueSlideId(
+  ctx: ComposeContext,
+  kind: SlideKind,
+  sourceId: string,
+  leadShotId?: ShotId | null,
+  pageIndex = 0,
+): SlideId {
+  const natural = buildSlideId(kind, sourceId, leadShotId, pageIndex);
+  if (!ctx.reservedPhotoPinIds.has(natural) && !ctx.usedSlideIds.has(natural)) {
+    return natural;
+  }
+  for (let attempt = 1; ; attempt += 1) {
+    const candidate = buildSlideId(kind, sourceId, `${leadShotId ?? ''}\x1f${attempt}`, pageIndex);
+    if (!ctx.reservedPhotoPinIds.has(candidate) && !ctx.usedSlideIds.has(candidate)) {
+      return candidate;
+    }
+  }
+}
+
+function findMatchingTextSlideAdjustment(
+  ctx: ComposeContext,
+  kind: SlideKind,
+  sourceId: string,
+  leadShotId?: ShotId | null,
+  pageIndex = 0,
+): { slideId: SlideId; adjustment: SlideAdjustment; naturalId: SlideId } | null {
+  const naturalId = buildSlideId(kind, sourceId, leadShotId, pageIndex);
+  if (
+    hasOwnSlideAdjustment(ctx.version, naturalId) &&
+    !ctx.reservedPhotoPinIds.has(naturalId) &&
+    !ctx.consumedPinIds.has(naturalId) &&
+    !ctx.usedSlideIds.has(naturalId)
+  ) {
+    return {
+      slideId: naturalId,
+      adjustment: ctx.version.slides[naturalId],
+      naturalId,
+    };
+  }
+
+  const normalizedLead = leadShotId ?? null;
+  let fallbackMatch: SlideId | null = null;
+  for (const slideId of Object.keys(ctx.version.slides).sort(compareCodePoint)) {
+    if (
+      ctx.reservedPhotoPinIds.has(slideId) ||
+      ctx.consumedPinIds.has(slideId) ||
+      ctx.usedSlideIds.has(slideId)
+    ) {
+      continue;
+    }
+    const adj = ctx.version.slides[slideId];
+    if (adj.shots.length > 0 || !adj.anchor) continue;
+    if (adj.anchor.kind !== kind) continue;
+    if (adj.anchor.sourceId !== sourceId) continue;
+    if ((adj.anchor.pageIndex ?? 0) !== pageIndex) continue;
+
+    if ((adj.anchor.leadShotId ?? null) === normalizedLead) {
+      return { slideId, adjustment: adj, naturalId };
+    }
+    if (fallbackMatch === null) {
+      fallbackMatch = slideId;
+    }
+  }
+
+  if (fallbackMatch !== null) {
+    return {
+      slideId: fallbackMatch,
+      adjustment: ctx.version.slides[fallbackMatch],
+      naturalId,
+    };
+  }
+
+  return null;
+}
+
+function resolveTextSlideBinding(
+  ctx: ComposeContext,
+  kind: SlideKind,
+  sourceId: string,
+  leadShotId?: ShotId | null,
+  pageIndex = 0,
+): { slideId: SlideId; isPinned: boolean; hint: FitCheckHint | undefined } {
+  const matched = findMatchingTextSlideAdjustment(ctx, kind, sourceId, leadShotId, pageIndex);
+  if (matched) {
+    ctx.consumedPinIds.add(matched.slideId);
+    ctx.usedSlideIds.add(matched.slideId);
+    return {
+      slideId: matched.slideId,
+      isPinned: true,
+      hint: ctx.hintBySlideId.get(matched.slideId) ?? ctx.hintBySlideId.get(matched.naturalId),
+    };
+  }
+
+  const slideId = allocateUniqueSlideId(ctx, kind, sourceId, leadShotId, pageIndex);
+  ctx.usedSlideIds.add(slideId);
+  return {
+    slideId,
+    isPinned: false,
+    hint: ctx.hintBySlideId.get(slideId),
+  };
+}
+
+function resolveSlideSettingsWithOverride(
+  master: Master,
+  version: Version,
+  slideId: SlideId,
+  override?: SlideSettingsOverride,
+): ResolvedSlideSettings {
+  if (!override) return resolveSlideSettings(master, version, slideId);
+  const existing = hasOwnSlideAdjustment(version, slideId)
+    ? version.slides[slideId].settings
+    : undefined;
+  return resolveSettings({
+    master: master.settings,
+    version: version.settings,
+    slide: { ...(existing ?? {}), ...override },
+  });
+}
+
+function resolveShotSettingsWithOverride(
+  master: Master,
+  version: Version,
+  slideId: SlideId,
+  shotId: ShotId,
+  override?: SlideSettingsOverride,
+): ResolvedShotSettings {
+  if (!override) return resolveShotSettings(master, version, slideId, shotId);
+  const existing = hasOwnSlideAdjustment(version, slideId)
+    ? version.slides[slideId].settings
+    : undefined;
+  const shot = Object.prototype.hasOwnProperty.call(version.shots, shotId)
+    ? version.shots[shotId]
+    : undefined;
+  return resolveSettings({
+    master: master.settings,
+    version: version.settings,
+    slide: { ...(existing ?? {}), ...override },
+    shot,
+  });
 }
 
 function resolveSlideLayout(
@@ -411,11 +560,34 @@ function resolveSlideLayout(
   imageCount: number,
   slideId: SlideId,
   slideSettings: ResolvedSlideSettings,
+  options?: { hasDescription?: boolean },
 ): { role: LayoutRole; layoutId: LayoutId; variant: string } {
   let role: LayoutRole = autoRole;
   let layoutId: LayoutId = slideSettings.layouts[autoRole].value;
   let variant: string = autoVariant;
   let fellBackFromLayout = false;
+
+  // Validate default/role layout image count (B2) so even role overrides cannot silently drop photos.
+  const roleManifest = lookupLayoutManifest(layoutId, ctx.customLayouts);
+  if (
+    roleManifest &&
+    (imageCount < roleManifest.images.min || imageCount > roleManifest.images.max)
+  ) {
+    const builtIn = BUILT_IN_LAYOUT_MANIFESTS[autoRole];
+    if (
+      layoutId !== builtIn.id &&
+      imageCount >= builtIn.images.min &&
+      imageCount <= builtIn.images.max
+    ) {
+      layoutId = builtIn.id;
+      ctx.warnings.push({
+        kind: 'layout-fallback',
+        slideId,
+        message:
+          "The chosen layout doesn't fit the number of photos on this slide, so TEKA used the default layout instead.",
+      });
+    }
+  }
 
   if (slideSettings.layout.value !== 'auto') {
     const requestedLayout = slideSettings.layout.value;
@@ -447,9 +619,9 @@ function resolveSlideLayout(
     }
   }
 
+  const activeManifest = lookupLayoutManifest(layoutId, ctx.customLayouts);
   if (slideSettings.variant.value !== 'auto' && !fellBackFromLayout) {
     const requestedVariant = slideSettings.variant.value;
-    const activeManifest = lookupLayoutManifest(layoutId, ctx.customLayouts);
     if (activeManifest && !activeManifest.variants.includes(requestedVariant)) {
       ctx.warnings.push({
         kind: 'layout-fallback',
@@ -460,6 +632,21 @@ function resolveSlideLayout(
     } else {
       variant = requestedVariant;
     }
+  }
+
+  // Guard: wide/full-bleed cannot display a description, so fall back cleanly rather than dropping text.
+  if (role === 'wide' && variant === 'full-bleed' && options?.hasDescription) {
+    const safeDefault = autoVariant !== 'full-bleed' ? autoVariant : 'text-below';
+    variant =
+      activeManifest && !activeManifest.variants.includes(safeDefault)
+        ? activeManifest.variants.find((v) => v !== 'full-bleed') ?? safeDefault
+        : safeDefault;
+    ctx.warnings.push({
+      kind: 'layout-fallback',
+      slideId,
+      message:
+        "Full-bleed style doesn't show a description, so TEKA used a style with room for the text instead.",
+    });
   }
 
   return { role, layoutId, variant };
@@ -491,6 +678,8 @@ function emitContinuations(
     title: string | undefined;
     chunks: readonly string[];
     parentTier: TextTier;
+    parentShowTitle: boolean;
+    parentShowDescription: boolean;
     workId?: WorkId;
   },
 ): void {
@@ -499,12 +688,15 @@ function emitContinuations(
 
   while (queue.length > 0) {
     let chunk = queue.shift()!;
-    const contId = buildSlideId('continuation', params.sourceId, params.leadShotId, pageIndex);
-    const isPinned = hasOwnSlideAdjustment(ctx.version, contId);
-    if (isPinned) ctx.consumedPinIds.add(contId);
+    const { slideId: contId, isPinned, hint: contHint } = resolveTextSlideBinding(
+      ctx,
+      'continuation',
+      params.sourceId,
+      params.leadShotId,
+      pageIndex,
+    );
 
     const contSettings = resolveSlideSettings(ctx.master, ctx.version, contId);
-    const contHint = ctx.hintBySlideId.get(contId);
     const contTier = stepDownTextTier(params.parentTier, contHint?.fontSizeStep ?? 0);
 
     let unsplittable = false;
@@ -533,11 +725,20 @@ function emitContinuations(
       contSettings,
     );
 
+    const effectiveShowTitle =
+      contSettings.showTitle.source === 'slide'
+        ? contSettings.showTitle.value
+        : params.parentShowTitle;
+    const effectiveShowDescription =
+      contSettings.showDescription.source === 'slide'
+        ? contSettings.showDescription.value
+        : params.parentShowDescription;
+
     const text: DeckText = {};
-    if (contSettings.showTitle.value && params.title !== undefined) {
+    if (effectiveShowTitle && params.title !== undefined) {
       text.title = params.title;
     }
-    if (contSettings.showDescription.value) {
+    if (effectiveShowDescription) {
       text.description = chunk;
     }
 
@@ -567,8 +768,19 @@ function buildDeckImage(
   work: SnapshotWork,
   isFirstWorkSlide: boolean,
   descriptionOverride?: string | null,
-): { image: DeckImage; descriptionTier: TextTier } {
-  const shotSettings = resolveShotSettings(ctx.master, ctx.version, slideId, shot.id);
+  slideSettingsOverride?: SlideSettingsOverride,
+): {
+  image: DeckImage;
+  descriptionTier: TextTier;
+  descriptionSource?: 'photo' | 'artwork';
+} {
+  const shotSettings = resolveShotSettingsWithOverride(
+    ctx.master,
+    ctx.version,
+    slideId,
+    shot.id,
+    slideSettingsOverride,
+  );
   const shotText = resolveShotText(shot, work, {
     showTitle: shotSettings.showTitle.value,
     showDescription: shotSettings.showDescription.value,
@@ -578,7 +790,9 @@ function buildDeckImage(
   });
 
   const description =
-    descriptionOverride === undefined ? shotText.description?.value : descriptionOverride ?? undefined;
+    descriptionOverride === undefined
+      ? shotText.description?.value
+      : descriptionOverride ?? undefined;
   const title = shotText.title?.value;
   const caption = shotText.caption?.value;
 
@@ -601,6 +815,7 @@ function buildDeckImage(
   return {
     image,
     descriptionTier: measureAndClassifyText(description).tier,
+    ...(shotText.description ? { descriptionSource: shotText.description.source } : {}),
   };
 }
 
@@ -632,13 +847,14 @@ function emitWorkTextAndWide(
   rawDesc: string,
   rawTier: TextTier,
   wideTitle: string | undefined,
+  parentShowTitle: boolean,
+  parentShowDescription: boolean,
+  wideSettingsOverride?: SlideSettingsOverride,
 ): void {
-  const workTextId = buildSlideId('work-text', work.id, shot.id, 0);
-  const workTextPinned = hasOwnSlideAdjustment(ctx.version, workTextId);
-  if (workTextPinned) ctx.consumedPinIds.add(workTextId);
+  const { slideId: workTextId, isPinned: workTextPinned, hint: workTextHint } =
+    resolveTextSlideBinding(ctx, 'work-text', work.id, shot.id, 0);
 
   const workTextSettings = resolveSlideSettings(ctx.master, ctx.version, workTextId);
-  const workTextHint = ctx.hintBySlideId.get(workTextId);
   const workTextTier = stepDownTextTier(rawTier, workTextHint?.fontSizeStep ?? 0);
 
   const paginated = paginateText(rawDesc, {
@@ -659,11 +875,20 @@ function emitWorkTextAndWide(
     workTextSettings,
   );
 
+  const effectiveShowTitle =
+    workTextSettings.showTitle.source === 'slide'
+      ? workTextSettings.showTitle.value
+      : parentShowTitle;
+  const effectiveShowDescription =
+    workTextSettings.showDescription.source === 'slide'
+      ? workTextSettings.showDescription.value
+      : parentShowDescription;
+
   const workTextBody: DeckText = {};
-  if (workTextSettings.showTitle.value && wideTitle !== undefined) {
+  if (effectiveShowTitle && wideTitle !== undefined) {
     workTextBody.title = wideTitle;
   }
-  if (workTextSettings.showDescription.value && paginated.pages[0] !== undefined) {
+  if (effectiveShowDescription && paginated.pages[0] !== undefined) {
     workTextBody.description = paginated.pages[0];
   }
 
@@ -682,23 +907,44 @@ function emitWorkTextAndWide(
     theme: buildTheme(workTextSettings.background.value, ctx.format),
   });
 
-  if (workTextSettings.showDescription.value && paginated.pages.length > 1) {
+  if (effectiveShowDescription && paginated.pages.length > 1) {
     emitContinuations(ctx, {
       sourceId: work.id,
       leadShotId: shot.id,
       title: workTextBody.title,
       chunks: paginated.pages.slice(1),
       parentTier: workTextTier,
+      parentShowTitle: effectiveShowTitle,
+      parentShowDescription: effectiveShowDescription,
       workId: work.id,
     });
   }
 
-  // Now emit the wide photo slide without repeating the description.
-  const wideSettings = resolveSlideSettings(ctx.master, ctx.version, wideSlideId);
+  // Now emit the wide photo slide without repeating the description or promoted title (B1).
+  const wideSettings = resolveSlideSettingsWithOverride(
+    ctx.master,
+    ctx.version,
+    wideSlideId,
+    wideSettingsOverride,
+  );
   const wideHint = ctx.hintBySlideId.get(wideSlideId);
   recordOverflowIfNeeded(ctx, wideSlideId, wideHint, false, work.id);
 
-  const { image } = buildDeckImage(ctx, wideSlideId, shot, work, isFirstWorkSlide, null);
+  const { image } = buildDeckImage(
+    ctx,
+    wideSlideId,
+    shot,
+    work,
+    isFirstWorkSlide,
+    null,
+    wideSettingsOverride,
+  );
+  const wideText: DeckText = {};
+  if (image.title !== undefined) {
+    wideText.title = image.title;
+    delete image.title;
+  }
+
   const wideLayout = resolveSlideLayout(
     ctx,
     'wide',
@@ -706,12 +952,8 @@ function emitWorkTextAndWide(
     1,
     wideSlideId,
     wideSettings,
+    { hasDescription: false },
   );
-
-  const wideText: DeckText = {};
-  if (image.title !== undefined) {
-    wideText.title = image.title;
-  }
 
   ctx.slides.push({
     id: wideSlideId,
@@ -727,6 +969,8 @@ function emitWorkTextAndWide(
     images: [image],
     theme: buildTheme(wideSettings.background.value, ctx.format),
   });
+
+  ctx.workFirstSlideEmitted.add(work.id);
 }
 
 function emitSingleShotWorkSlide(
@@ -734,29 +978,57 @@ function emitSingleShotWorkSlide(
   owner: ShotOwner,
   slideId: SlideId,
   isPinned: boolean,
-  isFirstWorkSlide: boolean,
+  inheritedSlideSettings?: SlideSettingsOverride,
 ): void {
   const { work, shot } = owner;
-  const slideSettings = resolveSlideSettings(ctx.master, ctx.version, slideId);
-  const shotSettings = resolveShotSettings(ctx.master, ctx.version, slideId, shot.id);
+  const isFirstWorkSlide = !ctx.workFirstSlideEmitted.has(work.id);
+  const slideSettings = resolveSlideSettingsWithOverride(
+    ctx.master,
+    ctx.version,
+    slideId,
+    inheritedSlideSettings,
+  );
+  const shotSettings = resolveShotSettingsWithOverride(
+    ctx.master,
+    ctx.version,
+    slideId,
+    shot.id,
+    inheritedSlideSettings,
+  );
+
+  const orient = effectiveOrientation(shot);
+  let effectiveShowDescription = shotSettings.showDescription.value;
+  if (orient === 'horizontal' && !effectiveShowDescription) {
+    const workTextMatch = findMatchingTextSlideAdjustment(ctx, 'work-text', work.id, shot.id, 0);
+    if (workTextMatch?.adjustment.settings.showDescription === true) {
+      effectiveShowDescription = true;
+    }
+  }
+
   const shotText = resolveShotText(shot, work, {
     showTitle: shotSettings.showTitle.value,
-    showDescription: shotSettings.showDescription.value,
+    showDescription: effectiveShowDescription,
     showCaption: shotSettings.showCaption.value,
     textSource: shotSettings.textSource.value,
     isFirstWorkSlide,
   });
 
-  const orient = effectiveOrientation(shot);
   const rawDesc = shotText.description?.value;
   const rawTier = measureAndClassifyText(rawDesc).tier;
   const hasExplicitLayoutOverride = isPinned && slideSettings.layout.value !== 'auto';
+  const explicitManifest = hasExplicitLayoutOverride
+    ? lookupLayoutManifest(slideSettings.layout.value, ctx.customLayouts)
+    : undefined;
+  const explicitWideRejectsTier =
+    explicitManifest !== undefined &&
+    explicitManifest.role === 'wide' &&
+    !explicitManifest.textTiers.includes(rawTier);
 
   if (
     orient === 'horizontal' &&
     rawDesc !== undefined &&
     (rawTier === 'L' || rawTier === 'XL') &&
-    !hasExplicitLayoutOverride
+    (!hasExplicitLayoutOverride || explicitWideRejectsTier)
   ) {
     emitWorkTextAndWide(
       ctx,
@@ -768,6 +1040,9 @@ function emitSingleShotWorkSlide(
       rawDesc,
       rawTier,
       shotText.title?.value,
+      shotSettings.showTitle.value,
+      effectiveShowDescription,
+      inheritedSlideSettings,
     );
     return;
   }
@@ -799,7 +1074,19 @@ function emitSingleShotWorkSlide(
     work,
     isFirstWorkSlide,
     page0Desc ?? null,
+    inheritedSlideSettings,
   );
+
+  // B1: promote title and description to slide.text once and omit them from images[0].
+  const text: DeckText = {};
+  if (image.title !== undefined) {
+    text.title = image.title;
+    delete image.title;
+  }
+  if (page0Desc !== undefined) {
+    text.description = page0Desc;
+    delete image.description;
+  }
 
   const { role, layoutId, variant } = resolveSlideLayout(
     ctx,
@@ -808,11 +1095,8 @@ function emitSingleShotWorkSlide(
     1,
     slideId,
     slideSettings,
+    { hasDescription: text.description !== undefined },
   );
-
-  const text: DeckText = {};
-  if (image.title !== undefined) text.title = image.title;
-  if (page0Desc !== undefined) text.description = page0Desc;
 
   ctx.slides.push({
     id: slideId,
@@ -829,6 +1113,8 @@ function emitSingleShotWorkSlide(
     theme: buildTheme(slideSettings.background.value, ctx.format),
   });
 
+  ctx.workFirstSlideEmitted.add(work.id);
+
   if (paginated.pages.length > 1) {
     emitContinuations(ctx, {
       sourceId: work.id,
@@ -836,6 +1122,8 @@ function emitSingleShotWorkSlide(
       title: text.title,
       chunks: paginated.pages.slice(1),
       parentTier: tier,
+      parentShowTitle: shotSettings.showTitle.value,
+      parentShowDescription: shotSettings.showDescription.value,
       workId: work.id,
     });
   }
@@ -846,18 +1134,44 @@ function emitMultiShotWorkSlide(
   items: readonly ShotOwner[],
   slideId: SlideId,
   isPinned: boolean,
-  isFirstWorkSlide: boolean,
+  inheritedSlideSettings?: SlideSettingsOverride,
 ): void {
   const lead = items[0];
   const allSameWork = items.every((item) => item.work.id === lead.work.id);
-  const slideSettings = resolveSlideSettings(ctx.master, ctx.version, slideId);
+  const slideSettings = resolveSlideSettingsWithOverride(
+    ctx.master,
+    ctx.version,
+    slideId,
+    inheritedSlideSettings,
+  );
   const hint = ctx.hintBySlideId.get(slideId);
 
-  const builtImages: Array<{ image: DeckImage; descriptionTier: TextTier }> = [];
+  const builtImages: Array<{
+    image: DeckImage;
+    descriptionTier: TextTier;
+    descriptionSource?: 'photo' | 'artwork';
+  }> = [];
+  const seenWorksInSlide = new Set<WorkId>();
   for (let i = 0; i < items.length; i += 1) {
     const item = items[i];
-    const firstForThisShot = allSameWork ? (i === 0 ? isFirstWorkSlide : false) : true;
-    builtImages.push(buildDeckImage(ctx, slideId, item.shot, item.work, firstForThisShot));
+    const firstForThisShot =
+      !ctx.workFirstSlideEmitted.has(item.work.id) && !seenWorksInSlide.has(item.work.id);
+    seenWorksInSlide.add(item.work.id);
+    builtImages.push(
+      buildDeckImage(
+        ctx,
+        slideId,
+        item.shot,
+        item.work,
+        firstForThisShot,
+        undefined,
+        inheritedSlideSettings,
+      ),
+    );
+  }
+
+  for (const workId of seenWorksInSlide) {
+    ctx.workFirstSlideEmitted.add(workId);
   }
 
   let rawTier: TextTier = 'none';
@@ -874,9 +1188,15 @@ function emitMultiShotWorkSlide(
     const workTitle = normalizeText(lead.work.title);
     if (slideSettings.showTitle.value && workTitle !== undefined) {
       text.title = workTitle;
+      for (const built of builtImages) {
+        if (built.image.title === workTitle) {
+          delete built.image.title;
+        }
+      }
     }
-    const leadDesc = builtImages[0]?.image.description;
-    if (isFirstWorkSlide && leadDesc !== undefined) {
+    const leadBuilt = builtImages[0];
+    const leadDesc = leadBuilt?.image.description;
+    if (leadDesc !== undefined) {
       const paginated = paginateText(leadDesc, {
         firstPageMaxLength: COMPOSER_THRESHOLDS.firstPageMaxLength,
         continuationMaxLength: COMPOSER_THRESHOLDS.continuationMaxLength,
@@ -884,8 +1204,14 @@ function emitMultiShotWorkSlide(
       });
       unsplittable = Boolean(hint?.forceSplit && !paginated.didSplit);
       if (paginated.pages[0] !== undefined) {
-        text.description = paginated.pages[0];
-        builtImages[0].image.description = paginated.pages[0];
+        if (leadBuilt.descriptionSource === 'artwork') {
+          // B1: promote artwork description to slide.text once; omit from image caption.
+          text.description = paginated.pages[0];
+          delete leadBuilt.image.description;
+        } else {
+          // Shot-specific description stays on that photo only (not duplicated into slide header).
+          leadBuilt.image.description = paginated.pages[0];
+        }
       }
       continuations = paginated.pages.slice(1);
     } else if (hint?.forceSplit) {
@@ -904,6 +1230,7 @@ function emitMultiShotWorkSlide(
     builtImages.length,
     slideId,
     slideSettings,
+    { hasDescription: text.description !== undefined },
   );
 
   ctx.slides.push({
@@ -928,7 +1255,157 @@ function emitMultiShotWorkSlide(
       title: text.title,
       chunks: continuations,
       parentTier: tier,
+      parentShowTitle: text.title !== undefined,
+      parentShowDescription: true,
       workId: lead.work.id,
+    });
+  }
+}
+
+function emitWorkGroup(ctx: ComposeContext, group: WorkGroup): void {
+  const lead = group.items[0];
+  let slideId: SlideId;
+  let isPinned: boolean;
+  if (group.isPinned && group.pinSlideId) {
+    slideId = group.pinSlideId;
+    isPinned = true;
+  } else {
+    slideId = allocateUniqueSlideId(ctx, 'work', lead.work.id, lead.shot.id, 0);
+    isPinned = false;
+  }
+  ctx.usedSlideIds.add(slideId);
+
+  if (group.items.length === 1) {
+    emitSingleShotWorkSlide(ctx, lead, slideId, isPinned);
+    return;
+  }
+
+  const slideSettings = resolveSlideSettings(ctx.master, ctx.version, slideId);
+  const explicitManifest =
+    slideSettings.layout.value !== 'auto'
+      ? lookupLayoutManifest(slideSettings.layout.value, ctx.customLayouts)
+      : undefined;
+  const explicitAcceptsAll =
+    explicitManifest !== undefined &&
+    group.items.length >= explicitManifest.images.min &&
+    group.items.length <= explicitManifest.images.max;
+
+  const configuredPair = lookupLayoutManifest(slideSettings.layouts.pair.value, ctx.customLayouts);
+  const pairManifest =
+    configuredPair && configuredPair.images.max >= BUILT_IN_LAYOUT_MANIFESTS.pair.images.min
+      ? configuredPair
+      : BUILT_IN_LAYOUT_MANIFESTS.pair;
+  const maxPerSlide = Math.max(1, pairManifest.images.max);
+
+  if (explicitAcceptsAll || group.items.length <= maxPerSlide) {
+    emitMultiShotWorkSlide(ctx, group.items, slideId, isPinned);
+    return;
+  }
+
+  // B2: split pins/groups with more photos than the layout supports so no photo is ever silently lost.
+  ctx.warnings.push({
+    kind: 'layout-fallback',
+    slideId,
+    workId: lead.work.id,
+    message:
+      'This slide had more photos than the layout supports, so TEKA split the extra photos onto another slide.',
+  });
+
+  const chunks: ShotOwner[][] = [];
+  for (let i = 0; i < group.items.length; i += maxPerSlide) {
+    chunks.push(group.items.slice(i, i + maxPerSlide));
+  }
+
+  const basePinSettings = isPinned ? ctx.version.slides[slideId]?.settings : undefined;
+  const overflowSettings: SlideSettingsOverride | undefined = basePinSettings
+    ? (() => {
+        const copy: SlideSettingsOverride = { ...basePinSettings };
+        delete copy.layout;
+        delete copy.variant;
+        return copy;
+      })()
+    : undefined;
+
+  chunks.forEach((chunk, chunkIdx) => {
+    const chunkSlideId =
+      chunkIdx === 0
+        ? slideId
+        : allocateUniqueSlideId(ctx, 'work', chunk[0].work.id, chunk[0].shot.id, chunkIdx);
+    ctx.usedSlideIds.add(chunkSlideId);
+    const chunkOverride = chunkIdx === 0 ? undefined : overflowSettings;
+    if (chunk.length === 1) {
+      emitSingleShotWorkSlide(ctx, chunk[0], chunkSlideId, isPinned, chunkOverride);
+    } else {
+      emitMultiShotWorkSlide(ctx, chunk, chunkSlideId, isPinned, chunkOverride);
+    }
+  });
+}
+
+function emitOmittedWorkTextSlide(ctx: ComposeContext, work: SnapshotWork): void {
+  const { slideId, isPinned, hint } = resolveTextSlideBinding(ctx, 'work-text', work.id, null, 0);
+  const slideSettings = resolveSlideSettings(ctx.master, ctx.version, slideId);
+  const resolved = resolveShotText(undefined, work, {
+    showTitle: slideSettings.showTitle.value,
+    showDescription: slideSettings.showDescription.value,
+    showCaption: slideSettings.showCaption.value,
+    textSource: 'artwork',
+    isFirstWorkSlide: true,
+  });
+
+  const rawDesc = resolved.description?.value;
+  const rawTier = measureAndClassifyText(rawDesc).tier;
+  const tier = stepDownTextTier(rawTier, hint?.fontSizeStep ?? 0);
+
+  const paginated = paginateText(rawDesc, {
+    firstPageMaxLength: COMPOSER_THRESHOLDS.firstPageMaxLength,
+    continuationMaxLength: COMPOSER_THRESHOLDS.continuationMaxLength,
+    forceSplit: Boolean(hint?.forceSplit),
+  });
+
+  const unsplittable = Boolean(hint?.forceSplit && !paginated.didSplit);
+  recordOverflowIfNeeded(ctx, slideId, hint, unsplittable, work.id);
+
+  const { role, layoutId, variant } = resolveSlideLayout(
+    ctx,
+    'opener',
+    'text-only',
+    0,
+    slideId,
+    slideSettings,
+  );
+
+  const text: DeckText = {};
+  if (resolved.title !== undefined) text.title = resolved.title.value;
+  if (paginated.pages[0] !== undefined) text.description = paginated.pages[0];
+  if (resolved.caption !== undefined) text.contact = resolved.caption.value;
+
+  ctx.slides.push({
+    id: slideId,
+    kind: 'work-text',
+    sourceId: work.id,
+    role,
+    layoutId,
+    variant,
+    tier,
+    pinned: isPinned,
+    pageIndex: 0,
+    text,
+    images: [],
+    theme: buildTheme(slideSettings.background.value, ctx.format),
+  });
+
+  ctx.workFirstSlideEmitted.add(work.id);
+
+  if (paginated.pages.length > 1) {
+    emitContinuations(ctx, {
+      sourceId: work.id,
+      leadShotId: null,
+      title: text.title,
+      chunks: paginated.pages.slice(1),
+      parentTier: tier,
+      parentShowTitle: slideSettings.showTitle.value,
+      parentShowDescription: slideSettings.showDescription.value,
+      workId: work.id,
     });
   }
 }
@@ -1078,12 +1555,15 @@ function emitProjectOpener(ctx: ComposeContext, project: SnapshotProject): void 
   const description = normalizeText(project.description);
   if (description === undefined) return;
 
-  const openerId = buildSlideId('project-opener', project.id, null, 0);
-  const isPinned = hasOwnSlideAdjustment(ctx.version, openerId);
-  if (isPinned) ctx.consumedPinIds.add(openerId);
+  const { slideId: openerId, isPinned, hint } = resolveTextSlideBinding(
+    ctx,
+    'project-opener',
+    project.id,
+    null,
+    0,
+  );
 
   const slideSettings = resolveSlideSettings(ctx.master, ctx.version, openerId);
-  const hint = ctx.hintBySlideId.get(openerId);
   const effectiveBody = slideSettings.showDescription.value ? description : undefined;
   const rawTier = measureAndClassifyText(effectiveBody).tier;
   const tier = stepDownTextTier(rawTier, hint?.fontSizeStep ?? 0);
@@ -1137,6 +1617,8 @@ function emitProjectOpener(ctx: ComposeContext, project: SnapshotProject): void 
       title: text.title,
       chunks: paginated.pages.slice(1),
       parentTier: tier,
+      parentShowTitle: slideSettings.showTitle.value,
+      parentShowDescription: slideSettings.showDescription.value,
     });
   }
 }
@@ -1153,12 +1635,23 @@ export function composeDeck(input: ComposeDeckInput): Deck {
   const pairPhotos = versionSettings.pairPhotos.value;
   const maxPhotosPerWork = versionSettings.maxPhotosPerWork.value;
 
+  // M1: reserve all slide IDs belonging to pins that list photos so automatic slides never reuse them.
+  const reservedPhotoPinIds = new Set<SlideId>();
+  for (const slideId of Object.keys(version.slides)) {
+    if (version.slides[slideId].shots.length > 0) {
+      reservedPhotoPinIds.add(slideId);
+    }
+  }
+
   const ctx: ComposeContext = {
     master,
     version,
     format,
     hintBySlideId: mergeFitHints(input.fitHints),
+    reservedPhotoPinIds,
     consumedPinIds: new Set<SlideId>(),
+    usedSlideIds: new Set<SlideId>(),
+    workFirstSlideEmitted: new Set<WorkId>(),
     warnings: [],
     slides: [],
     customLayouts: input.layouts,
@@ -1195,15 +1688,21 @@ export function composeDeck(input: ComposeDeckInput): Deck {
   const usedShotIds = new Set<ShotId>();
 
   // Step A: Intro slide.
-  const introSlideId = buildSlideId('intro', 'intro', null, 0);
+  const naturalIntroSlideId = buildSlideId('intro', 'intro', null, 0);
   const resolvedIntro = resolveIntro(master.intro, version.intro);
   const introHeading = normalizeText(resolvedIntro.heading.value);
   const introBody = normalizeText(resolvedIntro.body.value);
   const introContact = normalizeText(resolvedIntro.contact.value);
+  let introUsedShotId: ShotId | null = null;
 
   if (introHeading !== undefined || introBody !== undefined || introContact !== undefined) {
-    const isPinned = hasOwnSlideAdjustment(version, introSlideId);
-    if (isPinned) ctx.consumedPinIds.add(introSlideId);
+    const { slideId: introSlideId, isPinned, hint: introHint } = resolveTextSlideBinding(
+      ctx,
+      'intro',
+      'intro',
+      null,
+      0,
+    );
 
     const introSettings = resolveSlideSettings(master, version, introSlideId);
     const requestedIntroShotId = resolvedIntro.shotId.value;
@@ -1217,11 +1716,21 @@ export function composeDeck(input: ComposeDeckInput): Deck {
 
     if (introShotEntry) {
       usedShotIds.add(introShotEntry.shot.id);
+      introUsedShotId = introShotEntry.shot.id;
+    } else if (requestedIntroShotId !== undefined) {
+      const isHidden = excludedSet.has(requestedIntroShotId) || hiddenSet.has(requestedIntroShotId);
+      ctx.warnings.push({
+        kind: 'missing-intro-photo',
+        slideId: introSlideId,
+        shotId: requestedIntroShotId,
+        message: isHidden
+          ? 'The intro photo is hidden, so TEKA showed the intro without a photo.'
+          : 'The chosen intro photo is no longer available, so TEKA showed the intro without a photo.',
+      });
     }
 
     const showTitle = introSettings.showTitle.value;
     const effectiveBody = introSettings.showDescription.value ? introBody : undefined;
-    const introHint = ctx.hintBySlideId.get(introSlideId);
     const rawTier = measureAndClassifyText(effectiveBody).tier;
     const tier = stepDownTextTier(rawTier, introHint?.fontSizeStep ?? 0);
 
@@ -1309,6 +1818,8 @@ export function composeDeck(input: ComposeDeckInput): Deck {
         title: showTitle ? introHeading : undefined,
         chunks: paginated.pages.slice(1),
         parentTier: tier,
+        parentShowTitle: showTitle,
+        parentShowDescription: introSettings.showDescription.value,
       });
     }
   }
@@ -1344,7 +1855,7 @@ export function composeDeck(input: ComposeDeckInput): Deck {
   });
 
   const candidatePins = Object.keys(version.slides)
-    .filter((slideId) => slideId !== introSlideId && version.slides[slideId].shots.length > 0)
+    .filter((slideId) => slideId !== naturalIntroSlideId && version.slides[slideId].shots.length > 0)
     .map((slideId) => {
       const adjustment = version.slides[slideId];
       let earliestWork = Infinity;
@@ -1369,6 +1880,9 @@ export function composeDeck(input: ComposeDeckInput): Deck {
     });
 
   const pinsByWorkId = new Map<WorkId, ResolvedPinGroup[]>();
+  const pinnedShotCountByWork = new Map<WorkId, number>();
+  const earliestPinPosByWork = new Map<WorkId, { anchorWorkIndex: number; anchorShotIndex: number }>();
+
   for (const candidate of candidatePins) {
     const seenInPin = new Set<ShotId>();
     const kept: ShotOwner[] = [];
@@ -1390,13 +1904,36 @@ export function composeDeck(input: ComposeDeckInput): Deck {
       continue;
     }
 
-    kept.sort((a, b) => a.workIndex - b.workIndex || a.shotIndex - b.shotIndex);
+    // M3: preserve the stored pin order for display; compute the placement anchor separately.
+    let anchor = kept[0];
+    for (let i = 1; i < kept.length; i += 1) {
+      const item = kept[i];
+      if (
+        item.workIndex < anchor.workIndex ||
+        (item.workIndex === anchor.workIndex && item.shotIndex < anchor.shotIndex)
+      ) {
+        anchor = item;
+      }
+    }
+
     for (const item of kept) {
       usedShotIds.add(item.shot.id);
+      // M2: credit every work participating in a cross-work pin.
+      pinnedShotCountByWork.set(item.work.id, (pinnedShotCountByWork.get(item.work.id) ?? 0) + 1);
+      const prev = earliestPinPosByWork.get(item.work.id);
+      if (
+        !prev ||
+        anchor.workIndex < prev.anchorWorkIndex ||
+        (anchor.workIndex === prev.anchorWorkIndex && anchor.shotIndex < prev.anchorShotIndex)
+      ) {
+        earliestPinPosByWork.set(item.work.id, {
+          anchorWorkIndex: anchor.workIndex,
+          anchorShotIndex: anchor.shotIndex,
+        });
+      }
     }
     ctx.consumedPinIds.add(candidate.slideId);
 
-    const anchor = kept[0];
     for (const droppedShotId of dropped) {
       ctx.warnings.push({
         kind: 'missing-shot-in-pin',
@@ -1418,7 +1955,8 @@ export function composeDeck(input: ComposeDeckInput): Deck {
     else pinsByWorkId.set(anchor.work.id, [resolvedPin]);
   }
 
-  // Step C: Identify active works (those that will render >= 1 slide) and qualifying project openers.
+  // Step C: Identify active works (including cross-work pinned works & M4 text-only fallbacks)
+  // and qualifying project openers.
   interface PreparedWork {
     workIndex: number;
     work: SnapshotWork;
@@ -1428,15 +1966,64 @@ export function composeDeck(input: ComposeDeckInput): Deck {
     earliestUnpinnedAnchor: number;
     pendingOpeners: SnapshotProject[];
     isCrossWorkCandidate: boolean;
+    textOnlyFallback: boolean;
   }
 
-  const activeEntries = renderableWorks
-    .map((entry, workIndex) => ({ ...entry, workIndex }))
-    .filter((entry) => {
-      const hasPins = (pinsByWorkId.get(entry.work.id)?.length ?? 0) > 0;
-      const hasUnclaimed = entry.visibleShots.some((shot) => !usedShotIds.has(shot.id));
-      return hasPins || hasUnclaimed;
+  const activeEntries: Array<{
+    work: SnapshotWork;
+    visibleShots: SnapshotShot[];
+    workIndex: number;
+    unpinnedShots: Array<{ shot: SnapshotShot; shotIndex: number }>;
+    textOnlyFallback: boolean;
+  }> = [];
+
+  for (let workIndex = 0; workIndex < renderableWorks.length; workIndex += 1) {
+    const entry = renderableWorks[workIndex];
+    // M2: count all pinned photos belonging to this work (including those in cross-work pins).
+    const pinnedShotCountInThisWork = pinnedShotCountByWork.get(entry.work.id) ?? 0;
+    const unpinnedBudget = Math.max(0, maxPhotosPerWork - pinnedShotCountInThisWork);
+    const unpinnedShots: Array<{ shot: SnapshotShot; shotIndex: number }> = [];
+    for (let shotIndex = 0; shotIndex < entry.visibleShots.length; shotIndex += 1) {
+      if (unpinnedShots.length >= unpinnedBudget) break;
+      const shot = entry.visibleShots[shotIndex];
+      if (usedShotIds.has(shot.id)) continue;
+      usedShotIds.add(shot.id);
+      unpinnedShots.push({ shot, shotIndex });
+    }
+
+    if (pinnedShotCountInThisWork > 0 || unpinnedShots.length > 0) {
+      activeEntries.push({ ...entry, workIndex, unpinnedShots, textOnlyFallback: false });
+      continue;
+    }
+
+    // M4: all photos of this work were claimed by the intro or another slide (pin or earlier work).
+    const claimedByIntro =
+      introUsedShotId !== null && entry.visibleShots.some((shot) => shot.id === introUsedShotId);
+    const workTitle = normalizeText(entry.work.title) ?? 'Untitled work';
+    ctx.warnings.push({
+      kind: 'work-omitted',
+      workId: entry.work.id,
+      message: claimedByIntro
+        ? `"${workTitle}" has no remaining photos for its own slide because its photo is used on the intro slide.`
+        : `"${workTitle}" has no remaining photos for its own slide because its photos are already shown on another slide.`,
     });
+
+    const fallbackMatch = findMatchingTextSlideAdjustment(ctx, 'work-text', entry.work.id, null, 0);
+    const fallbackSettings = fallbackMatch
+      ? resolveSlideSettings(master, version, fallbackMatch.slideId)
+      : versionSettings;
+    const fallbackText = resolveShotText(undefined, entry.work, {
+      showTitle: fallbackSettings.showTitle.value,
+      showDescription: fallbackSettings.showDescription.value,
+      showCaption: fallbackSettings.showCaption.value,
+      textSource: 'artwork',
+      isFirstWorkSlide: true,
+    });
+
+    if (fallbackText.description !== undefined || fallbackText.caption !== undefined) {
+      activeEntries.push({ ...entry, workIndex, unpinnedShots: [], textOnlyFallback: true });
+    }
+  }
 
   const projectWorkCount = new Map<ProjectId, number>();
   for (const entry of activeEntries) {
@@ -1455,12 +2042,25 @@ export function composeDeck(input: ComposeDeckInput): Deck {
     }
   }
 
-  // Step D: Prepare per-work budgets and pending project openers.
+  // Step D: Prepare per-work metadata and pending project openers.
   const emittedOpeners = new Set<ProjectId>();
   const preparedWorks: PreparedWork[] = [];
 
   for (const entry of activeEntries) {
-    const sortedProjectIds = Array.from(new Set(entry.work.projectIds))
+    const workPins = [...(pinsByWorkId.get(entry.work.id) ?? [])].sort(
+      (a, b) => a.anchorShotIndex - b.anchorShotIndex || compareCodePoint(a.slideId, b.slideId),
+    );
+
+    const candidateProjectIds = new Set<ProjectId>(entry.work.projectIds);
+    for (const pin of workPins) {
+      for (const item of pin.items) {
+        for (const pid of item.work.projectIds) {
+          candidateProjectIds.add(pid);
+        }
+      }
+    }
+
+    const sortedProjectIds = Array.from(candidateProjectIds)
       .filter((pid) => qualifyingProjectIds.has(pid) && !emittedOpeners.has(pid))
       .sort((a, b) => (projectOrderIndex.get(a) ?? 0) - (projectOrderIndex.get(b) ?? 0));
 
@@ -1471,26 +2071,8 @@ export function composeDeck(input: ComposeDeckInput): Deck {
       if (proj) pendingOpeners.push(proj);
     }
 
-    const workPins = [...(pinsByWorkId.get(entry.work.id) ?? [])].sort(
-      (a, b) => a.anchorShotIndex - b.anchorShotIndex || compareCodePoint(a.slideId, b.slideId),
-    );
-
-    let pinnedShotCountInThisWork = 0;
-    for (const pin of workPins) {
-      for (const item of pin.items) {
-        if (item.work.id === entry.work.id) pinnedShotCountInThisWork += 1;
-      }
-    }
-
-    const unpinnedBudget = Math.max(0, maxPhotosPerWork - pinnedShotCountInThisWork);
-    const unpinnedShots: Array<{ shot: SnapshotShot; shotIndex: number }> = [];
-    for (let shotIndex = 0; shotIndex < entry.visibleShots.length; shotIndex += 1) {
-      if (unpinnedShots.length >= unpinnedBudget) break;
-      const shot = entry.visibleShots[shotIndex];
-      if (usedShotIds.has(shot.id)) continue;
-      usedShotIds.add(shot.id);
-      unpinnedShots.push({ shot, shotIndex });
-    }
+    const pinnedShotCountInThisWork = pinnedShotCountByWork.get(entry.work.id) ?? 0;
+    const unpinnedShots = entry.unpinnedShots;
 
     const earliestPinAnchor = workPins.length > 0 ? workPins[0].anchorShotIndex : Infinity;
     const earliestUnpinnedAnchor =
@@ -1498,6 +2080,8 @@ export function composeDeck(input: ComposeDeckInput): Deck {
 
     const isCrossWorkCandidate =
       pairPhotos === 'auto' &&
+      !entry.textOnlyFallback &&
+      pinnedShotCountInThisWork === 0 &&
       workPins.length === 0 &&
       unpinnedShots.length === 1 &&
       effectiveOrientation(unpinnedShots[0].shot) === 'vertical' &&
@@ -1520,6 +2104,7 @@ export function composeDeck(input: ComposeDeckInput): Deck {
       earliestUnpinnedAnchor,
       pendingOpeners,
       isCrossWorkCandidate,
+      textOnlyFallback: entry.textOnlyFallback,
     });
   }
 
@@ -1528,6 +2113,11 @@ export function composeDeck(input: ComposeDeckInput): Deck {
     const current = preparedWorks[i];
     for (const project of current.pendingOpeners) {
       emitProjectOpener(ctx, project);
+    }
+
+    if (current.textOnlyFallback) {
+      emitOmittedWorkTextSlide(ctx, current.work);
+      continue;
     }
 
     const next = i + 1 < preparedWorks.length ? preparedWorks[i + 1] : undefined;
@@ -1550,15 +2140,21 @@ export function composeDeck(input: ComposeDeckInput): Deck {
         shot: next.unpinnedShots[0].shot,
         shotIndex: next.unpinnedShots[0].shotIndex,
       };
-      const pairSlideId = buildSlideId('work', ownerA.work.id, ownerA.shot.id, 0);
-      const isPinned = hasOwnSlideAdjustment(version, pairSlideId);
-      if (isPinned) ctx.consumedPinIds.add(pairSlideId);
-      emitMultiShotWorkSlide(ctx, [ownerA, ownerB], pairSlideId, isPinned, true);
+      const pairSlideId = allocateUniqueSlideId(ctx, 'work', ownerA.work.id, ownerA.shot.id, 0);
+      ctx.usedSlideIds.add(pairSlideId);
+      emitMultiShotWorkSlide(ctx, [ownerA, ownerB], pairSlideId, false);
       i += 1;
       continue;
     }
 
-    const firstIsWorkFirst = current.earliestUnpinnedAnchor < current.earliestPinAnchor;
+    const earliestPinPos = earliestPinPosByWork.get(current.work.id);
+    const pinPrecedesUnpinned =
+      earliestPinPos !== undefined &&
+      (earliestPinPos.anchorWorkIndex < current.workIndex ||
+        (earliestPinPos.anchorWorkIndex === current.workIndex &&
+          earliestPinPos.anchorShotIndex < current.earliestUnpinnedAnchor));
+    const firstIsWorkFirst = !pinPrecedesUnpinned && !ctx.workFirstSlideEmitted.has(current.work.id);
+
     const autoGroups = groupUnpinnedShots(
       master,
       version,
@@ -1583,28 +2179,9 @@ export function composeDeck(input: ComposeDeckInput): Deck {
       return compareCodePoint(a.pinSlideId ?? '', b.pinSlideId ?? '');
     });
 
-    allGroups.forEach((group, groupIdx) => {
-      const isFirstWorkSlide = groupIdx === 0;
-      if (group.items.length === 1) {
-        const owner = group.items[0];
-        const slideId =
-          group.isPinned && group.pinSlideId
-            ? group.pinSlideId
-            : buildSlideId('work', owner.work.id, owner.shot.id, 0);
-        const isPinned = group.isPinned || hasOwnSlideAdjustment(version, slideId);
-        if (isPinned) ctx.consumedPinIds.add(slideId);
-        emitSingleShotWorkSlide(ctx, owner, slideId, isPinned, isFirstWorkSlide);
-      } else {
-        const lead = group.items[0];
-        const slideId =
-          group.isPinned && group.pinSlideId
-            ? group.pinSlideId
-            : buildSlideId('work', lead.work.id, lead.shot.id, 0);
-        const isPinned = group.isPinned || hasOwnSlideAdjustment(version, slideId);
-        if (isPinned) ctx.consumedPinIds.add(slideId);
-        emitMultiShotWorkSlide(ctx, group.items, slideId, isPinned, isFirstWorkSlide);
-      }
-    });
+    for (const group of allGroups) {
+      emitWorkGroup(ctx, group);
+    }
   }
 
   // Step E: Report any unconsumed slide adjustments as orphaned pins.

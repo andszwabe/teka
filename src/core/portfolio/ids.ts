@@ -1,14 +1,21 @@
 import crypto from 'node:crypto';
 import type {
   LayoutId,
+  Master,
   ShotId,
   ShotIdentityFile,
   ShotIdentityRef,
   SlideId,
   SlideKind,
+  Version,
   VersionId,
   WorkId,
 } from './types';
+
+export interface ShotIdentityCandidate {
+  key: string;
+  files: readonly ShotIdentityFile[];
+}
 
 const SLUG_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const WHITESPACE_RE = /\s/;
@@ -212,39 +219,128 @@ export function deriveShotId(files: readonly ShotIdentityFile[]): ShotId | null 
 }
 
 /**
- * Resolves a shot's durable `ShotId`: checks `Master.shotRefs` first
- * (`documentIds` > `contentHashes` > `originalDocumentIds`) so adjustments survive in-place pixel
- * retouching and adding master/web siblings, then falls back to `deriveShotId(files)`.
+ * Resolves durable `ShotId`s across a whole catalogue deterministically and one-to-one for lineage:
+ * 1. Strong `documentIds` matches (in sorted `shotRefs` ID order).
+ * 2. Strong `contentHashes` matches (preferring unclaimed refs first).
+ * 3. Weak `originalDocumentIds` lineage matches accepted ONLY when strictly 1-to-1 among
+ *    still-unresolved candidates and still-unclaimed refs (never swallows a sibling export).
+ * 4. Fallback to `deriveShotId(candidate.files)`.
+ */
+export function resolveShotIds(
+  candidates: readonly ShotIdentityCandidate[],
+  shotRefs?: Readonly<Record<ShotId, ShotIdentityRef>>,
+): Map<string, ShotId | null> {
+  const result = new Map<string, ShotId | null>();
+  if (candidates.length === 0) return result;
+
+  const sortedRefIds = shotRefs
+    ? Object.keys(shotRefs).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    : [];
+
+  if (!shotRefs || sortedRefIds.length === 0) {
+    for (const candidate of candidates) {
+      result.set(candidate.key, deriveShotId(candidate.files));
+    }
+    return result;
+  }
+
+  // Sort candidates by key so resolution is strictly independent of input ordering.
+  const ordered = [...candidates].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  const prepared = ordered.map((candidate) => {
+    const tokens = extractShotIdentityTokens(candidate.files);
+    return {
+      candidate,
+      docSet: new Set(tokens.documentIds),
+      hashSet: new Set(tokens.contentHashes),
+      origSet: new Set(tokens.originalDocumentIds),
+      resolved: false,
+    };
+  });
+
+  const claimedRefIds = new Set<ShotId>();
+
+  // Pass 1: strong documentIds matches.
+  for (const entry of prepared) {
+    if (entry.docSet.size === 0) continue;
+    for (const shotId of sortedRefIds) {
+      if (shotRefs[shotId].documentIds?.some((id) => entry.docSet.has(id))) {
+        result.set(entry.candidate.key, shotId);
+        entry.resolved = true;
+        claimedRefIds.add(shotId);
+        break;
+      }
+    }
+  }
+
+  // Pass 2: strong contentHashes matches (prefer unclaimed ref first).
+  for (const entry of prepared) {
+    if (entry.resolved || entry.hashSet.size === 0) continue;
+    let firstMatch: ShotId | null = null;
+    let unclaimedMatch: ShotId | null = null;
+    for (const shotId of sortedRefIds) {
+      if (!shotRefs[shotId].contentHashes?.some((h) => entry.hashSet.has(h))) continue;
+      if (firstMatch === null) firstMatch = shotId;
+      if (!claimedRefIds.has(shotId)) {
+        unclaimedMatch = shotId;
+        break;
+      }
+    }
+    const chosen = unclaimedMatch ?? firstMatch;
+    if (chosen !== null) {
+      result.set(entry.candidate.key, chosen);
+      entry.resolved = true;
+      claimedRefIds.add(chosen);
+    }
+  }
+
+  // Pass 3: weak originalDocumentIds lineage matches — strictly 1-to-1 among unresolved/unclaimed.
+  const candidateToRefs = new Map<string, ShotId[]>();
+  const refToCandidates = new Map<ShotId, string[]>();
+  for (const entry of prepared) {
+    if (entry.resolved || entry.origSet.size === 0) continue;
+    for (const shotId of sortedRefIds) {
+      if (claimedRefIds.has(shotId)) continue;
+      if (!shotRefs[shotId].originalDocumentIds?.some((id) => entry.origSet.has(id))) continue;
+      const refsForCand = candidateToRefs.get(entry.candidate.key);
+      if (refsForCand) refsForCand.push(shotId);
+      else candidateToRefs.set(entry.candidate.key, [shotId]);
+
+      const candsForRef = refToCandidates.get(shotId);
+      if (candsForRef) candsForRef.push(entry.candidate.key);
+      else refToCandidates.set(shotId, [entry.candidate.key]);
+    }
+  }
+
+  for (const entry of prepared) {
+    if (entry.resolved) continue;
+    const refsForCand = candidateToRefs.get(entry.candidate.key);
+    if (!refsForCand || refsForCand.length !== 1) continue;
+    const refId = refsForCand[0];
+    const candsForRef = refToCandidates.get(refId);
+    if (!candsForRef || candsForRef.length !== 1) continue;
+    result.set(entry.candidate.key, refId);
+    entry.resolved = true;
+    claimedRefIds.add(refId);
+  }
+
+  // Pass 4: fallback to deriveShotId.
+  for (const entry of prepared) {
+    if (entry.resolved) continue;
+    result.set(entry.candidate.key, deriveShotId(entry.candidate.files));
+  }
+
+  return result;
+}
+
+/**
+ * Resolves a single shot's durable `ShotId` against `Master.shotRefs`, delegating to
+ * `resolveShotIds` so ambiguous lineage matches fall back to `deriveShotId`.
  */
 export function resolveShotId(
   files: readonly ShotIdentityFile[],
   shotRefs?: Readonly<Record<ShotId, ShotIdentityRef>>,
 ): ShotId | null {
-  if (shotRefs) {
-    const tokens = extractShotIdentityTokens(files);
-    const docSet = new Set(tokens.documentIds);
-    const hashSet = new Set(tokens.contentHashes);
-    const origSet = new Set(tokens.originalDocumentIds);
-    const sortedRefIds = Object.keys(shotRefs).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-
-    if (docSet.size > 0) {
-      for (const shotId of sortedRefIds) {
-        if (shotRefs[shotId].documentIds?.some((id) => docSet.has(id))) return shotId;
-      }
-    }
-    if (hashSet.size > 0) {
-      for (const shotId of sortedRefIds) {
-        if (shotRefs[shotId].contentHashes?.some((h) => hashSet.has(h))) return shotId;
-      }
-    }
-    if (origSet.size > 0) {
-      for (const shotId of sortedRefIds) {
-        if (shotRefs[shotId].originalDocumentIds?.some((id) => origSet.has(id))) return shotId;
-      }
-    }
-  }
-
-  return deriveShotId(files);
+  return resolveShotIds([{ key: 'single', files }], shotRefs).get('single') ?? null;
 }
 
 /**
@@ -273,4 +369,84 @@ export function recordShotRef(
   };
   shotRefs[shotId] = merged;
   return merged;
+}
+
+/**
+ * Checks whether a `ShotIdentityRef` holds at least one durable anchor token.
+ */
+export function hasShotIdentityRefTokens(ref: ShotIdentityRef | undefined): boolean {
+  if (!ref) return false;
+  return (
+    (ref.documentIds?.length ?? 0) > 0 ||
+    (ref.contentHashes?.length ?? 0) > 0 ||
+    (ref.originalDocumentIds?.length ?? 0) > 0
+  );
+}
+
+/**
+ * Collects all unique, sorted `ShotId`s referenced by Master choices (`excludedShots`, `intro.shotId`).
+ */
+export function collectReferencedShotIdsFromMaster(
+  master: Pick<Master, 'excludedShots' | 'intro'>,
+): ShotId[] {
+  const ids = new Set<ShotId>(master.excludedShots);
+  if (master.intro.shotId !== undefined) {
+    ids.add(master.intro.shotId);
+  }
+  return uniqueSorted(ids);
+}
+
+/**
+ * Collects all unique, sorted `ShotId`s referenced by Version choices
+ * (`hiddenShots`, `intro.shotId`, `slides[*].shots`, `shots[*]`).
+ */
+export function collectReferencedShotIdsFromVersion(
+  version: Pick<Version, 'hiddenShots' | 'intro' | 'slides' | 'shots'>,
+): ShotId[] {
+  const ids = new Set<ShotId>(version.hiddenShots);
+  if (typeof version.intro?.shotId === 'string') {
+    ids.add(version.intro.shotId);
+  }
+  for (const slideId of Object.keys(version.slides)) {
+    for (const shotId of version.slides[slideId].shots) {
+      ids.add(shotId);
+    }
+  }
+  for (const shotId of Object.keys(version.shots)) {
+    ids.add(shotId);
+  }
+  return uniqueSorted(ids);
+}
+
+/**
+ * Records durable identity anchors for every `shotId` present in `shotFilesById`.
+ * Returns `true` if `shotRefs` changed (idempotent across repeated saves).
+ */
+export function recordShotRefsForIds(
+  shotRefs: Record<ShotId, ShotIdentityRef>,
+  shotIds: readonly ShotId[],
+  shotFilesById:
+    | ReadonlyMap<ShotId, readonly ShotIdentityFile[]>
+    | Readonly<Record<ShotId, readonly ShotIdentityFile[]>>,
+): boolean {
+  let changed = false;
+  for (const shotId of uniqueSorted(shotIds)) {
+    let files: readonly ShotIdentityFile[] | undefined;
+    if (shotFilesById instanceof Map) {
+      files = shotFilesById.get(shotId);
+    } else if (Object.prototype.hasOwnProperty.call(shotFilesById, shotId)) {
+      files = (shotFilesById as Readonly<Record<ShotId, readonly ShotIdentityFile[]>>)[shotId];
+    }
+    if (!files || files.length === 0) continue;
+
+    const before = Object.prototype.hasOwnProperty.call(shotRefs, shotId)
+      ? JSON.stringify(shotRefs[shotId])
+      : null;
+    const merged = recordShotRef(shotRefs, shotId, files);
+    const after = JSON.stringify(merged);
+    if (before !== after) {
+      changed = true;
+    }
+  }
+  return changed;
 }

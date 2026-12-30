@@ -19,7 +19,7 @@ import { renderEntryMedium } from '../../shared/vocabularies';
 import type { ArtworkEventRow, FileArtworkRow } from '../db/database';
 import { isConflictCopy, trustedFiles } from '../identity/conflict-copy';
 import { formatDimensionsDisplay } from '../naming/engine';
-import { isValidWorkId, resolveShotId } from './ids';
+import { isValidWorkId, resolveShotIds, type ShotIdentityCandidate } from './ids';
 import {
   PORTFOLIO_SCHEMA_VERSION,
   type Orientation,
@@ -456,28 +456,27 @@ interface InternalShotCandidate {
 
 function buildShotCandidate(params: {
   stack: ImageStack;
+  resolvedShotId: ShotId | null;
   linkVariant: string | null;
   targetDestination: RoutingDestination | null;
   shotTexts: BuildPortfolioSnapshotInput['shotTexts'];
-  shotRefs: BuildPortfolioSnapshotInput['shotRefs'];
   orderByFileId: BuildPortfolioSnapshotInput['orderByFileId'];
   coverByShotKey: BuildPortfolioSnapshotInput['coverByShotKey'];
   exifOrientations: BuildPortfolioSnapshotInput['exifOrientations'];
 }): InternalShotCandidate | null {
   const {
     stack,
+    resolvedShotId,
     linkVariant,
     targetDestination,
     shotTexts,
-    shotRefs,
     orderByFileId,
     coverByShotKey,
     exifOrientations,
   } = params;
 
   const stackMeta = readStackMetadata(stack);
-  const identityFiles = buildShotIdentityFiles(stack, stackMeta);
-  const shotId = resolveShotId(identityFiles, shotRefs);
+  const shotId = resolvedShotId;
   if (!shotId) return null;
 
   const displayable = stack.files.filter(
@@ -1030,16 +1029,42 @@ export function buildPortfolioSnapshot(input: BuildPortfolioSnapshotInput): Snap
     projectOrderIndex.set(project.id, index);
   });
 
+  // Resolve ShotIds once across the whole catalogue so shared lineage (originalDocumentId)
+  // is matched strictly one-to-one and never swallows a sibling export (even across works).
+  const identityCandidatesByKey = new Map<string, ShotIdentityCandidate>();
+  for (const stack of stackByKey.values()) {
+    if (stack.assetRole === 'accompanying_text' || isConflictCopy(stack)) continue;
+    const stackMeta = readStackMetadata(stack);
+    identityCandidatesByKey.set(stack.shotKey, {
+      key: stack.shotKey,
+      files: buildShotIdentityFiles(stack, stackMeta),
+    });
+  }
+  for (const entry of includedWorkEntries) {
+    for (const item of entry.linkedStacks) {
+      if (identityCandidatesByKey.has(item.stack.shotKey)) continue;
+      const stackMeta = readStackMetadata(item.stack);
+      identityCandidatesByKey.set(item.stack.shotKey, {
+        key: item.stack.shotKey,
+        files: buildShotIdentityFiles(item.stack, stackMeta),
+      });
+    }
+  }
+  const resolvedShotIdByKey = resolveShotIds(
+    Array.from(identityCandidatesByKey.values()),
+    input.shotRefs,
+  );
+
   // Build allowlisted SnapshotWork[]
   const works: SnapshotWork[] = includedWorkEntries.map(({ workId, artwork, linkedStacks }) => {
     const rawCandidates: InternalShotCandidate[] = [];
     for (const item of linkedStacks) {
       const candidate = buildShotCandidate({
         stack: item.stack,
+        resolvedShotId: resolvedShotIdByKey.get(item.stack.shotKey) ?? null,
         linkVariant: item.linkVariant,
         targetDestination,
         shotTexts: input.shotTexts,
-        shotRefs: input.shotRefs,
         orderByFileId: input.orderByFileId,
         coverByShotKey: input.coverByShotKey,
         exifOrientations: input.exifOrientations,

@@ -8,6 +8,8 @@ import {
   formatWorkCaption,
   serializeSnapshot,
 } from '../../src/core/portfolio/snapshot';
+import { composeDeck } from '../../src/core/portfolio/compose';
+import { createDefaultMaster, createDefaultVersion } from '../../src/core/portfolio/schema';
 import { recordShotRef, resolveShotId } from '../../src/core/portfolio/ids';
 import type {
   ArtworkSummary,
@@ -698,6 +700,122 @@ describe('portfolio allowlisted catalogue snapshot (P2)', () => {
       expect(
         deriveImageKey({ imageRole: 'web', imageDataHash: null, headTailHash: null, xmpDocId: null }),
       ).toBeNull();
+    });
+
+    it('B4: keeps both sibling exports sharing one originalDocumentId across snapshot and compose (same-work & cross-work)', () => {
+      const sharedOrig = 'xmp.did:shared-camera-raw';
+      const fileA = makeSimpleFile({
+        fileId: 'f-export-a',
+        shotKey: 'sk-export-a',
+        imageDataHash: 'hash-export-a',
+        xmpDocId: 'xmp.did:export-a',
+        metadataJson: JSON.stringify(
+          makeSimpleMeta({
+            artworks: [{ invNo: 'INV-A', title: 'Work A', creator: null, year: '2025', medium: null, heightCm: null, widthCm: null, depthCm: null, dimensionsRaw: null, copyright: null }],
+            derivedFrom: {
+              documentId: 'xmp.did:parent-raw',
+              instanceId: 'xmp.iid:parent-raw',
+              originalDocumentId: sharedOrig,
+              filePath: null,
+            },
+          }),
+        ),
+      });
+      const fileB = makeSimpleFile({
+        fileId: 'f-export-b',
+        shotKey: 'sk-export-b',
+        imageDataHash: 'hash-export-b',
+        xmpDocId: 'xmp.did:export-b',
+        metadataJson: JSON.stringify(
+          makeSimpleMeta({
+            artworks: [{ invNo: 'INV-A', title: 'Work A', creator: null, year: '2025', medium: null, heightCm: null, widthCm: null, depthCm: null, dimensionsRaw: null, copyright: null }],
+            derivedFrom: {
+              documentId: 'xmp.did:parent-raw',
+              instanceId: 'xmp.iid:parent-raw',
+              originalDocumentId: sharedOrig,
+              filePath: null,
+            },
+          }),
+        ),
+      });
+
+      const idA = resolveShotId([
+        {
+          imageRole: fileA.imageRole,
+          imageDataHash: fileA.imageDataHash,
+          xmpDocId: fileA.xmpDocId,
+          originalDocumentId: sharedOrig,
+        },
+      ])!;
+      const shotRefs = {};
+      recordShotRef(shotRefs, idA, [
+        {
+          imageRole: fileA.imageRole,
+          imageDataHash: fileA.imageDataHash,
+          xmpDocId: fileA.xmpDocId,
+          originalDocumentId: sharedOrig,
+        },
+      ]);
+
+      // Same-work: both A and B remain with distinct IDs and both render.
+      const sameWorkSnap = buildPortfolioSnapshot({
+        artworks: [makeSimpleArtwork({ artworkInvNo: 'INV-A', title: 'Work A' })],
+        stacks: [
+          makeSimpleStack({ shotKey: 'sk-export-a', files: [fileA] }),
+          makeSimpleStack({ shotKey: 'sk-export-b', files: [fileB] }),
+        ],
+        shotRefs,
+      });
+      expect(sameWorkSnap.works[0].shots).toHaveLength(2);
+      const sameIds = sameWorkSnap.works[0].shots.map((s) => s.id);
+      expect(new Set(sameIds).size).toBe(2);
+      expect(sameIds).toContain(idA);
+      const sameDeck = composeDeck({
+        snapshot: sameWorkSnap,
+        master: createDefaultMaster(['INV-A']),
+        version: createDefaultVersion(),
+      });
+      expect(sameDeck.slides.flatMap((s) => s.images)).toHaveLength(2);
+
+      // Cross-work: both works retain their respective photo and both render.
+      const fileBCross = makeSimpleFile({
+        fileId: 'f-export-b-cross',
+        shotKey: 'sk-export-b-cross',
+        imageDataHash: 'hash-export-b',
+        xmpDocId: 'xmp.did:export-b',
+        metadataJson: JSON.stringify(
+          makeSimpleMeta({
+            artworks: [{ invNo: 'INV-B', title: 'Work B', creator: null, year: '2025', medium: null, heightCm: null, widthCm: null, depthCm: null, dimensionsRaw: null, copyright: null }],
+            derivedFrom: {
+              documentId: 'xmp.did:parent-raw',
+              instanceId: 'xmp.iid:parent-raw',
+              originalDocumentId: sharedOrig,
+              filePath: null,
+            },
+          }),
+        ),
+      });
+      const crossSnap = buildPortfolioSnapshot({
+        artworks: [
+          makeSimpleArtwork({ artworkInvNo: 'INV-A', title: 'Work A' }),
+          makeSimpleArtwork({ artworkInvNo: 'INV-B', title: 'Work B' }),
+        ],
+        stacks: [
+          makeSimpleStack({ shotKey: 'sk-export-a', files: [fileA] }),
+          makeSimpleStack({ shotKey: 'sk-export-b-cross', files: [fileBCross] }),
+        ],
+        shotRefs,
+      });
+      const crossShotIds = crossSnap.works.flatMap((w) => w.shots.map((s) => s.id));
+      expect(crossShotIds).toHaveLength(2);
+      expect(new Set(crossShotIds).size).toBe(2);
+      const crossDeck = composeDeck({
+        snapshot: crossSnap,
+        master: createDefaultMaster(['INV-A', 'INV-B']),
+        version: createDefaultVersion(),
+      });
+      expect(crossDeck.slides.flatMap((s) => s.images)).toHaveLength(2);
+      expect(crossDeck.warnings.filter((w) => w.kind === 'work-omitted')).toEqual([]);
     });
   });
 });

@@ -9,17 +9,21 @@ import {
   createDefaultVersion,
   createVersion,
   deleteVersion,
+  deriveShotId,
   duplicateVersion,
   listVersionIds,
   loadMaster,
   loadPortfolio,
   loadVersion,
+  portfolioLockFilePath,
   portfolioMasterPath,
   portfolioVersionPath,
   portfolioVersionsDirPath,
   saveMaster,
   saveVersion,
 } from '../../src/core/portfolio';
+import { composeDeck } from '../../src/core/portfolio/compose';
+import { buildPortfolioSnapshot } from '../../src/core/portfolio/snapshot';
 import { VaultLinkError } from '../../src/core/vault/root-guard';
 import { cleanupTempDir, createTempDir } from '../fixtures/helpers';
 
@@ -268,5 +272,191 @@ describe('portfolio durable storage (.teka/portfolios/)', () => {
     expect(deleteVersion(vault, 'copy-of-show')).toBe(true);
     expect(deleteVersion(vault, 'copy-of-show')).toBe(false);
     expect(() => duplicateVersion(vault, 'missing-id', 'Nope')).toThrow(/does not exist/);
+  });
+
+  it('M5: hidden photo stays hidden after adding a master file when saved with shotFilesById', () => {
+    const state = loadPortfolio(vault);
+    const webFile = {
+      imageRole: 'web' as const,
+      imageDataHash: 'jpeg-scan:web-only-1',
+      xmpDocId: 'xmp.did:web-only-1',
+      originalDocumentId: 'xmp.did:raw-orig-1',
+    };
+    const webShotId = deriveShotId([webFile])!;
+
+    // requireShotRefs refuses saving an unanchored hidden photo.
+    expect(() =>
+      saveVersion(
+        vault,
+        { ...state.versions[0].data, hiddenShots: [webShotId] },
+        { requireShotRefs: true },
+      ),
+    ).toThrow(PortfolioSchemaError);
+
+    // Saving with shotFilesById records durable anchor in Master.shotRefs automatically.
+    const savedVer = saveVersion(
+      vault,
+      { ...state.versions[0].data, hiddenShots: [webShotId] },
+      { shotFilesById: { [webShotId]: [webFile] }, requireShotRefs: true },
+    );
+    const masterAfter = loadMaster(vault)!;
+    expect(masterAfter.data.shotRefs?.[webShotId]).toEqual({
+      documentIds: ['xmp.did:web-only-1'],
+      contentHashes: ['img:jpeg-scan:web-only-1'],
+      originalDocumentIds: ['xmp.did:raw-orig-1'],
+    });
+
+    // Now add a master TIFF sharing originalDocumentId (derived ID changes!).
+    const baseFile = {
+      rawFsPath: '/srv/private/work.jpg',
+      canonicalNfcPath: '/srv/private/work.jpg',
+      relativeNfcPath: '2025/work.jpg',
+      parentDirNfc: '/srv/private',
+      logicalParentDirNfc: '/srv/private',
+      fileNameNfc: 'work.jpg',
+      extension: '.jpg',
+      assetRole: 'work_stack' as const,
+      mediaFamily: 'raster' as const,
+      pixelWidth: 1600,
+      pixelHeight: 2000,
+      stDev: 1,
+      stIno: 1,
+      stSize: 1000,
+      stMtimeMs: 1_700_000_000_000,
+      isDataless: false,
+      pdq: null,
+      headTailHash: null,
+      xmpInstanceId: null,
+      stackOrder: null,
+      indexedAt: 1_700_000_000_000,
+    };
+    const metaJson = JSON.stringify({
+      assetType: 'artwork',
+      artworks: [{ invNo: 'INV-1', title: 'W', creator: null, year: '2025', medium: null, heightCm: null, widthCm: null, depthCm: null, dimensionsRaw: null, copyright: null }],
+      destinations: ['portfolio'],
+      derivedFrom: { originalDocumentId: 'xmp.did:raw-orig-1' },
+    });
+    const snapshot = buildPortfolioSnapshot({
+      artworks: [
+        {
+          artworkInvNo: 'INV-1',
+          title: 'W',
+          creator: 'Marcel Broodthaers',
+          creators: ['Marcel Broodthaers'],
+          year: '2025',
+          dimensionsRaw: null,
+          heightCm: null,
+          widthCm: null,
+          depthCm: null,
+          medium: null,
+          media: [],
+          copyright: null,
+          stackCount: 1,
+          folderPathNfc: '/srv/private',
+          thumbnailFile: null,
+          thumbnailVariant: null,
+          events: [],
+        },
+      ],
+      stacks: [
+        {
+          shotKey: 'sk-1',
+          baseName: 'work',
+          displayTitle: 'work',
+          logicalParentDirNfc: '/srv/private',
+          relativeFolderNfc: '2025',
+          year: '2025',
+          assetRole: 'work_stack',
+          files: [
+            {
+              ...baseFile,
+              fileId: 'f-master',
+              shotKey: 'sk-1',
+              imageRole: 'master',
+              extension: '.tif',
+              fileNameNfc: 'work.tif',
+              imageDataHash: 'raw-pixels:master-added',
+              xmpDocId: 'xmp.did:master-added',
+              metadataJson: metaJson,
+            },
+            {
+              ...baseFile,
+              fileId: 'f-web',
+              shotKey: 'sk-1',
+              imageRole: 'web',
+              imageDataHash: webFile.imageDataHash,
+              xmpDocId: webFile.xmpDocId,
+              metadataJson: metaJson,
+            },
+          ],
+          previewFile: null,
+          hasJpeg: true,
+          hasMaster: true,
+          hasRaw: false,
+          hasCloudOnlyFiles: false,
+          totalSizeBytes: 2000,
+          latestMtimeMs: 1_700_000_000_000,
+          parsed: { year: '2025', title: 'W', dimensionsRaw: null, shotVariant: null, venue: null },
+          metadata: null,
+        },
+      ],
+      shotRefs: masterAfter.data.shotRefs,
+    });
+
+    expect(snapshot.works[0].shots[0].id).toBe(webShotId);
+    const deck = composeDeck({ snapshot, master: masterAfter.data, version: savedVer.data });
+    expect(deck.slides).toEqual([]);
+    expect(deck.warnings.some((w) => w.kind === 'work-without-photos')).toBe(true);
+  });
+
+  it('concurrency: enforces requireExpectedRevision, rejects held external locks, recovers stale locks, keeps locks out of vault', () => {
+    const initial = loadPortfolio(vault);
+    const verPath = portfolioVersionPath(vault, 'full-portfolio');
+    const lockPath = portfolioLockFilePath(verPath);
+    expect(lockPath.startsWith(vault)).toBe(false);
+
+    // requireExpectedRevision rejects blind overwrites of existing files.
+    expect(() =>
+      saveVersion(
+        vault,
+        { ...initial.versions[0].data, name: 'No Rev' },
+        { requireExpectedRevision: true },
+      ),
+    ).toThrow(PortfolioConflictError);
+
+    // Matching expectedRevision succeeds.
+    const saved = saveVersion(
+      vault,
+      { ...initial.versions[0].data, name: 'With Rev' },
+      { expectedRevision: initial.versions[0].revision, requireExpectedRevision: true },
+    );
+    expect(saved.data.name).toBe('With Rev');
+
+    // Held fresh lock throws PortfolioConflictError without modifying file.
+    fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+    fs.writeFileSync(lockPath, '999999:fresh\n');
+    try {
+      expect(() =>
+        saveVersion(vault, { ...saved.data, name: 'Blocked' }, { expectedRevision: saved.revision }),
+      ).toThrow(PortfolioConflictError);
+      expect(loadVersion(vault, 'full-portfolio')!.data.name).toBe('With Rev');
+    } finally {
+      fs.rmSync(lockPath, { force: true });
+    }
+
+    // Stale lock (>10s old) is recovered cleanly.
+    fs.writeFileSync(lockPath, '999999:stale\n');
+    const past = new Date(Date.now() - 20_000);
+    fs.utimesSync(lockPath, past, past);
+    const recovered = saveVersion(
+      vault,
+      { ...saved.data, name: 'Recovered' },
+      { expectedRevision: saved.revision },
+    );
+    expect(recovered.data.name).toBe('Recovered');
+    expect(fs.existsSync(lockPath)).toBe(false);
+    expect(fs.readdirSync(portfolioVersionsDirPath(vault)).some((f) => f.includes('.lock'))).toBe(
+      false,
+    );
   });
 });
