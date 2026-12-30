@@ -1,0 +1,378 @@
+import type { Deck, DeckSlide, DeckWarning, LayoutRole, PageFormat } from '../portfolio/types';
+import {
+  computeAutoForeground,
+  computeMutedForeground,
+  normalizeHexColor,
+  resolveBodyFontSizePx,
+} from './contrast';
+import { getBundledFontFaceCss, loadBuiltInLayouts } from './loader';
+import {
+  auditRenderedHtml,
+  escapeHtmlText,
+  renderTemplateSafe,
+  validateImageSrc,
+} from './security';
+import {
+  LayoutSecurityError,
+  type LoadedLayout,
+  type RenderDeckOptions,
+  type RenderSlideOptions,
+  type RenderedDeck,
+  type RenderedSlide,
+} from './types';
+import { buildTemplateContext, validateLayout } from './validate';
+
+const PORTFOLIO_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; img-src data: file: thumb: teka-portfolio: 'self'; font-src data: 'self'; script-src 'none'; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none';";
+
+function buildBaseCss(format: PageFormat, mode: 'export' | 'sheet'): string {
+  const isA4 = format === 'a4-landscape';
+  const widthCss = isA4 ? '1122px' : '1280px';
+  const heightCss = isA4 ? '793px' : '720px';
+  const printWidth = isA4 ? '297mm' : '1280px';
+  const printHeight = isA4 ? '210mm' : '720px';
+  const marginCss = isA4 ? '42px' : '48px';
+  const gutterCss = isA4 ? '21px' : '24px';
+  const titleSizeCss = isA4 ? '30px' : '32px';
+  const captionSizeCss = isA4 ? '11.5px' : '12px';
+
+  const sheetBodyCss =
+    mode === 'sheet'
+      ? `
+body {
+  background: #e9e9e7;
+  padding: 32px;
+}
+.teka-deck {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 32px;
+}
+.teka-slide {
+  box-shadow: 0 2px 16px rgba(0, 0, 0, 0.14);
+}
+`
+      : `
+body {
+  background: #ffffff;
+  padding: 0;
+}
+.teka-deck {
+  display: block;
+}
+`;
+
+  return `
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+html, body {
+  margin: 0;
+  font-family: 'Inter', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  color: #111111;
+}
+${sheetBodyCss}
+.teka-slide {
+  position: relative;
+  width: ${widthCss};
+  height: ${heightCss};
+  overflow: hidden;
+  background: var(--slide-bg, #FFFFFF);
+  color: var(--slide-fg, #111111);
+  --slide-margin: ${marginCss};
+  --slide-gutter: ${gutterCss};
+  --slide-title-size: ${titleSizeCss};
+  --slide-caption-size: ${captionSizeCss};
+  page-break-after: always;
+  break-after: page;
+}
+.teka-slide:last-child {
+  page-break-after: auto;
+  break-after: auto;
+}
+@page {
+  size: ${printWidth} ${printHeight};
+  margin: 0;
+}
+@media print {
+  html, body {
+    background: transparent !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .teka-deck {
+    display: block !important;
+    padding: 0 !important;
+    gap: 0 !important;
+  }
+  .teka-slide {
+    width: ${printWidth};
+    height: ${printHeight};
+    box-shadow: none !important;
+    margin: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+`.trim();
+}
+
+function buildSlideStyleVars(
+  slide: DeckSlide,
+  background: string,
+  foreground: string,
+  mutedForeground: string,
+  bodySizePx: number,
+): string {
+  const vars: string[] = [
+    `--slide-bg:${background}`,
+    `--slide-fg:${foreground}`,
+    `--slide-fg-muted:${mutedForeground}`,
+    `--slide-body-size:${bodySizePx}px`,
+  ];
+  slide.images.forEach((img, index) => {
+    const safeRatio =
+      Number.isFinite(img.ratio) && img.ratio > 0 ? Math.min(10, Math.max(0.1, img.ratio)) : 1;
+    vars.push(`--teka-img-${index}-ratio:${Number(safeRatio.toFixed(4))}`);
+  });
+  return vars.join(';');
+}
+
+function resolveCandidateLayout(
+  slide: DeckSlide,
+  builtIns: Readonly<Record<LayoutRole, LoadedLayout>>,
+  customLayouts: readonly LoadedLayout[],
+): { layout: LoadedLayout; fallbackWarning: DeckWarning | null; isFallback: boolean } {
+  const fallback = builtIns[slide.role];
+  if (slide.layoutId === fallback.id) {
+    return { layout: fallback, fallbackWarning: null, isFallback: false };
+  }
+
+  const requested = customLayouts.find((l) => l.id === slide.layoutId);
+  if (!requested) {
+    return {
+      layout: fallback,
+      isFallback: true,
+      fallbackWarning: {
+        kind: 'layout-fallback',
+        slideId: slide.id,
+        message: `Layout "${slide.layoutId}" could not be found, so TEKA used the built-in "${fallback.manifest.name}" Layout instead.`,
+      },
+    };
+  }
+
+  if (requested.manifest.role !== slide.role) {
+    return {
+      layout: fallback,
+      isFallback: true,
+      fallbackWarning: {
+        kind: 'layout-fallback',
+        slideId: slide.id,
+        message: `Layout "${requested.manifest.name}" is for "${requested.manifest.role}" slides, so TEKA used the built-in "${fallback.manifest.name}" Layout instead.`,
+      },
+    };
+  }
+
+  const check = validateLayout(requested);
+  if (!check.valid) {
+    return {
+      layout: fallback,
+      isFallback: true,
+      fallbackWarning: {
+        kind: 'layout-fallback',
+        slideId: slide.id,
+        message: `${check.summary} TEKA used the built-in "${fallback.manifest.name}" Layout instead.`,
+      },
+    };
+  }
+
+  return { layout: requested, fallbackWarning: null, isFallback: false };
+}
+
+function resolveVariant(layout: LoadedLayout, requested: string): string {
+  if (requested && requested !== 'auto' && layout.manifest.variants.includes(requested)) {
+    return requested;
+  }
+  return layout.manifest.variants[0] ?? 'default';
+}
+
+function resolveColors(
+  slide: DeckSlide,
+  forceAutoForeground: boolean,
+): { background: string; foreground: string; mutedForeground: string } {
+  const background = normalizeHexColor(slide.theme.background) ?? '#FFFFFF';
+  const requestedFg = !forceAutoForeground ? normalizeHexColor(slide.theme.foreground) : null;
+  const foreground = requestedFg ?? computeAutoForeground(background);
+  const mutedForeground = computeMutedForeground(background, foreground);
+  return { background, foreground, mutedForeground };
+}
+
+/**
+ * Renders a single `DeckSlide` into a safe `<section class="teka-slide ...">` HTML fragment.
+ * Rejects unsafe image URLs outright and falls back cleanly to the built-in Layout when a
+ * custom Layout is missing, invalid, or produces unsafe output.
+ */
+export function renderSlide(slide: DeckSlide, options: RenderSlideOptions = {}): RenderedSlide {
+  // Always reject unsafe image URLs before selecting/falling back to any Layout.
+  for (const img of slide.images) {
+    const check = validateImageSrc(img.src);
+    if (!check.ok) {
+      throw new LayoutSecurityError(check.reason, [{ area: 'render', message: check.reason }]);
+    }
+  }
+
+  const builtIns = options.builtInLayouts ?? loadBuiltInLayouts(options.builtInDir);
+  const customLayouts = options.customLayouts ?? [];
+  const warnings: DeckWarning[] = [];
+
+  const { background, foreground, mutedForeground } = resolveColors(
+    slide,
+    options.forceAutoForeground ?? false,
+  );
+  const bodySizePx = resolveBodyFontSizePx(slide.tier, options.fontSizeStep ?? 0);
+
+  const candidate = resolveCandidateLayout(slide, builtIns, customLayouts);
+  if (candidate.fallbackWarning) warnings.push(candidate.fallbackWarning);
+
+  let usedLayout = candidate.layout;
+  let fallbackUsed = candidate.isFallback;
+  let variant = resolveVariant(usedLayout, slide.variant);
+  let innerHtml: string;
+
+  const renderWith = (layout: LoadedLayout, chosenVariant: string): string => {
+    const ctx = buildTemplateContext(slide, chosenVariant, background, foreground);
+    const out = renderTemplateSafe(layout.template, ctx);
+    const issues = auditRenderedHtml(out);
+    if (issues.length > 0) {
+      throw new LayoutSecurityError(issues.map((i) => i.message).join(' '), issues);
+    }
+    return out;
+  };
+
+  try {
+    innerHtml = renderWith(usedLayout, variant);
+  } catch (err) {
+    if (usedLayout.builtIn) {
+      throw err;
+    }
+    const fallback = builtIns[slide.role];
+    const reason = err instanceof Error ? err.message : String(err);
+    warnings.push({
+      kind: 'layout-fallback',
+      slideId: slide.id,
+      message: `Layout "${usedLayout.manifest.name}" failed while rendering (${reason}). TEKA used the built-in "${fallback.manifest.name}" Layout instead.`,
+    });
+    usedLayout = fallback;
+    fallbackUsed = true;
+    variant = resolveVariant(fallback, slide.variant);
+    innerHtml = renderWith(fallback, variant);
+  }
+
+  const styleVars = buildSlideStyleVars(slide, background, foreground, mutedForeground, bodySizePx);
+  const sectionHtml = [
+    `<section class="teka-slide teka-layout-${escapeHtmlText(usedLayout.id)}"`,
+    `data-slide-id="${escapeHtmlText(slide.id)}"`,
+    `data-role="${escapeHtmlText(slide.role)}"`,
+    `data-layout="${escapeHtmlText(usedLayout.id)}"`,
+    `data-variant="${escapeHtmlText(variant)}"`,
+    `data-tier="${escapeHtmlText(slide.tier)}"`,
+    `data-format="${escapeHtmlText(slide.theme.format)}"`,
+    `style="${escapeHtmlText(styleVars)}">`,
+  ].join(' ')
+    .concat(`\n${innerHtml}\n</section>`);
+
+  return {
+    slideId: slide.id,
+    html: sectionHtml,
+    layoutId: usedLayout.id,
+    role: slide.role,
+    variant,
+    tier: slide.tier,
+    background,
+    foreground,
+    bodySizePx,
+    fallbackUsed,
+    usedLayout,
+    warnings,
+  };
+}
+
+/**
+ * Renders an entire `Deck` into a self-contained, deterministic HTML5 document with a strict CSP,
+ * inline bundled Polish-capable Inter font (when `fontMode !== 'none'`), zero remote URLs, and
+ * zero timestamps or randomness.
+ */
+export function renderDeck(deck: Deck, options: RenderDeckOptions = {}): RenderedDeck {
+  const mode = options.mode ?? 'export';
+  const fontMode = options.fontMode ?? 'inline';
+  const builtIns = options.builtInLayouts ?? loadBuiltInLayouts(options.builtInDir);
+  const customLayouts = options.customLayouts ?? [];
+  const warnings: DeckWarning[] = [...deck.warnings];
+  const renderedSlides: RenderedSlide[] = [];
+  const usedLayouts = new Map<string, LoadedLayout>();
+
+  for (const slide of deck.slides) {
+    const step = options.fontSizeSteps?.[slide.id] ?? options.fontSizeStep ?? 0;
+    const rendered = renderSlide(slide, {
+      builtInLayouts: builtIns,
+      customLayouts,
+      builtInDir: options.builtInDir,
+      fontSizeStep: step,
+      forceAutoForeground: options.forceAutoForeground,
+    });
+    renderedSlides.push(rendered);
+    warnings.push(...rendered.warnings);
+    if (!usedLayouts.has(rendered.usedLayout.id)) {
+      usedLayouts.set(rendered.usedLayout.id, rendered.usedLayout);
+    }
+  }
+
+  const fontCss = fontMode === 'inline' ? getBundledFontFaceCss(options.builtInDir) : '';
+  const baseCss = buildBaseCss(deck.format, mode);
+
+  const sortedLayoutIds = Array.from(usedLayouts.keys()).sort((a, b) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
+  const layoutCssBlocks = sortedLayoutIds.map((id) => {
+    const layout = usedLayouts.get(id)!;
+    if (layout.builtIn) {
+      return layout.style.trim();
+    }
+    return `@scope (.teka-slide[data-layout="${id}"]) {\n${layout.style.trim()}\n}`;
+  });
+
+  const combinedCss = [fontCss, baseCss, ...layoutCssBlocks].filter(Boolean).join('\n\n');
+  const title = escapeHtmlText(deck.versionName || 'Portfolio');
+  const slidesHtml = renderedSlides.map((s) => s.html).join('\n');
+
+  const html = [
+    '<!doctype html>',
+    '<html lang="en">',
+    '<head>',
+    '<meta charset="utf-8">',
+    `<meta http-equiv="Content-Security-Policy" content="${PORTFOLIO_CSP}">`,
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    `<title>${title}</title>`,
+    '<style>',
+    combinedCss,
+    '</style>',
+    '</head>',
+    '<body>',
+    '<main class="teka-deck">',
+    slidesHtml,
+    '</main>',
+    '</body>',
+    '</html>',
+    '',
+  ].join('\n');
+
+  return {
+    html,
+    slides: renderedSlides,
+    warnings,
+    format: deck.format,
+  };
+}

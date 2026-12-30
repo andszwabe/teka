@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "id": "pair",
+  "name": "Two photos",
+  "role": "pair",
+  "variants": ["equal-height"],
+  "images": { "min": 2, "max": 2 },
+  "textTiers": ["none", "S"]
+}

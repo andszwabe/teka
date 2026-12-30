@@ -1,0 +1,102 @@
+.teka-layout-pair .teka-pair {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: var(--slide-margin);
+  gap: 20px;
+  color: var(--slide-fg);
+  background: var(--slide-bg);
+}
+
+.teka-layout-pair .teka-pair__header {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.teka-layout-pair .teka-pair__title {
+  margin: 0;
+  font-size: calc(var(--slide-title-size) * 0.72);
+  font-weight: 500;
+  line-height: 1.22;
+  letter-spacing: -0.015em;
+  color: var(--slide-fg);
+}
+
+.teka-layout-pair .teka-pair__description {
+  margin: 0;
+  font-size: var(--slide-body-size);
+  line-height: 1.45;
+  color: var(--slide-fg-muted);
+  max-width: 72ch;
+}
+
+.teka-layout-pair .teka-pair__grid {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: var(--slide-gutter);
+}
+
+.teka-layout-pair .teka-pair__item {
+  margin: 0;
+  min-width: 0;
+  min-height: 0;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.teka-layout-pair .teka-pair__item[data-slot='0'] {
+  flex: var(--teka-img-0-ratio, 1) 1 0;
+}
+
+.teka-layout-pair .teka-pair__item[data-slot='1'] {
+  flex: var(--teka-img-1-ratio, 1) 1 0;
+}
+
+.teka-layout-pair .teka-pair__frame {
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.teka-layout-pair .teka-pair__img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.teka-layout-pair .teka-pair__img--cover {
+  aspect-ratio: auto;
+  height: 100%;
+  object-fit: cover;
+}
+
+.teka-layout-pair .teka-pair__caption {
+  flex: 0 0 auto;
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--slide-caption-size);
+  line-height: 1.38;
+  color: var(--slide-fg-muted);
+}
+
+.teka-layout-pair .teka-pair__caption-title {
+  color: var(--slide-fg);
+  font-weight: 500;
+}

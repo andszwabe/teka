@@ -1,0 +1,101 @@
+{%- capture nl %}
+{% endcapture -%}
+{%- assign image = images[0] -%}
+{%- assign has_text = false -%}
+{%- if text.title or text.description or text.contact -%}
+  {%- assign has_text = true -%}
+{%- endif -%}
+{%- assign has_meta = false -%}
+{%- if image.title or image.caption or image.description -%}
+  {%- assign has_meta = true -%}
+{%- endif -%}
+{%- if slide.variant == 'full-bleed' -%}
+<div class="teka-wide teka-wide--full-bleed teka-wide--tier-{{ slide.tier | downcase }}">
+  <figure class="teka-wide__media">
+    <div class="teka-wide__frame">
+      {%- if image -%}
+      <img class="teka-wide__img teka-wide__img--{{ image.fit | default: 'contain' }}" src="{{ image.src }}" alt="{{ image.alt }}">
+      {%- endif -%}
+    </div>
+    {%- if text.title or image.title or image.caption -%}
+    <figcaption class="teka-wide__strip">
+      {%- if text.title -%}
+      <span class="teka-wide__strip-title">{{ text.title }}</span>
+      {%- elsif image.title -%}
+      <span class="teka-wide__strip-title">{{ image.title }}</span>
+      {%- endif -%}
+      {%- if image.caption -%}
+      <span class="teka-wide__strip-meta">{{ image.caption }}</span>
+      {%- endif -%}
+    </figcaption>
+    {%- endif -%}
+  </figure>
+</div>
+{%- elsif slide.variant == 'text-left' -%}
+<div class="teka-wide teka-wide--text-left teka-wide--tier-{{ slide.tier | downcase }}{% unless has_text %} teka-wide--no-text{% endunless %}">
+  {%- if has_text -%}
+  <div class="teka-wide__text">
+    {%- if text.title -%}
+    <h2 class="teka-wide__title">{{ text.title }}</h2>
+    {%- endif -%}
+    {%- if text.description -%}
+    <div class="teka-wide__body">
+      {%- assign paragraphs = text.description | split: nl -%}
+      {%- for paragraph in paragraphs -%}
+        {%- assign trimmed = paragraph | strip -%}
+        {%- if trimmed != '' -%}
+      <p>{{ trimmed }}</p>
+        {%- endif -%}
+      {%- endfor -%}
+    </div>
+    {%- endif -%}
+    {%- if text.contact -%}
+    <p class="teka-wide__contact">{{ text.contact }}</p>
+    {%- endif -%}
+  </div>
+  {%- endif -%}
+  <figure class="teka-wide__media">
+    <div class="teka-wide__frame">
+      {%- if image -%}
+      <img class="teka-wide__img teka-wide__img--{{ image.fit | default: 'contain' }}" src="{{ image.src }}" alt="{{ image.alt }}">
+      {%- endif -%}
+    </div>
+    {%- if has_meta -%}
+    <figcaption class="teka-wide__caption">
+      {%- if image.title -%}<span class="teka-wide__caption-title">{{ image.title }}</span>{%- endif -%}
+      {%- if image.caption -%}<span class="teka-wide__caption-meta">{{ image.caption }}</span>{%- endif -%}
+      {%- if image.description -%}<span class="teka-wide__caption-note">{{ image.description }}</span>{%- endif -%}
+    </figcaption>
+    {%- endif -%}
+  </figure>
+</div>
+{%- else -%}
+<div class="teka-wide teka-wide--text-below teka-wide--tier-{{ slide.tier | downcase }}">
+  <figure class="teka-wide__media">
+    <div class="teka-wide__frame">
+      {%- if image -%}
+      <img class="teka-wide__img teka-wide__img--{{ image.fit | default: 'contain' }}" src="{{ image.src }}" alt="{{ image.alt }}">
+      {%- endif -%}
+    </div>
+    {%- if has_text or has_meta -%}
+    <figcaption class="teka-wide__band">
+      <div class="teka-wide__band-main">
+        {%- if text.title -%}
+        <span class="teka-wide__band-title">{{ text.title }}</span>
+        {%- elsif image.title -%}
+        <span class="teka-wide__band-title">{{ image.title }}</span>
+        {%- endif -%}
+        {%- if text.description -%}
+        <span class="teka-wide__band-desc">{{ text.description }}</span>
+        {%- elsif image.description -%}
+        <span class="teka-wide__band-desc">{{ image.description }}</span>
+        {%- endif -%}
+      </div>
+      {%- if image.caption -%}
+      <span class="teka-wide__band-meta">{{ image.caption }}</span>
+      {%- endif -%}
+    </figcaption>
+    {%- endif -%}
+  </figure>
+</div>
+{%- endif -%}

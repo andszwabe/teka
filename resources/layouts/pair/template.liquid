@@ -1,0 +1,32 @@
+{%- assign has_header = false -%}
+{%- if text.title or text.description -%}
+  {%- assign has_header = true -%}
+{%- endif -%}
+<div class="teka-pair teka-pair--equal-height teka-pair--tier-{{ slide.tier | downcase }}{% if has_header %} teka-pair--with-header{% endif %}">
+  {%- if has_header -%}
+  <header class="teka-pair__header">
+    {%- if text.title -%}
+    <h2 class="teka-pair__title">{{ text.title }}</h2>
+    {%- endif -%}
+    {%- if text.description -%}
+    <p class="teka-pair__description">{{ text.description }}</p>
+    {%- endif -%}
+  </header>
+  {%- endif -%}
+  <div class="teka-pair__grid">
+    {%- for image in images limit: 2 -%}
+    <figure class="teka-pair__item" data-slot="{{ forloop.index0 }}">
+      <div class="teka-pair__frame">
+        <img class="teka-pair__img teka-pair__img--{{ image.fit | default: 'contain' }}" src="{{ image.src }}" alt="{{ image.alt }}">
+      </div>
+      {%- if image.title or image.caption or image.description -%}
+      <figcaption class="teka-pair__caption">
+        {%- if image.title -%}<span class="teka-pair__caption-title">{{ image.title }}</span>{%- endif -%}
+        {%- if image.caption -%}<span class="teka-pair__caption-meta">{{ image.caption }}</span>{%- endif -%}
+        {%- if image.description -%}<span class="teka-pair__caption-note">{{ image.description }}</span>{%- endif -%}
+      </figcaption>
+      {%- endif -%}
+    </figure>
+    {%- endfor -%}
+  </div>
+</div>

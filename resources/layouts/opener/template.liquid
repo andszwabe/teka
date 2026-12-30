@@ -1,0 +1,66 @@
+{%- capture nl %}
+{% endcapture -%}
+{%- assign has_text = false -%}
+{%- if text.title or text.description or text.contact -%}
+  {%- assign has_text = true -%}
+{%- endif -%}
+{%- assign image = images[0] -%}
+{%- if slide.variant == 'text-only' -%}
+<div class="teka-opener teka-opener--text-only teka-opener--tier-{{ slide.tier | downcase }}">
+  {%- if text.title -%}
+  <h1 class="teka-opener__title">{{ text.title }}</h1>
+  {%- endif -%}
+  {%- if text.description -%}
+  <div class="teka-opener__body">
+    {%- assign paragraphs = text.description | split: nl -%}
+    {%- for paragraph in paragraphs -%}
+      {%- assign trimmed = paragraph | strip -%}
+      {%- if trimmed != '' -%}
+    <p>{{ trimmed }}</p>
+      {%- endif -%}
+    {%- endfor -%}
+  </div>
+  {%- endif -%}
+  {%- if text.contact -%}
+  <p class="teka-opener__contact">{{ text.contact }}</p>
+  {%- endif -%}
+</div>
+{%- else -%}
+<div class="teka-opener teka-opener--photo-right teka-opener--tier-{{ slide.tier | downcase }}{% unless has_text %} teka-opener--image-only{% endunless %}{% unless image %} teka-opener--no-image{% endunless %}">
+  {%- if has_text -%}
+  <div class="teka-opener__text">
+    {%- if text.title -%}
+    <h1 class="teka-opener__title">{{ text.title }}</h1>
+    {%- endif -%}
+    {%- if text.description -%}
+    <div class="teka-opener__body">
+      {%- assign paragraphs = text.description | split: nl -%}
+      {%- for paragraph in paragraphs -%}
+        {%- assign trimmed = paragraph | strip -%}
+        {%- if trimmed != '' -%}
+      <p>{{ trimmed }}</p>
+        {%- endif -%}
+      {%- endfor -%}
+    </div>
+    {%- endif -%}
+    {%- if text.contact -%}
+    <p class="teka-opener__contact">{{ text.contact }}</p>
+    {%- endif -%}
+  </div>
+  {%- endif -%}
+  {%- if image -%}
+  <figure class="teka-opener__media">
+    <div class="teka-opener__frame">
+      <img class="teka-opener__img teka-opener__img--{{ image.fit | default: 'contain' }}" src="{{ image.src }}" alt="{{ image.alt }}">
+    </div>
+    {%- if image.title or image.caption or image.description -%}
+    <figcaption class="teka-opener__caption">
+      {%- if image.title -%}<span class="teka-opener__caption-title">{{ image.title }}</span>{%- endif -%}
+      {%- if image.caption -%}<span class="teka-opener__caption-meta">{{ image.caption }}</span>{%- endif -%}
+      {%- if image.description -%}<span class="teka-opener__caption-note">{{ image.description }}</span>{%- endif -%}
+    </figcaption>
+    {%- endif -%}
+  </figure>
+  {%- endif -%}
+</div>
+{%- endif -%}
