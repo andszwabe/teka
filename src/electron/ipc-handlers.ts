@@ -620,6 +620,20 @@ export function registerIpcHandlers(
     approvedImportSources.add(normalizeFsPath(targetPath));
   };
 
+  // Test-only harness hook (ignored in packaged builds): allows automated verification scripts
+  // (e.g. `verify:stages`) to pre-approve fixture delivery paths without a native OS file dialog.
+  // Check env vars before touching `app` so unit tests that mock `electron` without `app` still pass.
+  if (
+    process.env.TEKA_TEST_HARNESS === '1' &&
+    process.env.TEKA_TEST_APPROVED_IMPORT_SOURCES &&
+    !app?.isPackaged
+  ) {
+    for (const raw of process.env.TEKA_TEST_APPROVED_IMPORT_SOURCES.split(path.delimiter)) {
+      const trimmed = raw.trim();
+      if (trimmed) approveImportSource(trimmed);
+    }
+  }
+
   const requireOpenVaultRoot = (): string => {
     const openVault = archiveService.getOpenVaultRoot();
     if (!openVault) {

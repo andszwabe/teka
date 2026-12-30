@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { ExifTool } from 'exiftool-vendored';
 import sharp from 'sharp';
@@ -564,6 +565,45 @@ function secondVaultJpgPath() {
 }
 await buildFixtureDelivery(fixtureDelivery);
 
+function resolveVaultOpsDbPath(vaultRoot) {
+  const vaultJsonPath = path.join(vaultRoot, '.teka', 'vault.json');
+  if (!fs.existsSync(vaultJsonPath)) return null;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(vaultJsonPath, 'utf8'));
+    if (typeof parsed?.vaultId !== 'string' || !parsed.vaultId) return null;
+    return path.join(dataDir, 'teka', 'archives', parsed.vaultId, 'ops.sqlite');
+  } catch {
+    return null;
+  }
+}
+
+function queryOpsJournalEntries(vaultRoot) {
+  const opsPath = resolveVaultOpsDbPath(vaultRoot);
+  if (!opsPath || !fs.existsSync(opsPath)) return [];
+  const db = new DatabaseSync(opsPath, { readOnly: true });
+  try {
+    return db
+      .prepare('SELECT record_type, payload_json FROM journal_entries ORDER BY seq ASC')
+      .all();
+  } finally {
+    db.close();
+  }
+}
+
+async function clickVaultSwitcherItem(cdp, label) {
+  const clicked = await evalJs(
+    cdp,
+    `(() => {
+      const items = Array.from(document.querySelectorAll('[data-testid="vault-switcher-item"]'));
+      const hit = items.find((el) => (el.textContent || '').includes(${JSON.stringify(label)}));
+      if (!hit) return false;
+      hit.click();
+      return true;
+    })()`,
+  );
+  if (!clicked) throw new Error(`Missing vault switcher item: ${label}`);
+}
+
 const electronBin = path.join(rootDir, 'node_modules', '.bin', 'electron');
 const useXvfb = process.platform === 'linux';
 const outputLines = [];
@@ -588,6 +628,8 @@ async function launchElectronCdp({ port, initialArchive }) {
     XDG_CACHE_HOME: cacheDir,
     XDG_CONFIG_HOME: configDir,
     XDG_DATA_HOME: dataDir,
+    TEKA_TEST_HARNESS: '1',
+    TEKA_TEST_APPROVED_IMPORT_SOURCES: fixtureDelivery,
   };
   if (initialArchive) {
     env.TEKA_INITIAL_ARCHIVE = initialArchive;
@@ -804,7 +846,14 @@ try {
   );
 
   await setReactInputValue(cdp, '[data-testid="import-venue-input"]', 'Galerie Repassage');
-  await setReactInputValue(cdp, '[data-testid="import-photographer-input"]', 'Jan Kowalski');
+  await setReactInputValue(cdp, '[data-testid="import-photographer-input"]', 'Jan Kowalski', true);
+  await dispatchKey(cdp, 'Enter', 'Enter', 13);
+  await waitUntil(
+    cdp,
+    `Array.from(document.querySelectorAll('[data-testid="import-photographer-chip"]')).some((el) => (el.textContent || '').includes('Jan Kowalski'))`,
+    5000,
+    'Photographer chip committed',
+  );
   await waitUntil(
     cdp,
     `document.querySelector('[data-testid="import-credit-input"]')?.value === '© Katarzyna Kobro, courtesy of Galerie Repassage'`,
@@ -1349,14 +1398,16 @@ try {
   );
 
   // Leaving a chip field commits what was typed — no Enter, and the value survives a card switch.
+  // Move focus to another field rather than calling input.blur(), which SmartCombobox intercepts
+  // via useCancelOnBlurCall as an Escape-cancel.
   await evalJs(cdp, `document.querySelector('[data-testid="ingest-medium-input"]')?.focus()`);
   await setReactInputValue(cdp, '[data-testid="ingest-medium-input"]', 'linen', true);
   await evalJs(
     cdp,
     `(() => {
-      const input = document.querySelector('[data-testid="ingest-medium-input"]');
-      if (!input) throw new Error('Missing ingest-medium-input');
-      input.blur();
+      const nextField = document.querySelector('[data-testid="ingest-title-input"]');
+      if (!nextField) throw new Error('Missing ingest-title-input');
+      nextField.focus();
       return true;
     })()`,
   );
@@ -1537,8 +1588,9 @@ try {
     'Ingest commit completion returning to Browse',
   );
 
-  // Exactly the synced state inside <vault>/.teka: `vault.json`, the `journal/` directory
-  // (P4/H2), and `profile.json` (P5-2), with no legacy vocabulary.json.
+  // Exactly the synced state inside <vault>/.teka: `vault.json` and `profile.json` (P5-2),
+  // with no `journal/` dir (D-148 moved metadata journals to local `ops.sqlite`) and no legacy
+  // `vocabulary.json`.
   const tekaDir = path.join(fixtureArchive, '.teka');
   const vaultStatePath = path.join(tekaDir, 'vault.json');
   let vaultStateCheck = {
@@ -1564,7 +1616,7 @@ try {
           exists: true,
           onlyStateFile:
             JSON.stringify(fs.readdirSync(tekaDir).slice().sort()) ===
-            JSON.stringify(['journal', 'profile.json', 'vault.json']),
+            JSON.stringify(['profile.json', 'vault.json']),
           stateEntries: fs.readdirSync(tekaDir).slice().sort(),
           schemaVersion: parsed?.schemaVersion ?? 0,
           hasMedium: med.includes('charcoal'),
@@ -1679,8 +1731,7 @@ try {
   );
 
   // 5. Navigation history walk (Back/Forward, Alt+Left/Right, Loupe, Search coalescing, Modal/Input guards, Stage switch, Vault switch)
-  const journalPath = path.join(fixtureArchive, '.teka', 'journal', 'metadata-journal.jsonl');
-  const journalBytesBeforeNav = fs.existsSync(journalPath) ? fs.statSync(journalPath).size : 0;
+  const journalCountBeforeNav = queryOpsJournalEntries(fixtureArchive).length;
 
   await evalJs(cdp, `document.querySelector('[data-testid="view-tab-artworks"]')?.click()`);
   // The artworks tab may return to the artwork opened above; step back to the grid if so.
@@ -1903,8 +1954,10 @@ try {
     'Browse stage restored from Import',
   );
 
-  const journalBytesAfterNav = fs.existsSync(journalPath) ? fs.statSync(journalPath).size : 0;
-  const zeroMetadataTxDuringNav = journalBytesAfterNav === journalBytesBeforeNav;
+  const journalCountAfterNav = queryOpsJournalEntries(fixtureArchive).length;
+  const zeroMetadataTxDuringNav =
+    journalCountAfterNav === journalCountBeforeNav &&
+    !fs.existsSync(path.join(fixtureArchive, '.teka', 'journal'));
 
   const canBackBeforeVaultSwitch = await evalJs(
     cdp,
@@ -1918,10 +1971,7 @@ try {
     5000,
     'Vault switcher popover',
   );
-  await evalJs(
-    cdp,
-    `document.querySelector('[data-testid="vault-switcher-item"][data-vault-id="v_second"]')?.click()`,
-  );
+  await clickVaultSwitcherItem(cdp, 'Second Studio');
   await waitUntil(
     cdp,
     `(() => {
@@ -2053,6 +2103,13 @@ try {
       '6b propagation preview prompt',
     );
     await evalJs(activeCdp, `document.querySelector('[data-testid="propagation-confirm-all-btn"]')?.click()`);
+    await waitUntil(
+      activeCdp,
+      `Boolean(document.querySelector('[data-testid="save-rename-confirm-sheet"]'))`,
+      10000,
+      '6b rename confirmation sheet',
+    );
+    await evalJs(activeCdp, `document.querySelector('[data-testid="save-rename-confirm"]')?.click()`);
     try {
       await waitUntil(
         activeCdp,
@@ -2072,6 +2129,7 @@ try {
           refusal: (document.querySelector('[data-testid="metadata-history-refusal"]')?.textContent || '').trim(),
           statusNote: (document.querySelector('[data-testid="details-status-note"]')?.textContent || '').trim(),
           promptVisible: Boolean(document.querySelector('[data-testid="propagation-preview-prompt"]')),
+          renameSheetVisible: Boolean(document.querySelector('[data-testid="save-rename-confirm-sheet"]')),
         }))()`,
       );
       throw new Error(
@@ -2275,11 +2333,43 @@ try {
     );
     await waitUntil(
       activeCdp,
-      `Boolean(document.querySelector('[data-testid="batch-venue-input"]'))`,
+      `(() => {
+        const note = document.querySelector('[data-testid="batch-event-note"]');
+        const form = document.querySelector('[data-testid="details-panel"] form');
+        const labels = form ? Array.from(form.querySelectorAll('label')) : [];
+        const hasPhotographer = labels.some(
+          (l) => (l.textContent || '').includes('Photographer') && l.querySelector('input'),
+        );
+        return Boolean(note && hasPhotographer);
+      })()`,
       8000,
-      '6d batch venue input',
+      '6d batch form with event note and Photographer input',
     );
-    await setReactInputValue(activeCdp, '[data-testid="batch-venue-input"]', 'Galeria Batch', true);
+    const batchVenueAbsent = await evalJs(
+      activeCdp,
+      `document.querySelector('[data-testid="batch-venue-input"]') === null`,
+    );
+    if (!batchVenueAbsent) {
+      throw new Error('Expected batch-venue-input to be absent after event facts moved to the event');
+    }
+    await evalJs(
+      activeCdp,
+      `(() => {
+        const form = document.querySelector('[data-testid="details-panel"] form');
+        const label = form
+          ? Array.from(form.querySelectorAll('label')).find((l) =>
+              (l.textContent || '').includes('Photographer'),
+            )
+          : null;
+        const input = label?.querySelector('input');
+        if (!input) throw new Error('Missing batch Photographer input');
+        input.focus();
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        setter.call(input, 'Jan Batch');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      })()`,
+    );
     await evalJs(activeCdp, `document.querySelector('[data-testid="batch-apply-btn"]')?.click()`);
     await waitUntil(
       activeCdp,
@@ -2385,10 +2475,13 @@ try {
         const undoText = (undoBtn?.textContent || '').trim();
         const retireBtn = document.querySelector('[data-testid="metadata-retire-conflict-btn"]');
         return {
-          hasConflictCode: refusalText.includes('HISTORY_CONFLICT'),
+          hasPlainConflictMessage:
+            /cannot undo/i.test(refusalText) &&
+            /changed/i.test(refusalText) &&
+            !refusalText.includes('HISTORY_CONFLICT'),
           hasTifFilename: refusalText.includes(${JSON.stringify(expectedConflictTifName6f)}),
           undoStillEnabledSameLabel: Boolean(undoBtn && !undoBtn.disabled && undoText === ${JSON.stringify(expectedUndoLabel6b)}),
-          retireButtonPresent: Boolean(retireBtn),
+          retireButtonPresent: Boolean(retireBtn) && (retireBtn.textContent || '').trim() === 'Skip this change',
         };
       })()`,
     );
@@ -2402,20 +2495,30 @@ try {
       '6f conflict retired and undo disabled',
     );
     const tifBytesUntouchedAfterRetire = fs.readFileSync(secondVaultTifPath()).equals(tifBytesBeforeConflict);
-    const journalPath = path.join(fixtureArchive2, '.teka', 'journal', 'metadata-journal.jsonl');
-    const journalText = fs.existsSync(journalPath) ? fs.readFileSync(journalPath, 'utf8') : '';
+    const retirementRows = queryOpsJournalEntries(fixtureArchive2).filter(
+      (row) => row.record_type === 'retirement',
+    );
+    const journalRecordedRetirement =
+      !fs.existsSync(path.join(fixtureArchive2, '.teka', 'journal')) &&
+      retirementRows.some((row) => {
+        try {
+          const payload = JSON.parse(row.payload_json);
+          return payload.recordType === 'retirement' && payload.reason === 'HISTORY_CONFLICT';
+        } catch {
+          return false;
+        }
+      });
     const tifPixelsAfter = await sha256DecodedPixels(secondVaultTifPath());
     const jpgPixelsAfter = await sha256DecodedPixels(secondVaultJpgPath());
 
     const s6fConflictAndRetirement = {
-      conflictRefusalShown: conflictUiState.hasConflictCode && conflictUiState.hasTifFilename,
+      conflictRefusalShown: conflictUiState.hasPlainConflictMessage && conflictUiState.hasTifFilename,
       undoStillEnabledWithSameLabel: conflictUiState.undoStillEnabledSameLabel,
       retireButtonPresent: conflictUiState.retireButtonPresent,
       tifBytesUntouchedOnConflict,
       retireClearedRefusalAndDisabledUndo: true,
       tifBytesUntouchedAfterRetire,
-      journalRecordedRetirement:
-        journalText.includes('"recordType":"retirement"') && journalText.includes('"reason":"HISTORY_CONFLICT"'),
+      journalRecordedRetirement,
       pixelsImmutable:
         tifPixelsAfter === secondVaultInfo.tifPixelsBefore &&
         jpgPixelsAfter === secondVaultInfo.jpgPixelsBefore,
@@ -2436,10 +2539,7 @@ try {
       5000,
       '6g vault switcher popover',
     );
-    await evalJs(
-      activeCdp,
-      `document.querySelector('[data-testid="vault-switcher-item"][data-vault-id="v_stages"]')?.click()`,
-    );
+    await clickVaultSwitcherItem(activeCdp, 'Warsaw Studio');
     await waitUntil(
       activeCdp,
       `(document.querySelector('[data-testid="vault-switcher-label"]')?.textContent || '').trim() === 'Warsaw Studio'`,
@@ -2703,10 +2803,7 @@ try {
       5000,
       '7e vault switcher popover (to Second Studio)',
     );
-    await evalJs(
-      activeCdp,
-      `document.querySelector('[data-testid="vault-switcher-item"][data-vault-id="v_second"]')?.click()`,
-    );
+    await clickVaultSwitcherItem(activeCdp, 'Second Studio');
     await waitUntil(
       activeCdp,
       `(document.querySelector('[data-testid="vault-switcher-label"]')?.textContent || '').trim() === 'Second Studio'`,
@@ -2720,10 +2817,7 @@ try {
       5000,
       '7e vault switcher popover (back to Warsaw Studio)',
     );
-    await evalJs(
-      activeCdp,
-      `document.querySelector('[data-testid="vault-switcher-item"][data-vault-id="v_stages"]')?.click()`,
-    );
+    await clickVaultSwitcherItem(activeCdp, 'Warsaw Studio');
     await waitUntil(
       activeCdp,
       `(document.querySelector('[data-testid="vault-switcher-label"]')?.textContent || '').trim() === 'Warsaw Studio' && document.querySelectorAll('[data-testid="artwork-card"]').length >= 1`,
@@ -2879,7 +2973,7 @@ try {
       '© Katarzyna Kobro, courtesy of Galerie Repassage' &&
     report.creditPrefillCheck.creditAutofilled === true &&
     report.creditPrefillCheck.creditColorIsGreen === true &&
-    /^\d{4}$/.test(report.creditPrefillCheck.yearChipValue) &&
+    report.creditPrefillCheck.yearChipValue === '—' &&
     report.creditPrefillCheck.yearChipReadOnly === true &&
     report.contextFiles.hasImportJson === true &&
     report.contextFiles.hasSessionJson === true &&
@@ -2960,7 +3054,8 @@ try {
     report.artworkMediumDepth.depthOptional === true &&
     // The session commit learns the confirmed vocabulary into `<vault>/.teka/vault.json`
     // (medium parts, support, view kind, photographer, schemaVersion 1) exactly as the retired
-    // ArchiveService path did, and `.teka/` holds only `journal/`, `profile.json`, and `vault.json`.
+    // ArchiveService path did, and `.teka/` holds only `profile.json` and `vault.json`
+    // (metadata journals moved to local `ops.sqlite` under D-148).
     report.vaultStateCheck.exists === true &&
     report.vaultStateCheck.onlyStateFile === true &&
     report.vaultStateCheck.legacyVocabGone === true &&
