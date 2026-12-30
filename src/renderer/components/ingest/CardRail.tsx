@@ -144,7 +144,7 @@ export const CardRail: React.FC<CardRailProps> = ({
                     onSelect(idx);
                   }
                 }}
-                className={`mx-1.5 px-2 py-2 rounded-[5px] flex items-start gap-2.5 cursor-pointer outline-none transition-colors hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-[var(--text-primary)] ${
+                className={`mx-1.5 px-2 py-2 rounded-[5px] flex items-start gap-2.5 cursor-pointer transition-colors hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-[var(--text-primary)] ${
                   isArchived ? 'opacity-60' : ''
                 }`}
                 style={{

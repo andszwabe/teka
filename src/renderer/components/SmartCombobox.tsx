@@ -33,12 +33,12 @@ export interface ComboboxChip {
  * visual bottom rule and computed border colour reflect `--alert-error`.
  */
 export const PAPER_FIELD_CLASS =
-  'w-full h-7 px-1 text-[12px] border-0 border-b border-b-[var(--border-strong)] rounded-none bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition-colors hover:bg-[var(--state-hover)] focus:bg-transparent focus:border-b-[var(--text-primary)] focus:shadow-[0_1px_0_var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] data-[required-empty=true]:focus:shadow-[0_1px_0_var(--alert-error)] aria-[invalid=true]:focus:shadow-[0_1px_0_var(--alert-error)] disabled:opacity-50 disabled:cursor-default disabled:hover:bg-transparent';
+  'w-full h-7 px-1 text-[12px] border-0 border-b border-b-[var(--border-strong)] rounded-none bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors hover:bg-[var(--state-hover)] focus:bg-transparent focus:border-b-[var(--text-primary)] focus:shadow-[0_1px_0_var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] data-[required-empty=true]:focus:shadow-[0_1px_0_var(--alert-error)] aria-[invalid=true]:focus:shadow-[0_1px_0_var(--alert-error)] disabled:opacity-50 disabled:cursor-default disabled:hover:bg-transparent';
 
 const DEFAULT_COMBOBOX_INPUT_CLASS = PAPER_FIELD_CLASS.replace('h-7', 'h-8');
 
 const PAPER_FIELD_READONLY_CLASS =
-  'w-full h-8 px-1 text-[12px] border-0 rounded-none bg-transparent text-[var(--text-secondary)] cursor-default outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]';
+  'w-full h-8 px-1 text-[12px] border-0 rounded-none bg-transparent text-[var(--text-secondary)] cursor-default focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]';
 
 /**
  * The one committed-pill look: a quiet inline token holding a value that has been recorded.
@@ -83,7 +83,7 @@ export const FieldPill: React.FC<{
           e.stopPropagation();
           onRemove();
         }}
-        className="border-0 bg-transparent p-0 text-[12px] leading-none cursor-pointer rounded-[3px] hover:text-[var(--text-primary)] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+        className="border-0 bg-transparent p-0 text-[12px] leading-none cursor-pointer rounded-[3px] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
         style={{ color: 'var(--text-muted)' }}
       >
         ×

@@ -311,7 +311,7 @@ export function DateField({
             setMonth(resolveCalendarInitialMonth(value));
             setCalendarOpen((open) => !open);
           }}
-          className="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 inline-flex items-center justify-center cursor-pointer bg-transparent border-0 rounded-[4px] transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default"
+          className="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 inline-flex items-center justify-center cursor-pointer bg-transparent border-0 rounded-[4px] transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default"
           style={{ color: 'var(--text-secondary)' }}
         >
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true">
@@ -336,7 +336,7 @@ export function DateField({
               <button
                 type="button"
                 aria-label="Previous month"
-                className="w-6 h-6 cursor-pointer bg-transparent border-0 rounded-[4px] hover:bg-[var(--state-hover)] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                className="w-6 h-6 cursor-pointer bg-transparent border-0 rounded-[4px] hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                 onClick={() => setMonth((m) => shiftCalendarMonth(m.year, m.month, -1))}
               >
                 ‹
@@ -347,7 +347,7 @@ export function DateField({
               <button
                 type="button"
                 aria-label="Next month"
-                className="w-6 h-6 cursor-pointer bg-transparent border-0 rounded-[4px] hover:bg-[var(--state-hover)] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                className="w-6 h-6 cursor-pointer bg-transparent border-0 rounded-[4px] hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                 onClick={() => setMonth((m) => shiftCalendarMonth(m.year, m.month, 1))}
               >
                 ›
@@ -366,7 +366,7 @@ export function DateField({
                   data-date={cell.iso}
                   aria-pressed={cell.iso === value}
                   onClick={() => pick(cell.iso)}
-                  className={`h-6 cursor-pointer border-0 rounded-[4px] tabular-nums outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+                  className={`h-6 cursor-pointer border-0 rounded-[4px] tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
                     cell.iso === value ? '' : 'bg-transparent hover:bg-[var(--state-hover)]'
                   }`}
                   style={{
@@ -386,14 +386,14 @@ export function DateField({
             <div className="flex justify-between mt-1">
               <button
                 type="button"
-                className="cursor-pointer bg-transparent border-0 px-1.5 py-0.5 rounded-[4px] hover:bg-[var(--state-hover)] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                className="cursor-pointer bg-transparent border-0 px-1.5 py-0.5 rounded-[4px] hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                 onClick={() => pick(todayIso())}
               >
                 Today
               </button>
               <button
                 type="button"
-                className="cursor-pointer bg-transparent border-0 px-1.5 py-0.5 rounded-[4px] hover:bg-[var(--state-hover)] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                className="cursor-pointer bg-transparent border-0 px-1.5 py-0.5 rounded-[4px] hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                 onClick={() => pick('')}
               >
                 Clear

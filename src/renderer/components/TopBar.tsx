@@ -286,7 +286,7 @@ function FilterSelect({
         value={value}
         onChange={onChange}
         disabled={disabled}
-        className={`appearance-none h-7 pl-2 pr-6 text-[12px] border-0 rounded-[5px] outline-none cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+        className={`appearance-none h-7 pl-2 pr-6 text-[12px] border-0 rounded-[5px] cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
           active
             ? 'bg-[var(--state-selected)] text-[var(--text-primary)] font-medium'
             : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'

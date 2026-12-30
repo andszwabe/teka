@@ -140,6 +140,41 @@ describe('assignEventIds', () => {
     expect(eventIdByShotKey.get('a')).toBe(loud);
   });
 
+  it('honours a picked event id even when its key differs from the photo year or venue', () => {
+    const quiet = mintEventId();
+    const loud = mintEventId();
+    // Undated target event: its stored key has no year, so the moving photo's year can't match it.
+    const undatedKey = deriveEventId({ title: 'Undated Show', year: null, venue: 'Example Gallery' });
+    const { eventIdByShotKey } = assignEventIds(
+      [
+        shot(
+          'a',
+          eventMeta({ eventId: quiet, eventTitle: 'Quiet Room' }),
+          eventMeta({ eventId: loud, eventTitle: 'Undated Show' }),
+        ),
+      ],
+      lookup([
+        { id: quiet, key: QUIET_ROOM_KEY, files: ['a'] },
+        { id: loud, key: undatedKey, files: ['b'] },
+      ]),
+    );
+    expect(eventIdByShotKey.get('a')).toBe(loud);
+  });
+
+  it('joins the picked event instead of renaming the old event when the old event has only this photo', () => {
+    const quiet = mintEventId();
+    const loud = mintEventId();
+    const loudKey = deriveEventId({ title: 'Loud Room', year: '2026', venue: 'Example Gallery' });
+    const { eventIdByShotKey } = assignEventIds(
+      [shot('a', eventMeta({ eventId: quiet }), eventMeta({ eventId: loud, eventTitle: 'Loud Room' }))],
+      lookup([
+        { id: quiet, key: QUIET_ROOM_KEY, files: ['a'] },
+        { id: loud, key: loudKey, files: ['b'] },
+      ]),
+    );
+    expect(eventIdByShotKey.get('a')).toBe(loud);
+  });
+
   it('drops the id with the event title', () => {
     const id = mintEventId();
     const { eventIdByShotKey } = assignEventIds(

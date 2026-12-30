@@ -87,6 +87,13 @@ export function assignEventIds(shots: readonly SavedShot[], events: EventLookup)
   for (const shot of described) {
     if (shot.nextKey === null) {
       eventIdByShotKey.set(shot.shotKey, null);
+    } else if (
+      shot.next.eventId &&
+      isPermanentEventId(shot.next.eventId) &&
+      shot.next.eventId !== shot.onDisk.eventId &&
+      events.getFilesByEventId(shot.next.eventId).length > 0
+    ) {
+      eventIdByShotKey.set(shot.shotKey, shot.next.eventId);
     } else if (eventFieldsFingerprint(shot.onDisk) === eventFieldsFingerprint(shot.next)) {
       eventIdByShotKey.set(shot.shotKey, shot.permanentId);
     } else if (shot.previousKey === shot.nextKey && (shot.permanentId || !shot.followsOriginal)) {

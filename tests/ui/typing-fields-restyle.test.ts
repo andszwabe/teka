@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -33,6 +34,7 @@ function assertPaperFieldClass(tag: string): void {
   expect(cls).toContain('hover:bg-[var(--state-hover)]');
   expect(cls).toContain('focus:border-b-[var(--text-primary)]');
   expect(cls).toContain('focus-visible:outline');
+  expect(cls).not.toContain('outline-none');
   expect(hasFullBoxBorder(tag)).toBe(false);
 }
 
@@ -197,6 +199,7 @@ describe('I4: typing fields restyle (94 s5)', () => {
     expect(roCls).toContain('border-0');
     expect(roCls).not.toContain('border-b');
     expect(roCls).toContain('focus-visible:outline');
+  expect(roCls).not.toContain('outline-none');
     expect(getAttr(roInput, 'style')).toContain('border-bottom-width:0');
     expect(getAttr(roInput, 'style')).not.toContain('dashed');
   });
@@ -252,6 +255,7 @@ describe('I4: typing fields restyle (94 s5)', () => {
     const calBtn = getTagByTestId(html, 'df-calendar-btn');
     expect(getAttr(calBtn, 'class')).toContain('border-0');
     expect(getAttr(calBtn, 'class')).toContain('focus-visible:outline');
+    expect(getAttr(calBtn, 'class')).not.toContain('outline-none');
 
     const err = getTagByTestId(html, 'df-error');
     const errCls = getAttr(err, 'class') ?? '';
@@ -362,5 +366,28 @@ describe('I4: typing fields restyle (94 s5)', () => {
     const opening = getTagByTestId(html, 'event-edit-opening-date');
     assertPaperFieldClass(opening);
     expect(getAttr(getTagByTestId(html, 'event-panel-save-btn'), 'class')).toContain('border-0');
+  });
+});
+
+
+describe('focus-visible outline sites', () => {
+  it('never pair outline-none with a focus-visible outline', () => {
+    const files = [
+      'SmartCombobox.tsx',
+      'DateField.tsx',
+      'DetailsPanel.tsx',
+      'TopBar.tsx',
+      'ingest/CardRail.tsx',
+      'ingest/ClassifyStage.tsx',
+    ];
+    for (const rel of files) {
+      const src = readFileSync(path.join(__dirname, '../../src/renderer/components', rel), 'utf8');
+      const classes = src.match(/className=(?:\{[^}]*\}|"([^"]*)")/g) ?? [];
+      for (const cls of classes) {
+        if (cls.includes('focus-visible:outline')) {
+          expect(cls, rel).not.toContain('outline-none');
+        }
+      }
+    }
   });
 });

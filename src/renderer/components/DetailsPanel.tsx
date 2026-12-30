@@ -2594,7 +2594,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                         setShotVariant('');
                       }
                     }}
-                    className={`h-7 text-[11px] border-0 rounded-[5px] cursor-pointer transition-colors outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+                    className={`h-7 text-[11px] border-0 rounded-[5px] cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
                       assetType === t
                         ? 'bg-[var(--state-selected)] text-[var(--text-primary)] font-medium'
                         : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
@@ -3267,7 +3267,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                       key={d}
                       type="button"
                       onClick={() => toggleDestination(d)}
-                      className={`h-6 px-2 border-0 rounded-[5px] capitalize cursor-pointer transition-colors outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+                      className={`h-6 px-2 border-0 rounded-[5px] capitalize cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
                         active
                           ? 'bg-[var(--state-selected)] text-[var(--text-primary)] font-medium'
                           : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
