@@ -618,6 +618,9 @@ export class PortfolioService {
             }
             return measureOverflowConservative(deck);
           },
+          ...(shouldRunFitCheck && renderer?.measureFit
+            ? { measureFit: (html: string, deck: Deck) => renderer!.measureFit!(html, deck.format) }
+            : {}),
         });
 
         if (shouldRunFitCheck && fitResult.fitHints.length > 0) {

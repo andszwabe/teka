@@ -429,7 +429,7 @@ describe('P6 PortfolioService, IPC roundtrips, image safety, fit-check and atomi
     expect((await goodRes.arrayBuffer()).byteLength).toBeGreaterThan(100);
   });
 
-  it('runs at most 2 fit-check passes, avoids double-stepping S/M tiers, and emits overflow warning', async () => {
+  it('runs at most 2 fit-check passes, steps body size down to the 12px floor, and emits plain-English overflow warning', async () => {
     const state = createPortfolioFixtureState();
     const firstWork = snapshot.works[0];
     const singleShotSnapshot: Snapshot = {
@@ -437,6 +437,7 @@ describe('P6 PortfolioService, IPC roundtrips, image safety, fit-check and atomi
       works: [
         {
           ...firstWork,
+          shots: firstWork.shots.slice(0, 1),
           description: [
             'Pierwszy akapit z polskimi znakami: ą ć ę ł ń ó ś ź ż.',
             'Drugi akapit z kolejnym zdaniem testowym dla podziału strony.',
@@ -468,15 +469,16 @@ describe('P6 PortfolioService, IPC roundtrips, image safety, fit-check and atomi
       },
     });
 
-    // Pass 0 baseline + Pass 1 font drop + Pass 2 split = 3 measurements max, then warning.
+    // Pass 0 baseline + Pass 1 font drop (14px -> 12px) + Pass 2 split = 3 measurements max, then warning.
     expect(callCount).toBe(3);
     expect(result.passes).toBe(2);
-    expect(result.rendered.warnings.some((w) => w.kind === 'text-overflow')).toBe(true);
-    // S-tier slide stepped down to M by composeDeck must NOT also get fontSizeSteps[id] = 1.
+    const overflowWarning = result.rendered.warnings.find((w) => w.kind === 'text-overflow');
+    expect(overflowWarning).toBeDefined();
+    expect(overflowWarning?.message).toContain('Page 1');
+    // After W1 unified all tiers to 14px, every overflowing slide with body text steps down to 12px.
     const steppedSlide = result.deck.slides[0];
-    if (steppedSlide.tier === 'M') {
-      expect(result.fontSizeSteps[steppedSlide.id]).toBeUndefined();
-    }
+    expect(result.fontSizeSteps[steppedSlide.id]).toBe(1);
+    expect(result.rendered.slides[0].bodySizePx).toBe(12);
   });
 
   it('preserves previous PDF on failed export and blocks unsafe export paths', async () => {

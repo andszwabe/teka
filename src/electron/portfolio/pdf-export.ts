@@ -5,6 +5,7 @@ import { BrowserWindow, session, type PrintToPDFOptions, type Session } from 'el
 import type { LoadedLayout } from '../../core/layouts/types';
 import { slugifyVersionId } from '../../core/portfolio/ids';
 import type {
+  Deck,
   DeckWarning,
   FitCheckHint,
   LayoutRole,
@@ -15,7 +16,13 @@ import type {
   Version,
   VersionId,
 } from '../../core/portfolio/types';
-import { FIT_CHECK_DOM_SCRIPT, runFitCheck } from './fit-check';
+import {
+  FIT_CHECK_GEOMETRY_SCRIPT,
+  evaluateDeckGeometry,
+  parseSlideGeometrySnapshots,
+  runFitCheck,
+  type SlideFitMeasurement,
+} from './fit-check';
 import {
   PORTFOLIO_SCHEME,
   isPathStrictlyInside,
@@ -143,6 +150,7 @@ export async function writePdfAtomic(outputPath: string, pdfBytes: Buffer): Prom
 
 export interface PortfolioElectronRenderer {
   measureOverflow(html: string, format: PageFormat): Promise<SlideId[]>;
+  measureFit?(html: string, format: PageFormat): Promise<SlideFitMeasurement[]>;
   renderPdf(html: string, format: PageFormat): Promise<Buffer>;
   getBlockedRequests(): string[];
   dispose(): Promise<void>;
@@ -302,16 +310,21 @@ export function createElectronPortfolioRenderer(
     return browserWin;
   };
 
+  const measureFit = async (html: string, format: PageFormat): Promise<SlideFitMeasurement[]> => {
+    const browserWin = await loadHtml(html, format);
+    const result: unknown = await browserWin.webContents.executeJavaScript(
+      FIT_CHECK_GEOMETRY_SCRIPT,
+      true,
+    );
+    return evaluateDeckGeometry(parseSlideGeometrySnapshots(result), format);
+  };
+
   return {
+    measureFit,
+
     async measureOverflow(html: string, format: PageFormat): Promise<SlideId[]> {
-      const browserWin = await loadHtml(html, format);
-      const result: unknown = await browserWin.webContents.executeJavaScript(
-        FIT_CHECK_DOM_SCRIPT,
-        true,
-      );
-      return Array.isArray(result)
-        ? result.filter((item): item is SlideId => typeof item === 'string')
-        : [];
+      const measurements = await measureFit(html, format);
+      return measurements.filter((m) => m.violations.length > 0).map((m) => m.slideId);
     },
 
     async renderPdf(html: string, format: PageFormat): Promise<Buffer> {
@@ -424,6 +437,9 @@ export async function exportPortfolioDeckToPdf(
       initialFitHints: params.initialFitHints,
       resolveImages: (deck) => params.imageRegistry.prepareDeckImages(deck, 'export'),
       measureOverflow: (html, deck) => renderer.measureOverflow(html, deck.format),
+      ...(renderer.measureFit
+        ? { measureFit: (html: string, deck: Deck) => renderer.measureFit!(html, deck.format) }
+        : {}),
     });
 
     const pdfBytes = await renderer.renderPdf(fitResult.rendered.html, fitResult.deck.format);
