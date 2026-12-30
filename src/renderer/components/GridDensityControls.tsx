@@ -7,7 +7,7 @@ import {
 } from '../../shared/grid-density';
 
 const BUTTON_CLASS =
-  'w-6 h-6 flex items-center justify-center text-[13px] leading-none border bg-transparent cursor-pointer transition-colors border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-[var(--text-primary)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:border-[var(--border-hairline)] disabled:hover:text-[var(--text-secondary)]';
+  'w-6 h-6 flex items-center justify-center text-[13px] leading-none border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors text-[var(--text-secondary)] hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-[var(--text-secondary)] disabled:active:bg-transparent';
 
 export interface GridDensityControlsProps {
   gridColumns: number;

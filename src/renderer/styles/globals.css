@@ -79,3 +79,18 @@ textarea {
     animation: none;
   }
 }
+
+select option {
+  background-color: var(--surface-panel);
+  color: var(--text-primary);
+}
+
+.teka-dim-input::-webkit-inner-spin-button,
+.teka-dim-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.teka-dim-input {
+  -moz-appearance: textfield;
+}

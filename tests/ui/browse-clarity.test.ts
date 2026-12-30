@@ -1157,4 +1157,138 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
     expect(personDetailHtml).toContain('Artist · Curator');
     expect(personDetailHtml).not.toContain('Vault Subtitle');
   });
+
+  it('plan 94 s3: strips LeftSidebar row borders/left bars and flattens GridDensityControls', () => {
+    const artwork: ArtworkSummary = {
+      artworkInvNo: 'TK-26-A001',
+      title: 'Composition',
+      creator: 'Katarzyna Kobro',
+      year: '2026',
+      dimensionsRaw: '50 × 60 cm',
+      heightCm: 50,
+      widthCm: 60,
+      depthCm: null,
+      medium: 'oil on canvas',
+      copyright: '© Katarzyna Kobro',
+      stackCount: 2,
+      folderPathNfc: '/vault/2026/composition',
+      thumbnailFile: null,
+      thumbnailVariant: null,
+    };
+    const summary: ArchiveSummary = {
+      archiveRootNfc: '/vault',
+      archiveHash: 'hash',
+      totalFiles: 2,
+      totalStacks: 2,
+      unclassifiedCount: 0,
+      cloudOnlyCount: 0,
+      missingJpegCount: 0,
+      years: ['2026'],
+      mediums: ['oil on canvas'],
+      eventKinds: [],
+      indexedAt: 0,
+    };
+
+    const artworksSidebarHtml = renderToStaticMarkup(
+      React.createElement(leftSidebarMod.LeftSidebar, {
+        summary,
+        viewMode: 'artworks' as unknown as 'people',
+        onViewModeChange: () => {},
+        folderTree: [],
+        selectedFolderNfc: null,
+        onSelectFolder: () => {},
+        selectedYear: null,
+        onSelectYear: () => {},
+        artworks: [artwork],
+        selectedArtworkInvNo: artwork.artworkInvNo,
+        onSelectArtwork: () => {},
+        events: [],
+        selectedEventId: null,
+        onSelectEvent: () => {},
+        venues: [],
+        people: [],
+        selectedPersonKey: null,
+        onSelectPerson: () => {},
+        vaultState: { vaults: [], activeVaultId: null },
+        userRole: 'artist',
+        onSwitchVault: () => {},
+        onAddVault: () => {},
+      }),
+    );
+
+    expect(artworksSidebarHtml).toMatch(/<aside[^>]*class="[^"]*\bborder-r\b[^"]*"/);
+    expect(artworksSidebarHtml).toMatch(/<div[^>]*class="[^"]*\bborder-t\b[^"]*shrink-0"/);
+    expect(artworksSidebarHtml).not.toContain('border-l-2');
+
+    const foldersBtnRest =
+      artworksSidebarHtml.match(/<button[^>]*data-testid="view-tab-folders"[^>]*>/)?.[0] ?? '';
+    expect(foldersBtnRest).toContain('border-0');
+    expect(foldersBtnRest).not.toContain('background-color:transparent');
+
+    const allArtworksBtn =
+      artworksSidebarHtml.match(/<button[^>]*>[\s\S]*?All Artworks[\s\S]*?<\/button>/)?.[0] ?? '';
+    expect(allArtworksBtn).not.toContain('border-l-2');
+    expect(allArtworksBtn).not.toContain('background-color:transparent');
+
+    const selectedArtworkBtn =
+      artworksSidebarHtml.match(/<button[^>]*>[\s\S]*?Composition[\s\S]*?<\/button>/)?.[0] ?? '';
+    expect(selectedArtworkBtn).toContain('border-0');
+    expect(selectedArtworkBtn).not.toContain('border-b');
+    expect(selectedArtworkBtn).toContain('var(--state-selected)');
+
+    const foldersSidebarHtml = renderToStaticMarkup(
+      React.createElement(leftSidebarMod.LeftSidebar, {
+        summary,
+        viewMode: 'folders' as unknown as 'people',
+        onViewModeChange: () => {},
+        folderTree: [],
+        selectedFolderNfc: null,
+        onSelectFolder: () => {},
+        selectedYear: null,
+        onSelectYear: () => {},
+        artworks: [],
+        selectedArtworkInvNo: null,
+        onSelectArtwork: () => {},
+        events: [],
+        selectedEventId: null,
+        onSelectEvent: () => {},
+        venues: [],
+        people: [],
+        selectedPersonKey: null,
+        onSelectPerson: () => {},
+        vaultState: { vaults: [], activeVaultId: null },
+        userRole: 'artist',
+        onSwitchVault: () => {},
+        onAddVault: () => {},
+      }),
+    );
+    const foldersBtnActive =
+      foldersSidebarHtml.match(/<button[^>]*data-testid="view-tab-folders"[^>]*>/)?.[0] ?? '';
+    expect(foldersBtnActive).toContain('border-0');
+    expect(foldersBtnActive).toContain('var(--state-selected)');
+
+    const gridHtml = renderToStaticMarkup(
+      React.createElement(artworksViewMod.ArtworksView, {
+        artworks: [artwork],
+        detail: null,
+        selectedShotKeys: [],
+        onSelectArtwork: () => {},
+        onOpenEvent: () => {},
+        onSelectStack: () => {},
+        onOpenLoupe: () => {},
+        gridColumns: 4,
+        onAdjustGridColumns: () => {},
+        headingTitle: 'Artworks',
+        headingSubtitle: 'Studio',
+      }),
+    );
+    for (const testId of ['grid-density-increase', 'grid-density-decrease']) {
+      const btnTag =
+        gridHtml.match(new RegExp(`<button[^>]*data-testid="${testId}"[^>]*>`))?.[0] ?? '';
+      expect(btnTag).toContain('border-0');
+      expect(btnTag).toContain('hover:bg-[var(--state-hover)]');
+      expect(btnTag).toContain('active:bg-[var(--state-selected)]');
+      expect(btnTag).not.toContain('border-[var(--border-hairline)]');
+    }
+  });
 });

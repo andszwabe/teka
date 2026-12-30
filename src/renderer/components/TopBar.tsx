@@ -261,6 +261,84 @@ export function resolveAppShortcut(
   return event.key.toLowerCase() === 'e' && context.stage === 'browse' ? 'export' : null;
 }
 
+interface FilterSelectProps {
+  ariaLabel: string;
+  value: string;
+  active: boolean;
+  disabled?: boolean;
+  onChange: (e: React.ChangeEvent<HTMLSelectElement>) => void;
+  className?: string;
+  children: React.ReactNode;
+}
+
+function FilterSelect({
+  ariaLabel,
+  value,
+  active,
+  disabled = false,
+  onChange,
+  className,
+  children,
+}: FilterSelectProps) {
+  return (
+    <span className="relative inline-flex items-center shrink-0">
+      <select
+        aria-label={ariaLabel}
+        data-filter-active={active ? 'true' : 'false'}
+        value={value}
+        onChange={onChange}
+        disabled={disabled}
+        className={`appearance-none h-7 pl-2 pr-6 text-[12px] border-0 rounded-[5px] outline-none cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+          active
+            ? 'bg-[var(--state-selected)] text-[var(--text-primary)] font-medium'
+            : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
+        } ${className ?? ''}`}
+        style={
+          active
+            ? { backgroundColor: 'var(--state-selected)', color: 'var(--text-primary)' }
+            : undefined
+        }
+      >
+        {children}
+      </select>
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute right-2 text-[10px] leading-none ${
+          disabled ? 'opacity-40' : ''
+        }`}
+        style={{ color: active ? 'var(--text-primary)' : 'var(--text-muted)' }}
+      >
+        ▾
+      </span>
+    </span>
+  );
+}
+
+function filterToggleClass(active: boolean): string {
+  return `h-7 px-2 text-[12px] rounded-[5px] border-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+    active
+      ? 'bg-[var(--state-selected)] text-[var(--text-primary)] font-medium'
+      : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
+  }`;
+}
+
+function filterToggleStyle(active: boolean): React.CSSProperties | undefined {
+  return active
+    ? { backgroundColor: 'var(--state-selected)', color: 'var(--text-primary)' }
+    : undefined;
+}
+
+function dimInputClass(active: boolean): string {
+  return `teka-dim-input h-6 w-12 px-1 text-[11px] tabular-nums border-0 border-b rounded-none bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition-colors hover:bg-[var(--state-hover)] focus:bg-transparent focus:border-b-[var(--text-primary)] focus:shadow-[0_1px_0_var(--text-primary)] disabled:opacity-40 disabled:cursor-not-allowed ${
+    active
+      ? 'border-b-[var(--text-primary)] shadow-[0_1px_0_var(--text-primary)] font-medium'
+      : 'border-b-[var(--border-strong)]'
+  }`;
+}
+
+const clearFilterBtnClass =
+  'h-7 px-2 text-[11px] border-0 rounded-[5px] bg-transparent text-[var(--text-secondary)] cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]';
+
 export const TopBar: React.FC<TopBarProps> = ({
   stage,
   onStageChange,
@@ -349,14 +427,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const selectStyle: React.CSSProperties = {
-    backgroundColor: 'var(--surface-panel)',
-    borderColor: 'var(--border-hairline)',
-    color: 'var(--text-primary)',
-  };
-
-  const numInputClass =
-    'h-7 w-16 px-1.5 text-[11px] border outline-none tabular-nums bg-[var(--surface-panel)] border-[var(--border-hairline)] text-[var(--text-primary)]';
+  const importActive = stage === 'ingest';
 
   return (
     <header
@@ -370,13 +441,10 @@ export const TopBar: React.FC<TopBarProps> = ({
       {/* Primary Row: Wordmark, Stage Switcher, Search, Utility Actions.
           Wraps instead of clipping when the Interface scale shrinks the CSS viewport (140% on a
           1280-wide window); `min-h-12` keeps the usual 48px bar when everything fits. */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-1.5 min-h-12">
-        <div className="flex items-center gap-3 flex-1 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-1.5 min-h-12">
+        <div className="flex items-center gap-2.5 flex-1 min-w-0">
           {/* Wordmark */}
-          <div
-            className="flex items-baseline gap-2.5 pr-3 border-r shrink-0"
-            style={{ borderColor: 'var(--border-hairline)' }}
-          >
+          <div className="flex items-baseline shrink-0">
             <span
               data-testid="topbar-wordmark"
               className="font-editorial text-[20px] tracking-[0.06em] font-medium leading-none"
@@ -390,7 +458,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             role="group"
             aria-label="Navigation history"
             data-testid="nav-history-controls"
-            className="flex items-center shrink-0"
+            className="flex items-center gap-0.5 shrink-0"
           >
             <button
               type="button"
@@ -399,12 +467,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               title="Back (Alt+Left)"
               disabled={!canBack}
               onClick={onNavigateBack}
-              className="h-7 w-7 flex items-center justify-center text-[13px] leading-none border cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--text-primary)]"
-              style={{
-                backgroundColor: 'var(--surface-panel)',
-                borderColor: 'var(--border-hairline)',
-                color: 'var(--text-primary)',
-              }}
+              className="h-7 w-7 flex items-center justify-center text-[13px] leading-none border-0 rounded-[5px] bg-transparent text-[var(--text-secondary)] cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-[var(--text-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
             >
               ←
             </button>
@@ -415,12 +478,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               title="Forward (Alt+Right)"
               disabled={!canForward}
               onClick={onNavigateForward}
-              className="-ml-px h-7 w-7 flex items-center justify-center text-[13px] leading-none border cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--text-primary)]"
-              style={{
-                backgroundColor: 'var(--surface-panel)',
-                borderColor: 'var(--border-hairline)',
-                color: 'var(--text-primary)',
-              }}
+              className="h-7 w-7 flex items-center justify-center text-[13px] leading-none border-0 rounded-[5px] bg-transparent text-[var(--text-secondary)] cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-[var(--text-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
             >
               →
             </button>
@@ -431,9 +489,9 @@ export const TopBar: React.FC<TopBarProps> = ({
             role="tablist"
             aria-label="Workspace stages"
             data-testid="stage-switcher"
-            className="flex items-center shrink-0"
+            className="flex items-center gap-0.5 shrink-0"
           >
-            {STAGES.map((tab, idx) => {
+            {STAGES.map((tab) => {
               const active = stage === tab.id;
               return (
                 <button
@@ -445,17 +503,16 @@ export const TopBar: React.FC<TopBarProps> = ({
                   data-stage={tab.id}
                   title={`${tab.label} (Ctrl+${tab.shortcut})`}
                   onClick={() => onStageChange(tab.id)}
-                  className={`h-7 px-3 text-[12px] leading-none border cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--text-primary)] ${
-                    idx > 0 ? '-ml-px' : ''
+                  className={`h-7 px-2.5 text-[12px] leading-none border-0 rounded-[5px] cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+                    active
+                      ? 'bg-[var(--state-selected)] text-[var(--text-primary)] font-medium'
+                      : 'bg-transparent text-[var(--text-secondary)] font-normal hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
                   }`}
-                  style={{
-                    backgroundColor: active ? 'var(--accent-bg)' : 'transparent',
-                    color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
-                    borderColor: active ? 'var(--accent-bg)' : 'var(--border-hairline)',
-                    fontWeight: active ? 500 : 400,
-                    position: active ? 'relative' : undefined,
-                    zIndex: active ? 1 : undefined,
-                  }}
+                  style={
+                    active
+                      ? { backgroundColor: 'var(--state-selected)', color: 'var(--text-primary)' }
+                      : undefined
+                  }
                 >
                   {tab.label}
                 </button>
@@ -465,7 +522,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
           {/* Global Search (Browse stage) */}
           {stage === 'browse' && (
-            <div className="relative flex-1 max-w-md min-w-[160px]">
+            <div className="relative flex-1 max-w-md min-w-[140px]">
               <input
                 ref={searchInputRef}
                 data-testid="topbar-search-input"
@@ -483,12 +540,11 @@ export const TopBar: React.FC<TopBarProps> = ({
                         : 'Search artworks, mediums, events… (Ctrl+K)'
                 }
                 aria-label="Search vault"
-                className="w-full h-8 px-2.5 text-[13px] border outline-none transition-colors"
-                style={{
-                  backgroundColor: 'var(--surface-app)',
-                  borderColor: 'var(--border-hairline)',
-                  color: 'var(--text-primary)',
-                }}
+                className={`w-full h-7 pl-1.5 pr-6 text-[13px] border-0 border-b rounded-none bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition-colors hover:bg-[var(--state-hover)] focus:bg-transparent focus:border-b-[var(--text-primary)] focus:shadow-[0_1px_0_var(--text-primary)] ${
+                  search
+                    ? 'border-b-[var(--text-primary)] shadow-[0_1px_0_var(--text-primary)]'
+                    : 'border-b-[var(--border-strong)]'
+                }`}
               />
               {search && (
                 <button
@@ -496,8 +552,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   data-testid="topbar-search-clear"
                   onClick={() => (onClearSearch ? onClearSearch() : onSearchChange(''))}
                   aria-label="Clear search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] px-1 cursor-pointer"
-                  style={{ color: 'var(--text-secondary)' }}
+                  className="absolute right-1 top-1/2 -translate-y-1/2 text-[12px] leading-none px-1 py-0.5 border-0 rounded-[4px] bg-transparent text-[var(--text-secondary)] cursor-pointer hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]"
                 >
                   ×
                 </button>
@@ -509,7 +564,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
 
         {/* Utility Actions */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           {summary?.watch?.degraded && (
             // Watching stopped: the OS could not watch this many paths. Files changed outside the app will not appear
             // until a rescan, and saying nothing would make the archive look up to date when it is not (A-P2-6).
@@ -525,12 +580,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                     ? 'Your vault has more folders than this computer can keep an eye on, so TEKA does not notice changes made outside it. Click to read the vault again.'
                     : 'TEKA does not notice changes made to this folder outside it. Click to read the vault again.'
               }
-              className="h-8 px-2.5 flex items-center text-[11px] border cursor-pointer disabled:opacity-50"
-              style={{
-                borderColor: 'var(--border-hairline)',
-                color: 'var(--text-secondary)',
-                backgroundColor: 'var(--surface-panel)',
-              }}
+              className="h-7 px-2 flex items-center text-[11px] border-0 rounded-[5px] bg-[var(--state-hover)] text-[var(--text-primary)] cursor-pointer transition-colors hover:bg-[var(--state-selected)] disabled:opacity-50"
             >
               {loading ? 'Reading the vault…' : 'May be out of date — read again'}
             </button>
@@ -540,15 +590,19 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             data-testid="topbar-import-btn"
             data-stage="ingest"
+            aria-pressed={importActive}
             title="Import images (Ctrl+3)"
             onClick={() => onStageChange('ingest')}
-            className="h-8 px-3 text-[12px] border cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--text-primary)]"
-            style={{
-              backgroundColor: stage === 'ingest' ? 'var(--accent-bg)' : 'var(--surface-panel)',
-              color: stage === 'ingest' ? 'var(--accent-fg)' : 'var(--text-primary)',
-              borderColor: stage === 'ingest' ? 'var(--accent-bg)' : 'var(--border-hairline)',
-              fontWeight: stage === 'ingest' ? 500 : 400,
-            }}
+            className={`h-7 px-2.5 text-[12px] leading-none font-medium border-0 rounded-[5px] cursor-pointer whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+              importActive
+                ? 'bg-[var(--state-selected)] text-[var(--text-primary)]'
+                : 'bg-transparent text-[var(--text-primary)] hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)]'
+            }`}
+            style={
+              importActive
+                ? { backgroundColor: 'var(--state-selected)', color: 'var(--text-primary)' }
+                : undefined
+            }
           >
             Import…
           </button>
@@ -560,12 +614,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               onClick={onOpenExport}
               disabled={!onOpenExport || !summary}
               title={summary ? 'Export JPEGs or a spreadsheet (Ctrl+E)' : 'Open a vault first'}
-              className="h-8 px-3 text-[12px] border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              style={{
-                backgroundColor: 'var(--surface-panel)',
-                borderColor: 'var(--border-hairline)',
-                color: 'var(--text-primary)',
-              }}
+              className="h-7 px-2.5 text-[12px] leading-none font-medium border-0 rounded-[5px] bg-transparent text-[var(--text-primary)] cursor-pointer whitespace-nowrap transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
             >
               Export
             </button>
@@ -578,12 +627,16 @@ export const TopBar: React.FC<TopBarProps> = ({
             aria-label="Settings"
             aria-pressed={settingsOpen}
             onClick={onOpenSettings}
-            className="h-8 w-7 inline-flex items-center justify-center border cursor-pointer"
-            style={{
-              backgroundColor: settingsOpen ? 'var(--accent-bg)' : 'var(--surface-panel)',
-              borderColor: settingsOpen ? 'var(--accent-bg)' : 'var(--border-hairline)',
-              color: settingsOpen ? 'var(--accent-fg)' : 'var(--text-secondary)',
-            }}
+            className={`h-7 w-7 inline-flex items-center justify-center border-0 rounded-[5px] cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+              settingsOpen
+                ? 'bg-[var(--state-selected)] text-[var(--text-primary)]'
+                : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
+            }`}
+            style={
+              settingsOpen
+                ? { backgroundColor: 'var(--state-selected)', color: 'var(--text-primary)' }
+                : undefined
+            }
           >
             <IconCog />
           </button>
@@ -595,12 +648,16 @@ export const TopBar: React.FC<TopBarProps> = ({
             aria-label={theme === 'light' ? 'Switch to dark' : 'Switch to light'}
             title={theme === 'light' ? 'Switch to dark' : 'Switch to light'}
             aria-pressed={theme === 'dark'}
-            className="h-8 w-7 inline-flex items-center justify-center border cursor-pointer"
-            style={{
-              backgroundColor: theme === 'dark' ? 'var(--accent-bg)' : 'var(--surface-panel)',
-              borderColor: theme === 'dark' ? 'var(--accent-bg)' : 'var(--border-hairline)',
-              color: theme === 'dark' ? 'var(--accent-fg)' : 'var(--text-secondary)',
-            }}
+            className={`h-7 w-7 inline-flex items-center justify-center border-0 rounded-[5px] cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+              theme === 'dark'
+                ? 'bg-[var(--state-selected)] text-[var(--text-primary)]'
+                : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
+            }`}
+            style={
+              theme === 'dark'
+                ? { backgroundColor: 'var(--state-selected)', color: 'var(--text-primary)' }
+                : undefined
+            }
           >
             <IconSun />
           </button>
@@ -612,12 +669,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               onClick={onOpenShortcuts}
               aria-label="Keyboard shortcuts"
               title="Keyboard shortcuts (?)"
-              className="h-8 w-8 text-[12px] border cursor-pointer"
-              style={{
-                backgroundColor: 'var(--surface-panel)',
-                borderColor: 'var(--border-hairline)',
-                color: 'var(--text-secondary)',
-              }}
+              className="h-7 w-7 inline-flex items-center justify-center text-[12px] border-0 rounded-[5px] bg-transparent text-[var(--text-secondary)] cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
             >
               ?
             </button>
@@ -632,20 +684,20 @@ export const TopBar: React.FC<TopBarProps> = ({
       {stage === 'browse' && (
         <div
           data-testid="browse-filter-bar"
-          className="flex flex-wrap items-center gap-2 px-4 py-1.5"
+          className="flex flex-wrap items-center gap-1.5 px-4 py-1.5"
           style={{
             backgroundColor: 'var(--surface-panel)',
           }}
         >
           {viewMode === 'artworks' && (
             <>
-              <select
-                aria-label="Filter artworks by medium"
+              <FilterSelect
+                ariaLabel="Filter artworks by medium"
                 value={artworkFilter.medium ?? ''}
+                active={Boolean(artworkFilter.medium)}
                 onChange={(e) => onArtworkFilterChange({ medium: e.target.value || null })}
                 disabled={!summary || (summary.mediums?.length ?? 0) === 0}
-                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40 max-w-[160px]"
-                style={selectStyle}
+                className="max-w-[150px]"
               >
                 <option value="">All Mediums</option>
                 {(summary?.mediums ?? []).map((m) => (
@@ -653,15 +705,15 @@ export const TopBar: React.FC<TopBarProps> = ({
                     {m}
                   </option>
                 ))}
-              </select>
+              </FilterSelect>
 
-              <select
-                aria-label="Filter artworks by year made"
+              <FilterSelect
+                ariaLabel="Filter artworks by year made"
                 value={artworkFilter.year ?? ''}
+                active={Boolean(artworkFilter.year)}
                 onChange={(e) => onArtworkFilterChange({ year: e.target.value || null })}
                 disabled={!summary}
-                className="h-7 px-2 text-[12px] border outline-none tabular-nums cursor-pointer disabled:opacity-40"
-                style={selectStyle}
+                className="tabular-nums"
               >
                 <option value="">All Years</option>
                 {summary?.years.map((y) => (
@@ -669,15 +721,15 @@ export const TopBar: React.FC<TopBarProps> = ({
                     {y}
                   </option>
                 ))}
-              </select>
+              </FilterSelect>
 
-              <select
-                aria-label="Filter artworks by type"
+              <FilterSelect
+                ariaLabel="Filter artworks by type"
                 value={artworkFilter.artworkType ?? ''}
+                active={Boolean(artworkFilter.artworkType)}
                 onChange={(e) => onArtworkFilterChange({ artworkType: e.target.value || null })}
                 disabled={!summary || (summary.artworkTypes?.length ?? 0) === 0}
-                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40 max-w-[140px]"
-                style={selectStyle}
+                className="max-w-[130px]"
               >
                 <option value="">All Types</option>
                 {(summary?.artworkTypes ?? []).map((t) => (
@@ -685,13 +737,22 @@ export const TopBar: React.FC<TopBarProps> = ({
                     {formatArtworkTypeLabel(t)}
                   </option>
                 ))}
-              </select>
+              </FilterSelect>
 
               <div className="flex items-center gap-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                <span>H</span>
+                <span
+                  className={
+                    artworkFilter.minHeightCm != null || artworkFilter.maxHeightCm != null
+                      ? 'font-medium text-[var(--text-primary)]'
+                      : undefined
+                  }
+                >
+                  H
+                </span>
                 <input
                   type="number"
                   aria-label="Min height (cm)"
+                  data-filter-active={artworkFilter.minHeightCm != null ? 'true' : 'false'}
                   placeholder="min"
                   disabled={!summary}
                   value={artworkFilter.minHeightCm ?? ''}
@@ -702,12 +763,13 @@ export const TopBar: React.FC<TopBarProps> = ({
                     )
                   }
                   onBlur={() => onArtworkFilterBlur?.()}
-                  className={numInputClass}
+                  className={dimInputClass(artworkFilter.minHeightCm != null)}
                 />
                 <span>–</span>
                 <input
                   type="number"
                   aria-label="Max height (cm)"
+                  data-filter-active={artworkFilter.maxHeightCm != null ? 'true' : 'false'}
                   placeholder="max"
                   disabled={!summary}
                   value={artworkFilter.maxHeightCm ?? ''}
@@ -718,12 +780,21 @@ export const TopBar: React.FC<TopBarProps> = ({
                     )
                   }
                   onBlur={() => onArtworkFilterBlur?.()}
-                  className={numInputClass}
+                  className={dimInputClass(artworkFilter.maxHeightCm != null)}
                 />
-                <span className="ml-1">W</span>
+                <span
+                  className={`ml-1 ${
+                    artworkFilter.minWidthCm != null || artworkFilter.maxWidthCm != null
+                      ? 'font-medium text-[var(--text-primary)]'
+                      : ''
+                  }`}
+                >
+                  W
+                </span>
                 <input
                   type="number"
                   aria-label="Min width (cm)"
+                  data-filter-active={artworkFilter.minWidthCm != null ? 'true' : 'false'}
                   placeholder="min"
                   disabled={!summary}
                   value={artworkFilter.minWidthCm ?? ''}
@@ -734,12 +805,13 @@ export const TopBar: React.FC<TopBarProps> = ({
                     )
                   }
                   onBlur={() => onArtworkFilterBlur?.()}
-                  className={numInputClass}
+                  className={dimInputClass(artworkFilter.minWidthCm != null)}
                 />
                 <span>–</span>
                 <input
                   type="number"
                   aria-label="Max width (cm)"
+                  data-filter-active={artworkFilter.maxWidthCm != null ? 'true' : 'false'}
                   placeholder="max"
                   disabled={!summary}
                   value={artworkFilter.maxWidthCm ?? ''}
@@ -750,7 +822,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                     )
                   }
                   onBlur={() => onArtworkFilterBlur?.()}
-                  className={numInputClass}
+                  className={dimInputClass(artworkFilter.maxWidthCm != null)}
                 />
                 <span>cm</span>
               </div>
@@ -768,17 +840,8 @@ export const TopBar: React.FC<TopBarProps> = ({
                         jointEffortOnly: artworkFilter.jointEffortOnly ? undefined : true,
                       })
                 }
-                className={`h-7 px-2 text-[12px] rounded-[5px] border-0 cursor-pointer disabled:opacity-40 whitespace-nowrap transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--text-primary)] ${
-                  artworkFilter.jointEffortOnly ? 'font-medium' : ''
-                }`}
-                style={{
-                  backgroundColor: artworkFilter.jointEffortOnly
-                    ? 'var(--surface-subtle)'
-                    : 'transparent',
-                  color: artworkFilter.jointEffortOnly
-                    ? 'var(--text-primary)'
-                    : 'var(--text-secondary)',
-                }}
+                className={filterToggleClass(Boolean(artworkFilter.jointEffortOnly))}
+                style={filterToggleStyle(Boolean(artworkFilter.jointEffortOnly))}
               >
                 Joint effort
               </button>
@@ -788,8 +851,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   type="button"
                   data-testid="clear-artworks-filters"
                   onClick={() => onArtworkFilterChange(buildClearArtworksFilterPatch())}
-                  className="h-7 px-2 text-[11px] border cursor-pointer"
-                  style={selectStyle}
+                  className={clearFilterBtnClass}
                 >
                   Clear
                 </button>
@@ -799,15 +861,14 @@ export const TopBar: React.FC<TopBarProps> = ({
 
           {viewMode === 'events' && (
             <>
-              <select
-                aria-label="Filter events by kind"
+              <FilterSelect
+                ariaLabel="Filter events by kind"
                 value={eventFilter.kind ?? ''}
+                active={Boolean(eventFilter.kind)}
                 onChange={(e) =>
                   onEventFilterChange({ kind: (e.target.value || null) as EventKind | null })
                 }
                 disabled={!summary}
-                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40"
-                style={selectStyle}
               >
                 <option value="">All Kinds</option>
                 <option value="gallery">Gallery</option>
@@ -816,15 +877,15 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <option value="biennial">Biennial</option>
                 <option value="auction">Auction</option>
                 <option value="other">Other</option>
-              </select>
+              </FilterSelect>
 
-              <select
-                aria-label="Filter events by year"
+              <FilterSelect
+                ariaLabel="Filter events by year"
                 value={eventFilter.year ?? ''}
+                active={Boolean(eventFilter.year)}
                 onChange={(e) => onEventFilterChange({ year: e.target.value || null })}
                 disabled={!summary}
-                className="h-7 px-2 text-[12px] border outline-none tabular-nums cursor-pointer disabled:opacity-40"
-                style={selectStyle}
+                className="tabular-nums"
               >
                 <option value="">All Years</option>
                 {summary?.years.map((y) => (
@@ -832,33 +893,32 @@ export const TopBar: React.FC<TopBarProps> = ({
                     {y}
                   </option>
                 ))}
-              </select>
+              </FilterSelect>
 
-              <select
-                aria-label="Filter events by composition"
+              <FilterSelect
+                ariaLabel="Filter events by composition"
                 value={eventFilter.composition ?? ''}
+                active={Boolean(eventFilter.composition)}
                 onChange={(e) =>
                   onEventFilterChange({
                     composition: (e.target.value || null) as EventComposition | null,
                   })
                 }
                 disabled={!summary}
-                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40"
-                style={selectStyle}
               >
                 <option value="">All Compositions</option>
                 <option value="solo">Solo</option>
                 <option value="duo">Duo</option>
                 <option value="group">Group</option>
-              </select>
+              </FilterSelect>
 
-              <select
-                aria-label="Filter events by venue"
+              <FilterSelect
+                ariaLabel="Filter events by venue"
                 value={eventFilter.venue ?? ''}
+                active={Boolean(eventFilter.venue)}
                 onChange={(e) => onEventFilterChange({ venue: e.target.value || null })}
                 disabled={!summary || (summary.venues?.length ?? 0) === 0}
-                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40 max-w-[150px]"
-                style={selectStyle}
+                className="max-w-[140px]"
               >
                 <option value="">All Venues</option>
                 {(summary?.venues ?? []).map((v) => (
@@ -866,15 +926,15 @@ export const TopBar: React.FC<TopBarProps> = ({
                     {v}
                   </option>
                 ))}
-              </select>
+              </FilterSelect>
 
-              <select
-                aria-label="Filter events by city"
+              <FilterSelect
+                ariaLabel="Filter events by city"
                 value={eventFilter.city ?? ''}
+                active={Boolean(eventFilter.city)}
                 onChange={(e) => onEventFilterChange({ city: e.target.value || null })}
                 disabled={!summary || (summary.cities?.length ?? 0) === 0}
-                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40 max-w-[130px]"
-                style={selectStyle}
+                className="max-w-[120px]"
               >
                 <option value="">All Cities</option>
                 {(summary?.cities ?? []).map((c) => (
@@ -882,15 +942,15 @@ export const TopBar: React.FC<TopBarProps> = ({
                     {c}
                   </option>
                 ))}
-              </select>
+              </FilterSelect>
 
-              <select
-                aria-label="Filter events by country"
+              <FilterSelect
+                ariaLabel="Filter events by country"
                 value={eventFilter.country ?? ''}
+                active={Boolean(eventFilter.country)}
                 onChange={(e) => onEventFilterChange({ country: e.target.value || null })}
                 disabled={!summary || (summary.countries?.length ?? 0) === 0}
-                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40 max-w-[130px]"
-                style={selectStyle}
+                className="max-w-[120px]"
               >
                 <option value="">All Countries</option>
                 {(summary?.countries ?? []).map((c) => (
@@ -898,7 +958,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                     {c}
                   </option>
                 ))}
-              </select>
+              </FilterSelect>
 
               {(eventFilter.kind ||
                 eventFilter.year ||
@@ -919,8 +979,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                       country: null,
                     })
                   }
-                  className="h-7 px-2 text-[11px] border cursor-pointer"
-                  style={selectStyle}
+                  className={clearFilterBtnClass}
                 >
                   Clear
                 </button>
@@ -930,13 +989,13 @@ export const TopBar: React.FC<TopBarProps> = ({
 
           {viewMode === 'venues' && onVenueFilterChange && (
             <>
-              <select
-                aria-label="Filter venues by city"
+              <FilterSelect
+                ariaLabel="Filter venues by city"
                 value={venueFilter.city ?? ''}
+                active={Boolean(venueFilter.city)}
                 onChange={(e) => onVenueFilterChange({ city: e.target.value || null })}
                 disabled={!summary || (summary.cities?.length ?? 0) === 0}
-                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40 max-w-[150px]"
-                style={selectStyle}
+                className="max-w-[150px]"
               >
                 <option value="">All Cities</option>
                 {(summary?.cities ?? []).map((c) => (
@@ -944,15 +1003,15 @@ export const TopBar: React.FC<TopBarProps> = ({
                     {c}
                   </option>
                 ))}
-              </select>
+              </FilterSelect>
 
-              <select
-                aria-label="Filter venues by country"
+              <FilterSelect
+                ariaLabel="Filter venues by country"
                 value={venueFilter.country ?? ''}
+                active={Boolean(venueFilter.country)}
                 onChange={(e) => onVenueFilterChange({ country: e.target.value || null })}
                 disabled={!summary || (summary.countries?.length ?? 0) === 0}
-                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40 max-w-[150px]"
-                style={selectStyle}
+                className="max-w-[150px]"
               >
                 <option value="">All Countries</option>
                 {(summary?.countries ?? []).map((c) => (
@@ -960,15 +1019,14 @@ export const TopBar: React.FC<TopBarProps> = ({
                     {c}
                   </option>
                 ))}
-              </select>
+              </FilterSelect>
 
               {(venueFilter.city || venueFilter.country) && (
                 <button
                   type="button"
                   data-testid="clear-venues-filters"
                   onClick={() => onVenueFilterChange({ city: null, country: null })}
-                  className="h-7 px-2 text-[11px] border cursor-pointer"
-                  style={selectStyle}
+                  className={clearFilterBtnClass}
                 >
                   Clear
                 </button>
@@ -978,28 +1036,26 @@ export const TopBar: React.FC<TopBarProps> = ({
 
           {viewMode === 'people' && onPersonFilterChange && (
             <>
-              <select
-                aria-label="Filter people by role"
+              <FilterSelect
+                ariaLabel="Filter people by role"
                 value={personFilter.role ?? ''}
+                active={Boolean(personFilter.role)}
                 onChange={(e) =>
                   onPersonFilterChange({ role: (e.target.value || null) as PersonRole | null })
                 }
                 disabled={!summary}
-                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40"
-                style={selectStyle}
               >
                 <option value="">All Roles</option>
                 <option value="artist">Artists</option>
                 <option value="curator">Curators</option>
                 <option value="text_author">Text Authors</option>
-              </select>
+              </FilterSelect>
               {personFilter.role && (
                 <button
                   type="button"
                   data-testid="clear-people-filters"
                   onClick={() => onPersonFilterChange({ role: null })}
-                  className="h-7 px-2 text-[11px] border cursor-pointer"
-                  style={selectStyle}
+                  className={clearFilterBtnClass}
                 >
                   Clear
                 </button>
@@ -1009,13 +1065,13 @@ export const TopBar: React.FC<TopBarProps> = ({
 
           {viewMode === 'folders' && (
             <>
-              <select
-                aria-label="Filter by year"
+              <FilterSelect
+                ariaLabel="Filter by year"
                 value={year ?? ''}
+                active={Boolean(year)}
                 onChange={(e) => onYearChange(e.target.value || null)}
                 disabled={!summary}
-                className="h-7 px-2 text-[12px] border outline-none tabular-nums cursor-pointer disabled:opacity-40"
-                style={selectStyle}
+                className="tabular-nums"
               >
                 <option value="">All Years</option>
                 {summary?.years.map((y) => (
@@ -1023,15 +1079,14 @@ export const TopBar: React.FC<TopBarProps> = ({
                     {y}
                   </option>
                 ))}
-              </select>
+              </FilterSelect>
 
-              <select
-                aria-label="Filter by type"
+              <FilterSelect
+                ariaLabel="Filter by type"
                 value={assetRole}
+                active={assetRole !== 'all'}
                 onChange={(e) => onAssetRoleChange(e.target.value as AssetRole | 'all')}
                 disabled={!summary}
-                className="h-7 px-2 text-[12px] border outline-none cursor-pointer disabled:opacity-40"
-                style={selectStyle}
               >
                 <option value="all">All Types</option>
                 {ASSET_ROLE_ORDER.map((role) => (
@@ -1039,32 +1094,26 @@ export const TopBar: React.FC<TopBarProps> = ({
                     {formatAssetRoleLabel(role, 'short')}
                   </option>
                 ))}
-              </select>
+              </FilterSelect>
 
               <button
                 type="button"
+                aria-pressed={missingJpegOnly}
                 onClick={onToggleMissingJpeg}
                 disabled={!summary}
-                className="h-7 px-2.5 text-[12px] border cursor-pointer disabled:opacity-40 whitespace-nowrap"
-                style={{
-                  backgroundColor: missingJpegOnly ? 'var(--accent-bg)' : 'var(--surface-panel)',
-                  color: missingJpegOnly ? 'var(--accent-fg)' : 'var(--text-secondary)',
-                  borderColor: missingJpegOnly ? 'var(--accent-bg)' : 'var(--border-hairline)',
-                }}
+                className={filterToggleClass(missingJpegOnly)}
+                style={filterToggleStyle(missingJpegOnly)}
               >
                 Missing web JPEG
               </button>
 
               <button
                 type="button"
+                aria-pressed={cloudOnly}
                 onClick={onToggleCloudOnly}
                 disabled={!summary}
-                className="h-7 px-2.5 text-[12px] border cursor-pointer disabled:opacity-40 whitespace-nowrap"
-                style={{
-                  backgroundColor: cloudOnly ? 'var(--accent-bg)' : 'var(--surface-panel)',
-                  color: cloudOnly ? 'var(--accent-fg)' : 'var(--text-secondary)',
-                  borderColor: cloudOnly ? 'var(--accent-bg)' : 'var(--border-hairline)',
-                }}
+                className={filterToggleClass(cloudOnly)}
+                style={filterToggleStyle(cloudOnly)}
               >
                 {ONLY_IN_DRIVE_LABEL}
               </button>

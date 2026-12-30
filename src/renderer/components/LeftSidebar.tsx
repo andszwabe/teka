@@ -64,6 +64,18 @@ function collectAncestorRelativePaths(nodes: FolderNode[], targetPathNfc: string
   return ancestors;
 }
 
+function sidebarRowClass(active: boolean): string {
+  return active
+    ? 'bg-[var(--state-selected)] text-[var(--text-primary)]'
+    : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]';
+}
+
+function sidebarRowStyle(active: boolean): React.CSSProperties | undefined {
+  return active
+    ? { backgroundColor: 'var(--state-selected)', color: 'var(--text-primary)' }
+    : undefined;
+}
+
 export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   summary,
   viewMode,
@@ -204,12 +216,10 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
           data-testid="folder-tree-node"
           data-folder-path={node.pathNfc}
           data-selected={isSelected ? 'true' : 'false'}
-          className="flex items-center justify-between pr-3 py-1.5 cursor-pointer select-none border-l-2"
+          className={`flex items-center justify-between pr-2 py-1.5 rounded-[5px] cursor-pointer select-none transition-colors ${sidebarRowClass(isSelected)}`}
           style={{
-            paddingLeft: `${12 + depth * 14}px`,
-            backgroundColor: isSelected ? 'var(--surface-subtle)' : 'transparent',
-            borderLeftColor: isSelected ? 'var(--text-primary)' : 'transparent',
-            color: isSelected ? 'var(--text-primary)' : 'var(--text-secondary)',
+            paddingLeft: `${8 + depth * 14}px`,
+            ...sidebarRowStyle(isSelected),
           }}
           onClick={() => onSelectFolder(node.pathNfc)}
         >
@@ -222,7 +232,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                   e.stopPropagation();
                   toggleNode(node.relativePathNfc);
                 }}
-                className="w-4 h-4 flex items-center justify-center text-[10px] shrink-0 cursor-pointer"
+                className="w-4 h-4 flex items-center justify-center text-[10px] shrink-0 border-0 bg-transparent rounded-[4px] cursor-pointer hover:text-[var(--text-primary)]"
                 style={{ color: 'var(--text-muted)' }}
               >
                 {isCollapsed ? '▸' : '▾'}
@@ -273,45 +283,39 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
       />
 
       {/* Secondary Folders toggle */}
-      <div
-        className="p-2.5 border-b flex flex-col shrink-0"
-        style={{ borderColor: 'var(--border-hairline)' }}
-      >
+      <div className="px-1.5 pt-2 pb-1 flex flex-col shrink-0">
         <button
           type="button"
           data-testid="view-tab-folders"
           aria-pressed={viewMode === 'folders'}
           onClick={() => onViewModeChange('folders')}
-          className="h-6 px-2 text-[11px] border cursor-pointer flex items-center justify-between transition-colors"
-          style={{
-            backgroundColor: viewMode === 'folders' ? 'var(--surface-subtle)' : 'transparent',
-            color: viewMode === 'folders' ? 'var(--text-primary)' : 'var(--text-muted)',
-            borderColor:
-              viewMode === 'folders' ? 'var(--border-strong)' : 'var(--border-hairline)',
-            fontWeight: viewMode === 'folders' ? 500 : 400,
-          }}
+          className={`w-full h-7 px-2 text-[12px] border-0 rounded-[5px] cursor-pointer flex items-center justify-between transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+            viewMode === 'folders'
+              ? 'bg-[var(--state-selected)] text-[var(--text-primary)] font-medium'
+              : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
+          }`}
+          style={sidebarRowStyle(viewMode === 'folders')}
         >
           <span>Folders</span>
-          {summary && <span className="tabular-nums text-[10px]">{summary.totalStacks}</span>}
+          {summary && (
+            <span className="tabular-nums text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              {summary.totalStacks}
+            </span>
+          )}
         </button>
       </div>
 
       {/* Tree / List Content */}
-      <div className="flex-1 overflow-y-auto py-2">
+      <div className="flex-1 overflow-y-auto px-1.5 py-1.5">
         {!summary ? (
-          <div className="px-4 py-6 text-[12px]" style={{ color: 'var(--text-muted)' }}>
+          <div className="px-3 py-6 text-[12px]" style={{ color: 'var(--text-muted)' }}>
             Open a vault to browse your collection.
           </div>
         ) : viewMode === 'folders' ? (
-          <div>
+          <div className="space-y-0.5">
             <div
-              className="flex items-center justify-between px-3 py-1.5 cursor-pointer border-l-2 mb-1"
-              style={{
-                backgroundColor: selectedFolderNfc === null ? 'var(--surface-subtle)' : 'transparent',
-                borderLeftColor:
-                  selectedFolderNfc === null ? 'var(--text-primary)' : 'transparent',
-                color: selectedFolderNfc === null ? 'var(--text-primary)' : 'var(--text-secondary)',
-              }}
+              className={`flex items-center justify-between px-2 py-1.5 rounded-[5px] cursor-pointer mb-1 transition-colors ${sidebarRowClass(selectedFolderNfc === null)}`}
+              style={sidebarRowStyle(selectedFolderNfc === null)}
               onClick={() => onSelectFolder(null)}
             >
               <span className="text-[12px] font-medium uppercase tracking-[0.06em]">
@@ -325,37 +329,29 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
           </div>
         ) : viewMode === 'artworks' ? (
           <div>
-            <button
-              type="button"
-              onClick={() => onSelectYear(null)}
-              className="w-full text-left flex items-center justify-between px-3 py-1.5 cursor-pointer border-0 border-l-2 mb-1"
-              style={{
-                backgroundColor:
-                  selectedArtworkInvNo === null && selectedYear === null
-                    ? 'var(--surface-subtle)'
-                    : 'transparent',
-                borderLeftColor:
-                  selectedArtworkInvNo === null && selectedYear === null
-                    ? 'var(--text-primary)'
-                    : 'transparent',
-                color:
-                  selectedArtworkInvNo === null && selectedYear === null
-                    ? 'var(--text-primary)'
-                    : 'var(--text-secondary)',
-              }}
-            >
-              <span className="text-[12px] font-medium uppercase tracking-[0.06em]">
-                All Artworks
-              </span>
-              <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                {artworks.length}
-              </span>
-            </button>
+            {(() => {
+              const allActive = selectedArtworkInvNo === null && selectedYear === null;
+              return (
+                <button
+                  type="button"
+                  onClick={() => onSelectYear(null)}
+                  className={`w-full text-left flex items-center justify-between px-2 py-1.5 cursor-pointer border-0 rounded-[5px] mb-1 transition-colors ${sidebarRowClass(allActive)}`}
+                  style={sidebarRowStyle(allActive)}
+                >
+                  <span className="text-[12px] font-medium uppercase tracking-[0.06em]">
+                    All Artworks
+                  </span>
+                  <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                    {artworks.length}
+                  </span>
+                </button>
+              );
+            })()}
 
             {artworkYearEntries.length > 0 && (
-              <div className="mb-2 border-b pb-1.5" style={{ borderColor: 'var(--border-hairline)' }}>
+              <div className="mb-3 pt-1.5 space-y-0.5">
                 <div
-                  className="px-3 py-1 text-[10px] uppercase tracking-[0.08em]"
+                  className="px-2 py-1 text-[10px] uppercase tracking-[0.08em]"
                   style={{ color: 'var(--text-muted)' }}
                 >
                   Years
@@ -372,12 +368,14 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                         if (isUndated) return;
                         onSelectYear(selectedYear === y ? null : y);
                       }}
-                      className="w-full text-left flex items-baseline justify-between px-3 py-1 border-0 border-l-2 cursor-pointer disabled:cursor-default"
-                      style={{
-                        backgroundColor: active ? 'var(--surface-subtle)' : 'transparent',
-                        borderLeftColor: active ? 'var(--text-primary)' : 'transparent',
-                        color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
-                      }}
+                      className={`w-full text-left flex items-baseline justify-between px-2 py-1 border-0 rounded-[5px] cursor-pointer disabled:cursor-default transition-colors ${
+                        active
+                          ? 'bg-[var(--state-selected)] text-[var(--text-primary)]'
+                          : isUndated
+                            ? 'bg-transparent text-[var(--text-secondary)]'
+                            : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
+                      }`}
+                      style={sidebarRowStyle(active)}
                     >
                       <span className="font-editorial text-[15px]">{y}</span>
                       <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
@@ -391,14 +389,14 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
 
             <div className="pt-1.5">
               {artworks.length === 0 ? (
-                <div className="px-3 py-3 text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                <div className="px-2 py-3 text-[12px]" style={{ color: 'var(--text-muted)' }}>
                   {summary.totalStacks === 0 ? 'Your vault is empty.' : 'No artworks to show.'}
                 </div>
               ) : (
                 artworksByYear.map(([yr, group]) => (
                   <div key={yr}>
                     <div
-                      className="px-3 pt-2 pb-1 text-[11px] flex items-baseline justify-between"
+                      className="px-2 pt-2.5 pb-1 text-[11px] flex items-baseline justify-between"
                       style={{ color: 'var(--text-muted)' }}
                     >
                       <span className="font-editorial text-[14px]" style={{ color: 'var(--text-primary)' }}>
@@ -406,32 +404,35 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                       </span>
                       <span className="tabular-nums">{group.length}</span>
                     </div>
-                    {group.map((work) => {
-                      const active = selectedArtworkInvNo === work.artworkInvNo;
-                      return (
-                        <button
-                          key={work.artworkInvNo}
-                          type="button"
-                          onClick={() => onSelectArtwork(active ? null : work.artworkInvNo)}
-                          className="w-full text-left px-3 py-1.5 flex items-baseline justify-between gap-2 cursor-pointer border-b border-l-2"
-                          style={{
-                            borderBottomColor: 'var(--border-hairline)',
-                            borderLeftColor: active ? 'var(--text-primary)' : 'transparent',
-                            backgroundColor: active ? 'var(--surface-subtle)' : 'transparent',
-                          }}
-                        >
-                          <div className="min-w-0">
-                            <div className="font-editorial text-[15px] truncate">{work.title}</div>
-                            <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                              {[work.year, work.dimensionsRaw].filter(Boolean).join(' · ') || 'Artwork'}
+                    <div className="space-y-0.5">
+                      {group.map((work) => {
+                        const active = selectedArtworkInvNo === work.artworkInvNo;
+                        return (
+                          <button
+                            key={work.artworkInvNo}
+                            type="button"
+                            onClick={() => onSelectArtwork(active ? null : work.artworkInvNo)}
+                            className={`w-full text-left px-2 py-1.5 flex items-baseline justify-between gap-2 cursor-pointer border-0 rounded-[5px] transition-colors ${sidebarRowClass(active)}`}
+                            style={sidebarRowStyle(active)}
+                          >
+                            <div className="min-w-0">
+                              <div
+                                className="font-editorial text-[15px] truncate"
+                                style={{ color: 'var(--text-primary)' }}
+                              >
+                                {work.title}
+                              </div>
+                              <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                                {[work.year, work.dimensionsRaw].filter(Boolean).join(' · ') || 'Artwork'}
+                              </div>
                             </div>
-                          </div>
-                          <span className="text-[11px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
-                            {work.stackSummary?.totalStacks ?? work.stackCount}
-                          </span>
-                        </button>
-                      );
-                    })}
+                            <span className="text-[11px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
+                              {work.stackSummary?.totalStacks ?? work.stackCount}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 ))
               )}
@@ -442,12 +443,8 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             <button
               type="button"
               onClick={() => onSelectEvent(null)}
-              className="w-full text-left flex items-center justify-between px-3 py-1.5 cursor-pointer border-0 border-l-2 mb-1"
-              style={{
-                backgroundColor: selectedEventId === null ? 'var(--surface-subtle)' : 'transparent',
-                borderLeftColor: selectedEventId === null ? 'var(--text-primary)' : 'transparent',
-                color: selectedEventId === null ? 'var(--text-primary)' : 'var(--text-secondary)',
-              }}
+              className={`w-full text-left flex items-center justify-between px-2 py-1.5 cursor-pointer border-0 rounded-[5px] mb-1 transition-colors ${sidebarRowClass(selectedEventId === null)}`}
+              style={sidebarRowStyle(selectedEventId === null)}
             >
               <span className="text-[12px] font-medium uppercase tracking-[0.06em]">
                 All Events
@@ -458,36 +455,39 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             </button>
 
             {events.length === 0 ? (
-              <div className="px-3 py-4 text-[12px]" style={{ color: 'var(--text-muted)' }}>
+              <div className="px-2 py-4 text-[12px]" style={{ color: 'var(--text-muted)' }}>
                 {summary.totalStacks === 0 ? 'Your vault is empty.' : 'No events to show.'}
               </div>
             ) : (
-              events.map((ev) => {
-                const active = selectedEventId === ev.eventId;
-                return (
-                  <button
-                    key={ev.eventId}
-                    type="button"
-                    onClick={() => onSelectEvent(active ? null : ev.eventId)}
-                    className="w-full text-left px-3 py-2 flex items-baseline justify-between gap-2 cursor-pointer border-b border-l-2"
-                    style={{
-                      borderBottomColor: 'var(--border-hairline)',
-                      borderLeftColor: active ? 'var(--text-primary)' : 'transparent',
-                      backgroundColor: active ? 'var(--surface-subtle)' : 'transparent',
-                    }}
-                  >
-                    <div className="min-w-0">
-                      <div className="font-editorial text-[15px] truncate">{ev.title}</div>
-                      <div className="text-[11px] tabular-nums truncate" style={{ color: 'var(--text-muted)' }}>
-                        {[ev.kind, ev.year, ev.venue].filter(Boolean).join(' · ') || 'Event'}
+              <div className="space-y-0.5">
+                {events.map((ev) => {
+                  const active = selectedEventId === ev.eventId;
+                  return (
+                    <button
+                      key={ev.eventId}
+                      type="button"
+                      onClick={() => onSelectEvent(active ? null : ev.eventId)}
+                      className={`w-full text-left px-2 py-2 flex items-baseline justify-between gap-2 cursor-pointer border-0 rounded-[5px] transition-colors ${sidebarRowClass(active)}`}
+                      style={sidebarRowStyle(active)}
+                    >
+                      <div className="min-w-0">
+                        <div
+                          className="font-editorial text-[15px] truncate"
+                          style={{ color: 'var(--text-primary)' }}
+                        >
+                          {ev.title}
+                        </div>
+                        <div className="text-[11px] tabular-nums truncate" style={{ color: 'var(--text-muted)' }}>
+                          {[ev.kind, ev.year, ev.venue].filter(Boolean).join(' · ') || 'Event'}
+                        </div>
+                        <div className="text-[11px] tabular-nums truncate" style={{ color: 'var(--text-muted)' }}>
+                          {countWords([ev.artworkCount, 'artwork'], [ev.viewCount, 'view'])}
+                        </div>
                       </div>
-                      <div className="text-[11px] tabular-nums truncate" style={{ color: 'var(--text-muted)' }}>
-                        {countWords([ev.artworkCount, 'artwork'], [ev.viewCount, 'view'])}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })
+                    </button>
+                  );
+                })}
+              </div>
             )}
           </div>
         ) : viewMode === 'venues' ? (
@@ -495,12 +495,8 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             <button
               type="button"
               onClick={() => onSelectVenue?.(null)}
-              className="w-full text-left flex items-center justify-between px-3 py-1.5 cursor-pointer border-0 border-l-2 mb-1"
-              style={{
-                backgroundColor: selectedVenueKey === null ? 'var(--surface-subtle)' : 'transparent',
-                borderLeftColor: selectedVenueKey === null ? 'var(--text-primary)' : 'transparent',
-                color: selectedVenueKey === null ? 'var(--text-primary)' : 'var(--text-secondary)',
-              }}
+              className={`w-full text-left flex items-center justify-between px-2 py-1.5 cursor-pointer border-0 rounded-[5px] mb-1 transition-colors ${sidebarRowClass(selectedVenueKey === null)}`}
+              style={sidebarRowStyle(selectedVenueKey === null)}
             >
               <span className="text-[12px] font-medium uppercase tracking-[0.06em]">
                 All Venues
@@ -510,36 +506,39 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
               </span>
             </button>
             {venues.length === 0 ? (
-              <div className="px-3 py-4 text-[12px]" style={{ color: 'var(--text-muted)' }}>
+              <div className="px-2 py-4 text-[12px]" style={{ color: 'var(--text-muted)' }}>
                 No venues to show.
               </div>
             ) : (
-              venues.map((v) => {
-                const active = selectedVenueKey === v.venueKey;
-                return (
-                  <button
-                    key={v.venueKey}
-                    type="button"
-                    onClick={() => onSelectVenue?.(active ? null : v.venueKey)}
-                    className="w-full text-left px-3 py-2 flex items-baseline justify-between gap-2 cursor-pointer border-b border-l-2"
-                    style={{
-                      borderBottomColor: 'var(--border-hairline)',
-                      borderLeftColor: active ? 'var(--text-primary)' : 'transparent',
-                      backgroundColor: active ? 'var(--surface-subtle)' : 'transparent',
-                    }}
-                  >
-                    <div className="min-w-0">
-                      <div className="font-editorial text-[15px] truncate">{v.name}</div>
-                      <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
-                        {[v.city, v.country].filter(Boolean).join(', ') || 'Venue'}
+              <div className="space-y-0.5">
+                {venues.map((v) => {
+                  const active = selectedVenueKey === v.venueKey;
+                  return (
+                    <button
+                      key={v.venueKey}
+                      type="button"
+                      onClick={() => onSelectVenue?.(active ? null : v.venueKey)}
+                      className={`w-full text-left px-2 py-2 flex items-baseline justify-between gap-2 cursor-pointer border-0 rounded-[5px] transition-colors ${sidebarRowClass(active)}`}
+                      style={sidebarRowStyle(active)}
+                    >
+                      <div className="min-w-0">
+                        <div
+                          className="font-editorial text-[15px] truncate"
+                          style={{ color: 'var(--text-primary)' }}
+                        >
+                          {v.name}
+                        </div>
+                        <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+                          {[v.city, v.country].filter(Boolean).join(', ') || 'Venue'}
+                        </div>
                       </div>
-                    </div>
-                    <span className="text-[11px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
-                      {countWords([v.eventCount, 'event'])}
-                    </span>
-                  </button>
-                );
-              })
+                      <span className="text-[11px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
+                        {countWords([v.eventCount, 'event'])}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             )}
           </div>
         ) : (
@@ -547,12 +546,8 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             <button
               type="button"
               onClick={() => onSelectPerson?.(null)}
-              className="w-full text-left flex items-center justify-between px-3 py-1.5 cursor-pointer border-0 border-l-2 mb-1"
-              style={{
-                backgroundColor: selectedPersonKey === null ? 'var(--surface-subtle)' : 'transparent',
-                borderLeftColor: selectedPersonKey === null ? 'var(--text-primary)' : 'transparent',
-                color: selectedPersonKey === null ? 'var(--text-primary)' : 'var(--text-secondary)',
-              }}
+              className={`w-full text-left flex items-center justify-between px-2 py-1.5 cursor-pointer border-0 rounded-[5px] mb-1 transition-colors ${sidebarRowClass(selectedPersonKey === null)}`}
+              style={sidebarRowStyle(selectedPersonKey === null)}
             >
               <span className="text-[12px] font-medium uppercase tracking-[0.06em]">
                 All People
@@ -562,49 +557,52 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
               </span>
             </button>
             {people.length === 0 ? (
-              <div className="px-3 py-4 text-[12px]" style={{ color: 'var(--text-muted)' }}>
+              <div className="px-2 py-4 text-[12px]" style={{ color: 'var(--text-muted)' }}>
                 No people to show.
               </div>
             ) : (
-              people.map((p) => {
-                const active = selectedPersonKey === p.personKey;
-                return (
-                  <button
-                    key={p.personKey}
-                    type="button"
-                    onClick={() => onSelectPerson?.(active ? null : p.personKey)}
-                    className="w-full text-left px-3 py-2 flex items-baseline justify-between gap-2 cursor-pointer border-b border-l-2"
-                    style={{
-                      borderBottomColor: 'var(--border-hairline)',
-                      borderLeftColor: active ? 'var(--text-primary)' : 'transparent',
-                      backgroundColor: active ? 'var(--surface-subtle)' : 'transparent',
-                    }}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="font-editorial text-[15px] truncate">{p.name}</span>
-                        {p.isSelf && (
+              <div className="space-y-0.5">
+                {people.map((p) => {
+                  const active = selectedPersonKey === p.personKey;
+                  return (
+                    <button
+                      key={p.personKey}
+                      type="button"
+                      onClick={() => onSelectPerson?.(active ? null : p.personKey)}
+                      className={`w-full text-left px-2 py-2 flex items-baseline justify-between gap-2 cursor-pointer border-0 rounded-[5px] transition-colors ${sidebarRowClass(active)}`}
+                      style={sidebarRowStyle(active)}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0">
                           <span
-                            data-testid="sidebar-person-self-label"
-                            className="text-[10px] shrink-0"
-                            style={{ color: 'var(--text-muted)' }}
+                            className="font-editorial text-[15px] truncate"
+                            style={{ color: 'var(--text-primary)' }}
                           >
-                            Me
+                            {p.name}
                           </span>
-                        )}
+                          {p.isSelf && (
+                            <span
+                              data-testid="sidebar-person-self-label"
+                              className="text-[10px] shrink-0"
+                              style={{ color: 'var(--text-muted)' }}
+                            >
+                              Me
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+                          {p.roles
+                            .map((r) => (r === 'text_author' ? 'text author' : r))
+                            .join(' · ')}
+                        </div>
+                        <div className="text-[11px] tabular-nums truncate" style={{ color: 'var(--text-muted)' }}>
+                          {countWords([p.artworkCount, 'artwork'], [p.eventCount, 'event'])}
+                        </div>
                       </div>
-                      <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
-                        {p.roles
-                          .map((r) => (r === 'text_author' ? 'text author' : r))
-                          .join(' · ')}
-                      </div>
-                      <div className="text-[11px] tabular-nums truncate" style={{ color: 'var(--text-muted)' }}>
-                        {countWords([p.artworkCount, 'artwork'], [p.eventCount, 'event'])}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })
+                    </button>
+                  );
+                })}
+              </div>
             )}
           </div>
         )}
@@ -618,24 +616,21 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             <div
               data-testid="vault-switcher-popover"
               role="menu"
-              className="absolute bottom-full left-2 right-2 mb-1.5 z-40 border flex flex-col max-h-72 overflow-hidden"
+              className="absolute bottom-full left-2 right-2 mb-1.5 z-40 border rounded-[6px] shadow-md flex flex-col max-h-72 overflow-hidden"
               style={{
                 backgroundColor: 'var(--surface-panel)',
                 borderColor: 'var(--border-strong)',
               }}
             >
               <div
-                className="px-3 py-1.5 border-b text-[10px] uppercase tracking-[0.08em]"
-                style={{
-                  borderColor: 'var(--border-hairline)',
-                  color: 'var(--text-muted)',
-                }}
+                className="px-2.5 pt-2 pb-1 text-[10px] uppercase tracking-[0.08em]"
+                style={{ color: 'var(--text-muted)' }}
               >
                 Vaults
               </div>
-              <div className="overflow-y-auto flex-1">
+              <div className="overflow-y-auto flex-1 px-1 pb-1 space-y-0.5">
                 {vaultState.vaults.length === 0 ? (
-                  <div className="px-3 py-3 text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                  <div className="px-2 py-3 text-[12px]" style={{ color: 'var(--text-muted)' }}>
                     No vaults added yet.
                   </div>
                 ) : (
@@ -649,12 +644,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                           role="menuitem"
                           data-testid={testId}
                           onClick={onClick}
-                          className="h-6 px-2 text-[11px] border cursor-pointer"
-                          style={{
-                            backgroundColor: 'var(--surface-panel)',
-                            borderColor: 'var(--border-hairline)',
-                            color: 'var(--text-primary)',
-                          }}
+                          className="h-6 px-2 text-[11px] border-0 rounded-[5px] bg-transparent text-[var(--text-primary)] cursor-pointer transition-colors hover:bg-[var(--state-hover)]"
                         >
                           {label}
                         </button>
@@ -665,8 +655,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                           data-testid="vault-switcher-missing"
                           data-vault-id={vault.id}
                           title={vault.path}
-                          className="px-3 py-2 border-b flex flex-col gap-1.5"
-                          style={{ borderColor: 'var(--border-hairline)' }}
+                          className="px-2 py-1.5 rounded-[5px] flex flex-col gap-1.5"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span
@@ -714,13 +703,12 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                           setVaultPopoverOpen(false);
                           if (!isActive) onSwitchVault(vault.id);
                         }}
-                        className="w-full text-left px-3 py-2 border-0 border-b border-l-2 cursor-pointer flex items-center justify-between gap-2 transition-colors"
-                        style={{
-                          borderBottomColor: 'var(--border-hairline)',
-                          borderLeftColor: isActive ? 'var(--text-primary)' : 'transparent',
-                          backgroundColor: isActive ? 'var(--surface-subtle)' : 'transparent',
-                          color: 'var(--text-primary)',
-                        }}
+                        className={`w-full text-left px-2 py-1.5 border-0 rounded-[5px] cursor-pointer flex items-center justify-between gap-2 transition-colors ${
+                          isActive
+                            ? 'bg-[var(--state-selected)] text-[var(--text-primary)]'
+                            : 'bg-transparent text-[var(--text-primary)] hover:bg-[var(--state-hover)]'
+                        }`}
+                        style={sidebarRowStyle(isActive)}
                       >
                         <div className="min-w-0 flex flex-col">
                           <span className={`text-[12px] truncate ${isActive ? 'font-medium' : ''}`}>
@@ -749,8 +737,8 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 )}
               </div>
               <div
-                className="border-t p-1.5 flex flex-col gap-1.5"
-                style={{ borderColor: 'var(--border-hairline)', backgroundColor: 'var(--surface-app)' }}
+                className="border-t p-1 flex flex-col gap-0.5"
+                style={{ borderColor: 'var(--border-hairline)', backgroundColor: 'var(--surface-panel)' }}
               >
                 <button
                   type="button"
@@ -759,12 +747,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                     setVaultPopoverOpen(false);
                     onAddVault();
                   }}
-                  className="w-full h-7 px-2.5 text-left text-[12px] border cursor-pointer"
-                  style={{
-                    backgroundColor: 'var(--surface-panel)',
-                    borderColor: 'var(--border-hairline)',
-                    color: 'var(--text-primary)',
-                  }}
+                  className="w-full h-7 px-2 text-left text-[12px] border-0 rounded-[5px] bg-transparent text-[var(--text-primary)] cursor-pointer transition-colors hover:bg-[var(--state-hover)]"
                 >
                   Switch to another vault…
                 </button>
@@ -776,12 +759,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                       setVaultPopoverOpen(false);
                       onCreateVault();
                     }}
-                    className="w-full h-7 px-2.5 text-left text-[12px] border cursor-pointer"
-                    style={{
-                      backgroundColor: 'var(--surface-panel)',
-                      borderColor: 'var(--border-hairline)',
-                      color: 'var(--text-primary)',
-                    }}
+                    className="w-full h-7 px-2 text-left text-[12px] border-0 rounded-[5px] bg-transparent text-[var(--text-primary)] cursor-pointer transition-colors hover:bg-[var(--state-hover)]"
                   >
                     Create new…
                   </button>
@@ -800,7 +778,11 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
               setConfirmRemoveId(null);
               setVaultPopoverOpen((open) => !open);
             }}
-            className="w-full px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer text-left border-0 bg-transparent hover:bg-[var(--surface-subtle)] transition-colors"
+            className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer text-left border-0 transition-colors ${
+              vaultPopoverOpen
+                ? 'bg-[var(--state-selected)]'
+                : 'bg-transparent hover:bg-[var(--state-hover)]'
+            }`}
           >
             <div className="min-w-0 flex flex-col">
               <span className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>

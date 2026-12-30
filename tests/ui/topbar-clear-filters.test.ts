@@ -55,6 +55,8 @@ interface TopBarProps {
   onToggleTheme: () => void;
   loading: boolean;
   onOpenSettings?: () => void;
+  settingsOpen?: boolean;
+  onOpenShortcuts?: () => void;
   categoryTabs?: React.ReactNode;
   onToggleJointEffort?: () => void;
 }
@@ -302,5 +304,181 @@ describe('FIX-5: TopBar Clear clears jointEffortOnly artwork filter', () => {
     for (const mode of ['events', 'venues', 'people', 'folders'] as const) {
       expect(renderTopBar({}, mode)).not.toContain('data-testid="filter-joint-effort-btn"');
     }
+  });
+
+  it('plan 94 s3: renders flat borderless top bar, underline inputs, and obvious active filters', () => {
+    const restingHtml = renderToStaticMarkup(
+      React.createElement(
+        topBarMod.TopBar,
+        makeTopBarProps({
+          onOpenShortcuts: () => {},
+          settingsOpen: false,
+          theme: 'light',
+        }),
+      ),
+    );
+
+    const wordmarkIdx = restingHtml.indexOf('data-testid="topbar-wordmark"');
+    const wordmarkWrap = restingHtml.slice(Math.max(0, wordmarkIdx - 120), wordmarkIdx);
+    expect(wordmarkWrap).not.toContain('border-r');
+
+    for (const testId of [
+      'nav-back-btn',
+      'nav-forward-btn',
+      'stage-tab-browse',
+      'stage-tab-describe',
+      'topbar-import-btn',
+      'topbar-export-btn',
+      'topbar-settings-btn',
+      'topbar-theme-btn',
+      'topbar-shortcuts-btn',
+    ]) {
+      const tag = restingHtml.match(new RegExp(`<button[^>]*data-testid="${testId}"[^>]*>`))?.[0];
+      expect(tag, `Expected button ${testId}`).toBeDefined();
+      expect(tag!).toContain('border-0');
+      expect(tag!).not.toContain('background-color:transparent');
+    }
+
+    const activeStageTag =
+      restingHtml.match(/<button[^>]*data-testid="stage-tab-browse"[^>]*>/)?.[0] ?? '';
+    expect(activeStageTag).toContain('var(--state-selected)');
+    expect(restingHtml.match(/<button[^>]*data-testid="topbar-settings-btn"[^>]*>/)?.[0]).toContain(
+      'aria-pressed="false"',
+    );
+    expect(restingHtml.match(/<button[^>]*data-testid="topbar-theme-btn"[^>]*>/)?.[0]).toContain(
+      'aria-pressed="false"',
+    );
+
+    const pressedHtml = renderToStaticMarkup(
+      React.createElement(
+        topBarMod.TopBar,
+        makeTopBarProps({
+          onOpenShortcuts: () => {},
+          settingsOpen: true,
+          theme: 'dark',
+          search: 'Kobro',
+        }),
+      ),
+    );
+    const cogPressed =
+      pressedHtml.match(/<button[^>]*data-testid="topbar-settings-btn"[^>]*>/)?.[0] ?? '';
+    expect(cogPressed).toContain('aria-pressed="true"');
+    expect(cogPressed).toContain('var(--state-selected)');
+    const sunPressed =
+      pressedHtml.match(/<button[^>]*data-testid="topbar-theme-btn"[^>]*>/)?.[0] ?? '';
+    expect(sunPressed).toContain('aria-pressed="true"');
+    expect(sunPressed).toContain('var(--state-selected)');
+
+    const searchInput =
+      restingHtml.match(/<input[^>]*data-testid="topbar-search-input"[^>]*>/)?.[0] ?? '';
+    expect(searchInput).toContain('border-0 border-b');
+    expect(searchInput).not.toContain(' border ');
+
+    const activeSearchInput =
+      pressedHtml.match(/<input[^>]*data-testid="topbar-search-input"[^>]*>/)?.[0] ?? '';
+    expect(activeSearchInput).toContain('border-b-[var(--text-primary)]');
+
+    const minHeightInput =
+      restingHtml.match(/<input[^>]*aria-label="Min height \(cm\)"[^>]*>/)?.[0] ?? '';
+    expect(minHeightInput).toContain('border-0 border-b');
+    expect(minHeightInput).toContain('data-filter-active="false"');
+
+    const mediumRest =
+      restingHtml.match(/<select[^>]*aria-label="Filter artworks by medium"[^>]*>/)?.[0] ?? '';
+    expect(mediumRest).toContain('border-0');
+    expect(mediumRest).toContain('data-filter-active="false"');
+
+    const artworksActiveHtml = renderTopBar({
+      medium: 'oil on canvas',
+      minHeightCm: 40,
+      jointEffortOnly: true,
+    });
+    const mediumActive =
+      artworksActiveHtml.match(/<select[^>]*aria-label="Filter artworks by medium"[^>]*>/)?.[0] ??
+      '';
+    expect(mediumActive).toContain('data-filter-active="true"');
+    expect(mediumActive).toContain('var(--state-selected)');
+    expect(mediumActive).toContain('font-medium');
+
+    const activeMinHeight =
+      artworksActiveHtml.match(/<input[^>]*aria-label="Min height \(cm\)"[^>]*>/)?.[0] ?? '';
+    expect(activeMinHeight).toContain('data-filter-active="true"');
+    expect(activeMinHeight).toContain('border-b-[var(--text-primary)]');
+
+    const jointActive =
+      artworksActiveHtml.match(/<button[^>]*data-testid="filter-joint-effort-btn"[^>]*>/)?.[0] ??
+      '';
+    expect(jointActive).toContain('var(--state-selected)');
+    expect(jointActive).toContain('font-medium');
+
+    const clearBtn =
+      artworksActiveHtml.match(/<button[^>]*data-testid="clear-artworks-filters"[^>]*>/)?.[0] ?? '';
+    expect(clearBtn).toContain('border-0');
+
+    const eventsActiveHtml = renderToStaticMarkup(
+      React.createElement(
+        topBarMod.TopBar,
+        makeTopBarProps({ viewMode: 'events', eventFilter: { kind: 'gallery' } }),
+      ),
+    );
+    const kindActive =
+      eventsActiveHtml.match(/<select[^>]*aria-label="Filter events by kind"[^>]*>/)?.[0] ?? '';
+    expect(kindActive).toContain('data-filter-active="true"');
+    expect(kindActive).toContain('var(--state-selected)');
+
+    const venuesActiveHtml = renderToStaticMarkup(
+      React.createElement(
+        topBarMod.TopBar,
+        makeTopBarProps({
+          viewMode: 'venues',
+          summary: { ...makeSummary(), cities: ['Warsaw'] },
+          venueFilter: { city: 'Warsaw' },
+          onVenueFilterChange: () => {},
+        }),
+      ),
+    );
+    const cityActive =
+      venuesActiveHtml.match(/<select[^>]*aria-label="Filter venues by city"[^>]*>/)?.[0] ?? '';
+    expect(cityActive).toContain('data-filter-active="true"');
+    expect(cityActive).toContain('var(--state-selected)');
+
+    const peopleActiveHtml = renderToStaticMarkup(
+      React.createElement(
+        topBarMod.TopBar,
+        makeTopBarProps({
+          viewMode: 'people',
+          personFilter: { role: 'curator' },
+          onPersonFilterChange: () => {},
+        }),
+      ),
+    );
+    const roleActive =
+      peopleActiveHtml.match(/<select[^>]*aria-label="Filter people by role"[^>]*>/)?.[0] ?? '';
+    expect(roleActive).toContain('data-filter-active="true"');
+    expect(roleActive).toContain('var(--state-selected)');
+
+    const foldersActiveHtml = renderToStaticMarkup(
+      React.createElement(
+        topBarMod.TopBar,
+        makeTopBarProps({
+          viewMode: 'folders',
+          assetRole: 'work_stack',
+          missingJpegOnly: true,
+          cloudOnly: true,
+        }),
+      ),
+    );
+    const typeActive =
+      foldersActiveHtml.match(/<select[^>]*aria-label="Filter by type"[^>]*>/)?.[0] ?? '';
+    expect(typeActive).toContain('data-filter-active="true"');
+    expect(typeActive).toContain('var(--state-selected)');
+    const missingBtn =
+      foldersActiveHtml.match(/<button[^>]*>Missing web JPEG<\/button>/)?.[0] ?? '';
+    expect(missingBtn).toContain('aria-pressed="true"');
+    expect(missingBtn).toContain('var(--state-selected)');
+    const cloudBtn =
+      foldersActiveHtml.match(/<button[^>]*>Only in Google Drive<\/button>/)?.[0] ?? '';
+    expect(cloudBtn).toContain('aria-pressed="true"');
+    expect(cloudBtn).toContain('var(--state-selected)');
   });
 });

@@ -594,7 +594,8 @@ describe('S11a grid zoom and toolbar actions', () => {
       );
       const ingestImportTag =
         ingestHtml.match(/<button[^>]*data-testid="topbar-import-btn"[^>]*>/)?.[0] ?? '';
-      expect(ingestImportTag).toContain('var(--accent-bg)');
+      expect(ingestImportTag).toContain('var(--state-selected)');
+      expect(ingestImportTag).toContain('aria-pressed="true"');
       expect(ingestImportTag).toContain('data-stage="ingest"');
     });
 
