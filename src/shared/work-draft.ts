@@ -32,6 +32,7 @@ export interface WorkDraft {
   shotVariant: string | null;
   imageVariant?: string | null;
   shotNote?: string | null;
+  shotDescription?: string | null;
 }
 
 const trimToNull = (v: string | null | undefined): string | null => {
@@ -73,6 +74,7 @@ export function draftFromMetadata(meta: DualLayerMetadata): WorkDraft {
     shotVariant: meta.shotVariant ?? null,
     imageVariant: trimToNull(meta.imageVariant),
     shotNote: trimToNull(meta.shotNote),
+    shotDescription: trimToNull(meta.shotDescription),
   };
 }
 
@@ -123,6 +125,10 @@ export function metadataFromDraft(draft: WorkDraft, base: DualLayerMetadata): Du
     (draft.shotNote !== null || base.shotNote !== undefined)
       ? { shotNote: draft.shotNote }
       : {}),
+    ...(draft.shotDescription !== undefined &&
+    (draft.shotDescription !== null || base.shotDescription !== undefined)
+      ? { shotDescription: draft.shotDescription }
+      : {}),
     artworks,
   };
 }
@@ -166,6 +172,7 @@ export interface DetailsFormState {
   shotVariant: string;
   imageVariant?: string;
   shotNote?: string;
+  shotDescription?: string;
   visibleWorks: ArtworkObjectEntry[];
   eventTitle: string;
   openingDate: string;
@@ -239,6 +246,15 @@ export function buildDetailsMetadata(
         : base?.shotNote
           ? null
           : undefined;
+  const trimmedShotDescription = form.shotDescription?.trim() ?? '';
+  const resolvedShotDescription =
+    form.shotDescription === undefined
+      ? base?.shotDescription
+      : trimmedShotDescription
+        ? trimmedShotDescription
+        : base?.shotDescription
+          ? null
+          : undefined;
 
   const artworksList: ArtworkObjectEntry[] =
     form.assetType === 'artwork'
@@ -284,6 +300,7 @@ export function buildDetailsMetadata(
     shotVariant: form.assetType === 'other' ? null : form.shotVariant.trim() || null,
     ...(resolvedImageVariant !== undefined ? { imageVariant: resolvedImageVariant } : {}),
     ...(resolvedShotNote !== undefined ? { shotNote: resolvedShotNote } : {}),
+    ...(resolvedShotDescription !== undefined ? { shotDescription: resolvedShotDescription } : {}),
     artworks: artworksList,
     eventTitle: form.eventTitle.trim() || null,
     eventYear: base?.eventYear ?? null,

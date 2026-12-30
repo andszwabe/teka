@@ -434,7 +434,7 @@ export interface DetailsSingleDraftSnapshot {
   showKind: ShowKind | null;
   eventParticipants: EventParticipant[]; participantsEdited: boolean;
   photographer: string; credit: string; copyright: string;
-  destinations: RoutingDestination[]; captionExtra: string; shotNote: string; visibleWorks: ArtworkObjectEntry[];
+  destinations: RoutingDestination[]; captionExtra: string; shotNote: string; shotDescription: string; visibleWorks: ArtworkObjectEntry[];
 }
 
 export function addCreatorToList(current: readonly string[], rawName: string): string[] {
@@ -606,7 +606,7 @@ export function buildInitialSingleDraft(
     showKind: meta.showKind ?? null,
     eventParticipants: meta.eventParticipants ?? [], participantsEdited: false,
     photographer, credit, copyright,
-    destinations: meta.destinations, captionExtra: meta.captionExtra ?? '', shotNote: meta.shotNote ?? '', visibleWorks: meta.artworks,
+    destinations: meta.destinations, captionExtra: meta.captionExtra ?? '', shotNote: meta.shotNote ?? '', shotDescription: meta.shotDescription ?? '', visibleWorks: meta.artworks,
   };
 }
 
@@ -1031,6 +1031,9 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   const [destinations, setDestinations] = useState<RoutingDestination[]>([]);
   const [captionExtra, setCaptionExtra] = useState('');
   const [shotNote, setShotNote] = useState(selectedStack?.metadata?.shotNote ?? '');
+  const [shotDescription, setShotDescription] = useState(
+    selectedStack?.metadata?.shotDescription ?? '',
+  );
   const [visibleWorks, setVisibleWorks] = useState<ArtworkObjectEntry[]>([]);
   const [autofilledFields, setAutofilledFields] = useState<Record<string, boolean>>({});
   const [autofilledMediaChips, setAutofilledMediaChips] = useState<string[]>([]);
@@ -1207,7 +1210,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       setEventParticipants(d.eventParticipants); setParticipantsEdited(d.participantsEdited);
       setPhotographer(d.photographer);
       setCredit(d.credit); setCreditTouched(extras.creditTouched); setCopyright(d.copyright);
-      setDestinations(d.destinations); setCaptionExtra(d.captionExtra); setShotNote(d.shotNote); setVisibleWorks(d.visibleWorks);
+      setDestinations(d.destinations); setCaptionExtra(d.captionExtra); setShotNote(d.shotNote); setShotDescription(d.shotDescription); setVisibleWorks(d.visibleWorks);
       setAutofilledFields(extras.autofilledFields);
       setAutofilledMediaChips(extras.autofilledMediaChips);
       setAutofilledTypeChips(extras.autofilledTypeChips);
@@ -1516,7 +1519,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     );
   }, [selectedStack]);
 
-  const currentSingleDraftSnapshot: DetailsSingleDraftSnapshot = { assetType, title, titleSecondary, creators, year, heightStr, widthStr, depthStr, mediumParts, artworkTypesList, shotVariant, imageVariant, eventTitle, pickedEventId, showKind, eventParticipants, participantsEdited, photographer, credit, copyright, destinations, captionExtra, shotNote, visibleWorks };
+  const currentSingleDraftSnapshot: DetailsSingleDraftSnapshot = { assetType, title, titleSecondary, creators, year, heightStr, widthStr, depthStr, mediumParts, artworkTypesList, shotVariant, imageVariant, eventTitle, pickedEventId, showKind, eventParticipants, participantsEdited, photographer, credit, copyright, destinations, captionExtra, shotNote, shotDescription, visibleWorks };
 
   latestDraftFieldsRef.current = {
     draft: currentSingleDraftSnapshot,
@@ -1669,6 +1672,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         destinations,
         captionExtra,
         shotNote,
+        shotDescription,
       },
       {
         metadata: selectedStack.metadata,
@@ -2309,6 +2313,30 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     );
 
   const inputClass = PAPER_FIELD_CLASS;
+  const textareaClass = PAPER_FIELD_CLASS.replace(
+    'h-7',
+    'min-h-[4.25rem] py-1 resize-y leading-snug',
+  );
+
+  const renderShotDescriptionField = (optional = false) => (
+    <label className="flex flex-col gap-1 text-[11px]">
+      <span style={{ color: 'var(--text-muted)' }}>
+        {optional ? 'Photo description (optional)' : 'Photo description'}
+      </span>
+      <textarea
+        data-testid="details-shot-description-input"
+        aria-label="Photo description"
+        rows={3}
+        value={shotDescription}
+        placeholder="Optional text about this photo for portfolios"
+        onChange={(e) => setShotDescription(e.target.value)}
+        className={textareaClass}
+      />
+      <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+        Shown in a portfolio in place of the artwork description — editing never renames the file.
+      </span>
+    </label>
+  );
 
   return (
     <aside
@@ -3088,9 +3116,11 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                       className={inputClass}
                     />
                     <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                      Optional note about this shot — editing never renames the file.
+                      Private note about this shot — never shown in a portfolio and never renames the file.
                     </span>
                   </label>
+
+                  {renderShotDescriptionField(true)}
 
                   <div className="flex flex-col gap-1 text-[11px]">
                     <span style={{ color: 'var(--text-muted)' }}>Event (optional)</span>
@@ -3275,9 +3305,11 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   className={inputClass}
                 />
                 <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                  Optional note about this shot — editing never renames the file.
+                  Private note about this shot — never shown in a portfolio and never renames the file.
                 </span>
               </label>
+
+              {renderShotDescriptionField(false)}
 
               {selectedStack?.metadata?.preservedFileName && (
                 <div

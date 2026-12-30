@@ -353,4 +353,26 @@ describe('U3 slide and photo adjustments', () => {
     expect(vault.version().shots).toEqual({});
     expect(find('portfolio-obsolete-photo-sh_gone')).toBeNull();
   });
+
+  it('renders a centred vertical photo-only sketch for vertical photos and left-aligned for horizontal', async () => {
+    await mount();
+
+    await click(`portfolio-slide-${numberOf('sh_b1')}`);
+    const horizontalButton = find('portfolio-layout-opener-photo-only');
+    expect(horizontalButton).not.toBeNull();
+    expect(horizontalButton!.querySelector('[data-sketch="photo-only"]')).not.toBeNull();
+    expect(horizontalButton!.querySelector('[data-sketch="photo-only-vertical"]')).toBeNull();
+
+    vault.save((v) => ({
+      ...v,
+      hiddenShots: ['sh_a2'],
+    }));
+    await click('leave');
+    await click('leave');
+    await click(`portfolio-slide-${numberOf('sh_a1')}`);
+    const verticalButton = find('portfolio-layout-opener-photo-only');
+    expect(verticalButton).not.toBeNull();
+    expect(verticalButton!.querySelector('[data-sketch="photo-only-vertical"]')).not.toBeNull();
+    expect(verticalButton!.querySelector('[data-sketch="photo-only"]')).toBeNull();
+  });
 });

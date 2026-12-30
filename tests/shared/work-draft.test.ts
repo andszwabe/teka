@@ -128,6 +128,32 @@ describe('WorkDraft round trip', () => {
     expect('shotNote' in rebased).toBe(false);
     expect(rebased).toEqual(base);
   });
+
+  it('round-trips multiline shotDescription, trims blanks to null, and omits when absent', () => {
+    const meta: DualLayerMetadata = {
+      ...sampleMetadata('Laka noca'),
+      shotDescription: 'First line.\nSecond line.',
+    };
+    const draft = draftFromMetadata(meta);
+    expect(draft.shotDescription).toBe('First line.\nSecond line.');
+    const rebased = metadataFromDraft(draft, meta);
+    expect(rebased.shotDescription).toBe('First line.\nSecond line.');
+    expect(rebased).toEqual(meta);
+
+    const blankDraft = draftFromMetadata({ ...meta, shotDescription: '  \n\t  ' });
+    expect(blankDraft.shotDescription).toBeNull();
+
+    const cleared = metadataFromDraft(blankDraft, meta);
+    expect('shotDescription' in cleared).toBe(true);
+    expect(cleared.shotDescription).toBeNull();
+
+    const base = sampleMetadata('Laka noca');
+    const absentDraft = draftFromMetadata(base);
+    expect(absentDraft.shotDescription).toBeNull();
+    const absentRebased = metadataFromDraft(absentDraft, base);
+    expect('shotDescription' in absentRebased).toBe(false);
+    expect(absentRebased).toEqual(base);
+  });
 });
 
 describe('An untitled work writes no title tags', () => {
@@ -238,6 +264,31 @@ describe('The Details form builder (extracted, pure)', () => {
     const meta = buildDetailsMetadata({ ...baseForm, imageVariant: '', shotNote: '   ' }, ctx);
     expect('imageVariant' in meta).toBe(false);
     expect('shotNote' in meta).toBe(false);
+  });
+
+  it('handles shotDescription trim, clear, omit, and preserve when undefined', () => {
+    const added = buildDetailsMetadata(
+      { ...baseForm, shotDescription: '  Morning light.\nSecond line.  ' },
+      ctx,
+    );
+    expect(added.shotDescription).toBe('Morning light.\nSecond line.');
+
+    const withSaved = {
+      ...ctx,
+      metadata: {
+        ...sampleMetadata('Laka noca'),
+        shotDescription: 'Morning light.',
+      },
+    };
+    const cleared = buildDetailsMetadata({ ...baseForm, shotDescription: ' \n ' }, withSaved);
+    expect('shotDescription' in cleared).toBe(true);
+    expect(cleared.shotDescription).toBeNull();
+
+    const preserved = buildDetailsMetadata(baseForm, withSaved);
+    expect(preserved.shotDescription).toBe('Morning light.');
+
+    const omitted = buildDetailsMetadata({ ...baseForm, shotDescription: '   ' }, ctx);
+    expect('shotDescription' in omitted).toBe(false);
   });
 
   it('edits only the first curator; the others and every text author survive', () => {
