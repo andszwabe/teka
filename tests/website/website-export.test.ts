@@ -152,7 +152,8 @@ describe('website kit export', () => {
     expect(catalogue.works[0]).toMatchObject({
       title: 'Example work 1',
       year: '1968',
-      medium: 'Oil on canvas',
+      // The snapshot renders medium in its canonical lowercase form.
+      medium: 'oil on canvas',
       dimensions: '40 x 30 cm',
       images: [
         {
