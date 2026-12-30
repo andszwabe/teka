@@ -111,7 +111,7 @@ export const Background: React.FC<{
     disabled={readOnly}
     onReset={() => set(undefined)}
   >
-    <div className="flex items-center gap-2 py-0.5">
+    <div role="group" aria-label="Background colour" className="flex items-center gap-2 py-0.5">
       {COLOURS.map(([value, name]) => (
         <button
           key={value}

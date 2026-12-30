@@ -77,6 +77,7 @@ export const DefaultsSection: React.FC<{ portfolio: PortfolioController }> = ({ 
         <button
           type="button"
           data-testid={`portfolio-reset-${key}`}
+          aria-label={`Reset ${label.toLowerCase()}`}
           className={link}
           disabled={readOnly}
           style={{ color: 'var(--text-muted)' }}
@@ -125,7 +126,7 @@ export const DefaultsSection: React.FC<{ portfolio: PortfolioController }> = ({ 
       {row(
         'background',
         'Background',
-        <div className="flex items-center gap-2">
+        <div role="group" aria-label="Background colour" className="flex items-center gap-2">
           {COLOURS.map(([value, name]) => (
             <button
               key={value}

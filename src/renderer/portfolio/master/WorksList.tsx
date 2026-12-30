@@ -5,7 +5,7 @@ import { coverShot, imageSrc, moveItem } from '../shell/model';
 import type { PortfolioController } from '../shell/usePortfolio';
 
 const action =
-  'px-1.5 py-0.5 rounded-[5px] text-[12px] hover:bg-[var(--state-hover)] disabled:opacity-30';
+  'px-1.5 py-0.5 rounded-[5px] text-[12px] hover:bg-[var(--state-hover)] disabled:opacity-45';
 
 interface Props {
   portfolio: PortfolioController;
@@ -91,6 +91,7 @@ export const WorksList: React.FC<Props> = ({ portfolio, openArtwork }) => {
                   <button
                     type="button"
                     data-testid={`portfolio-photos-${work.id}`}
+                    aria-label={`${photoLabel(work)} for ${title}`}
                     aria-expanded={openPhotos === work.id}
                     className="text-[11px]"
                     style={{ color: 'var(--text-muted)' }}
@@ -124,6 +125,7 @@ export const WorksList: React.FC<Props> = ({ portfolio, openArtwork }) => {
                 <button
                   type="button"
                   data-testid={`portfolio-remove-${work.id}`}
+                  aria-label={`Remove ${title} from portfolio`}
                   className={action}
                   disabled={readOnly || portfolio.saving}
                   onClick={() => void portfolio.removeWork(work.id)}
@@ -149,25 +151,35 @@ export const WorksList: React.FC<Props> = ({ portfolio, openArtwork }) => {
                   </button>
                 </p>
               )}
-              {openPhotos === work.id && (
-                <ul className="flex flex-wrap gap-3 pl-[76px] pt-2">
-                  {work.shots.map((shot, n) => (
-                    <li key={shot.id} className="w-20">
-                      <ImageThumb src={imageSrc(shot.imageKey)} alt={`${title}, photo ${n + 1}`} size="sm" />
-                      <label className="flex items-center gap-1 text-[11px] pt-1">
-                        <input
-                          type="checkbox"
-                          data-testid={`portfolio-photo-${shot.id}`}
-                          checked={!master.excludedShots.includes(shot.id)}
-                          disabled={readOnly}
-                          onChange={(e) => togglePhoto(shot.id, e.target.checked)}
-                        />
-                        Include
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              {openPhotos === work.id &&
+                (work.shots.length === 0 ? (
+                  <p
+                    data-testid={`portfolio-work-no-photos-${work.id}`}
+                    className="text-[11px] pl-[76px] pt-1"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    No photos for this work.
+                  </p>
+                ) : (
+                  <ul className="flex flex-wrap gap-3 pl-[76px] pt-2">
+                    {work.shots.map((shot, n) => (
+                      <li key={shot.id} className="w-20">
+                        <ImageThumb src={imageSrc(shot.imageKey)} alt={`${title}, photo ${n + 1}`} size="sm" />
+                        <label className="flex items-center gap-1 text-[11px] pt-1">
+                          <input
+                            type="checkbox"
+                            aria-label={`Include ${title}, photo ${n + 1}`}
+                            data-testid={`portfolio-photo-${shot.id}`}
+                            checked={!master.excludedShots.includes(shot.id)}
+                            disabled={readOnly}
+                            onChange={(e) => togglePhoto(shot.id, e.target.checked)}
+                          />
+                          Include
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                ))}
             </li>
           );
         })}

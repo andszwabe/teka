@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { PortfolioLoadedRecord, PortfolioVersion } from '../../../shared/ipc';
+import { isEditableFocusTarget } from '../../lib/keyboard-focus';
 import { ObsoleteAdjustments } from '../adjustments/ObsoleteAdjustments';
 import { PhotoPanel } from '../adjustments/PhotoPanel';
 import { SlidePanel } from '../adjustments/SlidePanel';
@@ -42,7 +43,10 @@ export const VersionWorkspace: React.FC<Props> = ({
   const master = data.master.data;
   const readOnly = record.readOnly;
   const works = data.snapshot.works;
-  const workIds = new Set(works.map((w) => w.id));
+  const workIds = useMemo(() => new Set(works.map((w) => w.id)), [works]);
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const levelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const pendingLevelFocusRef = useRef<string | null>(null);
 
   // A new stamp for every save or reload, so the preview follows what is on disk.
   const stamp = `${data.master.revision} ${record.revision} ${portfolio.loadCount}`;
@@ -52,27 +56,52 @@ export const VersionWorkspace: React.FC<Props> = ({
   const selection = useSlideSelection(slides, rememberedSlideId, rememberSlide);
   const { slide: selected, index: selectedIndex, photo, level } = selection;
 
-  const change = (edit: (current: PortfolioVersion) => PortfolioVersion) =>
-    void portfolio.saveVersion(version.id, edit);
+  useEffect(() => {
+    const target = pendingLevelFocusRef.current;
+    if (!target || target !== level) return;
+    pendingLevelFocusRef.current = null;
+    levelRefs.current[level]?.focus();
+  }, [level]);
 
-  const warnings = preview.result?.warnings ?? [];
-  const fallbackWarnings = [
-    ...new Set(warnings.filter((w) => w.kind === 'layout-fallback').map((w) => w.message)),
-  ];
+  const change = useCallback(
+    (edit: (current: PortfolioVersion) => PortfolioVersion) =>
+      void portfolio.saveVersion(version.id, edit),
+    [portfolio, version.id],
+  );
+
+  const handleMoveWork = useCallback(
+    (workId: string, targetId: string) =>
+      change((v) => withWorkMoved(v, portfolio.order, workId, targetId)),
+    [change, portfolio.order],
+  );
+
+  const warnings = preview.result?.warnings;
+  const missingImages = preview.result?.missingImages;
+  const fallbackWarnings = useMemo(
+    () => [
+      ...new Set(
+        (warnings ?? []).filter((w) => w.kind === 'layout-fallback').map((w) => w.message),
+      ),
+    ],
+    [warnings],
+  );
   // Adjustments that no longer apply have their own list, with a way to clear them.
-  const notes = [
-    ...new Set(
-      [
-        ...warnings.filter(
-          (w) =>
-            w.kind !== 'orphaned-pin' &&
-            w.kind !== 'missing-shot-in-pin' &&
-            w.kind !== 'layout-fallback',
-        ),
-        ...(preview.result?.missingImages ?? []),
-      ].map((w) => w.message),
-    ),
-  ];
+  const notes = useMemo(
+    () => [
+      ...new Set(
+        [
+          ...(warnings ?? []).filter(
+            (w) =>
+              w.kind !== 'orphaned-pin' &&
+              w.kind !== 'missing-shot-in-pin' &&
+              w.kind !== 'layout-fallback',
+          ),
+          ...(missingImages ?? []),
+        ].map((w) => w.message),
+      ),
+    ],
+    [warnings, missingImages],
+  );
 
   const levels = [
     { id: 'version', label: 'Version', open: selection.showVersion },
@@ -96,24 +125,30 @@ export const VersionWorkspace: React.FC<Props> = ({
 
   return (
     <div data-testid="portfolio-version" className="teka-portfolio-workspace">
-      <div className="teka-portfolio-strip">
+      <div ref={stripRef} className="teka-portfolio-strip">
         <SlideStrip
           slides={slides}
           selectedId={selected?.id ?? null}
           workIds={workIds}
           readOnly={readOnly}
           onSelect={selection.selectSlide}
-          onMoveWork={(workId, targetId) =>
-            change((v) => withWorkMoved(v, portfolio.order, workId, targetId))
-          }
+          onMoveWork={handleMoveWork}
+          emptyReady={preview.result !== null}
+          scrollContainerRef={stripRef}
         />
       </div>
 
-      <div className="teka-portfolio-stage">
+      <div role="region" aria-label="Slide preview" className="teka-portfolio-stage">
         {preview.error && (
-          <p role="status" data-testid="portfolio-preview-error">
+          <p role="alert" data-testid="portfolio-preview-error" style={{ color: 'var(--alert-error)' }}>
             {preview.error}{' '}
-            <button type="button" className="underline underline-offset-2" onClick={preview.retry}>
+            <button
+              type="button"
+              data-testid="portfolio-preview-retry"
+              className="underline underline-offset-2"
+              style={{ color: 'var(--text-primary)' }}
+              onClick={preview.retry}
+            >
               Try again
             </button>
           </p>
@@ -162,7 +197,7 @@ export const VersionWorkspace: React.FC<Props> = ({
         ))}
         {preview.result && (
           <ObsoleteAdjustments
-            warnings={warnings}
+            warnings={warnings ?? []}
             version={version}
             works={works}
             readOnly={readOnly}
@@ -176,9 +211,21 @@ export const VersionWorkspace: React.FC<Props> = ({
         className="teka-portfolio-settings"
         onKeyDown={(e) => {
           if (e.key !== 'Escape' || level === 'version') return;
+          if (isEditableFocusTarget(e.target)) {
+            e.preventDefault();
+            e.stopPropagation();
+            (e.target as HTMLElement).blur?.();
+            return;
+          }
+          e.preventDefault();
           e.stopPropagation();
-          if (level === 'photo') selection.selectPhoto(null);
-          else selection.showVersion();
+          if (level === 'photo') {
+            pendingLevelFocusRef.current = 'slide';
+            selection.selectPhoto(null);
+          } else {
+            pendingLevelFocusRef.current = 'version';
+            selection.showVersion();
+          }
         }}
       >
         <div className="flex flex-col gap-1">
@@ -186,6 +233,9 @@ export const VersionWorkspace: React.FC<Props> = ({
             {shownLevels.map(({ id, label, open }) => (
               <button
                 key={id}
+                ref={(el) => {
+                  levelRefs.current[id] = el;
+                }}
                 type="button"
                 data-testid={`portfolio-level-${id}`}
                 aria-current={level === id ? 'true' : undefined}

@@ -51,10 +51,27 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
 
   /** The name being typed for a new version; null while the field is closed. */
   const [newName, setNewName] = useState<string | null>(null);
+  const [newNameError, setNewNameError] = useState<string | null>(null);
+  const newVersionBtnRef = useRef<HTMLButtonElement | null>(null);
+  const restoreNewVersionFocusRef = useRef(false);
+  const closeNewVersion = (restoreFocus = false) => {
+    restoreNewVersionFocusRef.current = restoreFocus;
+    setNewNameError(null);
+    setNewName(null);
+  };
+  useEffect(() => {
+    if (newName === null && restoreNewVersionFocusRef.current) {
+      restoreNewVersionFocusRef.current = false;
+      newVersionBtnRef.current?.focus();
+    }
+  }, [newName]);
   const createNamed = async () => {
     const name = newName?.trim();
-    if (!name) return;
-    setNewName(null);
+    if (!name) {
+      setNewNameError('Enter a name for the new version.');
+      return;
+    }
+    closeNewVersion(false);
     const id = await portfolio.createVersion(name);
     if (id) selectTab(`v:${id}`);
   };
@@ -87,11 +104,23 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
   if (!data) {
     return (
       <Centered testId={portfolio.loadError ? 'portfolio-load-error' : 'portfolio-loading'}>
-        {portfolio.loadError ?? 'Loading your portfolio…'}
-        {portfolio.loadError && (
-          <button type="button" className={textButton} onClick={() => void portfolio.reload()}>
-            Try again
-          </button>
+        {portfolio.loadError ? (
+          <>
+            <p role="alert" style={{ color: 'var(--alert-error)' }}>
+              {portfolio.loadError}
+            </p>
+            <button
+              type="button"
+              data-testid="portfolio-load-retry"
+              className={textButton}
+              style={{ color: 'var(--text-primary)' }}
+              onClick={() => void portfolio.reload()}
+            >
+              Try again
+            </button>
+          </>
+        ) : (
+          'Loading your portfolio…'
         )}
       </Centered>
     );
@@ -131,17 +160,44 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
     notice ||
     data.corruptVersions.length > 0 ||
     portfolio.removalUndo) && (
-    <div className="flex flex-col gap-1 text-[13px]" role="status">
-      {readOnly && <p data-testid="portfolio-read-only">{READ_ONLY_MESSAGE}</p>}
-      {notice && <p data-testid="portfolio-notice">{notice}</p>}
+    <div className="flex flex-col gap-1 text-[13px]">
+      {readOnly && (
+        <p role="status" data-testid="portfolio-read-only">
+          {READ_ONLY_MESSAGE}
+        </p>
+      )}
+      {notice && (
+        <p role="alert" data-testid="portfolio-notice" style={{ color: 'var(--alert-error)' }}>
+          {notice}
+          {portfolio.loadError && !portfolio.notice && (
+            <>
+              {' '}
+              <button
+                type="button"
+                data-testid="portfolio-load-retry"
+                className={textButton}
+                style={{ color: 'var(--text-primary)' }}
+                onClick={() => void portfolio.reload()}
+              >
+                Try again
+              </button>
+            </>
+          )}
+        </p>
+      )}
       {data.corruptVersions.map((c) => (
-        <p key={c.id} data-testid="portfolio-damaged-version">
+        <p
+          key={c.id}
+          role="alert"
+          data-testid="portfolio-damaged-version"
+          style={{ color: 'var(--alert-error)' }}
+        >
           The version “{c.id}” is damaged and is not shown. TEKA did not change its file. Bring back
           an earlier copy from your backup or sync history.
         </p>
       ))}
       {portfolio.removalUndo && (
-        <p data-testid="portfolio-removed">
+        <p role="status" data-testid="portfolio-removed">
           {portfolio.removalUndo.title} was removed from the portfolio.{' '}
           <button
             type="button"
@@ -174,12 +230,14 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
               return (
                 <button
                   key={tab}
+                  id={`portfolio-tab-${tab.replace('v:', '')}`}
                   ref={(el) => {
                     tabRefs.current[tab] = el;
                   }}
                   type="button"
                   role="tab"
                   aria-selected={tab === active}
+                  aria-controls="portfolio-tabpanel"
                   tabIndex={tab === active ? 0 : -1}
                   title={tabLabel}
                   data-testid={`portfolio-tab-${tab.replace('v:', '')}`}
@@ -210,12 +268,16 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
           </div>
           {newName === null ? (
             <button
+              ref={newVersionBtnRef}
               type="button"
               data-testid="portfolio-new-version"
               aria-label="New version"
               title="New version"
               className="self-center shrink-0 px-2 rounded-[5px] text-[16px] hover:bg-[var(--state-hover)]"
-              onClick={() => setNewName('')}
+              onClick={() => {
+                setNewNameError(null);
+                setNewName('');
+              }}
             >
               +
             </button>
@@ -231,19 +293,41 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
                 type="text"
                 autoFocus
                 aria-label="Name of the new version"
+                aria-invalid={newNameError ? 'true' : undefined}
                 data-testid="portfolio-new-name"
                 placeholder="Example Gallery"
                 value={newName}
-                onChange={(e) => setNewName(e.target.value)}
+                onChange={(e) => {
+                  setNewName(e.target.value);
+                  if (newNameError) setNewNameError(null);
+                }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Escape') setNewName(null);
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    closeNewVersion(true);
+                  }
                 }}
                 className="min-w-0 w-36 bg-transparent border-b border-[var(--border-hairline)] outline-none focus:border-[var(--border-strong)]"
               />
+              {newNameError && (
+                <span
+                  role="alert"
+                  data-testid="portfolio-new-name-error"
+                  className="text-[11px] shrink-0"
+                  style={{ color: 'var(--alert-error)' }}
+                >
+                  {newNameError}
+                </span>
+              )}
               <button type="submit" data-testid="portfolio-new-create" className={`${textButton} shrink-0`}>
                 Create
               </button>
-              <button type="button" className={`${textButton} shrink-0`} onClick={() => setNewName(null)}>
+              <button
+                type="button"
+                className={`${textButton} shrink-0`}
+                onClick={() => closeNewVersion(true)}
+              >
                 Cancel
               </button>
             </form>
@@ -284,60 +368,67 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
         />
       )}
 
-      {version && !empty ? (
-        <>
-          {notices && <div className="px-4 pt-2">{notices}</div>}
-          <VersionWorkspace
-            key={version.data.id}
-            portfolio={portfolio}
-            record={version}
-            openVersion={(id) => selectTab(id ? `v:${id}` : MASTER_TAB)}
-            openArtwork={ctx.openArtworkInBrowse}
-            rememberedSlideId={slideByVersion[version.data.id] ?? null}
-            rememberSlide={(slideId) => rememberSlide(version.data.id, slideId)}
-            onManageLayouts={() => setLayoutsOpen(true)}
-          />
-        </>
-      ) : (
-      <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">
-        <div className="max-w-3xl flex flex-col gap-8">
-          {notices}
+      <div
+        id="portfolio-tabpanel"
+        role="tabpanel"
+        aria-labelledby={`portfolio-tab-${active.replace('v:', '')}`}
+        className="flex-1 min-w-0 min-h-0 flex flex-col"
+      >
+        {version && !empty ? (
+          <>
+            {notices && <div className="px-4 pt-2">{notices}</div>}
+            <VersionWorkspace
+              key={version.data.id}
+              portfolio={portfolio}
+              record={version}
+              openVersion={(id) => selectTab(id ? `v:${id}` : MASTER_TAB)}
+              openArtwork={ctx.openArtworkInBrowse}
+              rememberedSlideId={slideByVersion[version.data.id] ?? null}
+              rememberSlide={(slideId) => rememberSlide(version.data.id, slideId)}
+              onManageLayouts={() => setLayoutsOpen(true)}
+            />
+          </>
+        ) : (
+        <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">
+          <div className="max-w-3xl flex flex-col gap-8">
+            {notices}
 
-          {empty ? (
-            <div data-testid="portfolio-empty" className="py-16 flex flex-col items-center gap-3 text-[13px]">
-              <p>No works in your portfolio yet. Mark works for Portfolio in Browse.</p>
-              <button
-                type="button"
-                data-testid="portfolio-go-to-browse"
-                className="px-3 py-1.5 rounded-[6px] bg-[var(--state-selected)]"
-                onClick={() => ctx.setMode('browse')}
-              >
-                Go to Browse
-              </button>
-            </div>
-          ) : (
-            <>
-              {data.versions.length === 0 && (
-                <p className="text-[13px]">
-                  <button
-                    type="button"
-                    data-testid="portfolio-create"
-                    className={textButton}
-                    disabled={readOnly}
-                    onClick={() => void portfolio.createFullPortfolio()}
-                  >
-                    Create Full portfolio
-                  </button>
-                </p>
-              )}
-              <WorksList portfolio={portfolio} openArtwork={ctx.openArtworkInBrowse} />
-              <IntroSection portfolio={portfolio} />
-              <DefaultsSection portfolio={portfolio} />
-            </>
-          )}
+            {empty ? (
+              <div data-testid="portfolio-empty" className="py-16 flex flex-col items-center gap-3 text-[13px]">
+                <p>No works in your portfolio yet. Mark works for Portfolio in Browse.</p>
+                <button
+                  type="button"
+                  data-testid="portfolio-go-to-browse"
+                  className="px-3 py-1.5 rounded-[6px] bg-[var(--state-selected)]"
+                  onClick={() => ctx.setMode('browse')}
+                >
+                  Go to Browse
+                </button>
+              </div>
+            ) : (
+              <>
+                {data.versions.length === 0 && (
+                  <p className="text-[13px]">
+                    <button
+                      type="button"
+                      data-testid="portfolio-create"
+                      className={textButton}
+                      disabled={readOnly}
+                      onClick={() => void portfolio.createFullPortfolio()}
+                    >
+                      Create Full portfolio
+                    </button>
+                  </p>
+                )}
+                <WorksList portfolio={portfolio} openArtwork={ctx.openArtworkInBrowse} />
+                <IntroSection portfolio={portfolio} />
+                <DefaultsSection portfolio={portfolio} />
+              </>
+            )}
+          </div>
         </div>
+        )}
       </div>
-      )}
       <LayoutsModal
         open={layoutsOpen}
         layouts={data.layouts}

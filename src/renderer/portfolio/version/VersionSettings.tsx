@@ -93,7 +93,7 @@ export const VersionSettings: React.FC<Props> = ({
         'background',
         'Background',
         background.own,
-        <div className="flex items-center gap-2 py-0.5">
+        <div role="group" aria-label="Background colour" className="flex items-center gap-2 py-0.5">
           {COLOURS.map(([value, name]) => (
             <button
               key={value}
@@ -156,6 +156,7 @@ export const VersionSettings: React.FC<Props> = ({
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
+              aria-label={`Show ${label.toLowerCase()}`}
               data-testid={`portfolio-version-setting-${key}`}
               disabled={readOnly}
               checked={current.value}

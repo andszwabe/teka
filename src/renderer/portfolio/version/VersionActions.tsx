@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import type { PortfolioVersion } from '../../../shared/ipc';
 import { useModalEscape } from '../../lib/modal-escape';
+import { trapDialogTabKey, useDialogFocus } from '../focusTrap';
 
-const link = 'text-[12px] underline-offset-2 hover:underline disabled:opacity-30';
+const link = 'text-[12px] underline-offset-2 hover:underline disabled:opacity-45';
 const dialogButton = 'h-8 px-3 text-[12px] rounded-[5px] hover:bg-[var(--state-hover)]';
 
 interface Props {
@@ -26,7 +27,10 @@ export const VersionActions: React.FC<Props> = ({
   /** Typed name not yet saved. */
   const [draft, setDraft] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
   useModalEscape(confirming, () => setConfirming(false));
+  useDialogFocus(confirming, dialogRef, cancelBtnRef);
 
   const commit = async () => {
     if (draft === null) return;
@@ -78,12 +82,18 @@ export const VersionActions: React.FC<Props> = ({
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-6"
           style={{ backgroundColor: 'rgba(20, 20, 20, 0.5)' }}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setConfirming(false);
+          }}
         >
           <div
+            ref={dialogRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-labelledby="portfolio-delete-title"
             data-testid="portfolio-delete-dialog"
+            onKeyDown={(e) => trapDialogTabKey(e, dialogRef.current)}
             className="w-full max-w-md border rounded-[8px] p-6 flex flex-col gap-3 text-[13px]"
             style={{ backgroundColor: 'var(--surface-panel)', borderColor: 'var(--border-strong)' }}
           >
@@ -97,8 +107,8 @@ export const VersionActions: React.FC<Props> = ({
             </p>
             <div className="flex justify-end gap-2">
               <button
+                ref={cancelBtnRef}
                 type="button"
-                autoFocus
                 data-testid="portfolio-delete-cancel"
                 className={dialogButton}
                 onClick={() => setConfirming(false)}

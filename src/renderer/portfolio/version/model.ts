@@ -121,8 +121,100 @@ export function deckImageSrc(src: string): string {
   return src.startsWith('img_') ? imageSrc(src) : src;
 }
 
-/** The engine's document with every page but one hidden. */
-export function singleSlideDocument(html: string, slideId: string): string {
+export type IndexedDeckHtml =
+  | { indexed: false; raw: string }
+  | {
+      indexed: true;
+      raw: string;
+      headBefore: string;
+      headToMainOpen: string;
+      afterMainClose: string;
+      slides: Map<string, string>;
+    };
+
+function unescapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+/** Splits an exported deck HTML document once into shell fragments and per-slide sections. */
+export function indexDeckHtml(html: string): IndexedDeckHtml {
+  const headCloseIdx = html.indexOf('</head>');
+  const mainTag = '<main class="teka-deck">';
+  const mainStart = html.indexOf(mainTag);
+  const mainClose = mainStart >= 0 ? html.indexOf('</main>', mainStart + mainTag.length) : -1;
+  if (headCloseIdx < 0 || mainStart < 0 || mainClose < 0) {
+    return { indexed: false, raw: html };
+  }
+
+  const mainOpenEnd = mainStart + mainTag.length;
+  const body = html.slice(mainOpenEnd, mainClose);
+  const tagRe = /<\/?section(?=\s|>)/gi;
+  const slides = new Map<string, string>();
+  let depth = 0;
+  let sectionStart = -1;
+  let currentId: string | null = null;
+  let match: RegExpExecArray | null;
+
+  while ((match = tagRe.exec(body)) !== null) {
+    const isClose = match[0].startsWith('</');
+    if (!isClose) {
+      if (depth === 0) {
+        sectionStart = match.index;
+        const openTagEnd = body.indexOf('>', sectionStart);
+        if (openTagEnd < 0) break;
+        const openTag = body.slice(sectionStart, openTagEnd + 1);
+        const idMatch = /data-slide-id="([^"]*)"/.exec(openTag);
+        currentId = idMatch ? unescapeHtmlAttr(idMatch[1]) : null;
+        depth = 1;
+      } else {
+        depth += 1;
+      }
+    } else if (depth > 0) {
+      depth -= 1;
+      if (depth === 0) {
+        const closeTagEnd = body.indexOf('>', match.index);
+        if (closeTagEnd < 0) break;
+        if (currentId !== null) {
+          slides.set(currentId, body.slice(sectionStart, closeTagEnd + 1));
+        }
+        sectionStart = -1;
+        currentId = null;
+      }
+    }
+  }
+
+  if (slides.size === 0) {
+    return { indexed: false, raw: html };
+  }
+
+  return {
+    indexed: true,
+    raw: html,
+    headBefore: html.slice(0, headCloseIdx),
+    headToMainOpen: html.slice(headCloseIdx, mainOpenEnd),
+    afterMainClose: html.slice(mainClose),
+    slides,
+  };
+}
+
+/** Builds a single-slide preview document from an indexed deck without shipping other slides. */
+export function extractSingleSlideDocument(indexed: IndexedDeckHtml, slideId: string): string {
   const style = `<style>.teka-slide:not([data-slide-id=${JSON.stringify(slideId)}]){display:none!important}body{overflow:hidden}</style>`;
-  return html.replace('</head>', () => `${style}</head>`);
+  if (indexed.indexed) {
+    const section = indexed.slides.get(slideId);
+    if (section !== undefined) {
+      return `${indexed.headBefore}${style}${indexed.headToMainOpen}\n${section}\n${indexed.afterMainClose}`;
+    }
+  }
+  return indexed.raw.replace('</head>', () => `${style}</head>`);
+}
+
+/** The engine's document with every page but one included (or hidden when unindexed). */
+export function singleSlideDocument(html: string, slideId: string): string {
+  return extractSingleSlideDocument(indexDeckHtml(html), slideId);
 }

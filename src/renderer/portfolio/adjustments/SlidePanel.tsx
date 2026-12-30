@@ -106,7 +106,7 @@ export const SlidePanel: React.FC<Props> = ({
                 <button
                   type="button"
                   data-testid={`portfolio-select-photo-${image.shotId}`}
-                  aria-label={`Settings for photo ${n + 1}`}
+                  aria-label={`Settings for photo ${n + 1}${image.title ? `, ${image.title}` : ''}`}
                   className="block w-full rounded-[5px] hover:bg-[var(--state-hover)]"
                   onClick={() => onSelectPhoto(image.shotId)}
                 >

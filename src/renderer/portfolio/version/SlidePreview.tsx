@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { PortfolioPageFormat } from '../../../shared/ipc';
-import { singleSlideDocument } from './model';
+import { extractSingleSlideDocument, indexDeckHtml } from './model';
 
 /** Page sizes of the engine's document, in CSS pixels. */
 const PAGE: Record<PortfolioPageFormat, { width: number; height: number }> = {
@@ -33,12 +33,16 @@ interface Props {
 }
 
 /** One page of the engine's document, scaled to the space there is. Nothing in it can run or be clicked. */
-export const SlidePreview: React.FC<Props> = ({ html, slideId, format, label }) => {
+export const SlidePreview: React.FC<Props> = React.memo(({ html, slideId, format, label }) => {
   const boxRef = useRef<HTMLDivElement>(null);
   const [avail, setAvail] = useState<{ width: number; height: number }>({ width: 640, height: 0 });
   const page = PAGE[format];
   const box = fitPreviewBox(avail.width, avail.height, format);
-  const document = useMemo(() => singleSlideDocument(html, slideId), [html, slideId]);
+  const indexed = useMemo(() => indexDeckHtml(html), [html]);
+  const document = useMemo(
+    () => extractSingleSlideDocument(indexed, slideId),
+    [indexed, slideId],
+  );
 
   useEffect(() => {
     const el = boxRef.current;
@@ -80,4 +84,4 @@ export const SlidePreview: React.FC<Props> = ({ html, slideId, format, label }) 
       </div>
     </div>
   );
-};
+});

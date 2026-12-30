@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   PortfolioCustomizeLayoutInput,
   PortfolioLayoutRole,
   PortfolioLayoutSummary,
 } from '../../../shared/ipc';
 import { useModalEscape } from '../../lib/modal-escape';
+import { trapDialogTabKey, useDialogFocus } from '../focusTrap';
 import {
   builtInNameForRole,
   describeLayoutExpectations,
@@ -51,6 +52,9 @@ export const LayoutsModal: React.FC<Props> = ({
   onClose,
 }) => {
   useModalEscape(open, onClose);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  useDialogFocus(open, dialogRef, closeBtnRef);
 
   const validLayouts = useMemo(() => layouts.filter((l) => l.valid), [layouts]);
   const [sourceId, setSourceId] = useState<string>('opener');
@@ -173,10 +177,13 @@ export const LayoutsModal: React.FC<Props> = ({
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="portfolio-layouts-title"
         data-testid="portfolio-layouts-modal"
+        onKeyDown={(e) => trapDialogTabKey(e, dialogRef.current)}
         className="w-full max-w-2xl max-h-[85vh] overflow-y-auto border rounded-[8px] p-6 flex flex-col gap-5 text-[13px]"
         style={{
           backgroundColor: 'var(--surface-panel)',
@@ -204,6 +211,7 @@ export const LayoutsModal: React.FC<Props> = ({
               {reloading ? 'Reloading…' : 'Reload layouts'}
             </button>
             <button
+              ref={closeBtnRef}
               type="button"
               data-testid="portfolio-layouts-close"
               className={button}
@@ -328,75 +336,85 @@ export const LayoutsModal: React.FC<Props> = ({
 
         <section aria-label="Available layouts" className="flex flex-col gap-2">
           <h3 className="text-[13px] font-medium">Available layouts</h3>
-          <ul className="flex flex-col divide-y divide-[var(--border-hairline)]">
-            {layouts.map((layout) => {
-              const expectations = describeLayoutExpectations(layout);
-              const fallbackName = builtInNameForRole(layout.role, layouts);
-              return (
-                <li
-                  key={layout.id}
-                  data-testid={`portfolio-layout-item-${layout.id}`}
-                  className="py-2.5 flex flex-col gap-1"
-                >
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <div className="flex flex-wrap items-baseline gap-2">
-                      <span className="font-medium">{layout.name}</span>
-                      <span className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
-                        {layout.id} · {layout.builtIn ? 'Built-in' : 'Custom'} ·{' '}
-                        {ROLE_META[layout.role].label} · {layout.valid ? 'Valid' : 'Needs fix'}
-                      </span>
+          {layouts.length === 0 ? (
+            <p
+              data-testid="portfolio-layouts-empty"
+              className="text-[12px]"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              No Layouts found. Reload Layouts or check that the vault folder is available.
+            </p>
+          ) : (
+            <ul className="flex flex-col divide-y divide-[var(--border-hairline)]">
+              {layouts.map((layout) => {
+                const expectations = describeLayoutExpectations(layout);
+                const fallbackName = builtInNameForRole(layout.role, layouts);
+                return (
+                  <li
+                    key={layout.id}
+                    data-testid={`portfolio-layout-item-${layout.id}`}
+                    className="py-2.5 flex flex-col gap-1"
+                  >
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <div className="flex flex-wrap items-baseline gap-2">
+                        <span className="font-medium">{layout.name}</span>
+                        <span className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                          {layout.id} · {layout.builtIn ? 'Built-in' : 'Custom'} ·{' '}
+                          {ROLE_META[layout.role].label} · {layout.valid ? 'Valid' : 'Needs fix'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        {layout.valid && !readOnly && (
+                          <button
+                            type="button"
+                            data-testid={`portfolio-layout-copy-${layout.id}`}
+                            className={link}
+                            onClick={() => pickCopySource(layout)}
+                          >
+                            Customise copy
+                          </button>
+                        )}
+                        {!layout.builtIn && (
+                          <button
+                            type="button"
+                            data-testid={`portfolio-layout-folder-${layout.id}`}
+                            className={link}
+                            onClick={() => void handleShowFolder(layout.id)}
+                          >
+                            Show folder
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-3">
-                      {layout.valid && !readOnly && (
-                        <button
-                          type="button"
-                          data-testid={`portfolio-layout-copy-${layout.id}`}
-                          className={link}
-                          onClick={() => pickCopySource(layout)}
-                        >
-                          Customise copy
-                        </button>
-                      )}
-                      {!layout.builtIn && (
-                        <button
-                          type="button"
-                          data-testid={`portfolio-layout-folder-${layout.id}`}
-                          className={link}
-                          onClick={() => void handleShowFolder(layout.id)}
-                        >
-                          Show folder
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  {expectations && (
-                    <p className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
-                      {expectations}
-                    </p>
-                  )}
-                  {!layout.valid && (
-                    <div
-                      role="alert"
-                      data-testid={`portfolio-layout-error-${layout.id}`}
-                      className="text-[12px] flex flex-col gap-0.5"
-                      style={{ color: 'var(--alert-error)' }}
-                    >
-                      <p>
-                        {layout.summary} TEKA falls back to the built-in “{fallbackName}” Layout.
+                    {expectations && (
+                      <p className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                        {expectations}
                       </p>
-                      {layout.issues && layout.issues.length > 0 && (
-                        <ul className="list-disc pl-5">
-                          {layout.issues.map((issue, idx) => (
-                            <li key={`${issue.area}-${idx}`}>{issue.message}</li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+                    )}
+                    {!layout.valid && (
+                      <div
+                        role="alert"
+                        data-testid={`portfolio-layout-error-${layout.id}`}
+                        className="text-[12px] flex flex-col gap-0.5"
+                        style={{ color: 'var(--alert-error)' }}
+                      >
+                        <p>
+                          {layout.summary} TEKA falls back to the built-in “{fallbackName}” Layout.
+                        </p>
+                        {layout.issues && layout.issues.length > 0 && (
+                          <ul className="list-disc pl-5">
+                            {layout.issues.map((issue, idx) => (
+                              <li key={`${issue.area}-${idx}`}>{issue.message}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </section>
 
         <section aria-label="Customise Layout" className="flex flex-col gap-2 border-t border-[var(--border-hairline)] pt-4">
@@ -414,18 +432,22 @@ export const LayoutsModal: React.FC<Props> = ({
               <select
                 data-testid="portfolio-customize-source"
                 className={select}
-                disabled={readOnly || busy}
+                disabled={readOnly || busy || validLayouts.length === 0}
                 value={selectedSource?.id ?? ''}
                 onChange={(e) => {
                   setSourceId(e.target.value);
                   setFormError(null);
                 }}
               >
-                {validLayouts.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.name} ({ROLE_META[l.role].label}{l.builtIn ? ', built-in' : ', custom'})
-                  </option>
-                ))}
+                {validLayouts.length === 0 ? (
+                  <option value="">No valid Layouts available</option>
+                ) : (
+                  validLayouts.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name} ({ROLE_META[l.role].label}{l.builtIn ? ', built-in' : ', custom'})
+                    </option>
+                  ))
+                )}
               </select>
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

@@ -22,7 +22,11 @@ const Sketch: React.FC<{ variant: string }> = ({ variant }) => {
     ...sketch.text.map((box) => [box, 0.2] as const),
   ];
   return (
-    <span aria-hidden="true" className="relative block w-full bg-[var(--state-hover)]" style={{ aspectRatio: '16 / 9' }}>
+    <span
+      aria-hidden="true"
+      className="relative block w-full bg-[var(--state-hover)] border border-[var(--border-hairline)]"
+      style={{ aspectRatio: '16 / 9' }}
+    >
       {boxes.map(([[left, top, width, height], opacity], n) => (
         <span
           key={n}

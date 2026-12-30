@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ImageThumb } from '../../components/ImageThumb';
 import { imageSrc } from '../shell/model';
 import type { PortfolioController } from '../shell/usePortfolio';
@@ -16,6 +16,7 @@ export const IntroSection: React.FC<{ portfolio: PortfolioController }> = ({ por
   /** Typed text not yet saved. It stays here if a save does not go through. */
   const [drafts, setDrafts] = useState<Partial<Record<TextKey, string>>>({});
   const [picking, setPicking] = useState(false);
+  const photoBtnRef = useRef<HTMLButtonElement | null>(null);
   if (!data) return null;
 
   const intro = data.master.data.intro;
@@ -41,6 +42,7 @@ export const IntroSection: React.FC<{ portfolio: PortfolioController }> = ({ por
 
   const choosePhoto = (shotId: string | undefined) => {
     setPicking(false);
+    photoBtnRef.current?.focus();
     void portfolio.saveMaster((m) => {
       const next = { ...m.intro };
       if (shotId) next.shotId = shotId;
@@ -80,6 +82,7 @@ export const IntroSection: React.FC<{ portfolio: PortfolioController }> = ({ por
           </div>
         )}
         <button
+          ref={photoBtnRef}
           type="button"
           data-testid="portfolio-intro-photo"
           aria-expanded={picking}
@@ -102,19 +105,46 @@ export const IntroSection: React.FC<{ portfolio: PortfolioController }> = ({ por
         )}
       </div>
       {picking && (
-        <div className="flex flex-wrap gap-3">
-          {photos.map(({ shot, title }, n) => (
-            <button
-              key={`${shot.id}-${n}`}
-              type="button"
-              data-testid={`portfolio-intro-pick-${shot.id}`}
-              aria-label={`Use photo of ${title}`}
-              className="w-20"
-              onClick={() => choosePhoto(shot.id)}
+        <div
+          role="region"
+          aria-label="Choose introduction photo"
+          data-testid="portfolio-intro-picker"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              setPicking(false);
+              photoBtnRef.current?.focus();
+            }
+          }}
+          className="flex flex-wrap gap-3"
+        >
+          {photos.length === 0 ? (
+            <p
+              data-testid="portfolio-intro-picker-empty"
+              className="text-[12px]"
+              style={{ color: 'var(--text-muted)' }}
             >
-              <ImageThumb src={imageSrc(shot.imageKey)} alt={title} size="sm" />
-            </button>
-          ))}
+              No photos available to choose from.
+            </p>
+          ) : (
+            photos.map(({ shot, title }, n) => {
+              const selected = intro.shotId === shot.id;
+              return (
+                <button
+                  key={`${shot.id}-${n}`}
+                  type="button"
+                  data-testid={`portfolio-intro-pick-${shot.id}`}
+                  aria-label={`Use photo ${n + 1} of ${title}`}
+                  aria-pressed={selected}
+                  className={`w-20 p-0.5 rounded-[5px] ${selected ? 'bg-[var(--state-selected)]' : 'hover:bg-[var(--state-hover)]'}`}
+                  onClick={() => choosePhoto(shot.id)}
+                >
+                  <ImageThumb src={imageSrc(shot.imageKey)} alt={title} size="sm" />
+                </button>
+              );
+            })
+          )}
         </div>
       )}
     </section>
