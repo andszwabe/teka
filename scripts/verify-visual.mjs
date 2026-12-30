@@ -442,6 +442,38 @@ try {
   const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(shotPath, Buffer.from(shot.data, 'base64'));
 
+  // Capture dark-theme grid screenshot, then restore light theme.
+  await cdp.send('Runtime.evaluate', {
+    expression: `document.querySelector('[data-testid="topbar-theme-btn"]')?.click()`,
+  });
+  const darkStart = Date.now();
+  while (Date.now() - darkStart < 3000) {
+    const themeRes = await cdp.send('Runtime.evaluate', {
+      expression: `document.documentElement.dataset.theme`,
+      returnByValue: true,
+    });
+    if (themeRes.result.value === 'dark') break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  await new Promise((r) => setTimeout(r, 250));
+  const darkShotPath = path.join(artifactsDir, 'visual-grid-dark.png');
+  const darkShot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(darkShotPath, Buffer.from(darkShot.data, 'base64'));
+
+  await cdp.send('Runtime.evaluate', {
+    expression: `document.querySelector('[data-testid="topbar-theme-btn"]')?.click()`,
+  });
+  const lightStart = Date.now();
+  while (Date.now() - lightStart < 3000) {
+    const themeRes = await cdp.send('Runtime.evaluate', {
+      expression: `document.documentElement.dataset.theme`,
+      returnByValue: true,
+    });
+    if (themeRes.result.value !== 'dark') break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  await new Promise((r) => setTimeout(r, 150));
+
   // Open an artwork card -> select one of its stack cards -> verify DetailsPanel resolves its folder
   let selectionCheck = { detailsFolder: '' };
   if (state.cards >= 1) {
@@ -528,6 +560,7 @@ try {
         activeVaultLabel: state.vaultLabel,
         resolvedDetailsFolder: selectionCheck.detailsFolder,
         screenshot: path.relative(rootDir, shotPath),
+        screenshotDark: path.relative(rootDir, darkShotPath),
         ...(densityReport ? { density: densityReport } : {}),
       }),
     );

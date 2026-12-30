@@ -454,20 +454,26 @@ describe('EventsView layout & column grids (S3-S12)', () => {
     const visibleCard = workCards[0];
     expect(visibleCard).toContain('data-artwork-inv-no="inv-visible"');
     expect(visibleCard).toContain('data-manually-added="false"');
-    expect(visibleCard).toContain('border-color:var(--border-hairline)');
+    expect(visibleCard).toContain('border-0');
+    expect(visibleCard).not.toContain('border-color:');
     expect(visibleCard).not.toContain('data-testid="event-work-manual-indicator"');
-    expect(visibleCard).toContain('object-contain');
+    expect(visibleCard).toContain('max-w-full max-h-full object-contain');
+    expect(visibleCard).toContain('var(--thumb-radius)');
+    expect(visibleCard).toContain('var(--thumb-shadow)');
     expect(visibleCard).not.toContain('object-cover');
 
     const manualCard = workCards[1];
     expect(manualCard).toContain('data-artwork-inv-no="inv-manual"');
     expect(manualCard).toContain('data-manually-added="true"');
-    expect(manualCard).toContain('border-color:#ea580c');
+    expect(manualCard).toContain('border-0');
+    expect(manualCard).not.toContain('border-color:');
     expect(manualCard).toContain('data-testid="event-work-manual-indicator"');
     expect(manualCard).toContain('Added manually');
-    expect(manualCard).toContain('#c2410c');
-    expect(manualCard).toContain('#fff7ed');
-    expect(manualCard).toContain('object-contain');
+    expect(manualCard).toContain('#ea580c');
+    expect(manualCard).not.toContain('#fff7ed');
+    expect(manualCard).toContain('max-w-full max-h-full object-contain');
+    expect(manualCard).toContain('var(--thumb-radius)');
+    expect(manualCard).toContain('var(--thumb-shadow)');
     expect(manualCard).not.toContain('object-cover');
 
     const textOnly = html.replace(/<[^>]+>/g, ' ');

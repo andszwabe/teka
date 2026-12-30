@@ -6,10 +6,11 @@ import type {
   RecordDisagreement,
 } from '../../shared/types';
 import { formatIsoDate, type ResolvedDateFormat } from '../../shared/date-format';
-import { ONLY_IN_DRIVE_HELP, ONLY_IN_DRIVE_LABEL, countWords } from '../../shared/plain-words';
+import { countWords } from '../../shared/plain-words';
 import { DisagreementsNotice, type EventCorrectionActions } from './DisagreementsNotice';
 import { EmptyVault } from './EmptyVault';
 import { ImageStack } from './ImageStack';
+import { ImageCardCaption, ImageThumb } from './ImageThumb';
 import { ARROW_CARD_FOCUS_CLASS, useArrowCards } from '../lib/arrow-cards';
 import { useDateFormat } from './DateField';
 
@@ -316,7 +317,8 @@ export const EventsView: React.FC<EventsViewProps> = ({
                 style={{
                   display: 'grid',
                   gridTemplateColumns: `repeat(${EVENT_INSTALLATION_VIEWS_COLUMNS}, minmax(0, 1fr))`,
-                  gap: '16px',
+                  columnGap: '24px',
+                  rowGap: '28px',
                 }}
               >
                 {views.map((stack) => (
@@ -362,7 +364,8 @@ export const EventsView: React.FC<EventsViewProps> = ({
                 style={{
                   display: 'grid',
                   gridTemplateColumns: `repeat(${EVENT_ARTWORKS_GRID_COLUMNS}, minmax(0, 1fr))`,
-                  gap: '16px',
+                  columnGap: '24px',
+                  rowGap: '28px',
                 }}
               >
                 {artworks.map(({ artwork, shots }) => {
@@ -383,82 +386,43 @@ export const EventsView: React.FC<EventsViewProps> = ({
                       data-manually-added={isManuallyAdded ? 'true' : 'false'}
                       data-arrow-card="true"
                       onClick={() => onOpenArtwork(artwork.artworkInvNo)}
-                      className={`text-left flex flex-col border cursor-pointer select-none ${ARROW_CARD_FOCUS_CLASS} transition-colors min-w-0 overflow-hidden p-0 hover:bg-[var(--surface-subtle)]`}
-                      style={{
-                        backgroundColor: 'var(--surface-panel)',
-                        borderColor: isManuallyAdded ? '#ea580c' : 'var(--border-hairline)',
-                      }}
+                      className={`group flex flex-col text-center bg-transparent border-0 rounded-[6px] cursor-pointer select-none ${ARROW_CARD_FOCUS_CLASS} transition-colors min-w-0 overflow-visible p-0`}
                     >
-                      <div
-                        className="relative w-full aspect-square flex items-center justify-center overflow-hidden border-b"
-                        style={{
-                          backgroundColor: 'transparent',
-                          borderColor: 'var(--border-hairline)',
-                        }}
-                      >
-                        {isCloud ? (
-                          <span
-                            title={ONLY_IN_DRIVE_HELP}
-                            className="text-[10px] uppercase tracking-[0.06em] px-2 text-center"
-                            style={{ color: 'var(--text-muted)' }}
-                          >
-                            {ONLY_IN_DRIVE_LABEL}
-                          </span>
-                        ) : thumbUrl ? (
-                          <img
-                            src={thumbUrl}
-                            alt={artwork.title}
-                            decoding="async"
-                            className="w-full h-full object-contain p-2"
-                          />
-                        ) : (
-                          <span
-                            className="text-[10px] uppercase tracking-[0.06em] px-2 text-center"
-                            style={{ color: 'var(--text-muted)' }}
-                          >
-                            No display shot
-                          </span>
-                        )}
+                      <ImageThumb
+                        src={thumbUrl}
+                        alt={artwork.title}
+                        isCloudOnly={isCloud}
+                        emptyLabel="No picture"
+                      />
 
-                        {isManuallyAdded && (
-                          <span
-                            data-testid="event-work-manual-indicator"
-                            title="Manually added to this event — not visible on any installation view"
-                            className="absolute top-2 right-2 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.06em] border font-medium"
-                            style={{
-                              backgroundColor: '#fff7ed',
-                              borderColor: '#ea580c',
-                              color: '#c2410c',
-                            }}
-                          >
-                            Added manually
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="px-2.5 py-2 flex flex-col gap-0.5 min-w-0">
-                        <div
-                          className="text-[13px] font-medium truncate"
-                          title={artwork.title}
-                          style={{ color: 'var(--text-primary)' }}
-                        >
-                          {artwork.title}
-                        </div>
-                        <div
-                          className="text-[11px] truncate tabular-nums"
-                          style={{ color: 'var(--text-secondary)' }}
-                        >
-                          {[artwork.year, artwork.dimensionsRaw, artwork.medium]
+                      <ImageCardCaption
+                        title={artwork.title}
+                        serifTitle
+                        focusFill
+                        metaLine={
+                          [artwork.year, artwork.dimensionsRaw, artwork.medium]
                             .filter(Boolean)
-                            .join(' · ') || 'Artwork'}
-                        </div>
-                        <div
-                          className="text-[10px] truncate tabular-nums"
-                          style={{ color: 'var(--text-muted)' }}
-                        >
-                          {shots.length} {shots.length === 1 ? 'shot' : 'shots'}
-                        </div>
-                      </div>
+                            .join(' · ') || 'Artwork'
+                        }
+                        subLine={`${shots.length} ${shots.length === 1 ? 'shot' : 'shots'}`}
+                        notice={
+                          isManuallyAdded ? (
+                            <span
+                              data-testid="event-work-manual-indicator"
+                              title="Manually added to this event — not visible on any installation view"
+                              className="inline-flex items-center gap-1.5"
+                              style={{ color: 'var(--text-secondary)' }}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="inline-block h-1.5 w-1.5 rounded-full shrink-0"
+                                style={{ backgroundColor: '#ea580c' }}
+                              />
+                              <span>Added manually</span>
+                            </span>
+                          ) : undefined
+                        }
+                      />
                     </button>
                   );
                 })}
@@ -482,7 +446,8 @@ export const EventsView: React.FC<EventsViewProps> = ({
                 style={{
                   display: 'grid',
                   gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))',
-                  gap: '14px',
+                  columnGap: '24px',
+                  rowGap: '28px',
                 }}
               >
                 {texts.map((txt) => (

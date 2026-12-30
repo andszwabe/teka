@@ -468,7 +468,7 @@ describe('Shot focus vs checkbox selection mode (S3-S13 / #32)', () => {
     const { ImageStack } = imageStackMod;
     const stack = makeStack('shot-a', 'Blue Field — Wall');
 
-    // Focused only (not in selection mode): focus border, unchecked checkbox hidden until hover.
+    // Focused only (not in selection mode): soft fill behind title, unchecked checkbox hidden until hover.
     const focusedHtml = renderToStaticMarkup(
       React.createElement(ImageStack, {
         stack,
@@ -481,17 +481,21 @@ describe('Shot focus vs checkbox selection mode (S3-S13 / #32)', () => {
       }),
     );
     const [focusedCard] = extractElementsByTestId(focusedHtml, 'stack-card');
+    const [focusedTitlePill] = extractElementsByTestId(focusedHtml, 'card-title-pill');
     const [focusedCheckbox] = extractElementsByTestId(focusedHtml, 'stack-checkbox');
     expect(focusedCard).toContain('data-focused="true"');
     expect(focusedCard).toContain('data-selected="false"');
     expect(focusedCard).toContain('data-selection-mode="false"');
-    expect(focusedCard).toContain('var(--border-strong)');
+    expect(focusedCard).toContain('border-0');
+    expect(focusedCard).not.toContain('border-color:');
+    expect(focusedTitlePill).toContain('data-active="true"');
+    expect(focusedTitlePill).toContain('background-color:var(--state-selected)');
     expect(focusedCheckbox).toContain('data-checked="false"');
     expect(focusedCheckbox).toContain('aria-pressed="false"');
     expect(focusedCheckbox).toContain('opacity-0');
     expect(focusedCheckbox).not.toContain('<path');
 
-    // Selected inside selection mode: strong primary border, checked visible checkbox with SVG check.
+    // Selected inside selection mode: soft fill behind title, checked visible checkbox with SVG check.
     const selectedHtml = renderToStaticMarkup(
       React.createElement(ImageStack, {
         stack,
@@ -504,16 +508,20 @@ describe('Shot focus vs checkbox selection mode (S3-S13 / #32)', () => {
       }),
     );
     const [selectedCard] = extractElementsByTestId(selectedHtml, 'stack-card');
+    const [selectedTitlePill] = extractElementsByTestId(selectedHtml, 'card-title-pill');
     const [selectedCheckbox] = extractElementsByTestId(selectedHtml, 'stack-checkbox');
     expect(selectedCard).toContain('data-selected="true"');
     expect(selectedCard).toContain('data-selection-mode="true"');
-    expect(selectedCard).toContain('var(--text-primary)');
+    expect(selectedCard).toContain('border-0');
+    expect(selectedCard).not.toContain('border-color:');
+    expect(selectedTitlePill).toContain('data-active="true"');
+    expect(selectedTitlePill).toContain('background-color:var(--state-selected)');
     expect(selectedCheckbox).toContain('data-checked="true"');
     expect(selectedCheckbox).toContain('aria-pressed="true"');
     expect(selectedCheckbox).toContain('opacity-100');
     expect(selectedCheckbox).toContain('<path');
 
-    // Unselected sibling while selectionMode is active: checkbox stays visible, focus border suppressed.
+    // Unselected sibling while selectionMode is active: checkbox stays visible, active title fill suppressed.
     const siblingHtml = renderToStaticMarkup(
       React.createElement(ImageStack, {
         stack,
@@ -526,11 +534,15 @@ describe('Shot focus vs checkbox selection mode (S3-S13 / #32)', () => {
       }),
     );
     const [siblingCard] = extractElementsByTestId(siblingHtml, 'stack-card');
+    const [siblingTitlePill] = extractElementsByTestId(siblingHtml, 'card-title-pill');
     const [siblingCheckbox] = extractElementsByTestId(siblingHtml, 'stack-checkbox');
     expect(siblingCard).toContain('data-focused="true"');
     expect(siblingCard).toContain('data-selected="false"');
     expect(siblingCard).toContain('data-selection-mode="true"');
-    expect(siblingCard).toContain('border-color:var(--border-hairline)');
+    expect(siblingCard).toContain('border-0');
+    expect(siblingCard).not.toContain('border-color:');
+    expect(siblingTitlePill).toContain('data-active="false"');
+    expect(siblingTitlePill).not.toContain('background-color:var(--state-selected)');
     expect(siblingCheckbox).toContain('data-checked="false"');
     expect(siblingCheckbox).toContain('opacity-100');
   });

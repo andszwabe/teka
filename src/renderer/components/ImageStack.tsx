@@ -1,9 +1,9 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { formatAssetRoleLabel, getAssetRoleBadgeLabel } from '../../shared/asset-roles';
 import { formatStackComposition } from '../../shared/media-format';
-import { ONLY_IN_DRIVE_HELP, ONLY_IN_DRIVE_LABEL } from '../../shared/plain-words';
 import type { FileRecord, ImageStack as ImageStackModel } from '../../shared/types';
 import { ARROW_CARD_FOCUS_CLASS } from '../lib/arrow-cards';
+import { ImageCardCaption, ImageThumb } from './ImageThumb';
 import {
   createShotStackButtonClickHandler,
   getShotStackCoverIndex,
@@ -147,7 +147,6 @@ export const ImageStack: React.FC<ImageStackProps> = ({
   onDrop,
   onDragEnd,
 }) => {
-  const [imgFailed, setImgFailed] = useState(false);
   const [stackPopoutOpen, setStackPopoutOpen] = useState(false);
   const [stackPopoutIndex, setStackPopoutIndex] = useState(0);
   // D-147: the cover is a preference, so the card shows the chosen file immediately after the save
@@ -228,6 +227,206 @@ export const ImageStack: React.FC<ImageStackProps> = ({
   const primaryExt = stack.files[0]?.extension.replace(/^\./, '').toUpperCase() || 'FILE';
   const compositionLabel = formatStackComposition(stack.files);
   const showFocusHighlight = focused && !selected && !selectionMode;
+  const isTitleActive = selected || showFocusHighlight;
+  const metaLine =
+    [stack.year, medium, stack.parsed.dimensionsRaw].filter(Boolean).join(' · ') || stack.baseName;
+  const hasPartialCloud = stack.hasCloudOnlyFiles && !isCloudPlaceholder;
+  const notice =
+    badgeLabel || hasPartialCloud ? (
+      <>
+        {badgeLabel && <span style={{ color: 'var(--text-muted)' }}>{badgeLabel}</span>}
+        {hasPartialCloud && (
+          <span
+            title="Some files of this shot are only in Google Drive. To use them here, make them available offline in Google Drive."
+            className="inline-flex items-center"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              aria-hidden="true"
+            >
+              <path d="M6.5 19h11a4.5 4.5 0 0 0 .9-8.9A6 6 0 0 0 6.8 8.2 4 4 0 0 0 6.5 19Z" />
+            </svg>
+          </span>
+        )}
+      </>
+    ) : undefined;
+
+  const fallbackContent = previewText ? (
+    <div
+      data-testid="stack-text-preview"
+      className={`w-[84%] h-[94%] flex flex-col justify-between text-left overflow-hidden ${
+        compact ? 'pt-3 px-2 pb-1.5' : 'pt-4 px-3 pb-2.5'
+      }`}
+      style={{
+        borderRadius: 'var(--thumb-radius)',
+        boxShadow: 'var(--thumb-shadow)',
+        backgroundColor: 'var(--surface-panel)',
+        color: 'var(--text-secondary)',
+      }}
+    >
+      <p
+        className={`m-0 whitespace-pre-wrap break-words overflow-hidden ${
+          compact
+            ? 'text-[9px] leading-[1.35] line-clamp-5'
+            : 'text-[11px] leading-[1.45] line-clamp-8'
+        }`}
+      >
+        {previewText}
+      </p>
+      {!compact && (
+        <span
+          className="self-end text-[9px] uppercase tracking-[0.08em] shrink-0 pt-1"
+          style={{ color: 'var(--text-muted)' }}
+        >
+          {primaryExt}
+        </span>
+      )}
+    </div>
+  ) : stack.assetRole === 'accompanying_text' ? (
+    <div
+      className={`flex flex-col items-center gap-1 text-center ${compact ? 'px-1.5' : 'px-4 gap-1.5'}`}
+    >
+      <span
+        className={`${compact ? 'text-[9px]' : 'text-[11px]'} font-medium tracking-[0.08em]`}
+        style={{ color: 'var(--text-secondary)' }}
+      >
+        {primaryExt}
+      </span>
+      {!compact && (
+        <span className="text-[11px] truncate max-w-full" style={{ color: 'var(--text-muted)' }}>
+          {formatAssetRoleLabel(stack.assetRole, 'long')}
+        </span>
+      )}
+    </div>
+  ) : undefined;
+
+  const overlayContent = (
+    <>
+      {draggable && (
+        <span
+          data-testid="stack-drag-handle"
+          title="Drag to reorder"
+          aria-hidden="true"
+          className="absolute top-1.5 left-1.5 z-10 h-5 w-5 rounded-full flex items-center justify-center pointer-events-none transition-opacity opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+          style={{
+            backgroundColor: 'var(--surface-panel)',
+            boxShadow: 'var(--thumb-shadow)',
+            color: 'var(--text-muted)',
+          }}
+        >
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true">
+            <circle cx="3" cy="2" r="1" />
+            <circle cx="7" cy="2" r="1" />
+            <circle cx="3" cy="5" r="1" />
+            <circle cx="7" cy="5" r="1" />
+            <circle cx="3" cy="8" r="1" />
+            <circle cx="7" cy="8" r="1" />
+          </svg>
+        </span>
+      )}
+
+      {onToggleSelect && (
+        <button
+          type="button"
+          draggable={false}
+          data-testid="stack-checkbox"
+          data-checked={selected ? 'true' : 'false'}
+          aria-pressed={selected}
+          aria-label={selected ? 'Remove from selection' : 'Add to selection'}
+          title={selected ? 'Remove from selection' : 'Add to selection'}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleSelect();
+          }}
+          className={`absolute top-1.5 right-1.5 z-10 h-5 w-5 rounded-full border-0 flex items-center justify-center transition-opacity cursor-pointer ${
+            selected || selectionMode
+              ? 'opacity-100'
+              : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100'
+          }`}
+          style={{
+            backgroundColor: selected ? 'var(--text-primary)' : 'var(--surface-panel)',
+            boxShadow: 'var(--thumb-shadow)',
+          }}
+        >
+          {selected && (
+            <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+              <path
+                d="M2.5 6.4 4.8 8.7 9.5 3.9"
+                fill="none"
+                stroke="var(--surface-panel)"
+                strokeWidth="1.6"
+              />
+            </svg>
+          )}
+        </button>
+      )}
+
+      {/* Hover/focus-only: open the shot's own window of every file it holds. */}
+      {stack.files.length > 1 && (
+        <button
+          type="button"
+          draggable={false}
+          data-testid="shot-stack-button"
+          title="Show all images in this Shot"
+          aria-label="Show all images in this Shot"
+          onClick={createShotStackButtonClickHandler(() => {
+            setStackPopoutIndex(getShotStackCoverIndex(stack));
+            setStackPopoutOpen(true);
+          })}
+          onMouseDown={(e) => e.stopPropagation()}
+          className={`absolute z-10 rounded-full border-0 flex items-center justify-center transition-opacity cursor-pointer ${
+            compact ? 'bottom-1 left-1 p-1' : 'bottom-1.5 left-1.5 p-1.5'
+          } ${
+            stackPopoutOpen
+              ? 'opacity-100'
+              : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100'
+          }`}
+          style={{
+            backgroundColor: 'var(--surface-panel)',
+            boxShadow: 'var(--thumb-shadow)',
+            color: 'var(--text-secondary)',
+          }}
+        >
+          <svg
+            width={compact ? 11 : 13}
+            height={compact ? 11 : 13}
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.2"
+            aria-hidden="true"
+          >
+            <rect x="5" y="2" width="9" height="9" />
+            <path d="M11 11v3H2V5h3" />
+          </svg>
+        </button>
+      )}
+
+      {/* Optional stack file-count indicator (off by default; toggled in Advanced Settings) */}
+      {showStackIndicators && stack.files.length > 1 && (
+        <span
+          data-testid="stack-count-indicator"
+          title={`${stack.files.length} files in this shot`}
+          className={`absolute rounded-full border-0 tabular-nums ${
+            compact ? 'bottom-1 right-1 px-1.5 py-0 text-[8px]' : 'bottom-1.5 right-1.5 px-2 py-0.5 text-[10px]'
+          }`}
+          style={{
+            backgroundColor: 'var(--surface-panel)',
+            boxShadow: 'var(--thumb-shadow)',
+            color: 'var(--text-secondary)',
+          }}
+        >
+          {stack.files.length} files
+        </span>
+      )}
+    </>
+  );
 
   return (
     <div
@@ -258,294 +457,46 @@ export const ImageStack: React.FC<ImageStackProps> = ({
       onDragLeave={onDragLeave}
       onDrop={onDrop}
       onDragEnd={onDragEnd}
-      className={`group relative flex flex-col border ${
+      className={`group relative flex flex-col rounded-[6px] text-center bg-transparent border-0 overflow-visible min-w-0 select-none ${
         draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-      } select-none ${
-        arrowCard ? ARROW_CARD_FOCUS_CLASS : 'outline-none'
-      } transition-colors min-w-0 overflow-hidden`}
+      } ${ARROW_CARD_FOCUS_CLASS} transition-opacity`}
       style={{
-        backgroundColor: 'var(--surface-panel)',
-        borderColor: selected ? 'var(--text-primary)' : showFocusHighlight ? 'var(--border-strong)' : 'var(--border-hairline)',
-        boxShadow: selected ? 'inset 0 0 0 1px var(--text-primary)' : showFocusHighlight ? 'inset 0 0 0 1px var(--border-strong)' : 'none',
         opacity: isDragging ? 0.45 : undefined,
         outline: isDropTarget ? '2px solid var(--text-primary)' : undefined,
-        outlineOffset: isDropTarget ? '-2px' : undefined,
+        outlineOffset: isDropTarget ? '2px' : undefined,
       }}
     >
-      {/* Thumbnail Viewport */}
-      <div
-        className="relative w-full aspect-square flex items-center justify-center overflow-hidden"
-        style={{ backgroundColor: 'transparent' }}
-      >
-        {draggable && !badgeLabel && (
-          <span
-            data-testid="stack-drag-handle"
-            title="Drag to reorder"
-            aria-hidden="true"
-            className={`absolute top-2 left-2 z-10 p-0.5 border pointer-events-none transition-opacity ${
-              compact ? 'opacity-40' : 'opacity-50 group-hover:opacity-100'
-            }`}
-            style={{
-              backgroundColor: 'var(--surface-panel)',
-              borderColor: 'var(--border-hairline)',
-              color: 'var(--text-muted)',
-            }}
-          >
-            <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true">
-              <circle cx="3" cy="2" r="1" />
-              <circle cx="7" cy="2" r="1" />
-              <circle cx="3" cy="5" r="1" />
-              <circle cx="7" cy="5" r="1" />
-              <circle cx="3" cy="8" r="1" />
-              <circle cx="7" cy="8" r="1" />
-            </svg>
-          </span>
-        )}
+      <ImageThumb
+        src={thumbUrl}
+        alt={stack.displayTitle}
+        isCloudOnly={isCloudPlaceholder}
+        compact={compact}
+        emptyLabel="No picture"
+        fallback={fallbackContent}
+        overlay={overlayContent}
+      />
 
-        {onToggleSelect && (
-          <button
-            type="button"
-            draggable={false}
-            data-testid="stack-checkbox"
-            data-checked={selected ? 'true' : 'false'}
-            aria-pressed={selected}
-            aria-label={selected ? 'Remove from selection' : 'Add to selection'}
-            title={selected ? 'Remove from selection' : 'Add to selection'}
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleSelect();
-            }}
-            className={`absolute top-2 right-2 z-10 h-4 w-4 border transition-opacity ${
-              selected || selectionMode ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
-            }`}
-            style={{
-              borderColor: 'var(--text-primary)',
-              backgroundColor: selected ? 'var(--text-primary)' : 'var(--surface-panel)',
-            }}
-          >
-            {selected && (
-              <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-                <path d="M2.5 6.4 4.8 8.7 9.5 3.9" fill="none" stroke="var(--surface-panel)" strokeWidth="1.6" />
-              </svg>
-            )}
-          </button>
-        )}
-
-        {isCloudPlaceholder ? (
-          <div
-            title={ONLY_IN_DRIVE_HELP}
-            className="flex flex-col items-center gap-2 px-2 text-center"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            {/* Subtle outline monochrome cloud SVG */}
-            <svg
-              width="28"
-              height="28"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              aria-hidden="true"
-            >
-              <path d="M6.5 19h11a4.5 4.5 0 0 0 .9-8.9A6 6 0 0 0 6.8 8.2 4 4 0 0 0 6.5 19Z" />
-            </svg>
-            <span className="text-[11px] tracking-[0.04em] uppercase">{ONLY_IN_DRIVE_LABEL}</span>
-          </div>
-        ) : thumbUrl && !imgFailed ? (
-          <img
-            src={thumbUrl}
-            alt={stack.displayTitle}
-            decoding="async"
-            draggable={false}
-            onError={() => setImgFailed(true)}
-            className={`w-full h-full object-contain ${compact ? 'p-1' : 'p-2'}`}
-          />
-        ) : previewText ? (
-          <div
-            data-testid="stack-text-preview"
-            className={`w-full h-full flex flex-col justify-between text-left overflow-hidden ${
-              compact ? 'pt-5 px-2 pb-1.5' : 'pt-8 px-3 pb-2.5'
-            }`}
-            style={{
-              backgroundColor: 'var(--surface-app)',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <p
-              className={`m-0 whitespace-pre-wrap break-words overflow-hidden ${
-                compact
-                  ? 'text-[9px] leading-[1.35] line-clamp-5'
-                  : 'text-[11px] leading-[1.45] line-clamp-8'
-              }`}
-            >
-              {previewText}
-            </p>
-            {!compact && (
-              <span
-                className="self-end text-[9px] uppercase tracking-[0.08em] shrink-0 pt-1"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                {primaryExt}
-              </span>
-            )}
-          </div>
-        ) : (
-          <div
-            className={`flex flex-col items-center gap-1 text-center ${compact ? 'px-1.5 pt-3' : 'px-4 gap-1.5'}`}
-          >
-            <span
-              className={`${compact ? 'text-[9px] px-1.5 py-0' : 'text-[11px] px-2 py-0.5'} font-medium tracking-[0.08em] border`}
-              style={{
-                borderColor: 'var(--border-strong)',
-                color: 'var(--text-secondary)',
-              }}
-            >
-              {primaryExt}
-            </span>
-            {!compact && (
-              <span className="text-[11px] truncate max-w-full" style={{ color: 'var(--text-muted)' }}>
-                {stack.assetRole === 'accompanying_text'
-                  ? formatAssetRoleLabel(stack.assetRole, 'long')
-                  : 'No Preview'}
-              </span>
-            )}
-          </div>
-        )}
-
-        {/* Restrained monochrome badge ONLY for Unclassified, Text, or Conflict (never stack count noise) */}
-        {badgeLabel && (
-          <span
-            className={`absolute border uppercase truncate ${
-              compact
-                ? 'top-1 left-1 px-1 py-0 text-[8px] tracking-[0.04em] max-w-[calc(100%-8px)]'
-                : 'top-2 left-2 px-1.5 py-0.5 text-[10px] tracking-[0.06em] max-w-[calc(100%-16px)]'
-            }`}
-            style={{
-              backgroundColor: 'var(--surface-panel)',
-              borderColor: 'var(--border-strong)',
-              color: 'var(--text-primary)',
-            }}
-          >
-            {badgeLabel}
-          </span>
-        )}
-
-        {/* Subtle outline cloud indicator if any constituent file is cloud-only */}
-        {stack.hasCloudOnlyFiles && !isCloudPlaceholder && (
-          <span
-            title="Some files of this shot are only in Google Drive. To use them here, make them available offline in Google Drive."
-            className="absolute top-2 right-2 p-1 border"
-            style={{
-              backgroundColor: 'var(--surface-panel)',
-              borderColor: 'var(--border-hairline)',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-            >
-              <path d="M6.5 19h11a4.5 4.5 0 0 0 .9-8.9A6 6 0 0 0 6.8 8.2 4 4 0 0 0 6.5 19Z" />
-            </svg>
-          </span>
-        )}
-
-        {/* Hover/focus-only: open the shot's own window of every file it holds. */}
-        {stack.files.length > 1 && (
-          <button
-            type="button"
-            draggable={false}
-            data-testid="shot-stack-button"
-            title="Show all images in this Shot"
-            aria-label="Show all images in this Shot"
-            onClick={createShotStackButtonClickHandler(() => {
-              setStackPopoutIndex(getShotStackCoverIndex(stack));
-              setStackPopoutOpen(true);
-            })}
-            onMouseDown={(e) => e.stopPropagation()}
-            className={`absolute z-10 border transition-opacity ${
-              compact ? 'bottom-1 left-1 p-0.5' : 'bottom-2 left-2 p-1'
-            } ${
-              stackPopoutOpen
-                ? 'opacity-100'
-                : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100'
-            }`}
-            style={{
-              backgroundColor: 'var(--surface-panel)',
-              borderColor: 'var(--border-hairline)',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <svg
-              width={compact ? 11 : 13}
-              height={compact ? 11 : 13}
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.2"
-              aria-hidden="true"
-            >
-              <rect x="5" y="2" width="9" height="9" />
-              <path d="M11 11v3H2V5h3" />
-            </svg>
-          </button>
-        )}
-
-        {/* Optional stack file-count indicator (off by default; toggled in Advanced Settings) */}
-        {showStackIndicators && stack.files.length > 1 && (
-          <span
-            data-testid="stack-count-indicator"
-            title={`${stack.files.length} files in this shot`}
-            className={`absolute border tabular-nums ${
-              compact
-                ? 'bottom-1 right-1 px-1 py-0 text-[8px]'
-                : 'bottom-2 right-2 px-1.5 py-0.5 text-[10px]'
-            }`}
-            style={{
-              backgroundColor: 'var(--surface-panel)',
-              borderColor: 'var(--border-hairline)',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            {stack.files.length} files
-          </span>
-        )}
-      </div>
-
-      {/* Card Caption */}
-      <div className={`${compact ? 'px-2 py-1.5' : 'px-2.5 py-2'} flex flex-col gap-0.5 min-w-0`}>
-        <div
-          className={`${compact ? 'text-[11px]' : 'text-[13px]'} font-medium truncate`}
-          title={stack.displayTitle}
-        >
-          {stack.displayTitle}
-        </div>
-        <div
-          className={`${compact ? 'text-[10px]' : 'text-[11px]'} truncate tabular-nums`}
-          style={{ color: 'var(--text-secondary)' }}
-          title={stack.baseName}
-        >
-          {[stack.year, medium, stack.parsed.dimensionsRaw].filter(Boolean).join(' · ') ||
-            stack.baseName}
-        </div>
-        {!compact && (
-          <div
-            data-testid="stack-composition"
-            className="text-[10px] truncate tabular-nums"
-            style={{ color: 'var(--text-muted)' }}
-            title={compositionLabel ?? undefined}
-          >
-            {compositionCountLabel(stack.files.length)}
-            {stack.eventShotCount != null && stack.eventShotCount > 0
-              ? ` · ${stack.eventShotCount} ${stack.eventShotCount === 1 ? 'event' : 'events'}`
-              : ''}
-          </div>
-        )}
-      </div>
+      <ImageCardCaption
+        title={stack.displayTitle}
+        serifTitle={false}
+        compact={compact}
+        active={isTitleActive}
+        focusFill={false}
+        metaLine={metaLine}
+        metaTitle={stack.baseName}
+        subLine={
+          !compact
+            ? `${compositionCountLabel(stack.files.length)}${
+                stack.eventShotCount != null && stack.eventShotCount > 0
+                  ? ` · ${stack.eventShotCount} ${stack.eventShotCount === 1 ? 'event' : 'events'}`
+                  : ''
+              }`
+            : undefined
+        }
+        subLineTestId="stack-composition"
+        subLineTitle={compositionLabel ?? undefined}
+        notice={notice}
+      />
 
       {stackPopoutOpen && (
         <ShotStackPopout

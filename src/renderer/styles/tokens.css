@@ -128,6 +128,10 @@
   --text-autofill: #2e6b45;
   --btn-success-bg: #2e6b45;
   --btn-success-fg: #ffffff;
+  --thumb-radius: 4px;
+  --thumb-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 4px rgba(0, 0, 0, 0.14);
+  --state-hover: #efefef;
+  --state-selected: #dedede;
 }
 
 [data-theme='dark'] {
@@ -147,4 +151,8 @@
   --text-autofill: #74b48a;
   --btn-success-bg: #357a51;
   --btn-success-fg: #ffffff;
+  --thumb-radius: 4px;
+  --thumb-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 1px 4px rgba(0, 0, 0, 0.5);
+  --state-hover: #2f2f2f;
+  --state-selected: #414141;
 }

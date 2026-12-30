@@ -10,6 +10,27 @@ import { shouldGalleryGridHandleKeyEvent } from '../lib/keyboard-focus';
 const MIN_CARD_WIDTH_PX = 64;
 const YEAR_HEADER_HEIGHT_PX = 42;
 
+export function computeGalleryGridLayout(containerWidth: number, gridColumns: number) {
+  const targetColumns = clampGridColumns(gridColumns);
+  const usable = Math.max(240, containerWidth - 32);
+  const provisionalGap = targetColumns >= 6 ? 12 : 24;
+  const maxFitting = Math.max(
+    1,
+    Math.floor((usable + provisionalGap) / (MIN_CARD_WIDTH_PX + provisionalGap)),
+  );
+  const columns = Math.min(targetColumns, maxFitting);
+  const columnGap = columns >= 6 ? 12 : 24;
+  const rowGap = columns >= 6 ? 16 : 28;
+  const cardWidth = Math.max(
+    MIN_CARD_WIDTH_PX,
+    (usable - columnGap * (columns - 1)) / columns,
+  );
+  const thumbHeight = Math.ceil(cardWidth);
+  const captionHeight = columns >= 6 ? 56 : 92;
+  const estimatedRowHeight = thumbHeight + captionHeight + rowGap + 4;
+  return { columns, columnGap, rowGap, cardWidth, estimatedRowHeight };
+}
+
 type VirtualRow =
   | { kind: 'year-header'; key: string; yearLabel: string; count: number }
   | { kind: 'cards'; key: string; stacks: ImageStackModel[] };
@@ -64,29 +85,10 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
     return () => ro.disconnect();
   }, []);
 
-  const targetColumns = clampGridColumns(gridColumns);
-
-  const { columns, gap, estimatedRowHeight } = useMemo(() => {
-    const usable = Math.max(240, containerWidth - 32);
-    const provisionalGap = targetColumns >= 6 ? 8 : 16;
-    const maxFitting = Math.max(
-      1,
-      Math.floor((usable + provisionalGap) / (MIN_CARD_WIDTH_PX + provisionalGap)),
-    );
-    const effective = Math.min(targetColumns, maxFitting);
-    const resolvedGap = effective >= 6 ? 8 : 16;
-    const cardWidth = Math.max(
-      MIN_CARD_WIDTH_PX,
-      (usable - resolvedGap * (effective - 1)) / effective,
-    );
-    const thumbHeight = Math.round((cardWidth * 3) / 4);
-    const captionHeight = effective >= 6 ? 46 : 74;
-    return {
-      columns: effective,
-      gap: resolvedGap,
-      estimatedRowHeight: thumbHeight + captionHeight + resolvedGap,
-    };
-  }, [containerWidth, targetColumns]);
+  const { columns, columnGap, rowGap, estimatedRowHeight } = useMemo(
+    () => computeGalleryGridLayout(containerWidth, gridColumns),
+    [containerWidth, gridColumns],
+  );
 
   const { virtualRows, flatOrderedStacks, shotKeyToRowIndex } = useMemo(() => {
     const rows: VirtualRow[] = [];
@@ -147,12 +149,31 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
     getScrollElement: () => scrollRef.current,
     estimateSize: (index) =>
       virtualRows[index]?.kind === 'year-header' ? YEAR_HEADER_HEIGHT_PX : estimatedRowHeight,
+    measureElement: (element, entry) => {
+      const boxSize = entry?.borderBoxSize?.[0]?.blockSize;
+      if (typeof boxSize === 'number' && boxSize > 0) {
+        return Math.ceil(boxSize);
+      }
+      const rectHeight = element.getBoundingClientRect?.().height;
+      if (typeof rectHeight === 'number' && rectHeight > 0) {
+        return Math.ceil(rectHeight);
+      }
+      return (element as HTMLElement).offsetHeight || estimatedRowHeight;
+    },
     overscan: 4,
   });
 
+  const didMountLayoutRef = useRef(false);
   useEffect(() => {
+    if (!didMountLayoutRef.current) {
+      didMountLayoutRef.current = true;
+      return;
+    }
     rowVirtualizer.measure();
-  }, [estimatedRowHeight, columns, groupByYear, virtualRows.length, rowVirtualizer]);
+    for (const el of rowVirtualizer.elementsCache.values()) {
+      rowVirtualizer.measureElement(el);
+    }
+  }, [estimatedRowHeight, columns, containerWidth, groupByYear, virtualRows.length, rowVirtualizer]);
 
   // Keyboard navigation (Arrow keys + Space for Loupe)
   useEffect(() => {
@@ -261,6 +282,8 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
                 return (
                   <div
                     key={row.key}
+                    data-index={virtualRow.index}
+                    ref={rowVirtualizer.measureElement}
                     data-testid="year-group-header"
                     data-year={row.yearLabel}
                     style={{
@@ -287,6 +310,9 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
               return (
                 <div
                   key={row.key}
+                  data-index={virtualRow.index}
+                  ref={rowVirtualizer.measureElement}
+                  data-testid="gallery-grid-row"
                   style={{
                     position: 'absolute',
                     top: 0,
@@ -295,8 +321,8 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
                     transform: `translateY(${virtualRow.start}px)`,
                     display: 'grid',
                     gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-                    gap: `${gap}px`,
-                    paddingBottom: `${gap}px`,
+                    columnGap: `${columnGap}px`,
+                    paddingBottom: `${rowGap}px`,
                     paddingTop: '4px',
                   }}
                 >

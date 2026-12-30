@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { resolveCreators } from '../../shared/creators';
 import { clampGridColumns } from '../../shared/grid-density';
-import { ONLY_IN_DRIVE_HELP, ONLY_IN_DRIVE_LABEL } from '../../shared/plain-words';
 import type {
   ArtworkDetail,
   ArtworkSummary,
@@ -18,6 +17,7 @@ import { DisagreementsNotice } from './DisagreementsNotice';
 import { EmptyVault } from './EmptyVault';
 import { GridDensityControls } from './GridDensityControls';
 import { ImageStack } from './ImageStack';
+import { ImageCardCaption, ImageThumb } from './ImageThumb';
 import { ARROW_CARD_FOCUS_CLASS, useArrowCards } from '../lib/arrow-cards';
 
 const MIN_CARD_WIDTH_PX = 64;
@@ -232,9 +232,9 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
 
   const targetColumns = clampGridColumns(gridColumns);
 
-  const { columns, gap } = useMemo(() => {
+  const { columns, columnGap, rowGap } = useMemo(() => {
     const usable = Math.max(240, containerWidth - 32);
-    const provisionalGap = targetColumns >= 6 ? 8 : 16;
+    const provisionalGap = targetColumns >= 6 ? 12 : 24;
     const maxFitting = Math.max(
       1,
       Math.floor((usable + provisionalGap) / (MIN_CARD_WIDTH_PX + provisionalGap)),
@@ -242,7 +242,8 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
     const effective = Math.min(targetColumns, maxFitting);
     return {
       columns: effective,
-      gap: effective >= 6 ? 8 : 16,
+      columnGap: effective >= 6 ? 12 : 24,
+      rowGap: effective >= 6 ? 16 : 28,
     };
   }, [containerWidth, targetColumns]);
 
@@ -330,7 +331,8 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
               style={{
                 display: 'grid',
                 gridTemplateColumns: `repeat(${Math.min(columns, 5)}, minmax(0, 1fr))`,
-                gap: `${gap}px`,
+                columnGap: `${columnGap}px`,
+                rowGap: `${rowGap}px`,
               }}
             >
               {items.map((stack) => (
@@ -582,7 +584,8 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
                   style={{
                     display: 'grid',
                     gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-                    gap: `${gap}px`,
+                    columnGap: `${columnGap}px`,
+                    rowGap: `${rowGap}px`,
                   }}
                 >
                   {group.map((art) => {
@@ -594,6 +597,7 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
                         : null;
                     const compact = columns >= 6;
                     const eventCount = art.events?.length ?? 0;
+                    const totalShots = art.stackSummary?.totalStacks ?? art.stackCount;
 
                     return (
                       <button
@@ -603,94 +607,50 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
                         data-artwork-inv-no={art.artworkInvNo}
                         data-arrow-card="true"
                         onClick={() => onSelectArtwork(art.artworkInvNo)}
-                        className={`text-left flex flex-col border cursor-pointer select-none ${ARROW_CARD_FOCUS_CLASS} transition-colors min-w-0 overflow-hidden p-0`}
-                        style={{
-                          backgroundColor: 'var(--surface-panel)',
-                          borderColor: 'var(--border-hairline)',
-                        }}
+                        className={`group flex flex-col text-center bg-transparent border-0 rounded-[6px] cursor-pointer select-none ${ARROW_CARD_FOCUS_CLASS} transition-colors min-w-0 overflow-visible p-0`}
                       >
-                        <div
-                          className="relative w-full aspect-square flex items-center justify-center overflow-hidden border-b"
-                          style={{
-                            backgroundColor: 'transparent',
-                            borderColor: 'var(--border-hairline)',
-                          }}
-                        >
-                          {isCloud ? (
-                            <span
-                              title={ONLY_IN_DRIVE_HELP}
-                              className="text-[10px] uppercase tracking-[0.06em] px-2 text-center"
-                              style={{ color: 'var(--text-muted)' }}
-                            >
-                              {ONLY_IN_DRIVE_LABEL}
-                            </span>
-                          ) : thumbUrl ? (
-                            <img
-                              src={thumbUrl}
-                              alt={art.title}
-                              decoding="async"
-                              className={`w-full h-full object-contain ${compact ? 'p-1' : 'p-2'}`}
-                            />
-                          ) : (
-                            <span
-                              className="text-[10px] uppercase tracking-[0.06em] px-2 text-center"
-                              style={{ color: 'var(--text-muted)' }}
-                            >
-                              No display shot
-                            </span>
-                          )}
+                        <ImageThumb
+                          src={thumbUrl}
+                          alt={art.title}
+                          isCloudOnly={isCloud}
+                          compact={compact}
+                          emptyLabel="No picture"
+                        />
 
-                          {art.missingDisplayShot && (
-                            <span
-                              data-testid="missing-display-shot-badge"
-                              className="absolute top-2 left-2 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.06em] border"
-                              style={{
-                                backgroundColor: 'var(--surface-panel)',
-                                borderColor: 'var(--border-strong)',
-                                color: 'var(--text-primary)',
-                              }}
-                            >
-                              Missing display shot
-                            </span>
-                          )}
-                        </div>
-
-                        <div
-                          className={`${compact ? 'px-2 py-1.5' : 'px-2.5 py-2'} flex flex-col gap-0.5 min-w-0`}
-                        >
-                          <div
-                            className={`${compact ? 'text-[11px]' : 'text-[13px]'} font-medium truncate`}
-                            title={art.title}
-                          >
-                            {art.title}
-                          </div>
-                          <div
-                            className={`${compact ? 'text-[10px]' : 'text-[11px]'} truncate tabular-nums`}
-                            style={{ color: 'var(--text-secondary)' }}
-                          >
-                            {[
+                        <ImageCardCaption
+                          title={art.title}
+                          serifTitle
+                          compact={compact}
+                          focusFill
+                          metaLine={
+                            [
                               art.year,
                               art.dimensionsRaw,
                               joinMultiValues(resolveEntryMedia(art)) || null,
                             ]
                               .filter(Boolean)
-                              .join(' · ') || 'Artwork'}
-                          </div>
-                          {!compact && (
-                            <div
-                              className="text-[10px] truncate tabular-nums"
-                              style={{ color: 'var(--text-muted)' }}
-                            >
-                              {art.stackSummary?.totalStacks ?? art.stackCount}{' '}
-                              {(art.stackSummary?.totalStacks ?? art.stackCount) === 1
-                                ? 'shot'
-                                : 'shots'}
-                              {eventCount > 0
-                                ? ` · ${eventCount} ${eventCount === 1 ? 'event' : 'events'}`
-                                : ''}
-                            </div>
-                          )}
-                        </div>
+                              .join(' · ') || 'Artwork'
+                          }
+                          subLine={
+                            !compact
+                              ? `${totalShots} ${totalShots === 1 ? 'shot' : 'shots'}${
+                                  eventCount > 0
+                                    ? ` · ${eventCount} ${eventCount === 1 ? 'event' : 'events'}`
+                                    : ''
+                                }`
+                              : undefined
+                          }
+                          notice={
+                            art.missingDisplayShot ? (
+                              <span
+                                data-testid="missing-display-shot-badge"
+                                style={{ color: 'var(--text-muted)' }}
+                              >
+                                Missing display shot
+                              </span>
+                            ) : undefined
+                          }
+                        />
                       </button>
                     );
                   })}
