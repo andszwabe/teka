@@ -68,13 +68,27 @@ function formatCompositionLabel(comp: EventSummary['composition']): string | nul
   return comp.charAt(0).toUpperCase() + comp.slice(1);
 }
 
+function formatEventKindLine(
+  kind: EventSummary['kind'],
+  composition: EventSummary['composition'],
+): string | null {
+  const parts = [
+    kind ? formatKindLabel(kind) : null,
+    formatCompositionLabel(composition),
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+const EVENTS_LIST_GRID_COLS =
+  'grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1.4fr)_minmax(0,1.2fr)]';
+
 /** Marks an event guessed from folder and file names; it disappears once the event is saved. */
 const UnconfirmedLabel: React.FC = () => (
   <span
     data-testid="event-unconfirmed"
     title="Guessed from the folder name. Open the event and press Save in Event details to confirm it."
-    className="text-[10px] uppercase tracking-[0.06em] px-1.5 py-0.5 border shrink-0"
-    style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
+    className="text-[10px] uppercase tracking-[0.06em] shrink-0"
+    style={{ color: 'var(--text-muted)' }}
   >
     Unconfirmed
   </span>
@@ -158,7 +172,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
 
   if (detail) {
     const { event, views, artworks, texts } = detail;
-    const compLabel = formatCompositionLabel(event.composition);
+    const kindLine = formatEventKindLine(event.kind, event.composition);
     const dateRange = formatEventDateRange(event.openingDate, event.closingDate, dateFormat);
     const headerThumbCloud = Boolean(event.previewFile?.isDataless);
     const headerThumb =
@@ -177,10 +191,9 @@ export const EventsView: React.FC<EventsViewProps> = ({
     return (
       <main data-testid="event-detail-view" className="flex-1 flex flex-col min-w-0 min-h-0">
         <div
-          className="px-6 py-4 border-b flex items-center justify-between gap-4 shrink-0"
+          className="px-6 pt-5 pb-3 flex items-center justify-between gap-4 shrink-0"
           style={{
             backgroundColor: 'var(--surface-app)',
-            borderColor: 'var(--border-hairline)',
           }}
         >
           <div className="min-w-0 flex items-center gap-4">
@@ -194,17 +207,13 @@ export const EventsView: React.FC<EventsViewProps> = ({
               />
             </div>
             <div className="min-w-0 flex flex-col gap-1">
-            <div className="flex items-center gap-2 mb-1">
+            <div className="flex flex-wrap items-center gap-2 mb-1">
               <button
                 type="button"
                 data-testid="event-detail-back"
                 onClick={() => onSelectEvent(null)}
-                className="text-[11px] px-2 py-0.5 border cursor-pointer"
-                style={{
-                  borderColor: 'var(--border-hairline)',
-                  color: 'var(--text-secondary)',
-                  backgroundColor: 'var(--surface-panel)',
-                }}
+                className="text-[11px] px-2 py-1 -ml-2 rounded-[5px] border-0 bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                style={{ color: 'var(--text-secondary)' }}
               >
                 ← All Events
               </button>
@@ -213,36 +222,15 @@ export const EventsView: React.FC<EventsViewProps> = ({
                   type="button"
                   data-testid="event-edit"
                   onClick={() => onEditEvent(event.eventId)}
-                  className="text-[11px] px-2 py-0.5 border cursor-pointer"
-                  style={{
-                    borderColor: 'var(--border-hairline)',
-                    color: 'var(--text-primary)',
-                    backgroundColor: 'var(--surface-panel)',
-                  }}
+                  className="text-[11px] px-2 py-1 rounded-[5px] border-0 bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                  style={{ color: 'var(--text-primary)' }}
                 >
                   Edit event
                 </button>
               )}
-              {event.kind && (
-                <span
-                  className="text-[10px] uppercase tracking-[0.06em] px-1.5 py-0.5 border"
-                  style={{
-                    borderColor: 'var(--border-strong)',
-                    color: 'var(--text-primary)',
-                  }}
-                >
-                  {formatKindLabel(event.kind)}
-                </span>
-              )}
-              {compLabel && (
-                <span
-                  className="text-[10px] uppercase tracking-[0.06em] px-1.5 py-0.5 border"
-                  style={{
-                    borderColor: 'var(--border-hairline)',
-                    color: 'var(--text-secondary)',
-                  }}
-                >
-                  {compLabel}
+              {kindLine && (
+                <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                  {kindLine}
                 </span>
               )}
               {event.unconfirmed && <UnconfirmedLabel />}
@@ -485,21 +473,19 @@ export const EventsView: React.FC<EventsViewProps> = ({
             onImport={onImport}
           />
         ) : (
-          <div
-            data-testid="events-list"
-            className="border"
-            style={{ borderColor: 'var(--border-hairline)', backgroundColor: 'var(--surface-panel)' }}
-          >
+          <div data-testid="events-list">
             <div
+              data-testid="events-list-header"
               className="flex items-stretch border-b text-[10px] uppercase tracking-[0.08em]"
               style={{
-                backgroundColor: 'var(--surface-app)',
                 borderColor: 'var(--border-hairline)',
                 color: 'var(--text-muted)',
               }}
             >
               <div className="w-48 shrink-0" aria-hidden="true" />
-              <div className="flex-1 min-w-0 grid grid-cols-[minmax(180px,2fr)_140px_72px_minmax(160px,1.5fr)_170px] gap-3 px-4 py-2">
+              <div
+                className={`flex-1 min-w-0 grid ${EVENTS_LIST_GRID_COLS} gap-3 px-4 py-2`}
+              >
                 <span>Event</span>
                 <span>Kind</span>
                 <span>Year</span>
@@ -508,8 +494,9 @@ export const EventsView: React.FC<EventsViewProps> = ({
               </div>
             </div>
 
+            <div className="flex flex-col gap-3 pt-3">
             {events.map((ev) => {
-              const compLabel = formatCompositionLabel(ev.composition);
+              const kindLine = formatEventKindLine(ev.kind, ev.composition);
               const location = [ev.venue, ev.city, ev.country].filter(Boolean).join(', ');
               const rowThumb =
                 ev.previewFile && !ev.previewFile.isDataless
@@ -523,13 +510,12 @@ export const EventsView: React.FC<EventsViewProps> = ({
                   data-event-id={ev.eventId}
                   data-arrow-card="true"
                   onClick={() => onSelectEvent(ev.eventId)}
-                  className={`w-full h-36 p-0 text-left flex items-stretch overflow-hidden border-b last:border-b-0 cursor-pointer ${ARROW_CARD_FOCUS_CLASS} transition-colors hover:bg-[var(--surface-subtle)]`}
-                  style={{ borderColor: 'var(--border-hairline)' }}
+                  className={`w-full h-36 p-0 text-left flex items-stretch overflow-hidden border-0 rounded-[6px] bg-transparent cursor-pointer ${ARROW_CARD_FOCUS_CLASS} transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)]`}
                 >
                   <div
                     data-testid="event-row-thumbnail"
-                    className="h-full aspect-[4/3] shrink-0 overflow-hidden flex items-center justify-center"
-                    style={{ backgroundColor: 'var(--surface-app)' }}
+                    className="h-full aspect-[4/3] shrink-0 overflow-hidden flex items-center justify-center rounded-[var(--thumb-radius)]"
+                    style={{ backgroundColor: 'var(--surface-image)' }}
                   >
                     {rowThumb ? (
                       <img
@@ -548,11 +534,13 @@ export const EventsView: React.FC<EventsViewProps> = ({
                     )}
                   </div>
 
-                  <div className="flex-1 min-w-0 grid grid-cols-[minmax(180px,2fr)_140px_72px_minmax(160px,1.5fr)_170px] gap-3 px-4 py-4 items-center">
+                  <div
+                    className={`flex-1 min-w-0 grid ${EVENTS_LIST_GRID_COLS} gap-3 px-4 py-4 items-center`}
+                  >
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex items-baseline gap-2 min-w-0">
                         <div
-                          className="font-editorial text-[19px] leading-snug truncate"
+                          className="font-editorial text-[19px] leading-snug line-clamp-2 break-words"
                           style={{ color: 'var(--text-primary)' }}
                         >
                           {ev.title}
@@ -566,46 +554,37 @@ export const EventsView: React.FC<EventsViewProps> = ({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-1 flex-wrap">
-                      {ev.kind && (
-                        <span
-                          className="text-[10px] uppercase tracking-[0.06em] px-1.5 py-0.5 border"
-                          style={{
-                            borderColor: 'var(--border-strong)',
-                            color: 'var(--text-primary)',
-                          }}
-                        >
-                          {formatKindLabel(ev.kind)}
-                        </span>
-                      )}
-                      {compLabel && (
-                        <span
-                          className="text-[10px] uppercase tracking-[0.06em] px-1.5 py-0.5 border"
-                          style={{
-                            borderColor: 'var(--border-hairline)',
-                            color: 'var(--text-secondary)',
-                          }}
-                        >
-                          {compLabel}
-                        </span>
-                      )}
+                    <div
+                      className="min-w-0 text-[12px] leading-snug break-words"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      {kindLine ?? '—'}
                     </div>
 
-                    <div className="text-[12px] tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                    <div
+                      className="min-w-0 text-[12px] tabular-nums"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
                       <div>{ev.year ?? '—'}</div>
                       {(ev.openingDate || ev.closingDate) && (
-                        <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                        <div
+                          className="text-[10px] leading-snug"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
                           {formatEventDateRange(ev.openingDate, ev.closingDate, dateFormat)}
                         </div>
                       )}
                     </div>
 
-                    <div className="text-[12px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                    <div
+                      className="min-w-0 text-[12px] leading-snug line-clamp-2 break-words"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
                       {location || '—'}
                     </div>
 
                     <div
-                      className="text-[11px] tabular-nums text-right"
+                      className="min-w-0 text-[11px] tabular-nums text-right leading-snug"
                       style={{ color: 'var(--text-muted)' }}
                     >
                       {countWords(
@@ -618,6 +597,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                 </button>
               );
             })}
+            </div>
           </div>
         )}
       </div>

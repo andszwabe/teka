@@ -23,6 +23,7 @@ interface EventsViewProps {
   onOpenArtwork: (invNo: string) => void;
   onSelectStack: (shotKey: string, additive: boolean) => void;
   onOpenLoupe: (shotKey: string) => void;
+  onEditEvent?: (eventId: string) => void;
   showStackIndicators?: boolean;
   headingTitle: string;
   headingSubtitle: string;
@@ -533,5 +534,76 @@ describe('EventsView layout & column grids (S3-S12)', () => {
     expect(mod.isManuallyAddedEventArtwork('inv-manual', [viewWithoutMeta])).toBe(
       true,
     );
+  });
+
+  it('plan 94 s4: renders Events list with one column-header line, flat rows, plain kind/unconfirmed text, and borderless detail header buttons', () => {
+    const guessed = {
+      ...makeEventSummary('ev-guess', 'Light & Surface', makeFileRecord('f-ev', 'shot-ev')),
+      unconfirmed: true,
+    };
+
+    const listHtml = renderToStaticMarkup(
+      React.createElement(mod.EventsView, {
+        events: [guessed],
+        detail: null,
+        selectedShotKeys: [],
+        onSelectEvent: () => undefined,
+        onOpenArtwork: () => undefined,
+        onSelectStack: () => undefined,
+        onOpenLoupe: () => undefined,
+        headingTitle: 'Events',
+        headingSubtitle: 'Exhibitions, fairs & shows',
+      }),
+    );
+
+    const [eventsList] = extractElementsByTestId(listHtml, 'events-list');
+    const eventsListOpen = eventsList.slice(0, eventsList.indexOf('>') + 1);
+    expect(eventsListOpen).not.toMatch(/\bborder(?:-[trblxy])?\b/);
+    expect(eventsListOpen).not.toContain('surface-panel');
+
+    const [listHeader] = extractElementsByTestId(listHtml, 'events-list-header');
+    const listHeaderOpen = listHeader.slice(0, listHeader.indexOf('>') + 1);
+    expect(listHeaderOpen).toContain('border-b');
+    expect(listHeaderOpen).not.toContain('background-color:');
+    expect(listHeader).toContain('Event');
+    expect(listHeader).toContain('Kind');
+    expect(listHeader).toContain('Year');
+    expect(listHeader).toContain('Venue &amp; Location');
+    expect(listHeader).toContain('Counts');
+
+    const [row] = extractElementsByTestId(listHtml, 'event-row');
+    const rowOpen = row.slice(0, row.indexOf('>') + 1);
+    expect(rowOpen).toContain('border-0');
+    expect(rowOpen).toContain('hover:bg-[var(--state-hover)]');
+    expect(rowOpen).toContain('h-36');
+    expect(row).toContain('aspect-[4/3]');
+    expect(row).toContain('Gallery · Solo');
+    expect(row).not.toContain('border-color:');
+
+    const [unconfirmed] = extractElementsByTestId(row, 'event-unconfirmed');
+    const unconfirmedOpen = unconfirmed.slice(0, unconfirmed.indexOf('>') + 1);
+    expect(unconfirmedOpen).not.toMatch(/\bborder(?:-[trblxy])?\b/);
+
+    const detailHtml = renderToStaticMarkup(
+      React.createElement(mod.EventsView, {
+        events: [guessed],
+        detail: { event: guessed, views: [], artworks: [], texts: [] },
+        selectedShotKeys: [],
+        onSelectEvent: () => undefined,
+        onOpenArtwork: () => undefined,
+        onSelectStack: () => undefined,
+        onOpenLoupe: () => undefined,
+        onEditEvent: () => undefined,
+        headingTitle: 'Events',
+        headingSubtitle: 'Exhibitions, fairs & shows',
+      }),
+    );
+    const [backBtn] = extractElementsByTestId(detailHtml, 'event-detail-back');
+    const [editBtn] = extractElementsByTestId(detailHtml, 'event-edit');
+    expect(backBtn).toContain('border-0');
+    expect(backBtn).not.toContain('border-color:');
+    expect(editBtn).toContain('border-0');
+    expect(editBtn).not.toContain('border-color:');
+    expect(detailHtml).toContain('Gallery · Solo');
   });
 });

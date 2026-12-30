@@ -17,6 +17,9 @@ function formatKindLabel(kind: string | null): string {
   return kind.charAt(0).toUpperCase() + kind.slice(1);
 }
 
+const VENUE_LIST_GRID_COLS =
+  'grid-cols-[minmax(0,2.2fr)_minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1fr)]';
+
 export const VenuesView: React.FC<VenuesViewProps> = ({
   venues,
   selectedVenueKey,
@@ -44,10 +47,9 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
     <main data-testid="venues-browse-view" className="flex-1 flex flex-col min-w-0 min-h-0">
       {selectedVenue ? (
         <div
-          className="px-6 py-4 border-b flex items-baseline justify-between gap-4 shrink-0"
+          className="px-6 pt-5 pb-3 flex flex-wrap items-baseline justify-between gap-3 shrink-0"
           style={{
             backgroundColor: 'var(--surface-app)',
-            borderColor: 'var(--border-hairline)',
           }}
         >
           <div className="min-w-0 flex items-center gap-3">
@@ -55,22 +57,18 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
               type="button"
               data-testid="venue-detail-back"
               onClick={() => onSelectVenue(null)}
-              className="text-[11px] px-2 py-0.5 border cursor-pointer shrink-0"
-              style={{
-                borderColor: 'var(--border-hairline)',
-                color: 'var(--text-secondary)',
-                backgroundColor: 'var(--surface-panel)',
-              }}
+              className="text-[11px] px-2 py-1 -ml-2 rounded-[5px] border-0 bg-transparent cursor-pointer shrink-0 transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+              style={{ color: 'var(--text-secondary)' }}
             >
               ← All Venues
             </button>
             <div className="min-w-0">
-              <h1 className="font-editorial text-[24px] font-normal leading-tight truncate m-0">
+              <h1 className="font-editorial text-[24px] font-normal leading-tight break-words m-0">
                 {selectedVenue.name}
               </h1>
               {selectedVenueLocation && (
                 <p
-                  className="text-[12px] mt-0.5 mb-0 truncate"
+                  className="text-[12px] mt-0.5 mb-0 break-words"
                   style={{ color: 'var(--text-secondary)' }}
                 >
                   {selectedVenueLocation}
@@ -100,15 +98,11 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
             No venues match the current filters.
           </div>
         ) : (
-          <div
-            data-testid="venues-list"
-            className="border"
-            style={{ borderColor: 'var(--border-hairline)', backgroundColor: 'var(--surface-panel)' }}
-          >
+          <div data-testid="venues-list">
             <div
-              className="grid grid-cols-[minmax(180px,2fr)_minmax(140px,1.4fr)_120px_130px] gap-3 px-4 py-2 border-b text-[10px] uppercase tracking-[0.08em]"
+              data-testid="venues-list-header"
+              className={`grid ${VENUE_LIST_GRID_COLS} gap-3 px-3 py-2 border-b text-[10px] uppercase tracking-[0.08em]`}
               style={{
-                backgroundColor: 'var(--surface-app)',
                 borderColor: 'var(--border-hairline)',
                 color: 'var(--text-muted)',
               }}
@@ -119,15 +113,12 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
               <span className="text-right">Counts</span>
             </div>
 
+            <div className="flex flex-col gap-1 pt-2">
             {displayedVenues.map((venue) => {
               const isOpen = Boolean(selectedVenue) || Boolean(expandedKeys[venue.venueKey]);
               const location = [venue.city, venue.country].filter(Boolean).join(', ');
               return (
-                <div
-                  key={venue.venueKey}
-                  className="border-b last:border-b-0"
-                  style={{ borderColor: 'var(--border-hairline)' }}
-                >
+                <div key={venue.venueKey}>
                   <button
                     type="button"
                     data-testid="venue-row"
@@ -140,18 +131,35 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
                         toggleExpanded(venue.venueKey);
                       }
                     }}
-                    className="w-full text-left grid grid-cols-[minmax(180px,2fr)_minmax(140px,1.4fr)_120px_130px] gap-3 px-4 py-3 items-center cursor-pointer transition-colors hover:bg-[var(--surface-subtle)]"
+                    className={`w-full text-left grid ${VENUE_LIST_GRID_COLS} gap-3 px-3 py-2.5 items-center border-0 rounded-[5px] cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+                      isOpen
+                        ? 'bg-[var(--state-selected)]'
+                        : 'bg-transparent hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)]'
+                    }`}
+                    style={isOpen ? { backgroundColor: 'var(--state-selected)' } : undefined}
                   >
-                    <div className="min-w-0 font-editorial text-[16px] truncate" style={{ color: 'var(--text-primary)' }}>
+                    <div
+                      className="min-w-0 font-editorial text-[16px] leading-snug break-words"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
                       {venue.name}
                     </div>
-                    <div className="text-[12px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                    <div
+                      className="min-w-0 text-[12px] leading-snug break-words"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
                       {location || '—'}
                     </div>
-                    <div className="text-[12px] tabular-nums truncate" style={{ color: 'var(--text-secondary)' }}>
+                    <div
+                      className="min-w-0 text-[12px] tabular-nums leading-snug break-words"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
                       {venue.years.length > 0 ? venue.years.join(', ') : '—'}
                     </div>
-                    <div className="text-[11px] tabular-nums text-right" style={{ color: 'var(--text-muted)' }}>
+                    <div
+                      className="min-w-0 text-[11px] tabular-nums text-right leading-snug"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
                       {countWords([venue.eventCount, 'event'], [venue.artworkCount, 'artwork'])}
                     </div>
                   </button>
@@ -159,11 +167,7 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
                   {isOpen && venue.events.length > 0 && (
                     <div
                       data-testid="venue-events"
-                      className="px-4 py-2.5 border-t flex flex-col gap-1.5"
-                      style={{
-                        borderColor: 'var(--border-hairline)',
-                        backgroundColor: 'var(--surface-app)',
-                      }}
+                      className="pl-4 pr-1 pt-1 pb-2 flex flex-col gap-1"
                     >
                       {venue.events.map((ev) => {
                         const isCloud = Boolean(ev.previewFile?.isDataless);
@@ -177,11 +181,7 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
                             type="button"
                             data-testid="venue-event-link"
                             onClick={() => onOpenEvent(ev.eventId)}
-                            className="w-full text-left px-3 py-2 border flex items-center justify-between gap-3 cursor-pointer transition-colors hover:bg-[var(--surface-subtle)]"
-                            style={{
-                              borderColor: 'var(--border-hairline)',
-                              backgroundColor: 'var(--surface-panel)',
-                            }}
+                            className="w-full text-left px-3 py-2 border-0 rounded-[5px] bg-transparent flex items-center justify-between gap-3 cursor-pointer transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
                               <div data-testid="venue-event-thumbnail" className="w-9 h-9 shrink-0">
@@ -194,7 +194,10 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
                                 />
                               </div>
                               <div className="min-w-0">
-                                <div className="font-editorial text-[14px] truncate" style={{ color: 'var(--text-primary)' }}>
+                                <div
+                                  className="font-editorial text-[14px] leading-snug break-words"
+                                  style={{ color: 'var(--text-primary)' }}
+                                >
                                   {ev.title}
                                 </div>
                                 <div className="text-[11px] tabular-nums truncate" style={{ color: 'var(--text-muted)' }}>
@@ -219,6 +222,7 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
                 </div>
               );
             })}
+            </div>
           </div>
         )}
       </div>

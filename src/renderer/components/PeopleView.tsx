@@ -39,6 +39,9 @@ export function formatPersonRoleLabel(role: PersonRole): string {
   }
 }
 
+const PEOPLE_LIST_GRID_COLS =
+  'grid-cols-[minmax(0,2.2fr)_minmax(0,1.4fr)_minmax(0,1fr)]';
+
 export const PeopleView: React.FC<PeopleViewProps> = ({
   people,
   artworks,
@@ -83,10 +86,9 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
     <main data-testid="people-browse-view" className="flex-1 flex flex-col min-w-0 min-h-0">
       {selectedPerson ? (
         <div
-          className="px-6 py-4 border-b flex items-center justify-between gap-4 shrink-0"
+          className="px-6 pt-5 pb-3 flex flex-wrap items-baseline justify-between gap-3 shrink-0"
           style={{
             backgroundColor: 'var(--surface-app)',
-            borderColor: 'var(--border-hairline)',
           }}
         >
           <div className="min-w-0 flex items-center gap-3">
@@ -94,22 +96,18 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
               type="button"
               data-testid="person-detail-back"
               onClick={() => onSelectPerson(null)}
-              className="text-[11px] px-2 py-0.5 border cursor-pointer shrink-0"
-              style={{
-                borderColor: 'var(--border-hairline)',
-                color: 'var(--text-secondary)',
-                backgroundColor: 'var(--surface-panel)',
-              }}
+              className="text-[11px] px-2 py-1 -ml-2 rounded-[5px] border-0 bg-transparent cursor-pointer shrink-0 transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+              style={{ color: 'var(--text-secondary)' }}
             >
               ← All People
             </button>
             <div className="min-w-0">
-              <h1 className="font-editorial text-[24px] font-normal leading-tight truncate m-0">
+              <h1 className="font-editorial text-[24px] font-normal leading-tight break-words m-0">
                 {selectedPerson.name}
               </h1>
               {selectedPersonRoles && (
                 <p
-                  className="text-[12px] mt-0.5 mb-0 truncate"
+                  className="text-[12px] mt-0.5 mb-0 break-words"
                   style={{ color: 'var(--text-secondary)' }}
                 >
                   {selectedPersonRoles}
@@ -130,7 +128,11 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
           <div className="text-[12px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
             {displayedPeople.length} {displayedPeople.length === 1 ? 'person' : 'people'}
           </div>
-          <div className="flex items-center gap-1 shrink-0" role="group" aria-label="Filter people by role">
+          <div
+            className="flex flex-wrap items-center gap-1"
+            role="group"
+            aria-label="Filter people by role"
+          >
             {ROLE_OPTIONS.map((opt) => {
               const active = selectedRole === opt.id;
               return (
@@ -140,12 +142,16 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                   data-testid={`people-role-${opt.id ?? 'all'}`}
                   aria-pressed={active}
                   onClick={() => onSelectRole(opt.id)}
-                  className="h-7 px-2.5 text-[11px] border cursor-pointer transition-colors"
-                  style={{
-                    backgroundColor: active ? 'var(--accent-bg)' : 'var(--surface-panel)',
-                    color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
-                    borderColor: active ? 'var(--accent-bg)' : 'var(--border-hairline)',
-                  }}
+                  className={`h-7 px-2.5 text-[12px] border-0 rounded-[5px] cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+                    active
+                      ? 'bg-[var(--state-selected)] text-[var(--text-primary)] font-medium'
+                      : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)]'
+                  }`}
+                  style={
+                    active
+                      ? { backgroundColor: 'var(--state-selected)', color: 'var(--text-primary)' }
+                      : undefined
+                  }
                 >
                   {opt.label}
                 </button>
@@ -161,15 +167,11 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
             No people match the current filters.
           </div>
         ) : (
-          <div
-            data-testid="people-list"
-            className="border"
-            style={{ borderColor: 'var(--border-hairline)', backgroundColor: 'var(--surface-panel)' }}
-          >
+          <div data-testid="people-list">
             <div
-              className="grid grid-cols-[minmax(180px,2fr)_minmax(180px,1.6fr)_130px] gap-3 px-4 py-2 border-b text-[10px] uppercase tracking-[0.08em]"
+              data-testid="people-list-header"
+              className={`grid ${PEOPLE_LIST_GRID_COLS} gap-3 px-3 py-2 border-b text-[10px] uppercase tracking-[0.08em]`}
               style={{
-                backgroundColor: 'var(--surface-app)',
                 borderColor: 'var(--border-hairline)',
                 color: 'var(--text-muted)',
               }}
@@ -179,6 +181,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
               <span className="text-right">In your vault</span>
             </div>
 
+            <div className="flex flex-col gap-1 pt-2">
             {displayedPeople.map((person) => {
               const isOpen = Boolean(selectedPerson) || Boolean(expandedKeys[person.personKey]);
               const linkedWorks = person.artworkInvNos
@@ -189,11 +192,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                 .filter((ev): ev is EventSummary => Boolean(ev));
 
               return (
-                <div
-                  key={person.personKey}
-                  className="border-b last:border-b-0"
-                  style={{ borderColor: 'var(--border-hairline)' }}
-                >
+                <div key={person.personKey}>
                   <button
                     type="button"
                     data-testid="person-row"
@@ -206,11 +205,16 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                         toggleExpanded(person.personKey);
                       }
                     }}
-                    className="w-full text-left grid grid-cols-[minmax(180px,2fr)_minmax(180px,1.6fr)_130px] gap-3 px-4 py-3 items-center cursor-pointer transition-colors hover:bg-[var(--surface-subtle)]"
+                    className={`w-full text-left grid ${PEOPLE_LIST_GRID_COLS} gap-3 px-3 py-2.5 items-center border-0 rounded-[5px] cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+                      isOpen
+                        ? 'bg-[var(--state-selected)]'
+                        : 'bg-transparent hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)]'
+                    }`}
+                    style={isOpen ? { backgroundColor: 'var(--state-selected)' } : undefined}
                   >
-                    <div className="min-w-0 flex items-center gap-2">
+                    <div className="min-w-0 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                       <span
-                        className="font-editorial text-[16px] truncate"
+                        className="font-editorial text-[16px] leading-snug break-words"
                         style={{ color: 'var(--text-primary)' }}
                       >
                         {person.name}
@@ -226,7 +230,10 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                       )}
                     </div>
 
-                    <div data-testid="person-roles" className="flex items-center gap-1 flex-wrap">
+                    <div
+                      data-testid="person-roles"
+                      className="min-w-0 flex items-center gap-1 flex-wrap"
+                    >
                       {/* N-17: these are passive labels inside a clickable row — they must not be
                           styled like the filter buttons above (bordered, uppercase), or a new user
                           tries to click them and nothing happens. */}
@@ -243,7 +250,10 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                       ))}
                     </div>
 
-                    <div className="text-[11px] tabular-nums text-right" style={{ color: 'var(--text-muted)' }}>
+                    <div
+                      className="min-w-0 text-[11px] tabular-nums text-right leading-snug"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
                       {countWords([person.artworkCount, 'artwork'], [person.eventCount, 'event'])}
                     </div>
                   </button>
@@ -251,11 +261,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                   {isOpen && (linkedEvents.length > 0 || linkedWorks.length > 0) && (
                     <div
                       data-testid="person-relations"
-                      className="px-4 py-3 border-t flex flex-col gap-3"
-                      style={{
-                        borderColor: 'var(--border-hairline)',
-                        backgroundColor: 'var(--surface-app)',
-                      }}
+                      className="pl-4 pr-1 pt-1.5 pb-2.5 flex flex-col gap-3"
                     >
                       {linkedEvents.length > 0 && (
                         <div className="flex flex-col gap-1.5">
@@ -265,19 +271,15 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                           >
                             Events ({linkedEvents.length})
                           </div>
-                          <div className="flex flex-wrap gap-1.5">
+                          <div className="flex flex-wrap gap-1 -ml-2">
                             {linkedEvents.map((ev) => (
                               <button
                                 key={ev.eventId}
                                 type="button"
                                 data-testid="person-event-link"
                                 onClick={() => onOpenEvent(ev.eventId)}
-                                className="px-2.5 py-1 border text-left text-[12px] cursor-pointer transition-colors hover:bg-[var(--surface-subtle)]"
-                                style={{
-                                  borderColor: 'var(--border-hairline)',
-                                  backgroundColor: 'var(--surface-panel)',
-                                  color: 'var(--text-primary)',
-                                }}
+                                className="px-2 py-1 border-0 rounded-[5px] bg-transparent text-left text-[12px] cursor-pointer transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                                style={{ color: 'var(--text-primary)' }}
                               >
                                 <span className="font-editorial">{ev.title}</span>
                                 {(ev.year || ev.venue) && (
@@ -302,19 +304,15 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                           >
                             Artworks ({linkedWorks.length})
                           </div>
-                          <div className="flex flex-wrap gap-1.5">
+                          <div className="flex flex-wrap gap-1 -ml-2">
                             {linkedWorks.map((w) => (
                               <button
                                 key={w.artworkInvNo}
                                 type="button"
                                 data-testid="person-artwork-link"
                                 onClick={() => onOpenArtwork(w.artworkInvNo)}
-                                className="px-2.5 py-1 border text-left text-[12px] cursor-pointer transition-colors hover:bg-[var(--surface-subtle)]"
-                                style={{
-                                  borderColor: 'var(--border-hairline)',
-                                  backgroundColor: 'var(--surface-panel)',
-                                  color: 'var(--text-primary)',
-                                }}
+                                className="px-2 py-1 border-0 rounded-[5px] bg-transparent text-left text-[12px] cursor-pointer transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                                style={{ color: 'var(--text-primary)' }}
                               >
                                 <span className="font-editorial">{w.title}</span>
                                 {w.year && (
@@ -335,6 +333,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                 </div>
               );
             })}
+            </div>
           </div>
         )}
       </div>

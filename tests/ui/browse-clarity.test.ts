@@ -1291,4 +1291,196 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
       expect(btnTag).not.toContain('border-[var(--border-hairline)]');
     }
   });
+
+  it('plan 94 s4: renders Venues and People lists with one header line, flat rows, borderless filters/links, and wrapping long names', () => {
+    const longVenueName = 'Contemporary Art Center for Experimental Printmaking and Sculpture';
+    const longPersonName = 'Aleksandra Konstancja Maria-Magdalena Kowalska-Zielińska';
+    const linkedEvent: EventSummary = {
+      eventId: 'ev-1',
+      title: 'Autumn Print Survey',
+      kind: 'gallery',
+      composition: 'group',
+      year: '2026',
+      openingDate: null,
+      closingDate: null,
+      venue: longVenueName,
+      city: 'Warsaw',
+      country: 'Poland',
+      curators: [longPersonName],
+      defaultFolderPath: '/vault/2026/ev-1',
+      artworkCount: 1,
+      viewCount: 1,
+      fileCount: 1,
+      stackCount: 1,
+      previewFile: null,
+    };
+    const linkedArtwork: ArtworkSummary = {
+      artworkInvNo: 'TK-26-A001',
+      title: 'Spatial Composition',
+      creator: longPersonName,
+      year: '2026',
+      dimensionsRaw: '50 × 60 cm',
+      heightCm: 50,
+      widthCm: 60,
+      depthCm: null,
+      medium: 'oil on canvas',
+      copyright: null,
+      stackCount: 1,
+      folderPathNfc: '/vault/2026/work',
+      thumbnailFile: null,
+      thumbnailVariant: null,
+    };
+    const venue: VenueSummary = {
+      venueKey: 'v:long',
+      name: longVenueName,
+      city: 'Warsaw',
+      country: 'Poland',
+      years: ['2026'],
+      eventCount: 1,
+      artworkCount: 1,
+      events: [linkedEvent],
+    };
+    const person: PersonSummary = {
+      personKey: 'p:long',
+      name: longPersonName,
+      roles: ['artist', 'curator'],
+      isSelf: false,
+      artworkCount: 1,
+      eventCount: 1,
+      artworkInvNos: [linkedArtwork.artworkInvNo],
+      eventIds: [linkedEvent.eventId],
+    };
+
+    const venuesListHtml = renderToStaticMarkup(
+      React.createElement(venuesViewMod.VenuesView, {
+        venues: [venue],
+        selectedVenueKey: null,
+        onSelectVenue: () => {},
+        onOpenEvent: () => {},
+        headingTitle: 'Venues',
+        headingSubtitle: 'Spaces',
+      }),
+    );
+    const venuesListOpen = venuesListHtml.match(/<div[^>]*data-testid="venues-list"[^>]*>/)?.[0] ?? '';
+    expect(venuesListOpen).not.toMatch(/\bborder(?:-[trblxy])?\b/);
+    expect(venuesListOpen).not.toContain('surface-panel');
+    const venuesHeader =
+      venuesListHtml.match(/<div[^>]*data-testid="venues-list-header"[^>]*>[\s\S]*?<\/div>/)?.[0] ??
+      '';
+    expect(venuesHeader).toContain('border-b');
+    expect(venuesHeader).not.toContain('background-color:');
+    for (const col of ['Venue', 'Location', 'Years', 'Counts']) {
+      expect(venuesHeader).toContain(col);
+    }
+    const venueRow =
+      venuesListHtml.match(/<button[^>]*data-testid="venue-row"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? '';
+    const venueRowOpen = venueRow.slice(0, venueRow.indexOf('>') + 1);
+    expect(venueRowOpen).toContain('border-0');
+    expect(venueRowOpen).toContain('hover:bg-[var(--state-hover)]');
+    const venueNameEl =
+      venueRow.match(new RegExp(`<div[^>]*>${longVenueName}</div>`))?.[0] ?? '';
+    expect(venueNameEl).toContain('break-words');
+    expect(venueNameEl).not.toContain('truncate');
+
+    const venueSelectedHtml = renderToStaticMarkup(
+      React.createElement(venuesViewMod.VenuesView, {
+        venues: [venue],
+        selectedVenueKey: venue.venueKey,
+        onSelectVenue: () => {},
+        onOpenEvent: () => {},
+        headingTitle: 'Venues',
+        headingSubtitle: 'Spaces',
+      }),
+    );
+    const venueBack =
+      venueSelectedHtml.match(/<button[^>]*data-testid="venue-detail-back"[^>]*>/)?.[0] ?? '';
+    expect(venueBack).toContain('border-0');
+    const venueHeading = venueSelectedHtml.match(/<h1[^>]*>[\s\S]*?<\/h1>/)?.[0] ?? '';
+    expect(venueHeading).not.toContain('sr-only');
+    expect(venueHeading).not.toContain('truncate');
+    expect(venueHeading).toContain('break-words');
+    const venueEventsOpen =
+      venueSelectedHtml.match(/<div[^>]*data-testid="venue-events"[^>]*>/)?.[0] ?? '';
+    expect(venueEventsOpen).not.toContain('border-t');
+    const venueEventLink =
+      venueSelectedHtml.match(/<button[^>]*data-testid="venue-event-link"[^>]*>/)?.[0] ?? '';
+    expect(venueEventLink).toContain('border-0');
+
+    const peopleListHtml = renderToStaticMarkup(
+      React.createElement(peopleViewMod.PeopleView, {
+        people: [person],
+        artworks: [linkedArtwork],
+        events: [linkedEvent],
+        selectedPersonKey: null,
+        selectedRole: 'curator',
+        onSelectPerson: () => {},
+        onSelectRole: () => {},
+        onOpenArtwork: () => {},
+        onOpenEvent: () => {},
+        headingTitle: 'People',
+        headingSubtitle: 'People',
+      }),
+    );
+    const peopleListOpen = peopleListHtml.match(/<div[^>]*data-testid="people-list"[^>]*>/)?.[0] ?? '';
+    expect(peopleListOpen).not.toMatch(/\bborder(?:-[trblxy])?\b/);
+    expect(peopleListOpen).not.toContain('surface-panel');
+    const peopleHeader =
+      peopleListHtml.match(/<div[^>]*data-testid="people-list-header"[^>]*>[\s\S]*?<\/div>/)?.[0] ??
+      '';
+    expect(peopleHeader).toContain('border-b');
+    expect(peopleHeader).not.toContain('background-color:');
+    for (const col of ['Name', 'Roles', 'In your vault']) {
+      expect(peopleHeader).toContain(col);
+    }
+    const curatorBtn =
+      peopleListHtml.match(/<button[^>]*data-testid="people-role-curator"[^>]*>/)?.[0] ?? '';
+    expect(curatorBtn).toContain('border-0');
+    expect(curatorBtn).toContain('var(--state-selected)');
+    expect(curatorBtn).not.toContain('var(--accent-bg)');
+    const allRoleBtn =
+      peopleListHtml.match(/<button[^>]*data-testid="people-role-all"[^>]*>/)?.[0] ?? '';
+    expect(allRoleBtn).toContain('border-0');
+    expect(allRoleBtn).toContain('hover:bg-[var(--state-hover)]');
+    const personRow =
+      peopleListHtml.match(/<button[^>]*data-testid="person-row"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? '';
+    const personRowOpen = personRow.slice(0, personRow.indexOf('>') + 1);
+    expect(personRowOpen).toContain('border-0');
+    expect(personRowOpen).toContain('hover:bg-[var(--state-hover)]');
+    const personNameEl =
+      personRow.match(new RegExp(`<span[^>]*>${longPersonName}</span>`))?.[0] ?? '';
+    expect(personNameEl).toContain('break-words');
+    expect(personNameEl).not.toContain('truncate');
+
+    const personSelectedHtml = renderToStaticMarkup(
+      React.createElement(peopleViewMod.PeopleView, {
+        people: [person],
+        artworks: [linkedArtwork],
+        events: [linkedEvent],
+        selectedPersonKey: person.personKey,
+        selectedRole: null,
+        onSelectPerson: () => {},
+        onSelectRole: () => {},
+        onOpenArtwork: () => {},
+        onOpenEvent: () => {},
+        headingTitle: 'People',
+        headingSubtitle: 'People',
+      }),
+    );
+    const personBack =
+      personSelectedHtml.match(/<button[^>]*data-testid="person-detail-back"[^>]*>/)?.[0] ?? '';
+    expect(personBack).toContain('border-0');
+    const personHeading = personSelectedHtml.match(/<h1[^>]*>[\s\S]*?<\/h1>/)?.[0] ?? '';
+    expect(personHeading).not.toContain('sr-only');
+    expect(personHeading).not.toContain('truncate');
+    expect(personHeading).toContain('break-words');
+    const personRelationsOpen =
+      personSelectedHtml.match(/<div[^>]*data-testid="person-relations"[^>]*>/)?.[0] ?? '';
+    expect(personRelationsOpen).not.toContain('border-t');
+    const personEventLink =
+      personSelectedHtml.match(/<button[^>]*data-testid="person-event-link"[^>]*>/)?.[0] ?? '';
+    expect(personEventLink).toContain('border-0');
+    const personArtworkLink =
+      personSelectedHtml.match(/<button[^>]*data-testid="person-artwork-link"[^>]*>/)?.[0] ?? '';
+    expect(personArtworkLink).toContain('border-0');
+  });
 });
