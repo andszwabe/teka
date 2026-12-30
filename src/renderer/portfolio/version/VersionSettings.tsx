@@ -104,7 +104,7 @@ export const VersionSettings: React.FC<Props> = ({
               data-testid={`portfolio-version-background-${value.slice(1)}`}
               disabled={readOnly}
               onClick={() => set('background', value)}
-              className="w-5 h-5 rounded-full border border-[var(--border-strong)] aria-pressed:outline aria-pressed:outline-2 aria-pressed:outline-offset-1"
+              className="w-5 h-5 rounded-full border border-[var(--border-strong)] teka-portfolio-swatch"
               style={{ backgroundColor: value }}
             />
           ))}
@@ -209,7 +209,7 @@ export const VersionSettings: React.FC<Props> = ({
                 role="alert"
                 data-testid={`portfolio-version-layout-fallback-${role}`}
                 className="text-[11px] pt-0.5"
-                style={{ color: 'var(--color-danger, #b42318)' }}
+                style={{ color: 'var(--alert-error)' }}
               >
                 {status.message}{' '}
                 {!readOnly && (

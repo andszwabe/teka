@@ -49,7 +49,7 @@ export const ExportStatusBar: React.FC<Props> = ({ state, onShowFile, onRetry, o
             </button>
           </div>
           {state.showError && (
-            <p role="alert" data-testid="portfolio-export-show-error" style={{ color: 'var(--color-danger, #b42318)' }}>
+            <p role="alert" data-testid="portfolio-export-show-error" style={{ color: 'var(--alert-error)' }}>
               {state.showError}
             </p>
           )}
@@ -67,7 +67,7 @@ export const ExportStatusBar: React.FC<Props> = ({ state, onShowFile, onRetry, o
       )}
       {state.status === 'error' && (
         <div className="flex flex-wrap items-center gap-4">
-          <p role="alert" data-testid="portfolio-export-error" style={{ color: 'var(--color-danger, #b42318)' }}>
+          <p role="alert" data-testid="portfolio-export-error" style={{ color: 'var(--alert-error)' }}>
             {state.message}
           </p>
           <button

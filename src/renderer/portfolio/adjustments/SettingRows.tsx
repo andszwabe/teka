@@ -122,7 +122,7 @@ export const Background: React.FC<{
           data-testid={`portfolio-slide-background-${value.slice(1)}`}
           disabled={readOnly}
           onClick={() => set(value)}
-          className="w-5 h-5 rounded-full border border-[var(--border-strong)] aria-pressed:outline aria-pressed:outline-2 aria-pressed:outline-offset-1"
+          className="w-5 h-5 rounded-full border border-[var(--border-strong)] teka-portfolio-swatch"
           style={{ backgroundColor: value }}
         />
       ))}

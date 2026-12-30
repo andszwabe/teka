@@ -75,19 +75,35 @@ export const LayoutPicker: React.FC<Props> = ({ choices, current, own, readOnly,
     <div className="grid grid-cols-2 gap-1">
       {choices.map((choice) => {
         const selected = choice.layoutId === current.layoutId && choice.variant === current.variant;
+        const isDisabled = readOnly || choice.reason !== null;
         return (
           <button
             key={`${choice.layoutId}/${choice.variant}`}
             type="button"
             data-testid={`portfolio-layout-${choice.layoutId}-${choice.variant}`}
             aria-pressed={selected}
-            disabled={readOnly || choice.reason !== null}
+            disabled={isDisabled}
+            title={choice.reason ?? (readOnly ? 'Opened read-only (newer TEKA version)' : undefined)}
             onClick={() => onChoose(choice)}
-            className={`flex flex-col gap-1 p-1 rounded-[5px] text-left text-[11px] disabled:opacity-40 ${selected ? 'bg-[var(--state-selected)]' : 'enabled:hover:bg-[var(--state-hover)]'}`}
+            className={`flex flex-col gap-1 p-1 rounded-[5px] text-left text-[11px] disabled:cursor-not-allowed ${selected ? 'bg-[var(--state-selected)]' : 'enabled:hover:bg-[var(--state-hover)]'}`}
           >
-            <Sketch variant={choice.variant} />
-            <span>{choice.label}</span>
-            {choice.reason && <span>{choice.reason}</span>}
+            <span className={isDisabled ? 'opacity-45' : undefined}>
+              <Sketch variant={choice.variant} />
+            </span>
+            <span
+              className="min-w-0 break-words leading-snug"
+              style={isDisabled ? { color: 'var(--text-secondary)' } : undefined}
+            >
+              {choice.label}
+            </span>
+            {choice.reason && (
+              <span
+                className="text-[10px] leading-tight min-w-0 break-words"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {choice.reason}
+              </span>
+            )}
           </button>
         );
       })}

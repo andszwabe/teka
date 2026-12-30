@@ -17,7 +17,7 @@ import {
 
 const link = 'text-[12px] underline-offset-2 hover:underline disabled:opacity-40';
 const button = 'h-7 px-2.5 text-[12px] rounded-[5px] hover:bg-[var(--state-hover)] disabled:opacity-40';
-const select = 'bg-transparent text-[13px] rounded-[5px] hover:bg-[var(--state-hover)] py-0.5';
+const select = 'min-w-0 max-w-full bg-transparent text-[13px] rounded-[5px] hover:bg-[var(--state-hover)] py-0.5';
 const inputClass =
   'w-full bg-transparent text-[13px] py-1 border-b border-[var(--border-hairline)] outline-none focus:border-[var(--border-strong)]';
 
@@ -221,7 +221,7 @@ export const LayoutsModal: React.FC<Props> = ({
               feedback.kind === 'error' ? 'portfolio-layouts-feedback-error' : 'portfolio-layouts-feedback'
             }
             className="text-[12px]"
-            style={feedback.kind === 'error' ? { color: 'var(--color-danger, #b42318)' } : undefined}
+            style={feedback.kind === 'error' ? { color: 'var(--alert-error)' } : undefined}
           >
             {feedback.message}
           </p>
@@ -306,7 +306,7 @@ export const LayoutsModal: React.FC<Props> = ({
                     role="alert"
                     data-testid={`portfolio-layouts-role-fallback-${role}`}
                     className="text-[12px]"
-                    style={{ color: 'var(--color-danger, #b42318)' }}
+                    style={{ color: 'var(--alert-error)' }}
                   >
                     {status.message}{' '}
                     {!readOnly && (
@@ -379,7 +379,7 @@ export const LayoutsModal: React.FC<Props> = ({
                       role="alert"
                       data-testid={`portfolio-layout-error-${layout.id}`}
                       className="text-[12px] flex flex-col gap-0.5"
-                      style={{ color: 'var(--color-danger, #b42318)' }}
+                      style={{ color: 'var(--alert-error)' }}
                     >
                       <p>
                         {layout.summary} TEKA falls back to the built-in “{fallbackName}” Layout.
@@ -459,7 +459,7 @@ export const LayoutsModal: React.FC<Props> = ({
                 role="alert"
                 data-testid="portfolio-customize-error"
                 className="text-[12px]"
-                style={{ color: 'var(--color-danger, #b42318)' }}
+                style={{ color: 'var(--alert-error)' }}
               >
                 {formError}
               </p>
@@ -470,6 +470,7 @@ export const LayoutsModal: React.FC<Props> = ({
                 data-testid="portfolio-customize-submit"
                 className="h-8 px-3 text-[12px] rounded-[5px] bg-[var(--state-selected)] disabled:opacity-40"
                 disabled={readOnly || busy || !selectedSource}
+                title={readOnly ? 'This portfolio is read-only.' : undefined}
               >
                 {busy ? 'Creating…' : 'Create custom Layout'}
               </button>

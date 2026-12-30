@@ -3,6 +3,7 @@
 @import './onboarding.css';
 @import './category-tabs.css';
 @import './topbar.css';
+@import './portfolio.css';
 
 * {
   box-sizing: border-box;

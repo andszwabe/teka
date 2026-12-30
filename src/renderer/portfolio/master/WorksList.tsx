@@ -103,6 +103,7 @@ export const WorksList: React.FC<Props> = ({ portfolio, openArtwork }) => {
                   type="button"
                   data-testid={`portfolio-up-${work.id}`}
                   aria-label={`Move ${title} up`}
+                  title={readOnly ? 'Read-only' : index === 0 ? 'Already first' : `Move ${title} up`}
                   className={action}
                   disabled={readOnly || index === 0}
                   onClick={() => move(index, index - 1)}
@@ -113,6 +114,7 @@ export const WorksList: React.FC<Props> = ({ portfolio, openArtwork }) => {
                   type="button"
                   data-testid={`portfolio-down-${work.id}`}
                   aria-label={`Move ${title} down`}
+                  title={readOnly ? 'Read-only' : index === works.length - 1 ? 'Already last' : `Move ${title} down`}
                   className={action}
                   disabled={readOnly || index === works.length - 1}
                   onClick={() => move(index, index + 1)}

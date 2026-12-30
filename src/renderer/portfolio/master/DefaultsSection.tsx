@@ -136,7 +136,7 @@ export const DefaultsSection: React.FC<{ portfolio: PortfolioController }> = ({ 
               data-testid={`portfolio-background-${value.slice(1)}`}
               disabled={readOnly}
               onClick={() => set('background', value)}
-              className="w-5 h-5 rounded-full border border-[var(--border-strong)] aria-pressed:outline aria-pressed:outline-2 aria-pressed:outline-offset-1"
+              className="w-5 h-5 rounded-full border border-[var(--border-strong)] teka-portfolio-swatch"
               style={{ backgroundColor: value }}
             />
           ))}

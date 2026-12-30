@@ -119,6 +119,15 @@ export const VersionWorks: React.FC<Props> = ({
                     type="button"
                     data-testid={`portfolio-version-${step < 0 ? 'up' : 'down'}-${work.id}`}
                     aria-label={`Move ${title} ${step < 0 ? 'up' : 'down'}`}
+                    title={
+                      readOnly
+                        ? 'Read-only'
+                        : index + step < 0
+                          ? 'Already first'
+                          : index + step >= ids.length
+                            ? 'Already last'
+                            : `Move ${title} ${step < 0 ? 'up' : 'down'}`
+                    }
                     className={action}
                     disabled={readOnly || index + step < 0 || index + step >= ids.length}
                     onClick={() =>
@@ -140,7 +149,14 @@ export const VersionWorks: React.FC<Props> = ({
                           alt={`${title}, photo ${n + 1}`}
                           size="sm"
                         />
-                        <label className="flex items-center gap-1 text-[11px] pt-1">
+                        <label
+                          className="flex items-center gap-1 text-[11px] pt-1"
+                          title={
+                            excluded
+                              ? 'This photo is excluded on Master. Turn it on in Master first.'
+                              : undefined
+                          }
+                        >
                           <input
                             type="checkbox"
                             data-testid={`portfolio-version-photo-${shot.id}`}

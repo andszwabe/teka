@@ -64,11 +64,11 @@ export const SlideStrip: React.FC<Props> = ({
                 buttons?.[next]?.focus();
               }}
             >
-              <span className="w-5 shrink-0 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              <span className="w-5 shrink-0 text-[11px] tabular-nums text-right" style={{ color: 'var(--text-muted)' }}>
                 {index + 1}
               </span>
               <span
-                className="flex-1 min-w-0 flex flex-col justify-between gap-1 p-1.5 overflow-hidden"
+                className="flex-1 min-w-0 flex flex-col justify-between gap-1 p-1.5 overflow-hidden border border-[var(--border-hairline)]"
                 style={{
                   aspectRatio: slide.theme.format === '16:9' ? '16 / 9' : '297 / 210',
                   backgroundColor: slide.theme.background,

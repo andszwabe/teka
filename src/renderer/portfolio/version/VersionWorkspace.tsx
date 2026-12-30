@@ -95,8 +95,8 @@ export const VersionWorkspace: React.FC<Props> = ({
   };
 
   return (
-    <div data-testid="portfolio-version" className="flex-1 min-h-0 flex text-[13px]">
-      <div className="w-[160px] min-[1100px]:w-[200px] shrink-0 overflow-y-auto p-2">
+    <div data-testid="portfolio-version" className="teka-portfolio-workspace">
+      <div className="teka-portfolio-strip">
         <SlideStrip
           slides={slides}
           selectedId={selected?.id ?? null}
@@ -109,7 +109,7 @@ export const VersionWorkspace: React.FC<Props> = ({
         />
       </div>
 
-      <div className="flex-1 min-w-0 overflow-y-auto p-4 flex flex-col gap-2">
+      <div className="teka-portfolio-stage">
         {preview.error && (
           <p role="status" data-testid="portfolio-preview-error">
             {preview.error}{' '}
@@ -126,12 +126,14 @@ export const VersionWorkspace: React.FC<Props> = ({
           )
         ) : selected ? (
           <>
-            <SlidePreview
-              html={preview.result.html}
-              slideId={selected.id}
-              format={preview.result.format}
-              label={`Preview of slide ${selectedIndex + 1}`}
-            />
+            <div className="flex-1 min-h-[220px] min-w-0 w-full flex items-center justify-center">
+              <SlidePreview
+                html={preview.result.html}
+                slideId={selected.id}
+                format={preview.result.format}
+                label={`Preview of slide ${selectedIndex + 1}`}
+              />
+            </div>
             <p role="status" data-testid="portfolio-preview-position" style={muted}>
               Slide {selectedIndex + 1} of {slides.length}
               {preview.updating ? ' · Updating preview…' : ''}
@@ -148,7 +150,7 @@ export const VersionWorkspace: React.FC<Props> = ({
             role="alert"
             data-testid="portfolio-layout-fallback-warning"
             className="text-[12px]"
-            style={{ color: 'var(--color-danger, #b42318)' }}
+            style={{ color: 'var(--alert-error)' }}
           >
             {warning}
           </p>
@@ -171,7 +173,7 @@ export const VersionWorkspace: React.FC<Props> = ({
 
       <aside
         aria-label={`${level === 'version' ? 'Version' : level === 'slide' ? 'Slide' : 'Photo'} settings`}
-        className="w-[240px] min-[1100px]:w-[280px] shrink-0 overflow-y-auto p-3 flex flex-col gap-5"
+        className="teka-portfolio-settings"
         onKeyDown={(e) => {
           if (e.key !== 'Escape' || level === 'version') return;
           e.stopPropagation();
@@ -180,7 +182,7 @@ export const VersionWorkspace: React.FC<Props> = ({
         }}
       >
         <div className="flex flex-col gap-1">
-          <nav aria-label="Settings level" className="flex items-baseline gap-3">
+          <nav aria-label="Settings level" className="flex flex-wrap items-baseline gap-3">
             {shownLevels.map(({ id, label, open }) => (
               <button
                 key={id}

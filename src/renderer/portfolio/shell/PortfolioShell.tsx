@@ -61,6 +61,7 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
 
   const keysRef = useRef({ tabs, active, selectTab });
   keysRef.current = { tabs, active, selectTab };
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -159,97 +160,119 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
   return (
     <div
       data-testid="portfolio-shell"
-      className="flex-1 min-w-0 min-h-0 flex flex-col"
+      className="teka-portfolio flex-1 min-w-0 min-h-0 flex flex-col"
       style={{ color: 'var(--text-primary)' }}
     >
-      <div className="flex items-center justify-between gap-4 pr-4">
-        <div className="category-folder-tabs" role="tablist" aria-label="Portfolio versions">
-          {tabs.map((tab) => (
+      <div className="teka-portfolio-tabbar">
+        <div className="teka-portfolio-tabs-group">
+          <div className="category-folder-tabs teka-portfolio-tablist" role="tablist" aria-label="Portfolio versions">
+            {tabs.map((tab) => {
+              const tabLabel =
+                tab === MASTER_TAB
+                  ? 'Master'
+                  : (data.versions.find((v) => `v:${v.data.id}` === tab)?.data.name ?? '');
+              return (
+                <button
+                  key={tab}
+                  ref={(el) => {
+                    tabRefs.current[tab] = el;
+                  }}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === active}
+                  tabIndex={tab === active ? 0 : -1}
+                  title={tabLabel}
+                  data-testid={`portfolio-tab-${tab.replace('v:', '')}`}
+                  className={`category-tab-btn teka-portfolio-tab${tab === active ? ' active' : ''}`}
+                  onClick={() => selectTab(tab)}
+                  onKeyDown={(e) => {
+                    if (e.ctrlKey || e.metaKey || e.altKey) return;
+                    let nextTab: string | undefined;
+                    if (e.key === 'ArrowRight') {
+                      nextTab = tabs[(tabs.indexOf(tab) + 1) % tabs.length];
+                    } else if (e.key === 'ArrowLeft') {
+                      nextTab = tabs[(tabs.indexOf(tab) - 1 + tabs.length) % tabs.length];
+                    } else if (e.key === 'Home') {
+                      nextTab = tabs[0];
+                    } else if (e.key === 'End') {
+                      nextTab = tabs[tabs.length - 1];
+                    }
+                    if (!nextTab) return;
+                    e.preventDefault();
+                    selectTab(nextTab);
+                    tabRefs.current[nextTab]?.focus();
+                  }}
+                >
+                  {tabLabel}
+                </button>
+              );
+            })}
+          </div>
+          {newName === null ? (
             <button
-              key={tab}
               type="button"
-              role="tab"
-              aria-selected={tab === active}
-              tabIndex={tab === active ? 0 : -1}
-              data-testid={`portfolio-tab-${tab.replace('v:', '')}`}
-              className={`category-tab-btn${tab === active ? ' active' : ''}`}
-              onClick={() => selectTab(tab)}
-              onKeyDown={(e) => {
-                if (e.ctrlKey || e.metaKey || e.altKey) return;
-                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+              data-testid="portfolio-new-version"
+              aria-label="New version"
+              title="New version"
+              className="self-center shrink-0 px-2 rounded-[5px] text-[16px] hover:bg-[var(--state-hover)]"
+              onClick={() => setNewName('')}
+            >
+              +
+            </button>
+          ) : (
+            <form
+              className="self-center min-w-0 flex items-center gap-2 text-[13px]"
+              onSubmit={(e) => {
                 e.preventDefault();
-                const step = e.key === 'ArrowRight' ? 1 : -1;
-                selectTab(tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length]);
+                void createNamed();
               }}
             >
-              {tab === MASTER_TAB
-                ? 'Master'
-                : data.versions.find((v) => `v:${v.data.id}` === tab)?.data.name}
-            </button>
-          ))}
+              <input
+                type="text"
+                autoFocus
+                aria-label="Name of the new version"
+                data-testid="portfolio-new-name"
+                placeholder="Example Gallery"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setNewName(null);
+                }}
+                className="min-w-0 w-36 bg-transparent border-b border-[var(--border-hairline)] outline-none focus:border-[var(--border-strong)]"
+              />
+              <button type="submit" data-testid="portfolio-new-create" className={`${textButton} shrink-0`}>
+                Create
+              </button>
+              <button type="button" className={`${textButton} shrink-0`} onClick={() => setNewName(null)}>
+                Cancel
+              </button>
+            </form>
+          )}
         </div>
-        {newName === null ? (
+        <div className="teka-portfolio-tabbar-actions">
+          <span className="text-[11px]" role="status" style={{ color: 'var(--text-muted)' }}>
+            {portfolio.saving ? 'Saving…' : ''}
+          </span>
           <button
             type="button"
-            data-testid="portfolio-new-version"
-            aria-label="New version"
-            title="New version"
-            className="mr-auto px-2 rounded-[5px] text-[16px] hover:bg-[var(--state-hover)]"
-            onClick={() => setNewName('')}
+            data-testid="portfolio-layouts-open"
+            className={`${textButton} shrink-0 whitespace-nowrap`}
+            onClick={() => setLayoutsOpen(true)}
           >
-            +
+            Layouts
           </button>
-        ) : (
-          <form
-            className="mr-auto flex items-center gap-2 text-[13px]"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void createNamed();
-            }}
-          >
-            <input
-              type="text"
-              autoFocus
-              aria-label="Name of the new version"
-              data-testid="portfolio-new-name"
-              placeholder="Example Gallery"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') setNewName(null);
-              }}
-              className="bg-transparent border-b border-[var(--border-hairline)] outline-none focus:border-[var(--border-strong)]"
-            />
-            <button type="submit" data-testid="portfolio-new-create" className={textButton}>
-              Create
+          {version && !empty && (
+            <button
+              type="button"
+              data-testid="portfolio-export-pdf"
+              className="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-[5px] text-[13px] bg-[var(--state-selected)] disabled:opacity-40"
+              disabled={exportState?.status === 'exporting'}
+              onClick={() => void pdfExport.exportVersion(version.data.id, version.data.name)}
+            >
+              {exportState?.status === 'exporting' ? 'Exporting…' : 'Export PDF'}
             </button>
-            <button type="button" className={textButton} onClick={() => setNewName(null)}>
-              Cancel
-            </button>
-          </form>
-        )}
-        <span className="text-[11px]" role="status" style={{ color: 'var(--text-muted)' }}>
-          {portfolio.saving ? 'Saving…' : ''}
-        </span>
-        <button
-          type="button"
-          data-testid="portfolio-layouts-open"
-          className={textButton}
-          onClick={() => setLayoutsOpen(true)}
-        >
-          Layouts
-        </button>
-        {version && !empty && (
-          <button
-            type="button"
-            data-testid="portfolio-export-pdf"
-            className="px-2.5 py-1 rounded-[5px] text-[13px] bg-[var(--state-selected)] disabled:opacity-40"
-            disabled={exportState?.status === 'exporting'}
-            onClick={() => void pdfExport.exportVersion(version.data.id, version.data.name)}
-          >
-            {exportState?.status === 'exporting' ? 'Exporting…' : 'Export PDF'}
-          </button>
-        )}
+          )}
+        </div>
       </div>
 
       {version && !empty && exportState && (
