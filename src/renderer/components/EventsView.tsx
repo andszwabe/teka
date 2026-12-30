@@ -111,7 +111,6 @@ export const EventsView: React.FC<EventsViewProps> = ({
   onCorrectEvent,
   showStackIndicators = false,
   headingTitle,
-  headingSubtitle,
 }) => {
   const selectedSet = useMemo(() => new Set(selectedShotKeys), [selectedShotKeys]);
   const selectionMode = selectedShotKeys.length > 0;
@@ -513,20 +512,10 @@ export const EventsView: React.FC<EventsViewProps> = ({
   return (
     <main data-testid="events-browse-view" className="flex-1 flex flex-col min-w-0 min-h-0">
       <div
-        className="px-6 py-4 border-b flex items-baseline justify-between gap-4 shrink-0"
-        style={{
-          backgroundColor: 'var(--surface-app)',
-          borderColor: 'var(--border-hairline)',
-        }}
+        className="px-6 pt-3 pb-2 flex items-center justify-between gap-4 shrink-0"
+        style={{ backgroundColor: 'var(--surface-app)' }}
       >
-        <div className="min-w-0">
-          <h1 className="font-editorial text-[24px] font-normal leading-tight truncate m-0">
-            {headingTitle}
-          </h1>
-          <p className="text-[12px] mt-0.5 mb-0 truncate" style={{ color: 'var(--text-secondary)' }}>
-            {headingSubtitle}
-          </p>
-        </div>
+        <h1 className="sr-only">{headingTitle}</h1>
         <div className="text-[12px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
           {events.length} {events.length === 1 ? 'event' : 'events'}
         </div>

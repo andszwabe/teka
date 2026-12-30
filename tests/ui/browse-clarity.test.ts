@@ -43,6 +43,20 @@ interface ArtworksViewModule {
   }>;
 }
 
+interface EventsViewModule {
+  EventsView: React.FC<{
+    events: EventSummary[];
+    detail: null;
+    selectedShotKeys: string[];
+    onSelectEvent: (eventId: string | null) => void;
+    onOpenArtwork: (invNo: string) => void;
+    onSelectStack: (shotKey: string, additive: boolean) => void;
+    onOpenLoupe: (shotKey: string) => void;
+    headingTitle: string;
+    headingSubtitle: string;
+  }>;
+}
+
 interface PeopleViewModule {
   PeopleView: React.FC<{
     people: PersonSummary[];
@@ -208,6 +222,7 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
   const openedServices: ArchiveService[] = [];
 
   let artworksViewMod: ArtworksViewModule;
+  let eventsViewMod: EventsViewModule;
   let peopleViewMod: PeopleViewModule;
   let appHelpersMod: AppHelpersModule;
   let imageStackMod: ImageStackModule;
@@ -225,6 +240,9 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
     artworksViewMod = (await server.ssrLoadModule(
       '/src/renderer/components/ArtworksView.tsx',
     )) as unknown as ArtworksViewModule;
+    eventsViewMod = (await server.ssrLoadModule(
+      '/src/renderer/components/EventsView.tsx',
+    )) as unknown as EventsViewModule;
     peopleViewMod = (await server.ssrLoadModule(
       '/src/renderer/components/PeopleView.tsx',
     )) as unknown as PeopleViewModule;
@@ -921,5 +939,85 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
       const cloudSnippet = await svc.readTextSnippet(cloudNote!.fileId);
       expect(cloudSnippet).toBeNull();
     });
+  });
+
+  it('plan 93: hides category headings as sr-only, drops vault subtitle, and removes sidebar Browse modes and Artworks (N)', () => {
+    const artworksHtml = renderToStaticMarkup(
+      React.createElement(artworksViewMod.ArtworksView, {
+        artworks: [],
+        detail: null,
+        selectedShotKeys: [],
+        onSelectArtwork: () => {},
+        onOpenEvent: () => {},
+        onSelectStack: () => {},
+        onOpenLoupe: () => {},
+        gridColumns: 4,
+        onAdjustGridColumns: () => {},
+        headingTitle: 'Artworks',
+        headingSubtitle: 'Studio Vault Subtitle',
+      }),
+    );
+    expect(artworksHtml).toContain('<h1 class="sr-only">Artworks</h1>');
+    expect(artworksHtml).not.toContain('Studio Vault Subtitle');
+
+    const eventsHtml = renderToStaticMarkup(
+      React.createElement(eventsViewMod.EventsView, {
+        events: [],
+        detail: null,
+        selectedShotKeys: [],
+        onSelectEvent: () => {},
+        onOpenArtwork: () => {},
+        onSelectStack: () => {},
+        onOpenLoupe: () => {},
+        headingTitle: 'Events',
+        headingSubtitle: 'Exhibitions Subtitle',
+      }),
+    );
+    expect(eventsHtml).toContain('<h1 class="sr-only">Events</h1>');
+    expect(eventsHtml).not.toContain('Exhibitions Subtitle');
+
+    const sidebarHtml = renderToStaticMarkup(
+      React.createElement(leftSidebarMod.LeftSidebar, {
+        summary: {
+          archiveRootNfc: '/vault',
+          archiveHash: 'hash',
+          totalFiles: 0,
+          totalStacks: 0,
+          unclassifiedCount: 0,
+          cloudOnlyCount: 0,
+          missingJpegCount: 0,
+          years: [],
+          mediums: [],
+          eventKinds: [],
+          indexedAt: 0,
+        },
+        viewMode: 'artworks' as unknown as 'people',
+        onViewModeChange: () => {},
+        folderTree: [],
+        selectedFolderNfc: null,
+        onSelectFolder: () => {},
+        selectedYear: null,
+        onSelectYear: () => {},
+        artworks: [],
+        selectedArtworkInvNo: null,
+        onSelectArtwork: () => {},
+        events: [],
+        selectedEventId: null,
+        onSelectEvent: () => {},
+        venues: [],
+        people: [],
+        selectedPersonKey: null,
+        onSelectPerson: () => {},
+        vaultState: { vaults: [], activeVaultId: null },
+        userRole: 'artist',
+        onSwitchVault: () => {},
+        onAddVault: () => {},
+      }),
+    );
+    expect(sidebarHtml).not.toContain('aria-label="Browse modes"');
+    expect(sidebarHtml).not.toContain('data-testid="view-tab-artworks"');
+    expect(sidebarHtml).not.toContain('Artworks (0)');
+    expect(sidebarHtml).toContain('data-testid="view-tab-folders"');
+    expect(sidebarHtml).toContain('All Artworks');
   });
 });

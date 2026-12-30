@@ -107,7 +107,6 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
   onAdjustGridColumns,
   showStackIndicators = false,
   headingTitle,
-  headingSubtitle,
 }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [containerWidth, setContainerWidth] = useState(900);
@@ -541,29 +540,17 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
     <main data-testid="artworks-browse-view" className="flex-1 flex flex-col min-w-0 min-h-0">
       {/* Section Header */}
       <div
-        className="px-6 py-4 border-b flex items-baseline justify-between gap-4 shrink-0"
-        style={{
-          backgroundColor: 'var(--surface-app)',
-          borderColor: 'var(--border-hairline)',
-        }}
+        className="px-6 pt-3 pb-2 flex items-center justify-between gap-4 shrink-0"
+        style={{ backgroundColor: 'var(--surface-app)' }}
       >
-        <div className="min-w-0">
-          <h1 className="font-editorial text-[24px] font-normal leading-tight truncate m-0">
-            {headingTitle}
-          </h1>
-          <p className="text-[12px] mt-0.5 mb-0 truncate" style={{ color: 'var(--text-secondary)' }}>
-            {headingSubtitle}
-          </p>
+        <h1 className="sr-only">{headingTitle}</h1>
+        <div className="text-[12px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+          {artworks.length} {artworks.length === 1 ? 'artwork' : 'artworks'}
         </div>
-        <div className="flex items-center gap-3 shrink-0">
-          <GridDensityControls
-            gridColumns={gridColumns}
-            onAdjustGridColumns={onAdjustGridColumns}
-          />
-          <div className="text-[12px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-            {artworks.length} {artworks.length === 1 ? 'artwork' : 'artworks'}
-          </div>
-        </div>
+        <GridDensityControls
+          gridColumns={gridColumns}
+          onAdjustGridColumns={onAdjustGridColumns}
+        />
       </div>
 
       {/* Artworks Grid */}

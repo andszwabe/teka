@@ -69,6 +69,10 @@ export interface TopBarProps {
   onOpenShortcuts?: () => void;
   /** Quiet update control shown between search and the utility actions (Browse only). */
   updateNotice?: React.ReactNode;
+  /** Folder-tab category bar shown between the primary row and the filter bar (Browse only). */
+  categoryTabs?: React.ReactNode;
+  /** Toggles the joint-effort (multi-artist) artwork filter. */
+  onToggleJointEffort?: () => void;
   shortcutsDisabled?: boolean;
 }
 
@@ -297,6 +301,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   settingsOpen = false,
   onOpenShortcuts,
   updateNotice,
+  categoryTabs,
+  onToggleJointEffort,
   shortcutsDisabled = false,
 }) => {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -619,14 +625,16 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
+      {/* Category Folder Tabs (Browse only) */}
+      {categoryTabs}
+
       {/* Mode-specific Inline Filter Bar (Browse stage only) */}
       {stage === 'browse' && (
         <div
           data-testid="browse-filter-bar"
-          className="flex flex-wrap items-center gap-2 px-4 py-1.5 border-t"
+          className="flex flex-wrap items-center gap-2 px-4 py-1.5"
           style={{
-            backgroundColor: 'var(--surface-app)',
-            borderColor: 'var(--border-hairline)',
+            backgroundColor: 'var(--surface-panel)',
           }}
         >
           {viewMode === 'artworks' && (
@@ -746,6 +754,34 @@ export const TopBar: React.FC<TopBarProps> = ({
                 />
                 <span>cm</span>
               </div>
+
+              <button
+                type="button"
+                data-testid="filter-joint-effort-btn"
+                aria-pressed={Boolean(artworkFilter.jointEffortOnly)}
+                title="Works with more than one artist"
+                disabled={!summary}
+                onClick={() =>
+                  onToggleJointEffort
+                    ? onToggleJointEffort()
+                    : onArtworkFilterChange({
+                        jointEffortOnly: artworkFilter.jointEffortOnly ? undefined : true,
+                      })
+                }
+                className={`h-7 px-2 text-[12px] rounded-[5px] border-0 cursor-pointer disabled:opacity-40 whitespace-nowrap transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--text-primary)] ${
+                  artworkFilter.jointEffortOnly ? 'font-medium' : ''
+                }`}
+                style={{
+                  backgroundColor: artworkFilter.jointEffortOnly
+                    ? 'var(--surface-subtle)'
+                    : 'transparent',
+                  color: artworkFilter.jointEffortOnly
+                    ? 'var(--text-primary)'
+                    : 'var(--text-secondary)',
+                }}
+              >
+                Joint effort
+              </button>
 
               {hasActiveArtworkFilters(artworkFilter) && (
                 <button

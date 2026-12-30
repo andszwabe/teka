@@ -1,0 +1,117 @@
+:root {
+  --folder-rail: var(--border-hairline);
+  --folder-back: var(--surface-subtle);
+  --folder-front: var(--surface-panel);
+  --folder-edge: var(--border-strong);
+}
+
+[data-theme='dark'] {
+  --folder-rail: var(--surface-image);
+  --folder-back: var(--surface-app);
+  --folder-edge: var(--border-strong);
+}
+
+.category-folder-tabs {
+  position: relative;
+  z-index: 0;
+  display: flex;
+  align-items: flex-end;
+  height: 42px;
+  flex-shrink: 0;
+  background: var(--folder-rail);
+  box-shadow:
+    inset 0 1px 0 var(--border-hairline),
+    inset 0 -1px 0 var(--folder-edge);
+}
+
+.category-tab-btn {
+  --l: 10px;
+  position: relative;
+  z-index: 1;
+  height: 36px;
+  min-width: 124px;
+  padding: 3px 28px 0;
+  margin-left: -10px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font: 400 16px/1 var(--font-serif);
+  color: var(--text-secondary);
+}
+
+.category-tab-btn:first-child {
+  --l: 0px;
+  margin-left: 0;
+  z-index: 4;
+}
+
+.category-tab-btn:nth-child(2) {
+  z-index: 3;
+}
+
+.category-tab-btn:nth-child(3) {
+  z-index: 2;
+}
+
+/* Clip only the pseudo-elements so the full button rectangle stays clickable. */
+.category-tab-btn::before,
+.category-tab-btn::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  clip-path: polygon(0 100%, var(--l) 0, calc(100% - 10px) 0, 100% 100%);
+}
+
+.category-tab-btn::before {
+  inset: 4px 0 1px;
+  background: var(--folder-edge);
+}
+
+.category-tab-btn::after {
+  inset: 5px 1px 1px;
+  background: var(--folder-back);
+}
+
+.category-tab-btn:first-child::after {
+  left: 0;
+}
+
+.category-tab-btn:hover {
+  color: var(--text-primary);
+}
+
+.category-tab-btn:hover:not(.active)::before {
+  top: 2px;
+}
+
+.category-tab-btn:hover:not(.active)::after {
+  top: 3px;
+}
+
+.category-tab-btn.active {
+  z-index: 5;
+  color: var(--text-primary);
+}
+
+.category-tab-btn.active::before {
+  inset: 0;
+}
+
+.category-tab-btn.active::after {
+  inset: 1px 1px 0;
+  background: var(--folder-front);
+}
+
+.category-tab-btn.active:first-child::after {
+  left: 0;
+}
+
+.category-tab-btn:focus-visible {
+  outline: none;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.category-tab-btn:focus-visible::before {
+  background: var(--text-primary);
+}

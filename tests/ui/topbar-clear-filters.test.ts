@@ -55,6 +55,8 @@ interface TopBarProps {
   onToggleTheme: () => void;
   loading: boolean;
   onOpenSettings?: () => void;
+  categoryTabs?: React.ReactNode;
+  onToggleJointEffort?: () => void;
 }
 
 interface TopBarModule {
@@ -257,5 +259,48 @@ describe('FIX-5: TopBar Clear clears jointEffortOnly artwork filter', () => {
     expect(renderTopBar(allFiltersNext.filters.artwork)).not.toContain(
       'data-testid="clear-artworks-filters"',
     );
+  });
+
+  it('renders categoryTabs slot, seamless filter bar, and borderless Joint effort toggle in artworks view only', () => {
+    const withTabs = renderToStaticMarkup(
+      React.createElement(
+        topBarMod.TopBar,
+        makeTopBarProps({
+          categoryTabs: React.createElement(
+            'div',
+            { 'data-testid': 'test-category-tabs' },
+            'Tabs',
+          ),
+        }),
+      ),
+    );
+    expect(withTabs).toContain('data-testid="test-category-tabs"');
+    expect(withTabs.indexOf('data-testid="test-category-tabs"')).toBeLessThan(
+      withTabs.indexOf('data-testid="browse-filter-bar"'),
+    );
+
+    const filterBarMatch = withTabs.match(/<div[^>]*data-testid="browse-filter-bar"[^>]*>/);
+    expect(filterBarMatch).not.toBeNull();
+    expect(filterBarMatch![0]).not.toContain('border-t');
+    expect(filterBarMatch![0]).toContain('var(--surface-panel)');
+
+    const inactiveJoint = renderTopBar({});
+    const inactiveBtn = inactiveJoint.match(
+      /<button[^>]*data-testid="filter-joint-effort-btn"[^>]*>/,
+    );
+    expect(inactiveBtn).not.toBeNull();
+    expect(inactiveBtn![0]).toContain('aria-pressed="false"');
+    expect(inactiveBtn![0]).toContain('border-0');
+
+    const activeJoint = renderTopBar({ jointEffortOnly: true });
+    const activeBtn = activeJoint.match(
+      /<button[^>]*data-testid="filter-joint-effort-btn"[^>]*>/,
+    );
+    expect(activeBtn).not.toBeNull();
+    expect(activeBtn![0]).toContain('aria-pressed="true"');
+
+    for (const mode of ['events', 'venues', 'people', 'folders'] as const) {
+      expect(renderTopBar({}, mode)).not.toContain('data-testid="filter-joint-effort-btn"');
+    }
   });
 });

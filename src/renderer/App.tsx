@@ -79,6 +79,12 @@ import { DEFAULT_USER_DISPLAY_NAME, type VaultIdentityStatus } from '../shared/p
 import type { CorrectEventReply, EventCorrection } from '../shared/event-fields';
 import { EventEditDialog, type EventDatesDraft } from './components/EventEditDialog';
 import { EventsView } from './components/EventsView';
+import {
+  CATEGORY_TABPANEL_ID,
+  CategoryFolderTabs,
+  getCategoryTabDomId,
+  isPrimaryCategoryTab,
+} from './components/CategoryFolderTabs';
 import { SelectionDock } from './components/SelectionDock';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { ExportModal } from './components/ExportModal';
@@ -2476,6 +2482,30 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     );
   }
 
+  const handleViewModeChange = (mode: NavigationViewMode) => {
+    commitNavigation((prev) => ({
+      ...prev,
+      viewMode: mode,
+      selection: {
+        ...prev.selection,
+        folderPathNfc: null,
+        artworkInvNo: null,
+        eventId: null,
+        venueKey: null,
+        personKey: null,
+      },
+      // N-16: the person filter belongs to the People view; leaving it applied while the
+      // selection resets made the two disagree (returning to People still showed the role).
+      filters: {
+        ...prev.filters,
+        person: {},
+      },
+    }));
+  };
+
+  const categoryTabPanelActive =
+    !needsFirstRunIdentity && stage === 'browse' && isPrimaryCategoryTab(viewMode);
+
   return (
     <MetadataHistoryContext.Provider value={metadataHistoryContextValue}>
       <div className="h-screen w-screen flex flex-col overflow-hidden">
@@ -2496,6 +2526,12 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
             <UpdateNotice onOpenSettings={handleOpenSettings} />
           ) : undefined
         }
+        categoryTabs={
+          stage === 'browse' && !needsFirstRunIdentity ? (
+            <CategoryFolderTabs viewMode={viewMode} onViewModeChange={handleViewModeChange} />
+          ) : undefined
+        }
+        onToggleJointEffort={() => commitNavigation((prev) => toggleJointEffortFilter(prev))}
         onStageChange={handleStageChange}
         shortcutsDisabled={isModalOrGateOpen}
         onOpenShortcuts={() => setShowShortcuts(true)}
@@ -2666,7 +2702,12 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       />
       )}
 
-      <div className="flex-1 flex min-h-0 min-w-0">
+      <div
+        className="flex-1 flex min-h-0 min-w-0"
+        role={categoryTabPanelActive ? 'tabpanel' : undefined}
+        id={categoryTabPanelActive ? CATEGORY_TABPANEL_ID : undefined}
+        aria-labelledby={categoryTabPanelActive ? getCategoryTabDomId(viewMode) : undefined}
+      >
         {needsFirstRunIdentity ? (
           <FirstRunIdentityGate
             vaultLabel={activeVault?.label ?? 'New Vault'}
@@ -2689,26 +2730,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
             <LeftSidebar
               summary={summary}
               viewMode={viewMode}
-              onViewModeChange={(mode) => {
-                commitNavigation((prev) => ({
-                  ...prev,
-                  viewMode: mode,
-                  selection: {
-                    ...prev.selection,
-                    folderPathNfc: null,
-                    artworkInvNo: null,
-                    eventId: null,
-                    venueKey: null,
-                    personKey: null,
-                  },
-                  // N-16: the person filter belongs to the People view; leaving it applied while the
-                  // selection resets made the two disagree (returning to People still showed the role).
-                  filters: {
-                    ...prev.filters,
-                    person: {},
-                  },
-                }));
-              }}
+              onViewModeChange={handleViewModeChange}
               folderTree={folderTree}
               selectedFolderNfc={selectedFolderNfc}
               onSelectFolder={(pathNfc) => {
@@ -2823,78 +2845,40 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
             {!summary ? (
               <EmptyState onOpenArchive={() => void handlePickAndAddVault()} />
             ) : viewMode === 'artworks' ? (
-              <div className="flex-1 flex flex-col min-w-0 min-h-0">
-                <div
-                  data-testid="artworks-creator-filter-bar"
-                  className="h-9 px-6 border-b flex items-center justify-between gap-3 shrink-0"
-                  style={{ backgroundColor: 'var(--surface-app)', borderColor: 'var(--border-hairline)' }}
-                >
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      data-testid="filter-joint-effort-btn"
-                      aria-pressed={Boolean(artworkFilter.jointEffortOnly)}
-                      onClick={() => commitNavigation((prev) => toggleJointEffortFilter(prev))}
-                      className="h-6 px-2.5 text-[11px] border cursor-pointer transition-colors"
-                      style={{
-                        backgroundColor: artworkFilter.jointEffortOnly ? 'var(--accent-bg)' : 'var(--surface-app)',
-                        color: artworkFilter.jointEffortOnly ? 'var(--accent-fg)' : 'var(--text-secondary)',
-                        borderColor: artworkFilter.jointEffortOnly ? 'var(--accent-bg)' : 'var(--border-hairline)',
-                      }}
-                    >
-                      Joint effort
-                    </button>
-                    <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                      Works with more than one artist
-                    </span>
-                  </div>
-                  {artworkFilter.jointEffortOnly && (
-                    <button
-                      type="button"
-                      data-testid="clear-joint-effort-filter"
-                      onClick={() => commitNavigation((prev) => toggleJointEffortFilter(prev))}
-                      className="h-6 px-2 text-[11px] border cursor-pointer"
-                      style={{ backgroundColor: 'var(--surface-app)', color: 'var(--text-secondary)', borderColor: 'var(--border-hairline)' }}
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-                <ArtworksView
-                  artworks={artworks}
-                  vaultEmpty={summary.totalStacks === 0}
-                  filtered={Object.values(effectiveArtworkFilter).some(Boolean)}
-                  onImport={() => handleStageChange('ingest')}
-                  detail={artworkDetail}
-                  disagreements={disagreements}
-                  focusedShotKey={panelShotKey}
-                  selectedShotKeys={selectedShotKeys}
-                  onSelectArtwork={(invNo) => {
-                    commitNavigation((prev) => {
-                      const work = invNo ? artworks.find((a) => a.artworkInvNo === invNo) : undefined;
-                      return {
-                        ...prev,
-                        selection: {
-                          ...prev.selection,
-                          artworkInvNo: invNo,
-                          folderPathNfc: work?.folderPathNfc ?? prev.selection.folderPathNfc,
-                        },
-                      };
-                    });
-                  }}
-                  onOpenEvent={openEventFromAnywhere}
-                  onSelectStack={handleClickShot}
-                  onFocusStack={handleFocusShot}
-                  onToggleSelectStack={handleToggleShotSelection}
-                  onOpenLoupe={handleOpenLoupe}
-                  onReorderShots={handleReorderArtworkShots}
-                  gridColumns={gridColumns}
-                  onAdjustGridColumns={handleAdjustGridColumns}
-                  showStackIndicators={appSettings?.showStackIndicators ?? false}
-                  headingTitle={heading.title}
-                  headingSubtitle={heading.subtitle}
-                />
-              </div>
+              <ArtworksView
+                artworks={artworks}
+                vaultEmpty={summary.totalStacks === 0}
+                filtered={Object.values(effectiveArtworkFilter).some(Boolean)}
+                onImport={() => handleStageChange('ingest')}
+                detail={artworkDetail}
+                disagreements={disagreements}
+                focusedShotKey={panelShotKey}
+                selectedShotKeys={selectedShotKeys}
+                onSelectArtwork={(invNo) => {
+                  commitNavigation((prev) => {
+                    const work = invNo ? artworks.find((a) => a.artworkInvNo === invNo) : undefined;
+                    return {
+                      ...prev,
+                      selection: {
+                        ...prev.selection,
+                        artworkInvNo: invNo,
+                        folderPathNfc: work?.folderPathNfc ?? prev.selection.folderPathNfc,
+                      },
+                    };
+                  });
+                }}
+                onOpenEvent={openEventFromAnywhere}
+                onSelectStack={handleClickShot}
+                onFocusStack={handleFocusShot}
+                onToggleSelectStack={handleToggleShotSelection}
+                onOpenLoupe={handleOpenLoupe}
+                onReorderShots={handleReorderArtworkShots}
+                gridColumns={gridColumns}
+                onAdjustGridColumns={handleAdjustGridColumns}
+                showStackIndicators={appSettings?.showStackIndicators ?? false}
+                headingTitle={heading.title}
+                headingSubtitle={heading.subtitle}
+              />
             ) : viewMode === 'events' ? (
               <EventsView
                 events={events}

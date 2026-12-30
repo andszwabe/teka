@@ -515,10 +515,15 @@ describe('Multi-artist field, suggestions, round-trip, and UI rendering', () => 
     expect(html).toContain('<input');
   });
 
-  it('App.tsx exposes joint-effort filter controls without introducing a group-work artwork type', () => {
+  it('TopBar and App.tsx expose joint-effort filter controls without introducing a group-work artwork type', () => {
     expect(typeof appMod.toggleJointEffortFilter).toBe('function');
     const appSource = fs.readFileSync(path.join(REPO_ROOT, 'src/renderer/App.tsx'), 'utf8');
-    expect(appSource).toContain('data-testid="filter-joint-effort-btn"');
+    const topBarSource = fs.readFileSync(
+      path.join(REPO_ROOT, 'src/renderer/components/TopBar.tsx'),
+      'utf8',
+    );
+    expect(topBarSource).toContain('data-testid="filter-joint-effort-btn"');
+    expect(appSource).toContain('onToggleJointEffort');
     expect(appSource).toContain('toggleJointEffortFilter');
     expect(appSource).not.toMatch(/['"`]group[_-]?work['"`]/i);
   });

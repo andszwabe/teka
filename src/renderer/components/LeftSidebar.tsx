@@ -46,13 +46,6 @@ interface LeftSidebarProps {
   onShowVaults?: () => void;
 }
 
-const PRIMARY_TABS: Array<{ id: 'artworks' | 'events' | 'venues' | 'people'; label: string }> = [
-  { id: 'artworks', label: 'Artworks' },
-  { id: 'events', label: 'Events' },
-  { id: 'venues', label: 'Venues' },
-  { id: 'people', label: 'People' },
-];
-
 function collectAncestorRelativePaths(nodes: FolderNode[], targetPathNfc: string): string[] {
   const ancestors: string[] = [];
   const walk = (list: FolderNode[], trail: string[]): boolean => {
@@ -279,36 +272,11 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         className="absolute top-0 right-0 bottom-0 w-1 cursor-col-resize z-10 hover:bg-[var(--border-strong)] transition-colors"
       />
 
-      {/* Primary Segmented View Switcher: Artworks | Events + secondary Folders toggle */}
+      {/* Secondary Folders toggle */}
       <div
-        className="p-2.5 border-b flex flex-col gap-1.5 shrink-0"
+        className="p-2.5 border-b flex flex-col shrink-0"
         style={{ borderColor: 'var(--border-hairline)' }}
       >
-        <div className="grid grid-cols-2 gap-1" role="tablist" aria-label="Browse modes">
-          {PRIMARY_TABS.map((tab) => {
-            const active = viewMode === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                data-testid={`view-tab-${tab.id}`}
-                onClick={() => onViewModeChange(tab.id)}
-                className="h-7 text-[12px] border cursor-pointer transition-colors"
-                style={{
-                  backgroundColor: active ? 'var(--accent-bg)' : 'var(--surface-app)',
-                  color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
-                  borderColor: active ? 'var(--accent-bg)' : 'var(--border-hairline)',
-                  fontWeight: active ? 500 : 400,
-                }}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-
         <button
           type="button"
           data-testid="view-tab-folders"
@@ -421,57 +389,53 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
               </div>
             )}
 
-            <div
-              className="px-3 py-1 text-[10px] uppercase tracking-[0.08em]"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              Artworks ({artworks.length})
-            </div>
-            {artworks.length === 0 ? (
-              <div className="px-3 py-3 text-[12px]" style={{ color: 'var(--text-muted)' }}>
-                {summary.totalStacks === 0 ? 'Your vault is empty.' : 'No artworks to show.'}
-              </div>
-            ) : (
-              artworksByYear.map(([yr, group]) => (
-                <div key={yr}>
-                  <div
-                    className="px-3 pt-2 pb-1 text-[11px] flex items-baseline justify-between"
-                    style={{ color: 'var(--text-muted)' }}
-                  >
-                    <span className="font-editorial text-[14px]" style={{ color: 'var(--text-primary)' }}>
-                      {yr}
-                    </span>
-                    <span className="tabular-nums">{group.length}</span>
-                  </div>
-                  {group.map((work) => {
-                    const active = selectedArtworkInvNo === work.artworkInvNo;
-                    return (
-                      <button
-                        key={work.artworkInvNo}
-                        type="button"
-                        onClick={() => onSelectArtwork(active ? null : work.artworkInvNo)}
-                        className="w-full text-left px-3 py-1.5 flex items-baseline justify-between gap-2 cursor-pointer border-b border-l-2"
-                        style={{
-                          borderBottomColor: 'var(--border-hairline)',
-                          borderLeftColor: active ? 'var(--text-primary)' : 'transparent',
-                          backgroundColor: active ? 'var(--surface-subtle)' : 'transparent',
-                        }}
-                      >
-                        <div className="min-w-0">
-                          <div className="font-editorial text-[15px] truncate">{work.title}</div>
-                          <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                            {[work.year, work.dimensionsRaw].filter(Boolean).join(' · ') || 'Artwork'}
-                          </div>
-                        </div>
-                        <span className="text-[11px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
-                          {work.stackSummary?.totalStacks ?? work.stackCount}
-                        </span>
-                      </button>
-                    );
-                  })}
+            <div className="pt-1.5">
+              {artworks.length === 0 ? (
+                <div className="px-3 py-3 text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                  {summary.totalStacks === 0 ? 'Your vault is empty.' : 'No artworks to show.'}
                 </div>
-              ))
-            )}
+              ) : (
+                artworksByYear.map(([yr, group]) => (
+                  <div key={yr}>
+                    <div
+                      className="px-3 pt-2 pb-1 text-[11px] flex items-baseline justify-between"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      <span className="font-editorial text-[14px]" style={{ color: 'var(--text-primary)' }}>
+                        {yr}
+                      </span>
+                      <span className="tabular-nums">{group.length}</span>
+                    </div>
+                    {group.map((work) => {
+                      const active = selectedArtworkInvNo === work.artworkInvNo;
+                      return (
+                        <button
+                          key={work.artworkInvNo}
+                          type="button"
+                          onClick={() => onSelectArtwork(active ? null : work.artworkInvNo)}
+                          className="w-full text-left px-3 py-1.5 flex items-baseline justify-between gap-2 cursor-pointer border-b border-l-2"
+                          style={{
+                            borderBottomColor: 'var(--border-hairline)',
+                            borderLeftColor: active ? 'var(--text-primary)' : 'transparent',
+                            backgroundColor: active ? 'var(--surface-subtle)' : 'transparent',
+                          }}
+                        >
+                          <div className="min-w-0">
+                            <div className="font-editorial text-[15px] truncate">{work.title}</div>
+                            <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                              {[work.year, work.dimensionsRaw].filter(Boolean).join(' · ') || 'Artwork'}
+                            </div>
+                          </div>
+                          <span className="text-[11px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
+                            {work.stackSummary?.totalStacks ?? work.stackCount}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         ) : viewMode === 'events' ? (
           <div>
