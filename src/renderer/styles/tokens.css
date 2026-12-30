@@ -109,19 +109,19 @@
 
 /* Strict Neutral Monochrome Scale — Zero Gradients, Zero Decorative Color */
 :root {
-  --font-serif: 'Newsreader', Georgia, 'Times New Roman', serif;
+  --font-serif: 'Newsreader', Georgia, 'Iowan Old Style', 'Times New Roman', serif;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 
-  --surface-app: #f7f7f7;
+  --surface-app: #f6f6f6;
   --surface-panel: #ffffff;
-  --surface-subtle: #efefef;
+  --surface-subtle: #f4f4f4;
   --surface-image: #ececec;
   --border-hairline: #e2e2e2;
-  --border-strong: #bdbdbd;
-  --text-primary: #141414;
-  --text-secondary: #5e5e5e;
-  --text-muted: #8a8a8a;
-  --accent-bg: #141414;
+  --border-strong: #d4d4d4;
+  --text-primary: #111111;
+  --text-secondary: #444444;
+  --text-muted: #6b6b6b;
+  --accent-bg: #111111;
   --accent-fg: #ffffff;
   --alert-error: #8c2323;
   --alert-success: #2e6b45;
@@ -135,17 +135,17 @@
 }
 
 [data-theme='dark'] {
-  --surface-app: #1e1e1e;
-  --surface-panel: #262626;
-  --surface-subtle: #2f2f2f;
+  --surface-app: #111111;
+  --surface-panel: #181818;
+  --surface-subtle: #202020;
   --surface-image: #1a1a1a;
-  --border-hairline: #363636;
-  --border-strong: #565656;
-  --text-primary: #f2f2f2;
-  --text-secondary: #a6a6a6;
-  --text-muted: #787878;
-  --accent-bg: #f2f2f2;
-  --accent-fg: #141414;
+  --border-hairline: #2c2c2c;
+  --border-strong: #3a3a3a;
+  --text-primary: #eeeeee;
+  --text-secondary: #c4c4c4;
+  --text-muted: #9a9a9a;
+  --accent-bg: #eeeeee;
+  --accent-fg: #111111;
   --alert-error: #d97777;
   --alert-success: #74b48a;
   --text-autofill: #74b48a;

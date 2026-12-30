@@ -1,14 +1,14 @@
 :root {
-  --folder-rail: var(--border-hairline);
-  --folder-back: var(--surface-subtle);
+  --folder-rail: #e2e2e2;
+  --folder-back: #eeeeee;
   --folder-front: var(--surface-panel);
-  --folder-edge: var(--border-strong);
+  --folder-edge: #bdbdbd;
 }
 
 [data-theme='dark'] {
-  --folder-rail: var(--surface-image);
-  --folder-back: var(--surface-app);
-  --folder-edge: var(--border-strong);
+  --folder-rail: #0b0b0b;
+  --folder-back: #111111;
+  --folder-edge: #3a3a3a;
 }
 
 .category-folder-tabs {
@@ -35,7 +35,8 @@
   border: 0;
   background: none;
   cursor: pointer;
-  font: 400 16px/1 var(--font-serif);
+  font: 400 15px/1 var(--font-serif);
+  white-space: nowrap;
   color: var(--text-secondary);
 }
 

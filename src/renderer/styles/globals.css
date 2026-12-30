@@ -94,3 +94,33 @@ select option {
 .teka-dim-input {
   -moz-appearance: textfield;
 }
+
+/* Mockup v6 alignment (plan 93 s4 / plan 94 done-when) */
+[data-testid='topbar-wordmark'] {
+  font-size: 18px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+[data-testid='browse-filter-bar'] {
+  min-height: 36px;
+}
+
+/* Layout carries hierarchy: strip residual bottom dividers under year headings,
+   folder page header, and event detail section headings (keep table column-header dividers). */
+[data-testid='year-group-header'],
+[data-testid='event-detail-view'] section:not([data-testid='disagreements-notice']) > div:first-child,
+main:not([data-testid]) > div.border-b:first-child {
+  border-bottom-width: 0;
+}
+
+/* Keyboard focus ring fallback for buttons/selects/sidebar rows that lack an explicit
+   focus-visible utility; @layer base preserves Tailwind utilities, .category-tab-btn,
+   and .onboarding focus styles, and leaves typing fields untouched for I4. */
+@layer base {
+  :is(button, select, [role='button']):not(.category-tab-btn):focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 2px;
+  }
+}
