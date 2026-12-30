@@ -2,12 +2,12 @@ import {
   measureTextLength,
   normalizeText,
   splitParagraphs,
-  TEXT_TIER_THRESHOLDS,
 } from './text';
 import type { TextTier } from './types';
 
 export const PAGINATE_THRESHOLDS = Object.freeze({
-  FIRST_PAGE_MAX_LENGTH: TEXT_TIER_THRESHOLDS.L_MAX,
+  FIRST_PAGE_MAX_LENGTH: 2100,
+  INTRO_FIRST_PAGE_MAX_LENGTH: 3000,
   CONTINUATION_MAX_LENGTH: 3000,
   MAX_FIT_CHECK_PASSES: 2,
 });
@@ -187,7 +187,7 @@ function findBalancedSplitIndex(
 }
 
 /**
- * Paginates normalized text across a first page (default 1500 effective length) and
+ * Paginates normalized text across a first page (default 2100 effective length) and
  * continuation pages (default 3000 effective length), breaking on paragraph boundaries,
  * then sentence boundaries, then words, then Unicode code points without clipping.
  */

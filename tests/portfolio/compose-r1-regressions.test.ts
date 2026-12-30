@@ -152,8 +152,8 @@ function makeUniqueLText(tag: string): string {
 
 function makeUniqueXLText(tag: string): string {
   return [
-    `${tag}-XL-P1 ${'Opening paragraph text. '.repeat(36)}`.trim(),
-    `${tag}-XL-P2 ${'Continuation paragraph text. '.repeat(36)}`.trim(),
+    `${tag}-XL-P1 ${'Opening paragraph text. '.repeat(48)}`.trim(),
+    `${tag}-XL-P2 ${'Continuation paragraph text. '.repeat(48)}`.trim(),
   ].join('\n\n');
 }
 
@@ -262,18 +262,27 @@ describe('R1 regressions — composer & P5 render integration', () => {
       expect(countOccurrences(visibleHtml, marker), marker).toBe(1);
     }
 
-    // Titles appear once on single-photo / pair slides (split L/XL intentionally repeats title on continuation/photo).
+    // Titles appear once across single-photo, pair, opener, and continuation slides (no repeated titles).
     for (const singleTitle of [
       'UNIQ_TITLE_VS',
       'UNIQ_TITLE_VM',
       'UNIQ_TITLE_SQS',
       'UNIQ_TITLE_HS',
       'UNIQ_TITLE_HM',
+      'UNIQ_TITLE_HL',
+      'UNIQ_TITLE_HXL',
       'UNIQ_TITLE_PAIR_SAME',
       'UNIQ_TITLE_CROSS_A',
       'UNIQ_TITLE_CROSS_B',
     ]) {
       expect(countOccurrences(visibleHtml, singleTitle), singleTitle).toBe(1);
+    }
+
+    // Horizontal M/L/XL lead works use opener/photo-right (never auto text-left or work-text).
+    for (const workId of ['wh_m', 'wh_l', 'wh_xl']) {
+      const leadSlide = deck.slides.find((s) => s.sourceId === workId && s.kind === 'work');
+      expect(leadSlide?.role, workId).toBe('opener');
+      expect(leadSlide?.variant, workId).toBe('photo-right');
     }
 
     // Full bleed is the picture alone: no title, no description.
@@ -447,17 +456,18 @@ describe('R1 regressions — composer & P5 render integration', () => {
       master,
       version: bySlideVersion,
     });
-    expect(bySlideDeck.slides.filter((s) => s.kind === 'work-text' && s.text.description)).toHaveLength(2);
+    const hLSlide = bySlideDeck.slides.find((s) => s.sourceId === 'w_hl' && s.kind === 'work');
+    expect(hLSlide?.role).toBe('opener');
+    expect(hLSlide?.variant).toBe('photo-right');
+    expect(hLSlide?.text.description).toContain('B3_L-PARA-1');
     expect(bySlideDeck.slides.filter((s) => s.kind === 'continuation' && s.text.description)).toHaveLength(2);
 
-    // Explicit showDescription: false on derived work-text or continuation DOES hide that slide's text.
-    const hxlTextId = buildSlideId('work-text', 'w_hxl', 'sh_hxl', 0);
+    // Explicit showDescription: false on derived continuation DOES hide that slide's text.
     const vxlContId = buildSlideId('continuation', 'w_vxl', 'sh_vxl', 1);
     const hideDerived: Version = {
       ...bySlideVersion,
       slides: {
         ...bySlideVersion.slides,
-        [hxlTextId]: { shots: [], settings: { showDescription: false } },
         [vxlContId]: { shots: [], settings: { showDescription: false } },
       },
     };
@@ -466,10 +476,23 @@ describe('R1 regressions — composer & P5 render integration', () => {
       master,
       version: hideDerived,
     });
-    const hiddenWorkText = hideDerivedDeck.slides.find((s) => s.id === hxlTextId);
     const hiddenCont = hideDerivedDeck.slides.find((s) => s.id === vxlContId);
-    expect(hiddenWorkText?.text.description).toBeUndefined();
     expect(hiddenCont?.text.description).toBeUndefined();
+
+    // Explicit work-text pin with showDescription: false also hides the pinned work-text description.
+    const hxlTextId = buildSlideId('work-text', 'w_hxl', 'sh_hxl', 0);
+    const hidePinnedWorkTextDeck = composeDeck({
+      snapshot: makeSnapshot([hXL]),
+      master: createDefaultMaster(['w_hxl']),
+      version: {
+        ...createDefaultVersion(),
+        slides: {
+          [hxlTextId]: { shots: [], settings: { showDescription: false } },
+        },
+      },
+    });
+    const hiddenWorkText = hidePinnedWorkTextDeck.slides.find((s) => s.id === hxlTextId);
+    expect(hiddenWorkText?.text.description).toBeUndefined();
   });
 
   it('M1: slide IDs stay unique and orphaned pins are never reused (repro + property test)', () => {
@@ -718,7 +741,9 @@ describe('R1 regressions — composer & P5 render integration', () => {
     expect(fallbackSlide).toBeDefined();
     expect(fallbackSlide?.text.title).toBe('Claimed Work');
     expect(fallbackSlide?.text.description).toBe('CLAIMED_WORK_DESC');
-    expect(fallbackSlide?.text.contact).toBe('2025, oil on linen, 50 × 40 cm');
+    expect(fallbackSlide?.text.year).toBe('2025');
+    expect(fallbackSlide?.text.meta).toBe('oil on linen, 50 × 40 cm');
+    expect(fallbackSlide?.text.contact).toBeUndefined();
 
     const html = stripNonVisibleHtml(renderDeck(deck, { fontMode: 'none' }).html);
     expect(countOccurrences(html, 'CLAIMED_WORK_DESC')).toBe(1);

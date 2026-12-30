@@ -69,6 +69,14 @@ const L_TIER_DESCRIPTION = [
   'Together the work balances structural discipline with minor material irregularities—visible brush stops, staple impressions along the stretcher margin, and slight tonal drift between adjoining canvases—emphasizing physical presence over photographic uniformity.',
 ].join('\n\n');
 
+/** Synthetic ~1,600-character description (Marcel Broodthaers / Example Gallery) for W2 opener-fit tests. */
+export const PORTFOLIO_FIXTURE_1600_CHAR_DESCRIPTION = [
+  'Marcel Broodthaers developed this suite of painted linen panels and quiet wall studies over two consecutive winters in a north-facing studio. Rather than isolating a single motif, the work tracks how flat fields of pigment register subtle changes in humidity, brush pressure, and daylight across the gallery wall at Example Gallery.',
+  'Each panel begins with thin chalk ground brushed in opposing directions, followed by slow glazes of bone black, raw umber, and muted mineral grey. Edges remain visibly unvarnished so the woven support stays legible against the lime plaster surface. Small graphite register marks survive along the lower margins as quiet traces of how the spacing was measured before hanging.',
+  'In exhibition, the hanging interval is treated as part of the drawing itself. Viewers moving slowly from left to right encounter shifts between dense matte passages and pale translucent grounds that echo the calm proportions of the room. No heavy frames separate the panels from the wall; instead, narrow shadow gaps allow the canvases to breathe as a single measured rhythm.',
+  'Prepared for documentation at Example Gallery, the photographs record both the frontal balance of the composition and closer details of the layered surface, brush stops, and stretcher edge. Taken together, the sequence emphasises material restraint, attentive looking, and the quiet continuity between studio process and public presentation.',
+].join('\n\n');
+
 const XL_TIER_POLISH_DESCRIPTION = [
   'Rozbudowany cykl szkiców i obiektów ściennych poświęcony pamięci przestrzeni przemysłowych w Łodzi oraz sposobowi, w jaki światło ujawnia strukturę materiału. W ciągu dwóch lat pracy powstawały równolegle drobne rysunki na papierze bawełnianym oraz duże formaty olejne na lnie.',
   'Pierwszy etap polegał na uważnej obserwacji proporcji okien, słupów i ceglanej faktury hal. Zamiast dosłownej dokumentacji architektonicznej zapisy ograniczono do układu pionów, poziomów i wąskich pasm szarości. W kolejnych warstwach farby pojawiają się delikatne przejścia między chłodnym błękitem, ochrą i matową czernią.',

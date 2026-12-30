@@ -97,7 +97,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   pageFormat: '16:9',
   layouts: DEFAULT_LAYOUTS,
   pairPhotos: 'auto',
-  maxPhotosPerWork: 4,
+  maxPhotosPerWork: 8,
   background: '#FFFFFF',
   showTitle: true,
   showDescription: true,
@@ -292,6 +292,7 @@ export interface DeckSlide {
 export type DeckWarningKind =
   | 'work-without-photos'
   | 'work-omitted'
+  | 'photos-capped'
   | 'missing-intro-photo'
   | 'orphaned-pin'
   | 'missing-shot-in-pin'

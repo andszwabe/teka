@@ -22,6 +22,7 @@ import {
   ORIENTATION_VERTICAL_MAX,
 } from './snapshot';
 import {
+  formatArtworkDetails,
   measureAndClassifyText,
   normalizeText,
   resolveShotText,
@@ -42,6 +43,7 @@ import {
   type Orientation,
   type PageFormat,
   type ProjectId,
+  type SettingSource,
   type ShotId,
   type SlideAdjustment,
   type SlideId,
@@ -60,9 +62,13 @@ export const COMPOSER_THRESHOLDS = Object.freeze({
   orientationVerticalMax: ORIENTATION_VERTICAL_MAX,
   orientationHorizontalMin: ORIENTATION_HORIZONTAL_MIN,
   pairLookahead: 2,
-  mixedPairMaxRatioSum: 2.4,
+  mixedPairMaxRatioSum: 1.9,
+  fullBleedMinRatio: 1.7,
+  fullBleedMaxRatio: 1.86,
+  fullBleedMaxCrop: 0.05,
   projectOpenerMinWorks: 2,
   firstPageMaxLength: PAGINATE_THRESHOLDS.FIRST_PAGE_MAX_LENGTH,
+  introFirstPageMaxLength: PAGINATE_THRESHOLDS.INTRO_FIRST_PAGE_MAX_LENGTH,
   continuationMaxLength: PAGINATE_THRESHOLDS.CONTINUATION_MAX_LENGTH,
   maxFitCheckPasses: PAGINATE_THRESHOLDS.MAX_FIT_CHECK_PASSES,
   contrastMinRatio: 4.5,
@@ -373,6 +379,66 @@ function isShortTier(tier: TextTier): boolean {
   return tier === 'none' || tier === 'S';
 }
 
+function pageAspectRatio(format: PageFormat): number {
+  return format === 'a4-landscape' ? 297 / 210 : 16 / 9;
+}
+
+function fullBleedCropFraction(ratio: number, format: PageFormat): number {
+  if (!Number.isFinite(ratio) || ratio <= 0) return 1;
+  const pageRatio = pageAspectRatio(format);
+  return 1 - Math.min(ratio / pageRatio, pageRatio / ratio);
+}
+
+function isFullBleedEligible(ratio: number, format: PageFormat): boolean {
+  const tol = COMPOSER_THRESHOLDS.ratioTolerance;
+  return (
+    ratio >= COMPOSER_THRESHOLDS.fullBleedMinRatio - tol &&
+    ratio <= COMPOSER_THRESHOLDS.fullBleedMaxRatio + tol &&
+    fullBleedCropFraction(ratio, format) <= COMPOSER_THRESHOLDS.fullBleedMaxCrop + tol
+  );
+}
+
+interface ArtworkTextAllowance {
+  allowArtworkTitle: boolean;
+  allowArtworkDescription: boolean;
+  allowArtworkCaption: boolean;
+}
+
+function isExplicitTextOverride(source: SettingSource, allowSlideLevel: boolean): boolean {
+  return source === 'shot' || (allowSlideLevel && source === 'slide');
+}
+
+function computeArtworkAllowance(
+  shotSettings: ResolvedShotSettings,
+  isFirstWorkSlide: boolean,
+  allowSlideLevel = true,
+): ArtworkTextAllowance {
+  if (isFirstWorkSlide) {
+    return {
+      allowArtworkTitle: true,
+      allowArtworkDescription: true,
+      allowArtworkCaption: true,
+    };
+  }
+  const explicitArtworkSource =
+    shotSettings.textSource.value === 'artwork' &&
+    isExplicitTextOverride(shotSettings.textSource.source, allowSlideLevel);
+  return {
+    allowArtworkTitle:
+      explicitArtworkSource ||
+      (shotSettings.showTitle.value &&
+        isExplicitTextOverride(shotSettings.showTitle.source, allowSlideLevel)),
+    allowArtworkDescription:
+      explicitArtworkSource ||
+      (shotSettings.showDescription.value &&
+        isExplicitTextOverride(shotSettings.showDescription.source, allowSlideLevel)),
+    allowArtworkCaption:
+      explicitArtworkSource ||
+      (shotSettings.showCaption.value &&
+        isExplicitTextOverride(shotSettings.showCaption.source, allowSlideLevel)),
+  };
+}
+
 function hasOwnSlideAdjustment(version: Version, slideId: SlideId): boolean {
   return Object.prototype.hasOwnProperty.call(version.slides, slideId);
 }
@@ -678,7 +744,6 @@ function emitContinuations(
     title: string | undefined;
     chunks: readonly string[];
     parentTier: TextTier;
-    parentShowTitle: boolean;
     parentShowDescription: boolean;
     workId?: WorkId;
   },
@@ -714,21 +779,8 @@ function emitContinuations(
       }
     }
 
-    recordOverflowIfNeeded(ctx, contId, contHint, unsplittable, params.workId);
-
-    const { role, layoutId, variant } = resolveSlideLayout(
-      ctx,
-      'opener',
-      'text-only',
-      0,
-      contId,
-      contSettings,
-    );
-
     const effectiveShowTitle =
-      contSettings.showTitle.source === 'slide'
-        ? contSettings.showTitle.value
-        : params.parentShowTitle;
+      contSettings.showTitle.source === 'slide' ? contSettings.showTitle.value : false;
     const effectiveShowDescription =
       contSettings.showDescription.source === 'slide'
         ? contSettings.showDescription.value
@@ -741,6 +793,22 @@ function emitContinuations(
     if (effectiveShowDescription) {
       text.description = chunk;
     }
+
+    if (!isPinned && text.title === undefined && text.description === undefined) {
+      pageIndex += 1;
+      continue;
+    }
+
+    recordOverflowIfNeeded(ctx, contId, contHint, unsplittable, params.workId);
+
+    const { role, layoutId, variant } = resolveSlideLayout(
+      ctx,
+      'opener',
+      'text-only',
+      0,
+      contId,
+      contSettings,
+    );
 
     ctx.slides.push({
       id: contId,
@@ -761,6 +829,17 @@ function emitContinuations(
   }
 }
 
+interface BuiltDeckImage {
+  image: DeckImage;
+  descriptionTier: TextTier;
+  titleSource?: 'photo' | 'artwork';
+  descriptionSource?: 'photo' | 'artwork';
+  captionSource?: 'photo' | 'artwork';
+  allowArtworkCaption: boolean;
+  showCaption: boolean;
+  textSource: 'auto' | 'photo' | 'artwork';
+}
+
 function buildDeckImage(
   ctx: ComposeContext,
   slideId: SlideId,
@@ -769,11 +848,8 @@ function buildDeckImage(
   isFirstWorkSlide: boolean,
   descriptionOverride?: string | null,
   slideSettingsOverride?: SlideSettingsOverride,
-): {
-  image: DeckImage;
-  descriptionTier: TextTier;
-  descriptionSource?: 'photo' | 'artwork';
-} {
+  allowSlideLevel = true,
+): BuiltDeckImage {
   const shotSettings = resolveShotSettingsWithOverride(
     ctx.master,
     ctx.version,
@@ -781,12 +857,14 @@ function buildDeckImage(
     shot.id,
     slideSettingsOverride,
   );
+  const allowance = computeArtworkAllowance(shotSettings, isFirstWorkSlide, allowSlideLevel);
   const shotText = resolveShotText(shot, work, {
     showTitle: shotSettings.showTitle.value,
     showDescription: shotSettings.showDescription.value,
     showCaption: shotSettings.showCaption.value,
     textSource: shotSettings.textSource.value,
     isFirstWorkSlide,
+    ...allowance,
   });
 
   const description =
@@ -815,7 +893,12 @@ function buildDeckImage(
   return {
     image,
     descriptionTier: measureAndClassifyText(description).tier,
+    ...(shotText.title ? { titleSource: shotText.title.source } : {}),
     ...(shotText.description ? { descriptionSource: shotText.description.source } : {}),
+    ...(shotText.caption ? { captionSource: shotText.caption.source } : {}),
+    allowArtworkCaption: allowance.allowArtworkCaption,
+    showCaption: shotSettings.showCaption.value,
+    textSource: shotSettings.textSource.value,
   };
 }
 
@@ -827,12 +910,14 @@ function resolveCandidateDescriptionTier(
   isFirstWorkSlide: boolean,
 ): TextTier {
   const shotSettings = resolveShotSettings(master, version, undefined, shot.id);
+  const allowance = computeArtworkAllowance(shotSettings, isFirstWorkSlide, false);
   const shotText = resolveShotText(shot, work, {
     showTitle: false,
     showDescription: shotSettings.showDescription.value,
     showCaption: false,
     textSource: shotSettings.textSource.value,
     isFirstWorkSlide,
+    ...allowance,
   });
   return measureAndClassifyText(shotText.description?.value).tier;
 }
@@ -843,8 +928,7 @@ function emitWorkTextAndWide(
   shot: SnapshotShot,
   wideSlideId: SlideId,
   widePinned: boolean,
-  isFirstWorkSlide: boolean,
-  rawDesc: string,
+  rawDesc: string | undefined,
   rawTier: TextTier,
   wideTitle: string | undefined,
   parentShowTitle: boolean,
@@ -888,6 +972,11 @@ function emitWorkTextAndWide(
   if (effectiveShowTitle && wideTitle !== undefined) {
     workTextBody.title = wideTitle;
   }
+  if (workTextSettings.showCaption.value && workTextSettings.textSource.value !== 'photo') {
+    const details = formatArtworkDetails(work);
+    if (details.year !== undefined) workTextBody.year = details.year;
+    if (details.meta !== undefined) workTextBody.meta = details.meta;
+  }
   if (effectiveShowDescription && paginated.pages[0] !== undefined) {
     workTextBody.description = paginated.pages[0];
   }
@@ -907,6 +996,8 @@ function emitWorkTextAndWide(
     theme: buildTheme(workTextSettings.background.value, ctx.format),
   });
 
+  ctx.workFirstSlideEmitted.add(work.id);
+
   if (effectiveShowDescription && paginated.pages.length > 1) {
     emitContinuations(ctx, {
       sourceId: work.id,
@@ -914,13 +1005,12 @@ function emitWorkTextAndWide(
       title: workTextBody.title,
       chunks: paginated.pages.slice(1),
       parentTier: workTextTier,
-      parentShowTitle: effectiveShowTitle,
       parentShowDescription: effectiveShowDescription,
       workId: work.id,
     });
   }
 
-  // Now emit the wide photo slide without repeating the description or promoted title (B1).
+  // Emit the following photo slide as non-first so it never repeats the work title or artwork caption.
   const wideSettings = resolveSlideSettingsWithOverride(
     ctx.master,
     ctx.version,
@@ -930,30 +1020,52 @@ function emitWorkTextAndWide(
   const wideHint = ctx.hintBySlideId.get(wideSlideId);
   recordOverflowIfNeeded(ctx, wideSlideId, wideHint, false, work.id);
 
-  const { image } = buildDeckImage(
+  const built = buildDeckImage(
     ctx,
     wideSlideId,
     shot,
     work,
-    isFirstWorkSlide,
+    false,
     null,
     wideSettingsOverride,
+    false,
   );
   const wideText: DeckText = {};
-  if (image.title !== undefined) {
-    wideText.title = image.title;
-    delete image.title;
+  if (built.image.title !== undefined) {
+    wideText.title = built.image.title;
+    delete built.image.title;
   }
+
+  const orient = effectiveOrientation(shot);
+  const hasVisibleTextOrCaption =
+    wideText.title !== undefined || built.image.caption !== undefined;
+  const autoRole: LayoutRole = orient === 'horizontal' ? 'wide' : 'opener';
+  const autoVariant =
+    orient === 'horizontal'
+      ? !hasVisibleTextOrCaption && isFullBleedEligible(effectiveRatio(shot), ctx.format)
+        ? 'full-bleed'
+        : 'text-below'
+      : 'photo-only';
 
   const wideLayout = resolveSlideLayout(
     ctx,
-    'wide',
-    'text-below',
+    autoRole,
+    autoVariant,
     1,
     wideSlideId,
     wideSettings,
     { hasDescription: false },
   );
+
+  if (wideLayout.role === 'wide' && wideLayout.variant === 'full-bleed') {
+    delete built.image.caption;
+  } else if (
+    ((wideLayout.role === 'opener' && wideLayout.variant !== 'photo-only') ||
+      (wideLayout.role === 'wide' && wideLayout.variant !== 'full-bleed')) &&
+    built.captionSource !== 'photo'
+  ) {
+    delete built.image.caption;
+  }
 
   ctx.slides.push({
     id: wideSlideId,
@@ -966,11 +1078,9 @@ function emitWorkTextAndWide(
     pinned: widePinned,
     pageIndex: 0,
     text: wideText,
-    images: [image],
+    images: [built.image],
     theme: buildTheme(wideSettings.background.value, ctx.format),
   });
-
-  ctx.workFirstSlideEmitted.add(work.id);
 }
 
 function emitSingleShotWorkSlide(
@@ -997,38 +1107,33 @@ function emitSingleShotWorkSlide(
   );
 
   const orient = effectiveOrientation(shot);
-  let effectiveShowDescription = shotSettings.showDescription.value;
-  if (orient === 'horizontal' && !effectiveShowDescription) {
-    const workTextMatch = findMatchingTextSlideAdjustment(ctx, 'work-text', work.id, shot.id, 0);
-    if (workTextMatch?.adjustment.settings.showDescription === true) {
-      effectiveShowDescription = true;
-    }
-  }
+  const pinnedWorkTextMatch = isFirstWorkSlide
+    ? findMatchingTextSlideAdjustment(ctx, 'work-text', work.id, shot.id, 0)
+    : null;
+  const effectiveShowDescription =
+    pinnedWorkTextMatch?.adjustment.settings.showDescription === true
+      ? true
+      : shotSettings.showDescription.value;
 
+  const allowance = computeArtworkAllowance(shotSettings, isFirstWorkSlide, true);
   const shotText = resolveShotText(shot, work, {
     showTitle: shotSettings.showTitle.value,
     showDescription: effectiveShowDescription,
     showCaption: shotSettings.showCaption.value,
     textSource: shotSettings.textSource.value,
     isFirstWorkSlide,
+    ...allowance,
   });
 
   const rawDesc = shotText.description?.value;
   const rawTier = measureAndClassifyText(rawDesc).tier;
-  const hasExplicitLayoutOverride = isPinned && slideSettings.layout.value !== 'auto';
-  const explicitManifest = hasExplicitLayoutOverride
-    ? lookupLayoutManifest(slideSettings.layout.value, ctx.customLayouts)
-    : undefined;
-  const explicitWideRejectsTier =
-    explicitManifest !== undefined &&
-    explicitManifest.role === 'wide' &&
-    !explicitManifest.textTiers.includes(rawTier);
 
+  // Explicit work-text pin splits text onto its own slide before the photo (preserves M6).
   if (
-    orient === 'horizontal' &&
-    rawDesc !== undefined &&
-    (rawTier === 'L' || rawTier === 'XL') &&
-    (!hasExplicitLayoutOverride || explicitWideRejectsTier)
+    pinnedWorkTextMatch !== null &&
+    (shotText.description !== undefined ||
+      shotText.title !== undefined ||
+      shotText.caption !== undefined)
   ) {
     emitWorkTextAndWide(
       ctx,
@@ -1036,7 +1141,6 @@ function emitSingleShotWorkSlide(
       shot,
       slideId,
       isPinned,
-      isFirstWorkSlide,
       rawDesc,
       rawTier,
       shotText.title?.value,
@@ -1046,14 +1150,6 @@ function emitSingleShotWorkSlide(
     );
     return;
   }
-
-  const autoRole: LayoutRole = orient === 'horizontal' ? 'wide' : 'opener';
-  const autoVariant =
-    orient === 'horizontal'
-      ? rawTier === 'M'
-        ? 'text-left'
-        : 'text-below'
-      : 'photo-right';
 
   const hint = ctx.hintBySlideId.get(slideId);
   const tier = stepDownTextTier(rawTier, hint?.fontSizeStep ?? 0);
@@ -1067,7 +1163,7 @@ function emitSingleShotWorkSlide(
   recordOverflowIfNeeded(ctx, slideId, hint, unsplittable, work.id);
 
   const page0Desc = paginated.pages[0];
-  const { image } = buildDeckImage(
+  const built = buildDeckImage(
     ctx,
     slideId,
     shot,
@@ -1075,17 +1171,52 @@ function emitSingleShotWorkSlide(
     isFirstWorkSlide,
     page0Desc ?? null,
     inheritedSlideSettings,
+    true,
   );
 
   // B1: promote title and description to slide.text once and omit them from images[0].
   const text: DeckText = {};
-  if (image.title !== undefined) {
-    text.title = image.title;
-    delete image.title;
+  if (built.image.title !== undefined) {
+    text.title = built.image.title;
+    delete built.image.title;
   }
   if (page0Desc !== undefined) {
     text.description = page0Desc;
-    delete image.description;
+    delete built.image.description;
+  }
+
+  const includeArtworkDetails =
+    built.allowArtworkCaption && built.showCaption && built.textSource !== 'photo';
+  const artworkDetails = includeArtworkDetails ? formatArtworkDetails(work) : {};
+  const hasDescription = page0Desc !== undefined;
+  const hasVisibleTextOrCaption =
+    text.title !== undefined ||
+    hasDescription ||
+    artworkDetails.year !== undefined ||
+    artworkDetails.meta !== undefined ||
+    built.image.caption !== undefined;
+
+  // Auto layout selection: never pick wide/text-left automatically; never emit an empty opener.
+  let autoRole: LayoutRole;
+  let autoVariant: string;
+  if (orient === 'horizontal') {
+    if (hasDescription && rawTier !== 'S') {
+      autoRole = 'opener';
+      autoVariant = 'photo-right';
+    } else if (
+      !isFirstWorkSlide &&
+      !hasVisibleTextOrCaption &&
+      isFullBleedEligible(effectiveRatio(shot), ctx.format)
+    ) {
+      autoRole = 'wide';
+      autoVariant = 'full-bleed';
+    } else {
+      autoRole = 'wide';
+      autoVariant = 'text-below';
+    }
+  } else {
+    autoRole = 'opener';
+    autoVariant = hasDescription ? 'photo-right' : 'photo-only';
   }
 
   const { role, layoutId, variant } = resolveSlideLayout(
@@ -1095,8 +1226,21 @@ function emitSingleShotWorkSlide(
     1,
     slideId,
     slideSettings,
-    { hasDescription: text.description !== undefined },
+    { hasDescription },
   );
+
+  if (role === 'wide' && variant === 'full-bleed') {
+    delete built.image.caption;
+  } else {
+    if (artworkDetails.year !== undefined) text.year = artworkDetails.year;
+    if (artworkDetails.meta !== undefined) text.meta = artworkDetails.meta;
+    const templateUsesTextMeta =
+      (role === 'opener' && variant !== 'photo-only') ||
+      (role === 'wide' && variant !== 'full-bleed');
+    if (templateUsesTextMeta && built.captionSource !== 'photo') {
+      delete built.image.caption;
+    }
+  }
 
   ctx.slides.push({
     id: slideId,
@@ -1109,7 +1253,7 @@ function emitSingleShotWorkSlide(
     pinned: isPinned,
     pageIndex: 0,
     text,
-    images: [image],
+    images: [built.image],
     theme: buildTheme(slideSettings.background.value, ctx.format),
   });
 
@@ -1122,7 +1266,6 @@ function emitSingleShotWorkSlide(
       title: text.title,
       chunks: paginated.pages.slice(1),
       parentTier: tier,
-      parentShowTitle: shotSettings.showTitle.value,
       parentShowDescription: shotSettings.showDescription.value,
       workId: work.id,
     });
@@ -1146,16 +1289,13 @@ function emitMultiShotWorkSlide(
   );
   const hint = ctx.hintBySlideId.get(slideId);
 
-  const builtImages: Array<{
-    image: DeckImage;
-    descriptionTier: TextTier;
-    descriptionSource?: 'photo' | 'artwork';
-  }> = [];
+  const builtImages: BuiltDeckImage[] = [];
   const seenWorksInSlide = new Set<WorkId>();
   for (let i = 0; i < items.length; i += 1) {
     const item = items[i];
     const firstForThisShot =
       !ctx.workFirstSlideEmitted.has(item.work.id) && !seenWorksInSlide.has(item.work.id);
+    const allowSlideLevel = !seenWorksInSlide.has(item.work.id);
     seenWorksInSlide.add(item.work.id);
     builtImages.push(
       buildDeckImage(
@@ -1166,6 +1306,7 @@ function emitMultiShotWorkSlide(
         firstForThisShot,
         undefined,
         inheritedSlideSettings,
+        allowSlideLevel,
       ),
     );
   }
@@ -1185,16 +1326,20 @@ function emitMultiShotWorkSlide(
   let unsplittable = false;
 
   if (allSameWork) {
-    const workTitle = normalizeText(lead.work.title);
-    if (slideSettings.showTitle.value && workTitle !== undefined) {
-      text.title = workTitle;
-      for (const built of builtImages) {
-        if (built.image.title === workTitle) {
-          delete built.image.title;
-        }
-      }
-    }
     const leadBuilt = builtImages[0];
+    if (leadBuilt?.titleSource === 'artwork' && leadBuilt.image.title !== undefined) {
+      text.title = leadBuilt.image.title;
+      delete leadBuilt.image.title;
+    }
+    if (
+      leadBuilt?.allowArtworkCaption &&
+      leadBuilt.showCaption &&
+      leadBuilt.textSource !== 'photo'
+    ) {
+      const details = formatArtworkDetails(lead.work);
+      if (details.year !== undefined) text.year = details.year;
+      if (details.meta !== undefined) text.meta = details.meta;
+    }
     const leadDesc = leadBuilt?.image.description;
     if (leadDesc !== undefined) {
       const paginated = paginateText(leadDesc, {
@@ -1255,7 +1400,6 @@ function emitMultiShotWorkSlide(
       title: text.title,
       chunks: continuations,
       parentTier: tier,
-      parentShowTitle: text.title !== undefined,
       parentShowDescription: true,
       workId: lead.work.id,
     });
@@ -1377,7 +1521,21 @@ function emitOmittedWorkTextSlide(ctx: ComposeContext, work: SnapshotWork): void
   const text: DeckText = {};
   if (resolved.title !== undefined) text.title = resolved.title.value;
   if (paginated.pages[0] !== undefined) text.description = paginated.pages[0];
-  if (resolved.caption !== undefined) text.contact = resolved.caption.value;
+  if (slideSettings.showCaption.value && slideSettings.textSource.value !== 'photo') {
+    const details = formatArtworkDetails(work);
+    if (details.year !== undefined) text.year = details.year;
+    if (details.meta !== undefined) text.meta = details.meta;
+  }
+
+  if (
+    !isPinned &&
+    text.title === undefined &&
+    text.description === undefined &&
+    text.year === undefined &&
+    text.meta === undefined
+  ) {
+    return;
+  }
 
   ctx.slides.push({
     id: slideId,
@@ -1403,7 +1561,6 @@ function emitOmittedWorkTextSlide(ctx: ComposeContext, work: SnapshotWork): void
       title: text.title,
       chunks: paginated.pages.slice(1),
       parentTier: tier,
-      parentShowTitle: slideSettings.showTitle.value,
       parentShowDescription: slideSettings.showDescription.value,
       workId: work.id,
     });
@@ -1506,12 +1663,13 @@ function groupUnpinnedShots(
       }
     }
 
-    // Step 5: leftover vertical may join a horizontal if ratio sum <= 2.4 (both none/S).
+    // Step 5: leftover vertical may join a horizontal within lookahead 2 if ratio sum <= 1.9 (both none/S).
     for (let i = 1; i < n; i += 1) {
       if (used[i] || !isShortTier(tiers[i])) continue;
       if (orients[i] !== 'vertical' && orients[i] !== 'horizontal') continue;
       const targetOrient: Orientation = orients[i] === 'vertical' ? 'horizontal' : 'vertical';
-      for (let j = i + 1; j < n; j += 1) {
+      const limit = Math.min(n - 1, i + COMPOSER_THRESHOLDS.pairLookahead);
+      for (let j = i + 1; j <= limit; j += 1) {
         if (used[j] || !isShortTier(tiers[j])) continue;
         if (orients[j] !== targetOrient) continue;
         if (
@@ -1591,8 +1749,26 @@ function emitProjectOpener(ctx: ComposeContext, project: SnapshotProject): void 
   if (slideSettings.showTitle.value && projectTitle !== undefined) {
     text.title = projectTitle;
   }
+  if (slideSettings.showCaption.value) {
+    const projYear = normalizeText(project.year);
+    if (projYear !== undefined) text.year = projYear;
+    const projMeta = [project.venue, project.city, project.country]
+      .map((part) => normalizeText(part))
+      .filter((part): part is string => part !== undefined)
+      .join(', ');
+    if (projMeta.length > 0) text.meta = projMeta;
+  }
   if (paginated.pages[0] !== undefined) {
     text.description = paginated.pages[0];
+  }
+
+  if (
+    !isPinned &&
+    text.title === undefined &&
+    text.description === undefined &&
+    text.meta === undefined
+  ) {
+    return;
   }
 
   ctx.slides.push({
@@ -1617,7 +1793,6 @@ function emitProjectOpener(ctx: ComposeContext, project: SnapshotProject): void 
       title: text.title,
       chunks: paginated.pages.slice(1),
       parentTier: tier,
-      parentShowTitle: slideSettings.showTitle.value,
       parentShowDescription: slideSettings.showDescription.value,
     });
   }
@@ -1735,7 +1910,7 @@ export function composeDeck(input: ComposeDeckInput): Deck {
     const tier = stepDownTextTier(rawTier, introHint?.fontSizeStep ?? 0);
 
     const paginated = paginateText(effectiveBody, {
-      firstPageMaxLength: COMPOSER_THRESHOLDS.firstPageMaxLength,
+      firstPageMaxLength: COMPOSER_THRESHOLDS.introFirstPageMaxLength,
       continuationMaxLength: COMPOSER_THRESHOLDS.continuationMaxLength,
       forceSplit: Boolean(introHint?.forceSplit),
     });
@@ -1785,7 +1960,7 @@ export function composeDeck(input: ComposeDeckInput): Deck {
     const { role, layoutId, variant } = resolveSlideLayout(
       ctx,
       'opener',
-      images.length > 0 ? 'photo-right' : 'text-only',
+      images.length > 0 ? 'intro' : 'text-only',
       images.length,
       introSlideId,
       introSettings,
@@ -1796,20 +1971,28 @@ export function composeDeck(input: ComposeDeckInput): Deck {
     if (paginated.pages[0] !== undefined) text.description = paginated.pages[0];
     if (introContact !== undefined) text.contact = introContact;
 
-    ctx.slides.push({
-      id: introSlideId,
-      kind: 'intro',
-      sourceId: 'intro',
-      role,
-      layoutId,
-      variant,
-      tier,
-      pinned: isPinned,
-      pageIndex: 0,
-      text,
-      images,
-      theme: buildTheme(introSettings.background.value, format),
-    });
+    if (
+      isPinned ||
+      images.length > 0 ||
+      text.title !== undefined ||
+      text.description !== undefined ||
+      text.contact !== undefined
+    ) {
+      ctx.slides.push({
+        id: introSlideId,
+        kind: 'intro',
+        sourceId: 'intro',
+        role,
+        layoutId,
+        variant,
+        tier,
+        pinned: isPinned,
+        pageIndex: 0,
+        text,
+        images,
+        theme: buildTheme(introSettings.background.value, format),
+      });
+    }
 
     if (paginated.pages.length > 1) {
       emitContinuations(ctx, {
@@ -1818,7 +2001,6 @@ export function composeDeck(input: ComposeDeckInput): Deck {
         title: showTitle ? introHeading : undefined,
         chunks: paginated.pages.slice(1),
         parentTier: tier,
-        parentShowTitle: showTitle,
         parentShowDescription: introSettings.showDescription.value,
       });
     }
@@ -1827,6 +2009,7 @@ export function composeDeck(input: ComposeDeckInput): Deck {
   // Ordered works and visible shots.
   const orderedWorkIds = resolveVersionWorks(master.order, version, defaultWorkOrder);
   const renderableWorks: Array<{ work: SnapshotWork; visibleShots: SnapshotShot[] }> = [];
+  const pinnedTextOnlyWorkIds = new Set<WorkId>();
 
   for (const workId of orderedWorkIds) {
     const work = workById.get(workId);
@@ -1834,6 +2017,26 @@ export function composeDeck(input: ComposeDeckInput): Deck {
     const orderedShots = orderShotsCoverFirst(work.shots);
     const visibleShots = filterVisibleShots(orderedShots, master.excludedShots, version.hiddenShots);
     if (visibleShots.length === 0) {
+      const pinnedWorkText = findMatchingTextSlideAdjustment(ctx, 'work-text', work.id, null, 0);
+      if (pinnedWorkText !== null) {
+        const pinSettings = resolveSlideSettings(master, version, pinnedWorkText.slideId);
+        const pinText = resolveShotText(undefined, work, {
+          showTitle: pinSettings.showTitle.value,
+          showDescription: pinSettings.showDescription.value,
+          showCaption: pinSettings.showCaption.value,
+          textSource: 'artwork',
+          isFirstWorkSlide: true,
+        });
+        if (
+          pinText.title !== undefined ||
+          pinText.description !== undefined ||
+          pinText.caption !== undefined
+        ) {
+          pinnedTextOnlyWorkIds.add(work.id);
+          renderableWorks.push({ work, visibleShots: [] });
+          continue;
+        }
+      }
       ctx.warnings.push({
         kind: 'work-without-photos',
         workId: work.id,
@@ -1979,16 +2182,38 @@ export function composeDeck(input: ComposeDeckInput): Deck {
 
   for (let workIndex = 0; workIndex < renderableWorks.length; workIndex += 1) {
     const entry = renderableWorks[workIndex];
+    if (pinnedTextOnlyWorkIds.has(entry.work.id)) {
+      activeEntries.push({ ...entry, workIndex, unpinnedShots: [], textOnlyFallback: true });
+      continue;
+    }
     // M2: count all pinned photos belonging to this work (including those in cross-work pins).
     const pinnedShotCountInThisWork = pinnedShotCountByWork.get(entry.work.id) ?? 0;
     const unpinnedBudget = Math.max(0, maxPhotosPerWork - pinnedShotCountInThisWork);
     const unpinnedShots: Array<{ shot: SnapshotShot; shotIndex: number }> = [];
+    let cappedCount = 0;
     for (let shotIndex = 0; shotIndex < entry.visibleShots.length; shotIndex += 1) {
-      if (unpinnedShots.length >= unpinnedBudget) break;
       const shot = entry.visibleShots[shotIndex];
       if (usedShotIds.has(shot.id)) continue;
-      usedShotIds.add(shot.id);
-      unpinnedShots.push({ shot, shotIndex });
+      if (unpinnedShots.length < unpinnedBudget) {
+        usedShotIds.add(shot.id);
+        unpinnedShots.push({ shot, shotIndex });
+      } else {
+        cappedCount += 1;
+      }
+    }
+
+    if (cappedCount > 0) {
+      const workTitle = normalizeText(entry.work.title) ?? 'Untitled work';
+      const shownCount = pinnedShotCountInThisWork + unpinnedShots.length;
+      const hiddenPhrase =
+        cappedCount === 1
+          ? "1 more photo wasn't shown"
+          : `${cappedCount} more photos weren't shown`;
+      ctx.warnings.push({
+        kind: 'photos-capped',
+        workId: entry.work.id,
+        message: `"${workTitle}" is limited to ${shownCount} ${shownCount === 1 ? 'photo' : 'photos'}, so ${hiddenPhrase}. Raise the photo limit or hide photos you don't need.`,
+      });
     }
 
     if (pinnedShotCountInThisWork > 0 || unpinnedShots.length > 0) {

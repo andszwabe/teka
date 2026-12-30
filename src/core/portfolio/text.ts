@@ -44,12 +44,22 @@ export interface ResolveDescriptionOptions {
   isFirstWorkSlide?: boolean;
 }
 
+export type ResolveTextOptions = ResolveDescriptionOptions;
+
+export interface ResolvedArtworkDetails {
+  year?: string;
+  meta?: string;
+}
+
 export interface ResolveShotTextOptions {
   showTitle?: boolean;
   showDescription?: boolean;
   showCaption?: boolean;
   textSource?: TextSource;
   isFirstWorkSlide?: boolean;
+  allowArtworkTitle?: boolean;
+  allowArtworkDescription?: boolean;
+  allowArtworkCaption?: boolean;
 }
 
 export interface ResolvedShotText {
@@ -153,16 +163,59 @@ export function formatCaption(parts: CaptionParts | undefined, separator = ', ')
 }
 
 /**
- * Resolves a slide/shot title independently: shot then artwork then omitted (`undefined`).
+ * Extracts separate `year` and `meta` (medium/dimensions, or caption fallback without a
+ * duplicated leading year) for templates that render `Title (year)` and inline artwork details.
+ */
+export function formatArtworkDetails(
+  work: TextWorkInput | undefined,
+  separator = ', ',
+): ResolvedArtworkDetails {
+  if (!work) return {};
+  const year = normalizeText(work.year);
+  const metaParts = [work.medium, work.dimensions]
+    .map((part) => normalizeText(part))
+    .filter((part): part is string => part !== undefined);
+  let meta: string | undefined = metaParts.length > 0 ? metaParts.join(separator) : undefined;
+
+  if (meta === undefined) {
+    const rawCaption = normalizeText(work.caption);
+    if (rawCaption !== undefined) {
+      if (year !== undefined) {
+        if (rawCaption === year) {
+          meta = undefined;
+        } else if (rawCaption.startsWith(`${year}, `)) {
+          meta = normalizeText(rawCaption.slice(year.length + 2));
+        } else if (rawCaption.startsWith(`${year} · `)) {
+          meta = normalizeText(rawCaption.slice(year.length + 3));
+        } else {
+          meta = rawCaption;
+        }
+      } else {
+        meta = rawCaption;
+      }
+    }
+  }
+
+  return {
+    ...(year !== undefined ? { year } : {}),
+    ...(meta !== undefined ? { meta } : {}),
+  };
+}
+
+/**
+ * Resolves a slide/shot title independently: shot title always stays with that shot;
+ * artwork title only appears on that work's first slide (`isFirstWorkSlide !== false`).
  * Respects `textSource`: `auto` | `photo` | `artwork`.
  */
 export function resolveTitle(
   shot: TextShotInput | undefined,
   work: TextWorkInput | undefined,
-  textSource: TextSource = 'auto',
+  options: TextSource | ResolveTextOptions = 'auto',
 ): ResolvedTextValue | undefined {
+  const textSource = typeof options === 'string' ? options : (options.textSource ?? 'auto');
+  const isFirstWorkSlide = typeof options === 'string' ? true : (options.isFirstWorkSlide ?? true);
   const shotTitle = normalizeText(shot?.title);
-  const workTitle = normalizeText(work?.title);
+  const workTitle = isFirstWorkSlide ? normalizeText(work?.title) : undefined;
 
   if (textSource === 'photo') {
     return shotTitle !== undefined ? { value: shotTitle, source: 'photo' } : undefined;
@@ -202,16 +255,21 @@ export function resolveDescription(
 }
 
 /**
- * Resolves a caption: shot caption, else formatted artwork caption (`year, medium, dimensions`),
- * else artwork `caption` fallback. Respects `textSource`.
+ * Resolves a caption: shot caption always stays with that shot; artwork caption
+ * (`year, medium, dimensions` or `caption` fallback) only appears on that work's first slide
+ * (`isFirstWorkSlide !== false`). Respects `textSource`.
  */
 export function resolveCaption(
   shot: TextShotInput | undefined,
   work: TextWorkInput | undefined,
-  textSource: TextSource = 'auto',
+  options: TextSource | ResolveTextOptions = 'auto',
 ): ResolvedTextValue | undefined {
+  const textSource = typeof options === 'string' ? options : (options.textSource ?? 'auto');
+  const isFirstWorkSlide = typeof options === 'string' ? true : (options.isFirstWorkSlide ?? true);
   const shotCaption = normalizeText(shot?.caption);
-  const workCaption = formatCaption(work) ?? normalizeText(work?.caption);
+  const workCaption = isFirstWorkSlide
+    ? (formatCaption(work) ?? normalizeText(work?.caption))
+    : undefined;
 
   if (textSource === 'photo') {
     return shotCaption !== undefined ? { value: shotCaption, source: 'photo' } : undefined;
@@ -227,7 +285,8 @@ export function resolveCaption(
 /**
  * Resolves title, description, and caption independently for a shot, respecting
  * visibility toggles (`showTitle`, `showDescription`, `showCaption`), `textSource`,
- * and `isFirstWorkSlide` (artwork description only on the work's first slide).
+ * `isFirstWorkSlide` (artwork fields only on the work's first slide by default),
+ * and explicit per-field artwork allowances.
  */
 export function resolveShotText(
   shot: TextShotInput | undefined,
@@ -239,18 +298,21 @@ export function resolveShotText(
   const showDescription = options.showDescription ?? true;
   const showCaption = options.showCaption ?? true;
   const isFirstWorkSlide = options.isFirstWorkSlide ?? true;
+  const allowTitle = options.allowArtworkTitle ?? isFirstWorkSlide;
+  const allowDescription = options.allowArtworkDescription ?? isFirstWorkSlide;
+  const allowCaption = options.allowArtworkCaption ?? isFirstWorkSlide;
 
   const resolved: ResolvedShotText = {};
   if (showTitle) {
-    const title = resolveTitle(shot, work, textSource);
+    const title = resolveTitle(shot, work, { textSource, isFirstWorkSlide: allowTitle });
     if (title !== undefined) resolved.title = title;
   }
   if (showDescription) {
-    const description = resolveDescription(shot, work, { textSource, isFirstWorkSlide });
+    const description = resolveDescription(shot, work, { textSource, isFirstWorkSlide: allowDescription });
     if (description !== undefined) resolved.description = description;
   }
   if (showCaption) {
-    const caption = resolveCaption(shot, work, textSource);
+    const caption = resolveCaption(shot, work, { textSource, isFirstWorkSlide: allowCaption });
     if (caption !== undefined) resolved.caption = caption;
   }
   return resolved;

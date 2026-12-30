@@ -45,26 +45,45 @@ describe('paginateText and helpers', () => {
       expect(paginateText('   \n\n\t  ')).toEqual({ pages: [], didSplit: false, splittable: false });
     });
 
-    it('does not split at exactly 1500 characters and splits at 1501', () => {
-      const exact1500 = `${'a'.repeat(700)} ${'b'.repeat(799)}`;
-      expect(measureTextLength(exact1500)).toBe(PAGINATE_THRESHOLDS.FIRST_PAGE_MAX_LENGTH);
-      const fit = paginateText(exact1500);
+    it('does not split at exactly 2100 characters and splits at 2101', () => {
+      const exact2100 = `${'a'.repeat(1000)} ${'b'.repeat(1099)}`;
+      expect(measureTextLength(exact2100)).toBe(PAGINATE_THRESHOLDS.FIRST_PAGE_MAX_LENGTH);
+      const fit = paginateText(exact2100);
       expect(fit.didSplit).toBe(false);
-      expect(fit.pages).toEqual([exact1500]);
+      expect(fit.pages).toEqual([exact2100]);
 
-      const len1501 = `${'a'.repeat(700)} ${'b'.repeat(800)}`;
-      expect(measureTextLength(len1501)).toBe(1501);
-      const split = paginateText(len1501);
+      const len2101 = `${'a'.repeat(1000)} ${'b'.repeat(1100)}`;
+      expect(measureTextLength(len2101)).toBe(2101);
+      const split = paginateText(len2101);
       expect(split.didSplit).toBe(true);
       expect(split.pages.length).toBe(2);
-      expect(split.pages.join(' ')).toBe(len1501);
+      expect(split.pages.join(' ')).toBe(len2101);
+    });
+
+    it('uses 3000 as intro first-page limit (3000 fits, 3001 splits)', () => {
+      expect(PAGINATE_THRESHOLDS.INTRO_FIRST_PAGE_MAX_LENGTH).toBe(3000);
+      const exact3000 = `${'a'.repeat(1500)} ${'b'.repeat(1499)}`;
+      expect(measureTextLength(exact3000)).toBe(3000);
+      expect(
+        paginateText(exact3000, {
+          firstPageMaxLength: PAGINATE_THRESHOLDS.INTRO_FIRST_PAGE_MAX_LENGTH,
+        }).didSplit,
+      ).toBe(false);
+
+      const len3001 = `${'a'.repeat(1500)} ${'b'.repeat(1500)}`;
+      expect(measureTextLength(len3001)).toBe(3001);
+      const split = paginateText(len3001, {
+        firstPageMaxLength: PAGINATE_THRESHOLDS.INTRO_FIRST_PAGE_MAX_LENGTH,
+      });
+      expect(split.didSplit).toBe(true);
+      expect(split.pages.length).toBe(2);
     });
 
     it('counts paragraph break weight (+60) when deciding split boundary', () => {
-      const p1 = 'A'.repeat(720);
-      const p2 = 'B'.repeat(721);
+      const p1 = 'A'.repeat(1020);
+      const p2 = 'B'.repeat(1021);
       const combined = `${p1}\n\n${p2}`;
-      expect(measureTextLength(combined)).toBe(720 + 721 + PARAGRAPH_BREAK_WEIGHT);
+      expect(measureTextLength(combined)).toBe(1020 + 1021 + PARAGRAPH_BREAK_WEIGHT);
       const res = paginateText(combined);
       expect(res.didSplit).toBe(true);
       expect(res.pages).toEqual([p1, p2]);

@@ -119,7 +119,7 @@ const SETTING_MATRIX: readonly MatrixCase[] = [
   },
   {
     key: 'maxPhotosPerWork',
-    defaultValue: 4,
+    defaultValue: 8,
     allowed: ['master', 'version'],
     values: {
       master: 2,
@@ -534,7 +534,7 @@ describe('settings inheritance matrix', () => {
       pageFormat: '16:9',
       layouts: { opener: 'master-opener', pair: 'pair', wide: 'version-wide' },
       pairPhotos: 'auto',
-      maxPhotosPerWork: 4,
+      maxPhotosPerWork: 8,
       background: '#111111',
       layout: 'wide',
       variant: 'full-bleed',

@@ -3,6 +3,7 @@ import {
   PARAGRAPH_BREAK_WEIGHT,
   TEXT_TIER_BODY_SIZE_PX,
   classifyTextTier,
+  formatArtworkDetails,
   formatCaption,
   measureAndClassifyText,
   measureTextLength,
@@ -150,6 +151,44 @@ describe('caption formatting', () => {
     );
     expect(formatCaption(undefined)).toBeUndefined();
   });
+
+  it('extracts separate year and meta details and strips duplicate leading year from caption fallback', () => {
+    expect(
+      formatArtworkDetails({
+        year: '2024',
+        medium: 'oil on linen',
+        dimensions: '120 × 90 cm',
+        caption: '2024, oil on linen, 120 × 90 cm',
+      }),
+    ).toEqual({ year: '2024', meta: 'oil on linen, 120 × 90 cm' });
+
+    expect(formatArtworkDetails({ year: '2024', medium: null, dimensions: '120 × 90 cm' })).toEqual({
+      year: '2024',
+      meta: '120 × 90 cm',
+    });
+
+    expect(formatArtworkDetails({ year: null, medium: 'charcoal on paper', dimensions: null })).toEqual({
+      meta: 'charcoal on paper',
+    });
+
+    expect(
+      formatArtworkDetails({ year: '2025', medium: null, dimensions: null, caption: '2025, drypoint' }),
+    ).toEqual({ year: '2025', meta: 'drypoint' });
+
+    expect(
+      formatArtworkDetails({ year: '2025', medium: null, dimensions: null, caption: '2025 · etching' }),
+    ).toEqual({ year: '2025', meta: 'etching' });
+
+    expect(
+      formatArtworkDetails({ year: '2025', medium: null, dimensions: null, caption: '2025' }),
+    ).toEqual({ year: '2025' });
+
+    expect(
+      formatArtworkDetails({ year: '2025', medium: null, dimensions: null, caption: 'Archive print' }),
+    ).toEqual({ year: '2025', meta: 'Archive print' });
+
+    expect(formatArtworkDetails(undefined)).toEqual({});
+  });
 });
 
 describe('title, description, and caption fallback rules', () => {
@@ -249,9 +288,40 @@ describe('title, description, and caption fallback rules', () => {
       caption: { value: '2024, olej na płótnie, 140 × 100 cm', source: 'artwork' },
     });
 
-    // Subsequent slide keeps shot title & caption, omits artwork description
+    // Subsequent slide keeps shot title, omits artwork description and artwork caption
     expect(resolveShotText(shot, work, { isFirstWorkSlide: false })).toEqual({
       title: { value: 'Zbliżenie faktury', source: 'photo' },
+    });
+
+    // resolveTitle and resolveCaption suppress artwork values on non-first slides while keeping shot values
+    expect(resolveTitle({}, work, { textSource: 'auto', isFirstWorkSlide: false })).toBeUndefined();
+    expect(resolveTitle({ title: 'Detal' }, work, { textSource: 'auto', isFirstWorkSlide: false })).toEqual({
+      value: 'Detal',
+      source: 'photo',
+    });
+    expect(resolveTitle({ title: 'Detal' }, work, { textSource: 'artwork', isFirstWorkSlide: false })).toBeUndefined();
+
+    expect(resolveCaption({}, work, { textSource: 'auto', isFirstWorkSlide: false })).toBeUndefined();
+    expect(resolveCaption({ caption: 'Widok pracowni' }, work, { textSource: 'auto', isFirstWorkSlide: false })).toEqual({
+      value: 'Widok pracowni',
+      source: 'photo',
+    });
+    expect(resolveCaption({ caption: 'Widok pracowni' }, work, { textSource: 'artwork', isFirstWorkSlide: false })).toBeUndefined();
+
+    // Per-field artwork allowances override isFirstWorkSlide: false explicitly
+    expect(
+      resolveShotText(
+        {},
+        work,
+        {
+          isFirstWorkSlide: false,
+          allowArtworkTitle: true,
+          allowArtworkCaption: true,
+          allowArtworkDescription: false,
+        },
+      ),
+    ).toEqual({
+      title: { value: work.title, source: 'artwork' },
       caption: { value: '2024, olej na płótnie, 140 × 100 cm', source: 'artwork' },
     });
 

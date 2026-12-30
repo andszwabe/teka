@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { renderDeck } from '../../src/core/layouts/renderer';
 import {
+  COMPOSER_THRESHOLDS,
   classifyRatio,
   composeDeck,
   computeForegroundColor,
@@ -23,6 +25,7 @@ import {
   type Version,
 } from '../../src/core/portfolio/types';
 import {
+  PORTFOLIO_FIXTURE_1600_CHAR_DESCRIPTION,
   createPortfolioFixtureCatalogue,
   createPortfolioFixtureSnapshot,
   createPortfolioFixtureState,
@@ -275,13 +278,48 @@ describe('composeDeck — thresholds, pairing, and layout rules', () => {
     }
   });
 
-  it('chooses the right layout and split for vertical/square and horizontal covers across text tiers', () => {
+  it('chooses the right editorial layout and split for vertical/square and horizontal covers across text tiers', () => {
     const tiers = [
-      { name: 'none', desc: null, hKind: 'work', hVariant: 'text-below' },
-      { name: 'S', desc: 'Short note.', hKind: 'work', hVariant: 'text-below' },
-      { name: 'M', desc: 'm'.repeat(350), hKind: 'work', hVariant: 'text-left' },
-      { name: 'L', desc: 'l'.repeat(1000), hKind: 'work-text', hVariant: 'text-below' },
-      { name: 'XL', desc: `${'x'.repeat(800)}\n\n${'y'.repeat(800)}`, hKind: 'work-text', hVariant: 'text-below' },
+      {
+        name: 'none',
+        desc: null,
+        vVariant: 'photo-only',
+        hRole: 'wide',
+        hVariant: 'text-below',
+        splits: false,
+      },
+      {
+        name: 'S',
+        desc: 'Short note.',
+        vVariant: 'photo-right',
+        hRole: 'wide',
+        hVariant: 'text-below',
+        splits: false,
+      },
+      {
+        name: 'M',
+        desc: 'm'.repeat(350),
+        vVariant: 'photo-right',
+        hRole: 'opener',
+        hVariant: 'photo-right',
+        splits: false,
+      },
+      {
+        name: 'L',
+        desc: 'l'.repeat(1000),
+        vVariant: 'photo-right',
+        hRole: 'opener',
+        hVariant: 'photo-right',
+        splits: false,
+      },
+      {
+        name: 'XL',
+        desc: `${'x'.repeat(1100)}\n\n${'y'.repeat(1100)}`,
+        vVariant: 'photo-right',
+        hRole: 'opener',
+        hVariant: 'photo-right',
+        splits: true,
+      },
     ] as const;
 
     for (const t of tiers) {
@@ -294,9 +332,12 @@ describe('composeDeck — thresholds, pairing, and layout rules', () => {
         version: createDefaultVersion(),
       });
       expect(vDeck.slides[0].role, `V/${t.name}`).toBe('opener');
-      expect(vDeck.slides[0].variant, `V/${t.name}`).toBe('photo-right');
-      if (t.name === 'XL') {
+      expect(vDeck.slides[0].variant, `V/${t.name}`).toBe(t.vVariant);
+      if (t.splits) {
         expect(vDeck.slides.map((s) => s.kind)).toEqual(['work', 'continuation']);
+        expect(vDeck.slides[1].text.title).toBeUndefined();
+      } else {
+        expect(vDeck.slides).toHaveLength(1);
       }
 
       const hWork = makeWork('wh', [makeShot('sh_h', 1600, 1000, { isCover: true })], {
@@ -307,23 +348,19 @@ describe('composeDeck — thresholds, pairing, and layout rules', () => {
         master: createDefaultMaster(['wh']),
         version: createDefaultVersion(),
       });
-      expect(hDeck.slides[0].kind, `H/${t.name}`).toBe(t.hKind);
-      if (t.name === 'L') {
-        expect(hDeck.slides.map((s) => s.kind)).toEqual(['work-text', 'work']);
-        expect(hDeck.slides[1].variant).toBe('text-below');
-        expect(hDeck.slides[1].text.description).toBeUndefined();
-      } else if (t.name === 'XL') {
-        expect(hDeck.slides.map((s) => s.kind)).toEqual(['work-text', 'continuation', 'work']);
-        expect(hDeck.slides[2].variant).toBe('text-below');
+      expect(hDeck.slides[0].role, `H/${t.name}`).toBe(t.hRole);
+      expect(hDeck.slides[0].variant, `H/${t.name}`).toBe(t.hVariant);
+      if (t.splits) {
+        expect(hDeck.slides.map((s) => s.kind)).toEqual(['work', 'continuation']);
+        expect(hDeck.slides[1].text.title).toBeUndefined();
       } else {
-        expect(hDeck.slides[0].role).toBe('wide');
-        expect(hDeck.slides[0].variant).toBe(t.hVariant);
+        expect(hDeck.slides).toHaveLength(1);
       }
     }
   });
 
-  it('covers 0–5 photos, maxPhotosPerWork, and pairPhotos: never', () => {
-    for (let count = 0; count <= 5; count += 1) {
+  it('covers 0–9 photos, default maxPhotosPerWork=8 with plain warning, and pairPhotos: never', () => {
+    for (let count = 0; count <= 9; count += 1) {
       const shots = Array.from({ length: count }, (_, idx) =>
         makeShot(`sh_${idx}`, 800, 1200, { isCover: idx === 0, order: idx + 1 }),
       );
@@ -334,9 +371,17 @@ describe('composeDeck — thresholds, pairing, and layout rules', () => {
         version: createDefaultVersion(),
       });
       const shown = collectDeckShotIds(deck);
-      expect(shown.length).toBe(Math.min(count, 4));
+      expect(shown.length).toBe(Math.min(count, 8));
       if (count === 0) {
         expect(deck.warnings[0].kind).toBe('work-without-photos');
+      } else if (count <= 8) {
+        expect(deck.warnings.filter((w) => w.kind === 'photos-capped')).toEqual([]);
+      } else {
+        const capWarnings = deck.warnings.filter((w) => w.kind === 'photos-capped');
+        expect(capWarnings).toHaveLength(1);
+        expect(capWarnings[0].workId).toBe(work.id);
+        expect(capWarnings[0].message).toContain('limited to 8 photos');
+        expect(capWarnings[0].message).toContain("1 more photo wasn't shown");
       }
     }
 
@@ -344,12 +389,14 @@ describe('composeDeck — thresholds, pairing, and layout rules', () => {
       makeShot(`sh_f${idx}`, 800, 1200, { isCover: idx === 0, order: idx + 1 }),
     );
     const work5 = makeWork('w5', fiveShots);
-    const vMax5: Version = { ...createDefaultVersion(), settings: { maxPhotosPerWork: 5 } };
-    expect(
-      collectDeckShotIds(
-        composeDeck({ snapshot: makeSnapshot([work5]), master: createDefaultMaster(['w5']), version: vMax5 }),
-      ).length,
-    ).toBe(5);
+    const vMax3: Version = { ...createDefaultVersion(), settings: { maxPhotosPerWork: 3 } };
+    const cappedDeck = composeDeck({
+      snapshot: makeSnapshot([work5]),
+      master: createDefaultMaster(['w5']),
+      version: vMax3,
+    });
+    expect(collectDeckShotIds(cappedDeck).length).toBe(3);
+    expect(cappedDeck.warnings.some((w) => w.kind === 'photos-capped')).toBe(true);
 
     const vNever: Version = { ...createDefaultVersion(), settings: { pairPhotos: 'never' } };
     const deckNever = composeDeck({
@@ -357,7 +404,7 @@ describe('composeDeck — thresholds, pairing, and layout rules', () => {
       master: createDefaultMaster(['w5']),
       version: vNever,
     });
-    expect(deckNever.slides.length).toBe(4);
+    expect(deckNever.slides.length).toBe(5);
     expect(deckNever.slides.every((s) => s.images.length === 1)).toBe(true);
   });
 
@@ -389,12 +436,13 @@ describe('composeDeck — thresholds, pairing, and layout rules', () => {
     expect(vhhvDeck.slides.every((s) => s.images.length === 1)).toBe(true);
   });
 
-  it('applies Step 5 mixed V+H ratio sum boundary (2.4 pairs, 2.41 does not)', () => {
+  it('applies Step 5 mixed V+H ratio sum boundary (1.9 pairs, 1.91 does not) with contain fit and lookahead=2', () => {
+    expect(COMPOSER_THRESHOLDS.mixedPairMaxRatioSum).toBe(1.9);
     // First shot is horizontal (stays single at Step 3); remaining two are leftover V+H.
     const pairOk = makeWork('ok', [
       makeShot('sh_lead', 1600, 1000, { isCover: true, order: 1 }),
-      makeShot('sh_v', 800, 1000, { order: 2 }), // ratio 0.8
-      makeShot('sh_h', 1600, 1000, { order: 3 }), // ratio 1.6 -> sum 2.4000000000000004 (tolerance!)
+      makeShot('sh_v', 700, 1000, { order: 2 }), // ratio 0.7
+      makeShot('sh_h', 1200, 1000, { order: 3 }), // ratio 1.2 -> sum 1.9
     ]);
     const okDeck = composeDeck({
       snapshot: makeSnapshot([pairOk]),
@@ -404,11 +452,13 @@ describe('composeDeck — thresholds, pairing, and layout rules', () => {
     expect(okDeck.slides.length).toBe(2);
     expect(okDeck.slides[1].images.map((i) => i.shotId)).toEqual(['sh_v', 'sh_h']);
     expect(okDeck.slides[1].role).toBe('pair');
+    expect(okDeck.slides[1].variant).toBe('equal-height');
+    expect(okDeck.slides[1].images.every((i) => i.fit === 'contain')).toBe(true);
 
     const pairTooWide = makeWork('wide', [
       makeShot('sh_lead2', 1600, 1000, { isCover: true, order: 1 }),
-      makeShot('sh_v2', 810, 1000, { order: 2 }), // ratio 0.81
-      makeShot('sh_h2', 1600, 1000, { order: 3 }), // ratio 1.6 -> sum 2.41
+      makeShot('sh_v2', 710, 1000, { order: 2 }), // ratio 0.71
+      makeShot('sh_h2', 1200, 1000, { order: 3 }), // ratio 1.2 -> sum 1.91
     ]);
     const wideDeck = composeDeck({
       snapshot: makeSnapshot([pairTooWide]),
@@ -417,6 +467,21 @@ describe('composeDeck — thresholds, pairing, and layout rules', () => {
     });
     expect(wideDeck.slides.length).toBe(3);
     expect(wideDeck.slides.every((s) => s.images.length === 1)).toBe(true);
+
+    // Mixed pair also respects lookahead=2 (distance 3 does not pair).
+    const farMixedH = makeWork('farh', [
+      makeShot('sh_hlead', 1600, 1000, { isCover: true, order: 1 }),
+      makeShot('sh_hv', 700, 1000, { order: 2 }), // 0.7
+      makeShot('sh_hh1', 2000, 1000, { order: 3 }), // 2.0 (won't pair with 0.7)
+      makeShot('sh_hh2', 2000, 1000, { order: 4 }), // 2.0 (won't pair with 0.7)
+      makeShot('sh_hh3', 1200, 1000, { order: 5 }), // 1.2 (distance 3 from sh_hv!)
+    ]);
+    const farDeck = composeDeck({
+      snapshot: makeSnapshot([farMixedH]),
+      master: createDefaultMaster(['farh']),
+      version: createDefaultVersion(),
+    });
+    expect(farDeck.slides.every((s) => s.images.length === 1)).toBe(true);
   });
 
   it('applies Step 6 consecutive single-photo vertical works in same project only', () => {
@@ -479,7 +544,7 @@ describe('composeDeck — thresholds, pairing, and layout rules', () => {
     const xlProjDeck = composeDeck({
       snapshot: makeSnapshot(
         [w1, w2],
-        [makeProject('p1', ['w1', 'w2'], { description: `${'a'.repeat(800)}\n\n${'b'.repeat(800)}` })],
+        [makeProject('p1', ['w1', 'w2'], { description: `${'a'.repeat(1100)}\n\n${'b'.repeat(1100)}` })],
       ),
       master: createDefaultMaster(['w1', 'w2']),
       version: createDefaultVersion(),
@@ -488,6 +553,7 @@ describe('composeDeck — thresholds, pairing, and layout rules', () => {
       'project-opener',
       'continuation',
     ]);
+    expect(xlProjDeck.slides[1].text.title).toBeUndefined();
 
     // Intro shotId: null clears inherited Master photo; hidden intro photo falls back to text-only.
     const masterWithIntro: Master = {
@@ -583,5 +649,332 @@ describe('composeDeck — thresholds, pairing, and layout rules', () => {
         ),
       ),
     ).toEqual(['w_new', 'w_old', 'w_undated']);
+  });
+});
+
+describe('composeDeck — W2 editorial layout rules', () => {
+  it('keeps a ~1,600-char description with vertical lead on one opener/photo-right slide with no repeated metadata on later slides', () => {
+    const desc = PORTFOLIO_FIXTURE_1600_CHAR_DESCRIPTION;
+    expect(desc.length).toBeGreaterThanOrEqual(1300);
+    expect(desc.length).toBeLessThanOrEqual(2000);
+
+    const work = makeWork(
+      'w_long',
+      [
+        makeShot('sh_lead', 900, 1200, { isCover: true, order: 1 }),
+        makeShot('sh_v2', 800, 1200, { order: 2 }),
+        makeShot('sh_v3', 800, 1200, { order: 3 }),
+        makeShot('sh_h_fb', 1780, 1000, { order: 4 }),
+        makeShot('sh_v_last', 800, 1200, { order: 5 }),
+      ],
+      {
+        title: 'Study for Example Gallery',
+        year: '2025',
+        medium: 'oil on linen',
+        dimensions: '140 × 100 cm',
+        caption: '2025, oil on linen, 140 × 100 cm',
+        description: desc,
+      },
+    );
+
+    const deck = composeDeck({
+      snapshot: makeSnapshot([work]),
+      master: createDefaultMaster(['w_long']),
+      version: createDefaultVersion(),
+    });
+
+    // Slide 1: opener/photo-right with full description, year/meta, clean image.caption, no continuation.
+    expect(deck.slides.some((s) => s.kind === 'continuation')).toBe(false);
+    const opener = deck.slides[0];
+    expect(opener.role).toBe('opener');
+    expect(opener.variant).toBe('photo-right');
+    expect(opener.text.title).toBe('Study for Example Gallery');
+    expect(opener.text.year).toBe('2025');
+    expect(opener.text.meta).toBe('oil on linen, 140 × 100 cm');
+    expect(opener.text.description).toBe(desc);
+    expect(opener.images[0].caption).toBeUndefined();
+
+    // Rendered at 14px body text.
+    const rendered = renderDeck(deck, { fontMode: 'none' });
+    expect(rendered.slides[0].bodySizePx).toBe(14);
+    expect(rendered.html).toContain('Study for Example Gallery <span class="teka-opener__year">(2025)</span>');
+
+    // Later slides: pair (no header), wide/full-bleed (no text/caption), opener/photo-only.
+    expect(deck.slides.slice(1).map((s) => `${s.layoutId}/${s.variant}`)).toEqual([
+      'pair/equal-height',
+      'wide/full-bleed',
+      'opener/photo-only',
+    ]);
+    for (const later of deck.slides.slice(1)) {
+      expect(later.text.title).toBeUndefined();
+      expect(later.text.description).toBeUndefined();
+      expect(later.text.year).toBeUndefined();
+      expect(later.text.meta).toBeUndefined();
+      expect(later.images.every((img) => img.title === undefined && img.caption === undefined)).toBe(true);
+    }
+  });
+
+  it('uses intro variant when intro has a photo, pre-splits only above 3000 chars, and shrinks before splitting via fitHints', () => {
+    const work = makeWork('w1', [makeShot('sh_intro', 900, 1200, { isCover: true })], {
+      year: null,
+      medium: null,
+      dimensions: null,
+      caption: null,
+      description: null,
+    });
+    const exact3000 = `${'a'.repeat(1500)} ${'b'.repeat(1499)}`;
+    const master3000: Master = {
+      ...createDefaultMaster(['w1']),
+      intro: {
+        heading: 'Marcel Broodthaers',
+        body: exact3000,
+        contact: 'studio@example.invalid',
+        shotId: 'sh_intro',
+      },
+    };
+    const deck3000 = composeDeck({
+      snapshot: makeSnapshot([work]),
+      master: master3000,
+      version: createDefaultVersion(),
+    });
+    expect(deck3000.slides[0].kind).toBe('intro');
+    expect(deck3000.slides[0].role).toBe('opener');
+    expect(deck3000.slides[0].variant).toBe('intro');
+    expect(deck3000.slides.some((s) => s.kind === 'continuation')).toBe(false);
+
+    // Shrink first via fontSizeStep without splitting (13px -> 11px on intro).
+    const introId = deck3000.slides[0].id;
+    const shrunk = composeDeck({
+      snapshot: makeSnapshot([work]),
+      master: master3000,
+      version: createDefaultVersion(),
+      fitHints: [{ slideId: introId, fontSizeStep: 2 }],
+    });
+    expect(shrunk.slides.some((s) => s.kind === 'continuation')).toBe(false);
+    expect(
+      renderDeck(shrunk, { fontMode: 'none', fontSizeSteps: { [introId]: 2 } }).slides[0].bodySizePx,
+    ).toBe(11);
+
+    // Force split splits only when fit-check asks for it, with no repeated title.
+    const forcedSplit = composeDeck({
+      snapshot: makeSnapshot([work]),
+      master: master3000,
+      version: createDefaultVersion(),
+      fitHints: [{ slideId: introId, fontSizeStep: 2, forceSplit: true }],
+    });
+    expect(forcedSplit.slides.map((s) => s.kind)).toEqual(['intro', 'continuation']);
+    expect(forcedSplit.slides[1].text.title).toBeUndefined();
+
+    // Intro > 3000 chars pre-splits automatically.
+    const over3000 = `${'c'.repeat(1500)} ${'d'.repeat(1501)}`;
+    const deckOver = composeDeck({
+      snapshot: makeSnapshot([work]),
+      master: { ...master3000, intro: { ...master3000.intro, body: over3000 } },
+      version: createDefaultVersion(),
+    });
+    expect(deckOver.slides.map((s) => s.kind)).toEqual(['intro', 'continuation']);
+    expect(deckOver.slides[1].text.title).toBeUndefined();
+  });
+
+  it('emits opener/photo-only for a vertical work with no description and renders title + details once in caption', () => {
+    const work = makeWork('w_nodesc', [makeShot('sh_v', 800, 1200, { isCover: true })], {
+      title: 'Quiet Relief',
+      year: '2024',
+      medium: 'plaster',
+      dimensions: '80 × 60 cm',
+      caption: '2024, plaster, 80 × 60 cm',
+      description: null,
+    });
+    const deck = composeDeck({
+      snapshot: makeSnapshot([work]),
+      master: createDefaultMaster(['w_nodesc']),
+      version: createDefaultVersion(),
+    });
+    expect(deck.slides).toHaveLength(1);
+    expect(deck.slides[0].role).toBe('opener');
+    expect(deck.slides[0].variant).toBe('photo-only');
+    expect(deck.slides[0].images[0].caption).toBe('2024, plaster, 80 × 60 cm');
+
+    const rendered = renderDeck(deck, { fontMode: 'none' });
+    expect(rendered.slides[0].html).not.toContain('teka-opener__text');
+    expect(rendered.slides[0].html).toContain('>Quiet Relief, 2024, plaster, 80 × 60 cm<');
+  });
+
+  it('selects wide/full-bleed only on non-first horizontal 1.70–1.86 slides with no text/caption and <=5% crop', () => {
+    const buildWork = (id: string, width: number, shotCaption: string | null = null) =>
+      makeWork(id, [
+        makeShot(`${id}_lead`, 800, 1200, { isCover: true, order: 1 }),
+        makeShot(`${id}_h`, width, 1000, { order: 2, caption: shotCaption }),
+      ]);
+
+    // 1.70, 1.78, 1.86 on non-first slide with no text/caption on 16:9 -> full-bleed
+    for (const width of [1700, 1780, 1860]) {
+      const w = buildWork(`fb_${width}`, width);
+      const deck = composeDeck({
+        snapshot: makeSnapshot([w]),
+        master: createDefaultMaster([w.id]),
+        version: createDefaultVersion(),
+      });
+      expect(deck.slides[1].role, `w=${width}`).toBe('wide');
+      expect(deck.slides[1].variant, `w=${width}`).toBe('full-bleed');
+      expect(deck.slides[1].text).toEqual({});
+      expect(deck.slides[1].images[0].caption).toBeUndefined();
+      expect(renderDeck(deck, { fontMode: 'none' }).slides[1].html).not.toContain('<figcaption');
+    }
+
+    // 1.69, 1.87, shot caption, first slide, and a4-landscape -> text-below
+    for (const [label, w, format] of [
+      ['ratio 1.69', buildWork('no_169', 1690), '16:9'],
+      ['ratio 1.87', buildWork('no_187', 1870), '16:9'],
+      ['with caption', buildWork('no_cap', 1780, 'Installation view'), '16:9'],
+      ['first slide', makeWork('no_first', [makeShot('nf', 1780, 1000, { isCover: true })]), '16:9'],
+      ['a4 crop > 5%', buildWork('no_a4', 1780), 'a4-landscape'],
+    ] as const) {
+      const deck = composeDeck({
+        snapshot: makeSnapshot([w]),
+        master: createDefaultMaster([w.id]),
+        version: { ...createDefaultVersion(), settings: { pageFormat: format } },
+      });
+      const target = label === 'first slide' ? deck.slides[0] : deck.slides[1];
+      expect(target.role, label).toBe('wide');
+      expect(target.variant, label).toBe('text-below');
+    }
+  });
+
+  it('never picks wide/text-left automatically, but honors manual wide/text-left pins', () => {
+    const work = makeWork('w_tl', [makeShot('sh_h', 1600, 1000, { isCover: true })], {
+      description: 'm'.repeat(400),
+    });
+    const autoDeck = composeDeck({
+      snapshot: makeSnapshot([work]),
+      master: createDefaultMaster(['w_tl']),
+      version: createDefaultVersion(),
+    });
+    expect(autoDeck.slides[0].role).toBe('opener');
+    expect(autoDeck.slides[0].variant).toBe('photo-right');
+    expect(autoDeck.slides.some((s) => s.variant === 'text-left')).toBe(false);
+
+    const slideId = buildSlideId('work', 'w_tl', 'sh_h', 0);
+    const pinnedDeck = composeDeck({
+      snapshot: makeSnapshot([work]),
+      master: createDefaultMaster(['w_tl']),
+      version: {
+        ...createDefaultVersion(),
+        slides: {
+          [slideId]: {
+            shots: ['sh_h'],
+            settings: { layout: 'wide', variant: 'text-left' },
+          },
+        },
+      },
+    });
+    expect(pinnedDeck.slides[0].role).toBe('wide');
+    expect(pinnedDeck.slides[0].variant).toBe('text-left');
+  });
+
+  it('suppresses work title and artwork caption on later slides while honoring shot text and explicit overrides', () => {
+    const work = makeWork(
+      'w_first',
+      [
+        makeShot('sh_1', 800, 1200, { isCover: true, order: 1 }),
+        makeShot('sh_2', 1600, 1000, {
+          order: 2,
+          title: 'Detail View',
+          caption: 'Lower edge detail',
+          description: 'Close-up in daylight.',
+        }),
+        makeShot('sh_3', 1600, 1000, { order: 3 }),
+      ],
+      {
+        title: 'Primary Title',
+        year: '2025',
+        medium: 'oil on linen',
+        dimensions: '90 × 70 cm',
+        caption: '2025, oil on linen, 90 × 70 cm',
+        description: 'Work description.',
+      },
+    );
+
+    const deck = composeDeck({
+      snapshot: makeSnapshot([work]),
+      master: createDefaultMaster(['w_first']),
+      version: createDefaultVersion(),
+    });
+    expect(deck.slides).toHaveLength(3);
+    // Slide 2 keeps shot's own title/caption/description, not artwork details
+    expect(deck.slides[1].text.title).toBe('Detail View');
+    expect(deck.slides[1].text.description).toBe('Close-up in daylight.');
+    expect(deck.slides[1].text.year).toBeUndefined();
+    expect(deck.slides[1].text.meta).toBeUndefined();
+    expect(deck.slides[1].images[0].caption).toBe('Lower edge detail');
+    // Slide 3 has no artwork title, description, or caption
+    expect(deck.slides[2].text).toEqual({});
+    expect(deck.slides[2].images[0].caption).toBeUndefined();
+
+    // Explicit slide override restores artwork title and caption on slide 3
+    const slide3Id = deck.slides[2].id;
+    const overrideDeck = composeDeck({
+      snapshot: makeSnapshot([work]),
+      master: createDefaultMaster(['w_first']),
+      version: {
+        ...createDefaultVersion(),
+        slides: {
+          [slide3Id]: {
+            shots: ['sh_3'],
+            settings: { showTitle: true, showCaption: true },
+          },
+        },
+      },
+    });
+    expect(overrideDeck.slides[2].text.title).toBe('Primary Title');
+    expect(overrideDeck.slides[2].text.year).toBe('2025');
+    expect(overrideDeck.slides[2].text.meta).toBe('oil on linen, 90 × 70 cm');
+  });
+
+  it('emits a pinned work-text slide for a 0-photo work and warns on orphaned text pins', () => {
+    const work = makeWork('w_zero', [], {
+      title: 'Text-Only Archival Work',
+      year: '2021',
+      medium: 'printed matter',
+      dimensions: '21 × 15 cm',
+      description: 'Catalogue entry with no surviving photograph.',
+    });
+    const pinId = buildSlideId('work-text', 'w_zero', null, 0);
+    const orphanId = buildSlideId('work-text', 'w_missing', null, 0);
+
+    const deck = composeDeck({
+      snapshot: makeSnapshot([work]),
+      master: createDefaultMaster(['w_zero']),
+      version: {
+        ...createDefaultVersion(),
+        slides: {
+          [pinId]: {
+            shots: [],
+            settings: { background: '#F7F6F3' },
+            anchor: { kind: 'work-text', sourceId: 'w_zero', pageIndex: 0, leadShotId: null },
+          },
+          [orphanId]: {
+            shots: [],
+            settings: { background: '#D9D9D9' },
+            anchor: { kind: 'work-text', sourceId: 'w_missing', pageIndex: 0, leadShotId: null },
+          },
+        },
+      },
+    });
+
+    expect(deck.warnings.some((w) => w.kind === 'work-without-photos')).toBe(false);
+    expect(deck.slides).toHaveLength(1);
+    expect(deck.slides[0].id).toBe(pinId);
+    expect(deck.slides[0].kind).toBe('work-text');
+    expect(deck.slides[0].pinned).toBe(true);
+    expect(deck.slides[0].text.title).toBe('Text-Only Archival Work');
+    expect(deck.slides[0].text.year).toBe('2021');
+    expect(deck.slides[0].text.meta).toBe('printed matter, 21 × 15 cm');
+    expect(deck.slides[0].text.description).toBe('Catalogue entry with no surviving photograph.');
+
+    const orphanWarnings = deck.warnings.filter((w) => w.kind === 'orphaned-pin');
+    expect(orphanWarnings).toHaveLength(1);
+    expect(orphanWarnings[0].slideId).toBe(orphanId);
+    expect(orphanWarnings[0].message).toBe('This slide adjustment no longer applies.');
   });
 });
