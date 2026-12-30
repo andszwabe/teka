@@ -27,6 +27,18 @@ import { cleanupTempDir, createTempDir } from '../fixtures/helpers';
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
+/** The draft holds no event facts (91 s5); the form mapping still takes them. */
+const NO_EVENT_FACTS = {
+  openingDate: '',
+  closingDate: '',
+  eventKind: null,
+  venue: '',
+  city: '',
+  country: '',
+  countryCode: null,
+  curator: [] as string[],
+};
+
 interface DetailsCreditDefaults {
   defaultCreditLine: string;
 }
@@ -496,16 +508,9 @@ describe('FIX-1 / S9a: credit defaults reach DetailsPanel and the retired photog
         shotVariant: hydrated.shotVariant,
         visibleWorks: hydrated.visibleWorks,
         eventTitle: hydrated.eventTitle,
-        openingDate: hydrated.openingDate,
-        closingDate: hydrated.closingDate,
-        eventKind: 'gallery',
+        ...NO_EVENT_FACTS,
         eventParticipants: hydrated.eventParticipants,
         participantsEdited: hydrated.participantsEdited,
-        venue: hydrated.venue,
-        city: hydrated.city,
-        country: hydrated.country,
-        countryCode: hydrated.countryCode,
-        curator: hydrated.curator,
         photographer: hydrated.photographer,
         credit: hydrated.credit,
         copyright: hydrated.copyright,
@@ -657,16 +662,9 @@ describe('FIX-1 / S9a: credit defaults reach DetailsPanel and the retired photog
         shotVariant: snapshot.shotVariant,
         visibleWorks: snapshot.visibleWorks,
         eventTitle: snapshot.eventTitle,
-        openingDate: snapshot.openingDate,
-        closingDate: snapshot.closingDate,
-        eventKind: snapshot.eventKind ?? 'gallery',
+        ...NO_EVENT_FACTS,
         eventParticipants: snapshot.eventParticipants,
         participantsEdited: snapshot.participantsEdited,
-        venue: snapshot.venue,
-        city: snapshot.city,
-        country: snapshot.country,
-        countryCode: snapshot.countryCode,
-        curator: snapshot.curator,
         photographer: snapshot.photographer,
         credit: snapshot.credit,
         copyright: snapshot.copyright,

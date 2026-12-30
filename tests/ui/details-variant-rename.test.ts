@@ -30,6 +30,18 @@ import { cleanupTempDir, createTempDir, makeJpegBuffer } from '../fixtures/helpe
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
+/** The draft holds no event facts (91 s5); the form mapping still takes them. */
+const NO_EVENT_FACTS = {
+  openingDate: '',
+  closingDate: '',
+  eventKind: null,
+  venue: '',
+  city: '',
+  country: '',
+  countryCode: null,
+  curator: [] as string[],
+};
+
 interface DetailsSingleDraftSnapshot {
   assetType: 'artwork' | 'view';
   title: string;
@@ -774,16 +786,9 @@ describe('DetailsPanel UI & draft helpers for imageVariant and shotNote', () => 
       shotNote: draft.shotNote,
       visibleWorks: draft.visibleWorks,
       eventTitle: draft.eventTitle,
-      openingDate: draft.openingDate,
-      closingDate: draft.closingDate,
-      eventKind: draft.eventKind ?? 'gallery',
+      ...NO_EVENT_FACTS,
       eventParticipants: draft.eventParticipants,
       participantsEdited: draft.participantsEdited,
-      venue: draft.venue,
-      city: draft.city,
-      country: draft.country,
-      countryCode: draft.countryCode,
-      curator: draft.curator,
       photographer: draft.photographer,
       credit: draft.credit,
       copyright: draft.copyright,

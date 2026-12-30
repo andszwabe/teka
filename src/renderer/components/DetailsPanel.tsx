@@ -18,7 +18,6 @@ import {
   validateTitleInput,
   type TitleValidation,
 } from '../../shared/name-key';
-import { personNames } from '../../shared/person-names';
 import {
   ONLY_IN_DRIVE_HELP,
   ONLY_IN_DRIVE_LABEL,
@@ -46,8 +45,6 @@ import { languageEnglishName } from '../../shared/title-languages';
 import { buildDetailsMetadata } from '../../shared/work-draft';
 import {
   ARTWORK_TYPE_SEEDS,
-  CURATOR_SEEDS,
-  PERSON_SEEDS,
   VIEW_KIND_SEEDS,
   deduplicateMultiValues,
   formatArtworkTypeLabel,
@@ -67,7 +64,7 @@ import type {
   BatchMetadataPatch,
   ColorInspectionResult,
   DualLayerMetadata,
-  EventKind,
+  EventSummary,
   ExternalConflictFileBaseline,
   IngestDefaults,
   PropagationPreview,
@@ -89,13 +86,24 @@ import type {
 import type { DateFormatPreference } from '../../shared/date-format';
 import { LARGE_UNDO_FILE_OPS } from '../../shared/history';
 import { DraftStore } from '../lib/draft-store';
-import { DateField, INCOMPLETE_DATE_SAVE_MESSAGE } from './DateField';
+import { EventFacts } from './EventFacts';
+import {
+  findPhotoEvent,
+  joinedEventFacts,
+  keepsOrLeavesEvent,
+  NO_EVENT_FACTS,
+  photoEventFacts,
+  resolvePhotoEventMove,
+  withEventFacts,
+  type PhotoEventFacts,
+  type PhotoEventMove,
+} from '../lib/photo-event';
+import type { EventFields } from '../../shared/event-fields';
 import {
   DisagreementsNotice,
   disagreementsForStack,
   type EventCorrectionActions,
 } from './DisagreementsNotice';
-import { FieldLabel } from './FieldLabel';
 import {
   ShotVariantCombobox,
   SmartCombobox,
@@ -422,13 +430,12 @@ export interface DetailsSingleDraftSnapshot {
   year: string;
   heightStr: string; widthStr: string; depthStr: string;
   mediumParts: MediumPart[]; artworkTypesList: string[]; shotVariant: string; imageVariant: string;
-  eventTitle: string; openingDate: string; closingDate: string;
-  /** Text in a date field that is not a date yet, else empty. It blocks saving. */
-  invalidOpeningDate: string; invalidClosingDate: string;
-  eventKind: EventKind | null; showKind: ShowKind | null;
+  eventTitle: string;
+  /** The event chosen from the list, else empty: it tells apart events that share a name. */
+  pickedEventId: string;
+  showKind: ShowKind | null;
   eventParticipants: EventParticipant[]; participantsEdited: boolean;
-  venue: string; city: string; country: string; countryCode: string | null;
-  curator: string[]; exhibitionTextAuthor: string[]; photographer: string; credit: string; copyright: string;
+  photographer: string; credit: string; copyright: string;
   destinations: RoutingDestination[]; captionExtra: string; shotNote: string; visibleWorks: ArtworkObjectEntry[];
 }
 
@@ -597,13 +604,10 @@ export function buildInitialSingleDraft(
       meta.shotVariant ??
       (meta.assetType === 'view' ? 'Installation view' : meta.assetType === 'other' ? '' : 'wall'),
     imageVariant: meta.imageVariant ?? stack.parsed.imageVariant ?? '',
-    eventTitle: meta.eventTitle ?? '', openingDate: meta.openingDate ?? '', closingDate: meta.closingDate ?? '',
-    invalidOpeningDate: '', invalidClosingDate: '',
-    eventKind: meta.eventKind ?? null, showKind: meta.showKind ?? null,
+    eventTitle: meta.eventTitle ?? '', pickedEventId: '',
+    showKind: meta.showKind ?? null,
     eventParticipants: meta.eventParticipants ?? [], participantsEdited: false,
-    venue, city: meta.city ?? '', country: meta.country ?? '', countryCode: meta.countryCode ?? null,
-    curator: personNames(meta.curator), exhibitionTextAuthor: personNames(meta.exhibitionTextAuthor), photographer,
-    credit, copyright,
+    photographer, credit, copyright,
     destinations: meta.destinations, captionExtra: meta.captionExtra ?? '', shotNote: meta.shotNote ?? '', visibleWorks: meta.artworks,
   };
 }
@@ -1007,13 +1011,13 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   const [artworkTypesList, setArtworkTypesList] = useState<string[]>([]);
   const [shotVariant, setShotVariant] = useState('wall');
   const [imageVariant, setImageVariant] = useState(selectedStack?.metadata?.imageVariant ?? selectedStack?.parsed.imageVariant ?? '');
-  const [eventTitle, setEventTitle] = useState('');
-  // Seeded from the saved metadata so the first paint already shows the saved dates; hydrateSingleDraft keeps them in step.
-  const [openingDate, setOpeningDate] = useState(selectedStack?.metadata?.openingDate ?? '');
-  const [closingDate, setClosingDate] = useState(selectedStack?.metadata?.closingDate ?? '');
-  const [invalidOpeningDate, setInvalidOpeningDate] = useState('');
-  const [invalidClosingDate, setInvalidClosingDate] = useState('');
-  const [eventKind, setEventKind] = useState<EventKind | null>(null);
+  // Seeded from the saved metadata so the first paint does not read as leaving the event.
+  const [eventTitle, setEventTitle] = useState(selectedStack?.metadata?.eventTitle ?? '');
+  const [pickedEventId, setPickedEventId] = useState('');
+  const [events, setEvents] = useState<EventSummary[]>([]);
+  const [loadedEvent, setLoadedEvent] = useState<{ eventId: string; fields: EventFields } | null>(
+    null,
+  );
   const [showKind, setShowKind] = useState<ShowKind | null>(null);
   const [eventParticipants, setEventParticipants] = useState<EventParticipant[]>([]);
   const [participantsEdited, setParticipantsEdited] = useState(false);
@@ -1031,13 +1035,6 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     eventNames: [],
     mediums: [],
   });
-  const [venue, setVenue] = useState('');
-  const [city, setCity] = useState('');
-  const [country, setCountry] = useState('');
-  const [countryCode, setCountryCode] = useState<string | null>(null);
-  const [countryAmbiguous, setCountryAmbiguous] = useState(false);
-  const [curator, setCurator] = useState<string[]>([]);
-  const [exhibitionTextAuthor, setExhibitionTextAuthor] = useState<string[]>([]);
   const [photographer, setPhotographer] = useState('');
   const [credit, setCredit] = useState('');
   const [creditTouched, setCreditTouched] = useState(false);
@@ -1116,8 +1113,79 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       ? TITLE_VALIDATION_MESSAGES[titleValidation.reason]
       : null;
 
-  const hasInvalidDate =
-    assetType !== 'other' && Boolean(invalidOpeningDate || invalidClosingDate);
+  // The event's facts are never typed on a photo: they stay as its file has them, or come with the
+  // event it joins.
+  const ownMetadata = selectedStack ? makeDefaultMetadata(selectedStack) : null;
+  const ownFacts = ownMetadata ? photoEventFacts(ownMetadata) : NO_EVENT_FACTS;
+  const savedEventTitle = ownMetadata?.eventTitle ?? '';
+  const ownEventYear = ownMetadata?.eventYear ?? selectedStack?.year ?? null;
+  const currentEvent = findPhotoEvent(
+    events,
+    selectedStack?.metadata ?? null,
+    selectedStack?.year ?? null,
+  );
+  const eventMoveTo = (
+    title: string,
+    pickedId: string,
+    list: readonly EventSummary[],
+    current: EventSummary | null,
+  ): PhotoEventMove =>
+    resolvePhotoEventMove({
+      savedTitle: savedEventTitle,
+      title,
+      pickedEventId: pickedId,
+      current,
+      events: list,
+      venue: ownFacts.venue,
+      year: ownEventYear,
+    });
+  // Right after another photo is selected the form still holds the last one's event for a moment.
+  const formHoldsShot =
+    prevShotKeyRef.current === null || prevShotKeyRef.current === selectedStack?.shotKey;
+  const eventMove = eventMoveTo(
+    formHoldsShot ? eventTitle : savedEventTitle,
+    formHoldsShot ? pickedEventId : '',
+    events,
+    currentEvent,
+  );
+  const shownEvent =
+    eventMove.kind === 'join' ? eventMove.event : eventMove.kind === 'stay' ? currentEvent : null;
+  const shownEventId = shownEvent?.eventId ?? null;
+  const shownParticipants = participantsEdited
+    ? eventParticipants
+    : eventMove.kind === 'join'
+      ? (eventMove.event.participants ?? [])
+      : eventMove.kind === 'leave'
+        ? []
+        : eventParticipants;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.teka?.listEvents !== 'function') return;
+    let active = true;
+    void window.teka
+      .listEvents({})
+      .then((list) => {
+        if (active) setEvents(list ?? []);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [summary, rehydrateSeq]);
+
+  useEffect(() => {
+    if (!shownEventId || typeof window.teka?.getEventFields !== 'function') return;
+    let active = true;
+    void window.teka
+      .getEventFields(shownEventId)
+      .then((fields) => {
+        if (active) setLoadedEvent(fields ? { eventId: shownEventId, fields } : null);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [shownEventId, summary, rehydrateSeq]);
 
   const artworkRenameCheck: TitleValidation = artworkRenameValue.trim()
     ? validateTitleInput(artworkRenameValue)
@@ -1158,13 +1226,9 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       setAssetType(d.assetType); setTitle(d.title); setTitleSecondary(d.titleSecondary); setCreators(d.creators); setYear(d.year);
       setHeightStr(d.heightStr); setWidthStr(d.widthStr); setDepthStr(d.depthStr);
       setMediumParts(d.mediumParts); setArtworkTypesList(d.artworkTypesList); setShotVariant(d.shotVariant); setImageVariant(d.imageVariant);
-      setEventTitle(d.eventTitle); setOpeningDate(d.openingDate); setClosingDate(d.closingDate);
-      setInvalidOpeningDate(d.invalidOpeningDate); setInvalidClosingDate(d.invalidClosingDate);
-      setEventKind(d.eventKind); setShowKind(d.showKind);
+      setEventTitle(d.eventTitle); setPickedEventId(d.pickedEventId); setShowKind(d.showKind);
       setEventParticipants(d.eventParticipants); setParticipantsEdited(d.participantsEdited);
-      setVenue(d.venue); setCity(d.city); setCountry(d.country); setCountryCode(d.countryCode);
-      setCountryAmbiguous(false);
-      setCurator(d.curator); setExhibitionTextAuthor(d.exhibitionTextAuthor); setPhotographer(d.photographer);
+      setPhotographer(d.photographer);
       setCredit(d.credit); setCreditTouched(extras.creditTouched); setCopyright(d.copyright);
       setDestinations(d.destinations); setCaptionExtra(d.captionExtra); setShotNote(d.shotNote); setVisibleWorks(d.visibleWorks);
       setAutofilledFields(extras.autofilledFields);
@@ -1475,7 +1539,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     );
   }, [selectedStack]);
 
-  const currentSingleDraftSnapshot: DetailsSingleDraftSnapshot = { assetType, title, titleSecondary, creators, year, heightStr, widthStr, depthStr, mediumParts, artworkTypesList, shotVariant, imageVariant, eventTitle, openingDate, closingDate, invalidOpeningDate, invalidClosingDate, eventKind, showKind, eventParticipants, participantsEdited, venue, city, country, countryCode, curator, exhibitionTextAuthor, photographer, credit, copyright, destinations, captionExtra, shotNote, visibleWorks };
+  const currentSingleDraftSnapshot: DetailsSingleDraftSnapshot = { assetType, title, titleSecondary, creators, year, heightStr, widthStr, depthStr, mediumParts, artworkTypesList, shotVariant, imageVariant, eventTitle, pickedEventId, showKind, eventParticipants, participantsEdited, photographer, credit, copyright, destinations, captionExtra, shotNote, visibleWorks };
 
   latestDraftFieldsRef.current = {
     draft: currentSingleDraftSnapshot,
@@ -1563,8 +1627,39 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     historyCtx?.onDismissDirtyNotice();
   };
 
-  const buildDraftMetadata = (): DualLayerMetadata => {
+  const buildDraftMetadata = async (): Promise<DualLayerMetadata> => {
     if (!selectedStack) throw new Error('No shot is selected.');
+    // Which event the photo ends up in is asked afresh: the list on screen may still be loading.
+    let move = eventMove;
+    if (!keepsOrLeavesEvent(savedEventTitle, eventTitle, pickedEventId)) {
+      const list =
+        typeof window.teka.listEvents === 'function'
+          ? ((await window.teka.listEvents({})) ?? [])
+          : events;
+      move = eventMoveTo(
+        eventTitle,
+        pickedEventId,
+        list,
+        findPhotoEvent(list, selectedStack.metadata, selectedStack.year),
+      );
+    }
+    let facts = ownFacts;
+    let joined: { title: string; year: string } | undefined;
+    let participants = eventParticipants;
+    if (move.kind === 'join') {
+      const fields = await window.teka.getEventFields(move.event.eventId);
+      if (!fields) {
+        throw new Error('That event could not be read, so nothing was saved. Choose it again.');
+      }
+      facts = joinedEventFacts(fields, ownFacts);
+      joined = { title: fields.title, year: fields.year };
+      if (!participantsEdited) participants = move.event.participants ?? [];
+    } else if (move.kind === 'leave') {
+      facts = NO_EVENT_FACTS;
+      if (!participantsEdited) participants = [];
+    } else if (move.kind === 'new' && assetType !== 'other') {
+      facts = { ...ownFacts, eventKind: ownFacts.eventKind ?? 'gallery' };
+    }
     const metadata = buildDetailsMetadata(
       {
         assetType,
@@ -1580,17 +1675,17 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         imageVariant,
         visibleWorks,
         eventTitle,
-        openingDate,
-        closingDate,
-        eventKind: assetType === 'other' ? eventKind : (eventKind ?? 'gallery'),
-        eventParticipants,
+        openingDate: facts.openingDate,
+        closingDate: facts.closingDate,
+        eventKind: facts.eventKind,
+        eventParticipants: participants,
         participantsEdited,
-        venue,
-        city,
-        country,
-        countryCode,
-        curator,
-        exhibitionTextAuthor,
+        venue: facts.venue,
+        city: facts.city,
+        country: facts.country,
+        countryCode: facts.countryCode,
+        curator: facts.curator,
+        exhibitionTextAuthor: facts.exhibitionTextAuthor,
         photographer,
         credit,
         copyright,
@@ -1603,7 +1698,12 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         dimensionsRawFallback: selectedStack.parsed.dimensionsRaw,
       },
     );
-    return applySecondaryTitleToMetadata(metadata, { titleSecondary, secondLanguage });
+    const withFacts = withEventFacts(metadata, facts, joined);
+    // Who took part belongs to the event too, so the old event's solo or group label does not move.
+    if ((move.kind === 'join' || move.kind === 'leave') && !participantsEdited) {
+      withFacts.showKind = participants.length > 0 ? deriveEventComposition(participants) : null;
+    }
+    return applySecondaryTitleToMetadata(withFacts, { titleSecondary, secondLanguage });
   };
 
   /** Rebases the draft baseline after a save, on the refreshed stack when it rendered while the save was awaited. */
@@ -1656,8 +1756,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     propagate: boolean,
     renames: 'preview' | 'apply' = 'preview',
   ) => {
-    // Text that is not a date yet is never written, and saving around it would drop it.
-    if (!selectedStack || hasInvalidDate) return;
+    if (!selectedStack) return;
     setSaving(true);
     setSingleSaveState('saving');
     setStatusNote(null);
@@ -1719,7 +1818,17 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
 
   const executeSaveSingle = async () => {
     if (!selectedStack) return;
-    const draft = buildDraftMetadata();
+    let draft: DualLayerMetadata;
+    setSaving(true);
+    try {
+      draft = await buildDraftMetadata();
+    } catch (err) {
+      setSingleSaveState('error');
+      setStatusNote(err instanceof Error ? err.message : 'Save failed');
+      return;
+    } finally {
+      setSaving(false);
+    }
     const existingInvNo =
       draft.assetType === 'artwork' ? (draft.artworks[0]?.invNo?.trim() ?? '') : '';
     if (existingInvNo && typeof window.teka.previewArtworkPropagation === 'function') {
@@ -1819,7 +1928,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   const handleSaveSingle = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedStack) return;
-    if (!titleValidation.ok || hasInvalidDate) return;
+    if (!titleValidation.ok) return;
     const conflicted: string[] = [];
     const pushUnique = (name: string) => {
       if (!conflicted.includes(name)) conflicted.push(name);
@@ -1858,7 +1967,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   };
 
   const handleCopyCaption = async () => {
-    const caption = await window.teka.formatTombstoneCaption(buildDraftMetadata());
+    const caption = await window.teka.formatTombstoneCaption(await buildDraftMetadata());
     await navigator.clipboard.writeText(caption);
     setCopiedNote(true);
     setTimeout(() => setCopiedNote(false), 2000);
@@ -1882,8 +1991,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       const chosenCreators = resolveCreators(chosenWork);
       const patch: BatchMetadataPatch = {
         ...(batchEvent.trim() ? { eventTitle: batchEvent.trim() } : {}),
-        ...(batchVenue.trim() ? { venue: batchVenue.trim() } : {}),
-        ...(batchCurator.trim() ? { curator: batchCurator.trim() } : {}),
+        ...(!batchHasEvent && batchVenue.trim() ? { venue: batchVenue.trim() } : {}),
+        ...(!batchHasEvent && batchCurator.trim() ? { curator: batchCurator.trim() } : {}),
         ...(batchPhotographer.trim() ? { photographer: batchPhotographer.trim() } : {}),
         ...(chosenWork
           ? {
@@ -1964,26 +2073,130 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     [archiveSuggestions.viewKinds],
   );
 
-  const curatorOptions = useMemo(
-    () =>
-      deduplicateMultiValues([...(archiveSuggestions.curators ?? []), ...CURATOR_SEEDS]).map(
-        (v) => ({ value: v }),
-      ),
-    [archiveSuggestions.curators],
-  );
-
-  const textAuthorOptions = useMemo(
-    () =>
-      deduplicateMultiValues([
-        ...(archiveSuggestions.people ?? []),
-        ...(archiveSuggestions.curators ?? []),
-        ...PERSON_SEEDS,
-      ]).map((v) => ({ value: v })),
-    [archiveSuggestions.people, archiveSuggestions.curators],
-  );
-
   const toComboboxOptions = (vals: readonly string[]): ComboboxOption[] =>
     vals.map((v) => ({ value: v }));
+
+  // Events that share a name are told apart by venue and year, and none of them is taken for
+  // the user just for typing the name.
+  const eventOptions = useMemo((): ComboboxOption[] => {
+    const nameCount = new Map<string, number>();
+    for (const event of events) {
+      const name = normalizeTitleQuery(event.title);
+      nameCount.set(name, (nameCount.get(name) ?? 0) + 1);
+    }
+    return [
+      ...events.map((event) => ({
+        key: event.eventId,
+        value: event.title,
+        label: event.title,
+        detail: [event.venue, event.year].filter(Boolean).join(' · ') || undefined,
+        payload: event.eventId,
+        autoAccept: (nameCount.get(normalizeTitleQuery(event.title)) ?? 0) < 2,
+      })),
+      ...(archiveSuggestions.eventNames ?? [])
+        .filter((name) => !nameCount.has(normalizeTitleQuery(name)))
+        .map((value) => ({ value })),
+    ];
+  }, [events, archiveSuggestions.eventNames]);
+
+  // Edit together may set venue and curator only where there is no event to disagree with.
+  const batchHasEvent =
+    selectedStacks.some((stack) => Boolean(stack.metadata?.eventTitle?.trim())) ||
+    events.some(
+      (event) => normalizeTitleQuery(event.title) === normalizeTitleQuery(batchEvent.trim()),
+    );
+
+  /** The venue the photo will have after this move; the credit line may name it. */
+  const movedVenue = (move: PhotoEventMove): string =>
+    move.kind === 'join' ? (move.event.venue ?? '') : move.kind === 'leave' ? '' : ownFacts.venue;
+
+  const chooseEvent = (title: string, pickedId: string) => {
+    const picked = pickedId === currentEvent?.eventId ? '' : pickedId;
+    setEventTitle(title);
+    setPickedEventId(picked);
+    if (creditTouched || !/\{(venue|gallery)\}/i.test(creditTemplate)) return;
+    setCredit(
+      resolveCreditLineForDetails({
+        defaultCreditLine: creditTemplate,
+        artistName: resolveCreditArtistName({
+          artistName,
+          displayName: userDisplayName,
+          fallback: creators[0],
+        }),
+        photographer,
+        venue: movedVenue(eventMoveTo(title, picked, events, currentEvent)),
+        year,
+      }),
+    );
+  };
+
+  const renderEventPicker = (testId: string, requiredEmpty: boolean) => (
+    <SmartCombobox
+      mode="single"
+      inputTestId={testId}
+      value={eventTitle}
+      autofilled={Boolean(autofilledFields.eventTitle)}
+      requiredEmpty={requiredEmpty}
+      options={eventOptions}
+      onChange={(val, meta) => {
+        chooseEvent(val, '');
+        setAutofilledFields((prev) =>
+          meta?.fromSuggestion
+            ? markAutofilled(prev, 'eventTitle')
+            : clearAutofilled(prev, 'eventTitle'),
+        );
+      }}
+      onSelectOption={(opt) => chooseEvent(opt.value, String(opt.payload ?? ''))}
+      className={inputClass}
+    />
+  );
+
+  const renderEventFacts = () => {
+    const listed: PhotoEventFacts | null =
+      loadedEvent && loadedEvent.eventId === shownEventId
+        ? joinedEventFacts(loadedEvent.fields, ownFacts)
+        : eventMove.kind === 'join'
+          ? {
+              ...NO_EVENT_FACTS,
+              eventKind: eventMove.event.kind,
+              openingDate: eventMove.event.openingDate ?? '',
+              closingDate: eventMove.event.closingDate ?? '',
+              venue: eventMove.event.venue ?? '',
+              city: eventMove.event.city ?? '',
+              country: eventMove.event.country ?? '',
+              curator: eventMove.event.curators,
+              exhibitionTextAuthor: eventMove.event.textAuthors ?? [],
+            }
+          : eventMove.kind === 'leave'
+            ? null
+            : ownFacts;
+    const hasOwn = JSON.stringify(ownFacts) !== JSON.stringify(NO_EVENT_FACTS);
+    const inEvent = eventMove.kind !== 'stay' || Boolean(eventTitle.trim());
+    const note =
+      eventMove.kind === 'leave'
+        ? 'Saving takes this photo out of the event, with its dates, venue and curator.'
+        : eventMove.kind === 'join'
+          ? 'Saving puts this photo in this event, with these details.'
+          : eventMove.kind === 'new'
+            ? hasOwn
+              ? 'This is a new event with the details shown here. Save, then use Edit event to change them.'
+              : 'This is a new event. Save, then use Edit event to add its dates, venue and curator.'
+            : inEvent
+              ? 'These are changed on the event, for all its photos.'
+              : hasOwn
+                ? 'Choose an event to change these.'
+                : 'Choose an event to record its dates, venue and curator.';
+    const eventId = shownEventId;
+    return (
+      <EventFacts
+        facts={inEvent || hasOwn ? listed : null}
+        note={note}
+        venueRequired={isReq('venue')}
+        dateFormat={dateFormat}
+        onEditEvent={eventId && onEditEvent ? () => onEditEvent(eventId) : undefined}
+      />
+    );
+  };
 
   const artistFallbackOptions = useMemo(
     () =>
@@ -2102,20 +2315,28 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
             <input value={batchEvent} onChange={(e) => setBatchEvent(e.target.value)} className={inputClass} />
           </label>
 
-          <label className="flex flex-col gap-1 text-[11px]">
-            <span style={{ color: 'var(--text-muted)' }}>Venue / Gallery</span>
-            <input
-              data-testid="batch-venue-input"
-              value={batchVenue}
-              onChange={(e) => setBatchVenue(e.target.value)}
-              className={inputClass}
-            />
-          </label>
+          {batchHasEvent ? (
+            <p data-testid="batch-event-facts-note" className="m-0 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+              Venue and curator are changed on the event.
+            </p>
+          ) : (
+            <>
+              <label className="flex flex-col gap-1 text-[11px]">
+                <span style={{ color: 'var(--text-muted)' }}>Venue / Gallery</span>
+                <input
+                  data-testid="batch-venue-input"
+                  value={batchVenue}
+                  onChange={(e) => setBatchVenue(e.target.value)}
+                  className={inputClass}
+                />
+              </label>
 
-          <label className="flex flex-col gap-1 text-[11px]">
-            <span style={{ color: 'var(--text-muted)' }}>Curator</span>
-            <input value={batchCurator} onChange={(e) => setBatchCurator(e.target.value)} className={inputClass} />
-          </label>
+              <label className="flex flex-col gap-1 text-[11px]">
+                <span style={{ color: 'var(--text-muted)' }}>Curator</span>
+                <input value={batchCurator} onChange={(e) => setBatchCurator(e.target.value)} className={inputClass} />
+              </label>
+            </>
+          )}
 
           <label className="flex flex-col gap-1 text-[11px]">
             <span style={{ color: 'var(--text-muted)' }}>Photographer</span>
@@ -2864,24 +3085,9 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
 
                   <div className="flex flex-col gap-1 text-[11px]">
                     <span style={{ color: 'var(--text-muted)' }}>Event (optional)</span>
-                    <SmartCombobox
-                      mode="single"
-                      inputTestId="details-other-event-input"
-                      value={eventTitle}
-                      autofilled={Boolean(autofilledFields.eventTitle)}
-                      requiredEmpty={false}
-                      options={toComboboxOptions(archiveSuggestions.eventNames)}
-                      onChange={(val, meta) => {
-                        setEventTitle(val);
-                        setAutofilledFields((prev) =>
-                          meta?.fromSuggestion
-                            ? markAutofilled(prev, 'eventTitle')
-                            : clearAutofilled(prev, 'eventTitle'),
-                        );
-                      }}
-                      className={inputClass}
-                    />
+                    {renderEventPicker('details-other-event-input', false)}
                   </div>
+                  {renderEventFacts()}
 
                   {selectedStack?.metadata?.preservedFileName && (
                     <div
@@ -2906,83 +3112,12 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
               <>
               <div className="flex flex-col gap-1 text-[11px]">
                 <span style={{ color: 'var(--text-muted)' }}>Event</span>
-                <SmartCombobox
-                  mode="single"
-                  value={eventTitle}
-                  autofilled={Boolean(autofilledFields.eventTitle)}
-                  requiredEmpty={assetType === 'view' && isReq('title') && !eventTitle.trim()}
-                  options={toComboboxOptions(archiveSuggestions.eventNames)}
-                  onChange={(val, meta) => {
-                    setEventTitle(val);
-                    setAutofilledFields((prev) =>
-                      meta?.fromSuggestion
-                        ? markAutofilled(prev, 'eventTitle')
-                        : clearAutofilled(prev, 'eventTitle'),
-                    );
-                  }}
-                  className={inputClass}
-                />
+                {renderEventPicker(
+                  'details-event-input',
+                  assetType === 'view' && isReq('title') && !eventTitle.trim(),
+                )}
               </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <label className="flex flex-col gap-1 text-[11px]">
-                  <span style={{ color: 'var(--text-muted)' }}>Opening date</span>
-                  <DateField
-                    data-testid="details-opening-date"
-                    dateFormat={dateFormat}
-                    value={openingDate}
-                    onChange={setOpeningDate}
-                    invalidText={invalidOpeningDate}
-                    onInvalidTextChange={setInvalidOpeningDate}
-                    className={`${inputClass} tabular-nums`}
-                  />
-                </label>
-                <label className="flex flex-col gap-1 text-[11px]">
-                  <span style={{ color: 'var(--text-muted)' }}>Closing date</span>
-                  <DateField
-                    data-testid="details-closing-date"
-                    dateFormat={dateFormat}
-                    value={closingDate}
-                    onChange={setClosingDate}
-                    invalidText={invalidClosingDate}
-                    onInvalidTextChange={setInvalidClosingDate}
-                    className={`${inputClass} tabular-nums`}
-                  />
-                </label>
-              </div>
-
-              <div className="flex flex-col gap-1 text-[11px]">
-                <span style={{ color: 'var(--text-muted)' }}>Event Kind</span>
-                <div className="grid grid-cols-3 gap-1" role="group" aria-label="Event Kind">
-                  {(
-                    [
-                      ['gallery', 'Gallery'],
-                      ['museum', 'Museum'],
-                      ['fair', 'Fair'],
-                      ['biennial', 'Biennial'],
-                      ['auction', 'Auction'],
-                      ['other', 'Other'],
-                    ] as Array<[EventKind, string]>
-                  ).map(([val, label]) => {
-                    const active = eventKind === val;
-                    return (
-                      <button
-                        key={val}
-                        type="button"
-                        onClick={() => setEventKind(active ? null : val)}
-                        className="h-6 text-[11px] border cursor-pointer"
-                        style={{
-                          backgroundColor: active ? 'var(--accent-bg)' : 'var(--surface-app)',
-                          color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
-                          borderColor: active ? 'var(--accent-bg)' : 'var(--border-hairline)',
-                        }}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              {renderEventFacts()}
 
               <div className="flex flex-col gap-1 text-[11px]">
                 <div className="flex items-center justify-between gap-2">
@@ -2990,24 +3125,26 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   <span className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
                     {(() => {
                       const comp =
-                        eventParticipants.length > 0 || participantsEdited
-                          ? deriveEventComposition(eventParticipants)
-                          : (showKind ?? 'solo');
+                        shownParticipants.length > 0 || participantsEdited
+                          ? deriveEventComposition(shownParticipants)
+                          : eventMove.kind === 'join' || eventMove.kind === 'leave'
+                            ? 'solo'
+                            : (showKind ?? 'solo');
                       return comp.charAt(0).toUpperCase() + comp.slice(1);
                     })()}
                   </span>
                 </div>
                 <SmartCombobox
                   mode="chips"
-                  chips={eventParticipants.map((p) => ({ label: p.name }))}
+                  chips={shownParticipants.map((p) => ({ label: p.name }))}
                   onAddChip={(rawName) => {
                     const clean = rawName.normalize('NFC').replace(/\s+/g, ' ').trim();
                     if (!clean) return;
-                    if (eventParticipants.some((p) => p.name.toLowerCase() === clean.toLowerCase())) {
+                    if (shownParticipants.some((p) => p.name.toLowerCase() === clean.toLowerCase())) {
                       return;
                     }
                     const next: EventParticipant[] = [
-                      ...eventParticipants,
+                      ...shownParticipants,
                       {
                         name: clean,
                         isSelf: isSelfPersonName(clean, [...creators, ...selfNames]),
@@ -3018,7 +3155,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                     setShowKind(deriveEventComposition(next));
                   }}
                   onRemoveChip={(idx) => {
-                    const next = eventParticipants.filter((_, i) => i !== idx);
+                    const next = shownParticipants.filter((_, i) => i !== idx);
                     setEventParticipants(next);
                     setParticipantsEdited(true);
                     setShowKind(deriveEventComposition(next));
@@ -3031,207 +3168,6 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   showOnEmptyQuery
                   placeholder="Add artist…"
                 />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div className="flex flex-col gap-1 text-[11px]">
-                  <span style={{ color: 'var(--text-muted)' }}>Venue</span>
-                  <SmartCombobox
-                    mode="single"
-                    value={venue}
-                    autofilled={Boolean(autofilledFields.venue)}
-                    requiredEmpty={isReq('venue') && !venue.trim()}
-                    options={toComboboxOptions(archiveSuggestions.venues)}
-                    onChange={(val, meta) => {
-                      setVenue(val);
-                      if (!creditTouched) {
-                        setCredit(
-                          resolveCreditLineForDetails({
-                            defaultCreditLine: creditTemplate,
-                            artistName: resolveCreditArtistName({
-                              artistName,
-                              displayName: userDisplayName,
-                              fallback: creators[0],
-                            }),
-                            photographer,
-                            venue: val,
-                            year,
-                          }),
-                        );
-                      }
-                      setAutofilledFields((prev) =>
-                        meta?.fromSuggestion
-                          ? markAutofilled(prev, 'venue')
-                          : clearAutofilled(prev, 'venue'),
-                      );
-                    }}
-                    className={inputClass}
-                  />
-                </div>
-                <div className="flex flex-col gap-1 text-[11px]">
-                  <FieldLabel label="Curator" />
-                  <SmartCombobox
-                    mode="chips"
-                    chipCommitPolicy="exact-only"
-                    wrapperTestId="details-curator-chips"
-                    inputTestId="details-curator-input"
-                    chipTestId="details-curator-chip"
-                    chips={curator.map((name) => ({
-                      key: name,
-                      label: name,
-                      value: name,
-                      autofilled: Boolean(autofilledFields.curator),
-                    }))}
-                    options={curatorOptions}
-                    loadOptions={(q) => loadUnifiedOptions('curator', q, curatorOptions)}
-                    showOnEmptyQuery
-                    placeholder="Add curator…"
-                    onAddChip={(val) => {
-                      recordSessionValue('curator', val);
-                      recordSessionValue('person', val);
-                      setCurator((prev) => personNames([...prev, val]));
-                      setAutofilledFields((prev) => clearAutofilled(prev, 'curator'));
-                    }}
-                    onRemoveChip={(idx) => {
-                      setCurator((prev) => prev.filter((_, i) => i !== idx));
-                      setAutofilledFields((prev) => clearAutofilled(prev, 'curator'));
-                    }}
-                  />
-                </div>
-                <div className="flex flex-col gap-1 text-[11px] col-span-2">
-                  <FieldLabel label="Text by" />
-                  <SmartCombobox
-                    mode="chips"
-                    chipCommitPolicy="exact-only"
-                    wrapperTestId="details-text-by-chips"
-                    inputTestId="details-text-by-input"
-                    chipTestId="details-text-by-chip"
-                    chips={exhibitionTextAuthor.map((name) => ({
-                      key: name,
-                      label: name,
-                      value: name,
-                    }))}
-                    options={textAuthorOptions}
-                    loadOptions={async (q) =>
-                      mergeArtistSuggestionOptions(
-                        await loadUnifiedOptions('person', q, []),
-                        textAuthorOptions,
-                        q,
-                        12,
-                      )
-                    }
-                    showOnEmptyQuery
-                    placeholder="Add author…"
-                    onAddChip={(val) => {
-                      recordSessionValue('person', val);
-                      setExhibitionTextAuthor((prev) => personNames([...prev, val]));
-                    }}
-                    onRemoveChip={(idx) => {
-                      setExhibitionTextAuthor((prev) => prev.filter((_, i) => i !== idx));
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div className="flex flex-col gap-1 text-[11px]">
-                  <span style={{ color: 'var(--text-muted)' }}>City</span>
-                  <SmartCombobox
-                    mode="single"
-                    value={city}
-                    autofilled={Boolean(autofilledFields.city)}
-                    showOnEmptyQuery
-                    emptyMessage="No matching city — press Enter to keep"
-                    loadOptions={async (query): Promise<ComboboxOption[]> => {
-                      if (typeof window.teka.searchCities !== 'function') return [];
-                      const hits = await window.teka.searchCities(query, 8);
-                      return hits.map((h) => ({
-                        key: `${h.city}-${h.countryCode}-${h.source}`,
-                        value: h.city,
-                        label: h.city,
-                        detail: h.countryName || h.countryCode || undefined,
-                        badge: h.source === 'archive' ? 'Vault' : undefined,
-                        payload: h,
-                      }));
-                    }}
-                    onChange={(nextCity, meta) => {
-                      if (meta?.fromSuggestion) return;
-                      setCity(nextCity);
-                      setAutofilledFields((prev) =>
-                        clearAutofilled(clearAutofilled(prev, 'city'), 'country'),
-                      );
-                      const trimmed = nextCity.trim();
-                      if (!trimmed) {
-                        setCountry('');
-                        setCountryCode(null);
-                        setCountryAmbiguous(false);
-                        return;
-                      }
-                      if (typeof window.teka.deriveCountryForCity === 'function') {
-                        void window.teka.deriveCountryForCity(trimmed).then((derived) => {
-                          setCountry(derived.countryName ?? '');
-                          setCountryCode(derived.countryCode ?? null);
-                          setCountryAmbiguous(derived.ambiguous);
-                        });
-                      }
-                    }}
-                    onSelectOption={(opt) => {
-                      const c = opt.payload as { city: string; countryCode: string; countryName: string } | undefined;
-                      if (!c) return;
-                      setCity(c.city);
-                      setAutofilledFields((prev) => ({ ...prev, city: true, country: true }));
-                      if (typeof window.teka.deriveCountryForCity === 'function') {
-                        void window.teka.deriveCountryForCity(c.city).then((derived) => {
-                          setCountry(c.countryName || derived.countryName || '');
-                          setCountryCode(c.countryCode || derived.countryCode || null);
-                          setCountryAmbiguous(derived.ambiguous);
-                        });
-                      } else {
-                        setCountry(c.countryName);
-                        setCountryCode(c.countryCode || null);
-                      }
-                    }}
-                    className={inputClass}
-                  />
-                </div>
-                {(() => {
-                  const hasCityText = Boolean(city.trim());
-                  const hasDerivedCountry = Boolean(hasCityText && (countryCode || country.trim()));
-                  return (
-                    <div className="flex flex-col gap-1 text-[11px]">
-                      <div className="flex items-center justify-between gap-1">
-                        <span style={{ color: 'var(--text-muted)' }}>Country</span>
-                        {hasDerivedCountry ? (
-                          <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                            {countryAmbiguous ? 'from the city · please check' : 'from the city'}
-                          </span>
-                        ) : hasCityText ? (
-                          <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                            city not known — type the country
-                          </span>
-                        ) : null}
-                      </div>
-                      <SmartCombobox
-                        mode="single"
-                        readOnly={hasDerivedCountry}
-                        value={country}
-                        autofilled={Boolean(autofilledFields.country)}
-                        options={toComboboxOptions(archiveSuggestions.countries)}
-                        onChange={(val, meta) => {
-                          if (hasDerivedCountry) return;
-                          setCountry(val);
-                          setCountryCode(null);
-                          setAutofilledFields((prev) =>
-                            meta?.fromSuggestion
-                              ? markAutofilled(prev, 'country')
-                              : clearAutofilled(prev, 'country'),
-                          );
-                        }}
-                        className={inputClass}
-                      />
-                    </div>
-                  );
-                })()}
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -3255,7 +3191,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                               fallback: creators[0],
                             }),
                             photographer: val,
-                            venue,
+                            venue: movedVenue(eventMove),
                             year,
                           });
                       if (!creditTouched) {
@@ -3384,17 +3320,6 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
               </>
               )}
 
-              {hasInvalidDate && (
-                <div
-                  data-testid="details-invalid-date-notice"
-                  role="status"
-                  className="text-[11px]"
-                  style={{ color: 'var(--alert-error)' }}
-                >
-                  {INCOMPLETE_DATE_SAVE_MESSAGE}
-                </div>
-              )}
-
               <div className="flex items-center gap-2 pt-1">
                 <SaveButton
                   type="submit"
@@ -3403,7 +3328,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   label="Save"
                   savingLabel="Saving…"
                   title="Save (Ctrl+S)"
-                  disabled={saving || !titleValidation.ok || hasInvalidDate}
+                  disabled={saving || !titleValidation.ok}
                   className="flex-1 h-8 text-[12px] font-medium border cursor-pointer disabled:opacity-50"
                 />
                 <button

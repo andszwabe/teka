@@ -131,6 +131,18 @@ interface ArtworksViewModule {
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
+/** The draft holds no event facts (91 s5); the form mapping still takes them. */
+const NO_EVENT_FACTS = {
+  openingDate: '',
+  closingDate: '',
+  eventKind: null,
+  venue: '',
+  city: '',
+  country: '',
+  countryCode: null,
+  curator: [] as string[],
+};
+
 function makeFileRecord(overrides: Partial<FileRecord> = {}): FileRecord {
   return {
     fileId: 'file-1',
@@ -392,16 +404,9 @@ describe('Multi-artist field, suggestions, round-trip, and UI rendering', () => 
         shotVariant: draft.shotVariant,
         visibleWorks: draft.visibleWorks,
         eventTitle: draft.eventTitle,
-        openingDate: draft.openingDate,
-        closingDate: draft.closingDate,
-        eventKind: draft.eventKind ?? 'gallery',
+        ...NO_EVENT_FACTS,
         eventParticipants: draft.eventParticipants,
         participantsEdited: draft.participantsEdited,
-        venue: draft.venue,
-        city: draft.city,
-        country: draft.country,
-        countryCode: draft.countryCode,
-        curator: draft.curator,
         photographer: draft.photographer,
         credit: draft.credit,
         copyright: draft.copyright,

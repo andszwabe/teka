@@ -526,17 +526,11 @@ describe('S3-S5: DateField & formatted date surfaces', () => {
     const assertDetailsHtml = (html: string) => {
       expect(html).not.toMatch(/\btype=["']date["']/i);
 
-      const openingInput = findTagByTestId(html, 'input', 'details-opening-date');
-      expect(openingInput).not.toBeNull();
-      expect(getAttr(openingInput!, 'type')).toBe('text');
-      expect(getAttr(openingInput!, 'value')).toBe('04-12-2026');
-      expect(getAttr(openingInput!, 'data-iso-value')).toBe('2026-12-04');
-
-      const closingInput = findTagByTestId(html, 'input', 'details-closing-date');
-      expect(closingInput).not.toBeNull();
-      expect(getAttr(closingInput!, 'type')).toBe('text');
-      expect(getAttr(closingInput!, 'value')).toBe('20-12-2026');
-      expect(getAttr(closingInput!, 'data-iso-value')).toBe('2026-12-20');
+      // Event dates are read-only on a photo (91 s5): text, not fields.
+      expect(findTagByTestId(html, 'input', 'details-opening-date')).toBeNull();
+      expect(findTagByTestId(html, 'input', 'details-closing-date')).toBeNull();
+      expect(html).toMatch(/data-testid="details-event-opening-date"[^>]*>04-12-2026</);
+      expect(html).toMatch(/data-testid="details-event-closing-date"[^>]*>20-12-2026</);
     };
 
     const htmlWithProp = renderToStaticMarkup(

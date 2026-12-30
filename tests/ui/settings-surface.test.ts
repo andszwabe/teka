@@ -2769,33 +2769,6 @@ describe('SettingsDrawer surface & defaults', () => {
       },
     );
 
-    it('keeps an unfinished date across screens, marks it, and does not save it (S6-34)', async () => {
-      const saveMetadataCommand = vi.fn();
-      const app = await mountWithShot(false, { saveMetadataCommand });
-      try {
-        await app.type('details-opening-date', '12.3');
-        await app.pressStageShortcut('3');
-        expect(app.find('details-opening-date')).toBeNull();
-        await app.pressStageShortcut('1');
-        expect(app.find('details-opening-date')!.value).toBe('12.3');
-        expect(app.find('details-opening-date')!.getAttribute('aria-invalid')).toBe('true');
-        expect(app.find('details-opening-date-error')!.textContent).toBe(
-          "This date isn't complete yet.",
-        );
-        expect(app.find('details-invalid-date-notice')).not.toBeNull();
-        app.submitOnClick('details-save-btn');
-        await app.click('details-save-btn');
-        expect(saveMetadataCommand).not.toHaveBeenCalled();
-        expect(await app.closeWindowAsks()).toBe(true);
-
-        await app.type('details-opening-date', '');
-        expect(app.find('details-invalid-date-notice')).toBeNull();
-        expect(await app.closeWindowAsks()).toBe(false);
-      } finally {
-        await app.unmount();
-      }
-    });
-
     it.each([
       ['rename-stack-toggle', 'rename-stack-input'],
       ['details-rename-artwork', 'rename-artwork-input'],
