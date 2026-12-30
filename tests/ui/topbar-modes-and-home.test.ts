@@ -22,7 +22,6 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 interface ModesModule {
   DEFAULT_MODES: ReadonlyArray<{ id: string; label: string; shortcut: string }>;
-  RESERVED_MODE_SHORTCUTS: readonly string[];
   modeRegistry: {
     list: () => ReadonlyArray<{ id: string; label: string; shortcut: string; component?: React.ComponentType<unknown> }>;
     get: (id: string) => { id: string; label: string; shortcut: string } | undefined;
@@ -422,13 +421,12 @@ describe('T1 top-bar modes, registry, shortcuts, and wordmark Home', () => {
     return teka;
   }
 
-  it('registers Import and Browse by default, keeps ViewState isolated, and plugs in Portfolio cleanly', async () => {
+  it('registers Import, Browse and Portfolio, keeps ViewState isolated, and plugs in a new mode cleanly', async () => {
     expect(modesMod.DEFAULT_MODES.map((m) => [m.id, m.label, m.shortcut])).toEqual([
       ['ingest', 'Import', 'i'],
       ['browse', 'Browse', 'b'],
+      ['portfolio', 'Portfolio', 'p'],
     ]);
-    expect(modesMod.modeRegistry.get('portfolio')).toBeUndefined();
-    expect(modesMod.RESERVED_MODE_SHORTCUTS).toContain('p');
 
     const loc: NavigationLocation = {
       stage: 'browse',
@@ -459,10 +457,10 @@ describe('T1 top-bar modes, registry, shortcuts, and wordmark Home', () => {
     vs1.modeState.portfolio = { versionId: 'v1' };
     expect(vs2.modeState.portfolio).toBeUndefined();
 
-    // Before Portfolio is registered, Ctrl+P does nothing and ShortcutsDialog omits it.
+    // Before a mode is registered, its key does nothing and ShortcutsDialog omits it.
     expect(
       appMod.resolveStageShortcutAction({
-        key: 'p',
+        key: 'w',
         ctrlKey: true,
         metaKey: false,
         altKey: false,
@@ -474,23 +472,24 @@ describe('T1 top-bar modes, registry, shortcuts, and wordmark Home', () => {
     const defaultEverywhere = shortcutsMod.getShortcutGroups().find((g) => g.title === 'Everywhere')!;
     expect(defaultEverywhere.keys).toContainEqual(['Ctrl + B', 'Browse']);
     expect(defaultEverywhere.keys).toContainEqual(['Ctrl + I', 'Import']);
-    expect(defaultEverywhere.keys.some(([k]) => k === 'Ctrl + P')).toBe(false);
+    expect(defaultEverywhere.keys).toContainEqual(['Ctrl + P', 'Portfolio']);
+    expect(defaultEverywhere.keys.some(([k]) => k === 'Ctrl + W')).toBe(false);
 
-    // Register Portfolio mode and confirm TopBar, Ctrl+P, ShortcutsDialog, and App all pick it up.
-    const PortfolioStub: React.FC<Record<string, unknown>> = () =>
-      React.createElement('div', { 'data-testid': 'portfolio-mode-stub' }, 'Portfolio Stub');
+    // Register a mode and confirm TopBar, its key, ShortcutsDialog, and App all pick it up.
+    const Stub: React.FC<Record<string, unknown>> = () =>
+      React.createElement('div', { 'data-testid': 'website-mode-stub' }, 'Website Stub');
 
     const unregister = modesMod.modeRegistry.register({
-      id: 'portfolio',
-      label: 'Portfolio',
-      shortcut: 'p',
-      component: PortfolioStub,
+      id: 'website',
+      label: 'Website',
+      shortcut: 'w',
+      component: Stub,
     });
 
     try {
       expect(
         appMod.resolveStageShortcutAction({
-          key: 'p',
+          key: 'w',
           ctrlKey: true,
           metaKey: false,
           altKey: false,
@@ -498,12 +497,12 @@ describe('T1 top-bar modes, registry, shortcuts, and wordmark Home', () => {
           needsFirstRunIdentity: false,
           modalOpen: false,
         }),
-      ).toBe('portfolio');
+      ).toBe('website');
 
-      const withPortfolioEverywhere = shortcutsMod
+      const withStubEverywhere = shortcutsMod
         .getShortcutGroups()
         .find((g) => g.title === 'Everywhere')!;
-      expect(withPortfolioEverywhere.keys).toContainEqual(['Ctrl + P', 'Portfolio']);
+      expect(withStubEverywhere.keys).toContainEqual(['Ctrl + W', 'Website']);
 
       installAppTekaMock();
       await act(async () => {
@@ -524,18 +523,18 @@ describe('T1 top-bar modes, registry, shortcuts, and wordmark Home', () => {
       });
       await settle();
 
-      expect(find('topbar-mode-portfolio')).not.toBeNull();
-      await dispatchWinKey({ key: 'p', ctrlKey: true });
-      expect(find('portfolio-mode-stub')).not.toBeNull();
-      expect(find('topbar-mode-portfolio')!.getAttribute('aria-current')).toBe('page');
+      expect(find('topbar-mode-website')).not.toBeNull();
+      await dispatchWinKey({ key: 'w', ctrlKey: true });
+      expect(find('website-mode-stub')).not.toBeNull();
+      expect(find('topbar-mode-website')!.getAttribute('aria-current')).toBe('page');
     } finally {
       unregister();
     }
 
-    expect(modesMod.modeRegistry.get('portfolio')).toBeUndefined();
+    expect(modesMod.modeRegistry.get('website')).toBeUndefined();
     expect(
       appMod.resolveStageShortcutAction({
-        key: 'p',
+        key: 'w',
         ctrlKey: true,
         metaKey: false,
         altKey: false,

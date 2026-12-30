@@ -1,6 +1,11 @@
 import React from 'react';
-import type { NavigationLocation } from '../shared/history';
+import type {
+  MetadataHistoryResult,
+  MetadataSaveCommandInput,
+  NavigationLocation,
+} from '../shared/history';
 import type { ArchiveSummary } from '../shared/types';
+import { PortfolioShell } from './portfolio/shell/PortfolioShell';
 
 export type ModeId = string;
 
@@ -12,6 +17,13 @@ export interface ModeRenderContext {
   openArtworkInBrowse: (invNo: string) => void;
   modeState: Record<string, unknown>;
   setModeState: (updater: (prev: Record<string, unknown>) => Record<string, unknown>) => void;
+  /** Changes whenever saved data or the vault contents change; views read again when it does. */
+  dataRevision?: string;
+  /** The app's own metadata save and Undo, so every view stays current. */
+  saveMetadata?: (
+    input: MetadataSaveCommandInput,
+  ) => Promise<MetadataHistoryResult<{ txId: string; updatedFiles: number }>>;
+  undoMetadataSave?: () => Promise<MetadataHistoryResult<{ txId: string }> | null>;
 }
 
 export interface ModeDefinition {
@@ -20,7 +32,7 @@ export interface ModeDefinition {
   /** Single lowercase key bound to Ctrl/Cmd+<shortcut>. */
   readonly shortcut: string;
   /**
-   * Optional view component for extension modes (e.g. Portfolio in U1).
+   * Optional view component for extension modes such as Portfolio.
    * Built-in `browse` and `ingest` modes use the shell panes inside `App.tsx`.
    */
   readonly component?: React.ComponentType<ModeRenderContext>;
@@ -35,9 +47,6 @@ export interface ViewState {
   browseLocation: NavigationLocation;
   modeState: Record<ModeId, Record<string, unknown>>;
 }
-
-/** Reserved mode shortcuts that stay inactive until their mode is registered. */
-export const RESERVED_MODE_SHORTCUTS = ['p'] as const;
 
 export const IMPORT_MODE: ModeDefinition = {
   id: 'ingest',
@@ -54,18 +63,21 @@ export const BROWSE_MODE: ModeDefinition = {
   ignoreInRichText: true,
 };
 
+export const PORTFOLIO_MODE: ModeDefinition = {
+  id: 'portfolio',
+  label: 'Portfolio',
+  shortcut: 'p',
+  component: PortfolioShell,
+  requiresLinkedVault: true,
+  unlinkedMessage: 'Portfolio is available again when the vault folder is back.',
+};
+
 /**
- * Default registered modes shown in the centred top-bar mode switcher.
- *
- * // U1 plug-in point:
- * To enable Portfolio mode, append:
- *   `{ id: 'portfolio', label: 'Portfolio', shortcut: 'p', component: PortfolioShell }`
- * to `DEFAULT_MODES` (or call `registerMode(...)`). That single registration automatically
- * adds the centred top-bar button, enables `Ctrl/Cmd+P`, adds `Ctrl + P` -> `Portfolio`
- * in `ShortcutsDialog`, and renders `PortfolioShell` inside `App.tsx` with no changes to
- * `TopBar.tsx`, `ShortcutsDialog.tsx`, or shortcut listeners.
+ * Default registered modes shown in the centred top-bar mode switcher. Adding a mode here (or with
+ * `registerMode(...)`) adds its top-bar button, `Ctrl/Cmd+<shortcut>`, its line in
+ * `ShortcutsDialog`, and renders its component inside `App.tsx`.
  */
-export const DEFAULT_MODES: readonly ModeDefinition[] = [IMPORT_MODE, BROWSE_MODE];
+export const DEFAULT_MODES: readonly ModeDefinition[] = [IMPORT_MODE, BROWSE_MODE, PORTFOLIO_MODE];
 
 export interface ModeRegistry {
   list(): readonly ModeDefinition[];

@@ -370,7 +370,7 @@ describe('FIX-3: First-run identity gate enforcement & Settings lock wiring', ()
         needsFirstRunIdentity: false,
         modalOpen: false,
       }),
-    ).toBeNull();
+    ).toBe('portfolio');
     for (const key of ['1', '2', '3']) {
       expect(
         appMod.resolveStageShortcutAction({

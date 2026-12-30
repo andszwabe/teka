@@ -1,0 +1,122 @@
+import React, { useState } from 'react';
+import { ImageThumb } from '../../components/ImageThumb';
+import { imageSrc } from '../shell/model';
+import type { PortfolioController } from '../shell/usePortfolio';
+
+type TextKey = 'heading' | 'body' | 'contact';
+
+const FIELDS: ReadonlyArray<{ key: TextKey; label: string; rows: number; hint: string }> = [
+  { key: 'heading', label: 'Heading', rows: 1, hint: 'Marcel Broodthaers' },
+  { key: 'body', label: 'Introduction', rows: 6, hint: 'A short text about the work' },
+  { key: 'contact', label: 'Contact', rows: 2, hint: 'Example Gallery' },
+];
+
+export const IntroSection: React.FC<{ portfolio: PortfolioController }> = ({ portfolio }) => {
+  const { data } = portfolio;
+  /** Typed text not yet saved. It stays here if a save does not go through. */
+  const [drafts, setDrafts] = useState<Partial<Record<TextKey, string>>>({});
+  const [picking, setPicking] = useState(false);
+  if (!data) return null;
+
+  const intro = data.master.data.intro;
+  const readOnly = data.master.readOnly;
+  const photos = data.snapshot.works.flatMap((w) =>
+    w.shots.map((shot) => ({ shot, title: w.title || 'Untitled' })),
+  );
+  const chosen = photos.find((p) => p.shot.id === intro.shotId);
+
+  const commit = async (key: TextKey, value: string | undefined) => {
+    if (value === undefined) return;
+    const saved =
+      value === intro[key] ||
+      (await portfolio.saveMaster((m) => ({ ...m, intro: { ...m.intro, [key]: value } })));
+    if (!saved) return;
+    setDrafts((prev) => {
+      if (prev[key] !== value) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const choosePhoto = (shotId: string | undefined) => {
+    setPicking(false);
+    void portfolio.saveMaster((m) => {
+      const next = { ...m.intro };
+      if (shotId) next.shotId = shotId;
+      else delete next.shotId;
+      return { ...m, intro: next };
+    });
+  };
+
+  return (
+    <section aria-label="Introduction" className="flex flex-col gap-3">
+      <h2 className="text-[15px] font-medium">Introduction</h2>
+      {FIELDS.map((field) => {
+        const props = {
+          'data-testid': `portfolio-intro-${field.key}`,
+          value: drafts[field.key] ?? intro[field.key],
+          readOnly,
+          placeholder: field.hint,
+          className:
+            'w-full bg-transparent text-[13px] py-1 border-b border-[var(--border-hairline)] outline-none focus:border-[var(--border-strong)]',
+          onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+            const value = e.target.value;
+            setDrafts((prev) => ({ ...prev, [field.key]: value }));
+          },
+          onBlur: () => void commit(field.key, drafts[field.key]),
+        };
+        return (
+          <label key={field.key} className="flex flex-col gap-0.5 text-[11px]">
+            <span style={{ color: 'var(--text-secondary)' }}>{field.label}</span>
+            {field.rows > 1 ? <textarea rows={field.rows} {...props} /> : <input type="text" {...props} />}
+          </label>
+        );
+      })}
+      <div className="flex items-end gap-3 text-[13px]">
+        {chosen && (
+          <div className="w-20">
+            <ImageThumb src={imageSrc(chosen.shot.imageKey)} alt={chosen.title} size="sm" />
+          </div>
+        )}
+        <button
+          type="button"
+          data-testid="portfolio-intro-photo"
+          aria-expanded={picking}
+          disabled={readOnly}
+          className="underline-offset-2 hover:underline"
+          onClick={() => setPicking(!picking)}
+        >
+          {chosen ? 'Change photo' : 'Choose photo'}
+        </button>
+        {intro.shotId && (
+          <button
+            type="button"
+            data-testid="portfolio-intro-photo-clear"
+            disabled={readOnly}
+            className="underline-offset-2 hover:underline"
+            onClick={() => choosePhoto(undefined)}
+          >
+            Remove photo
+          </button>
+        )}
+      </div>
+      {picking && (
+        <div className="flex flex-wrap gap-3">
+          {photos.map(({ shot, title }, n) => (
+            <button
+              key={`${shot.id}-${n}`}
+              type="button"
+              data-testid={`portfolio-intro-pick-${shot.id}`}
+              aria-label={`Use photo of ${title}`}
+              className="w-20"
+              onClick={() => choosePhoto(shot.id)}
+            >
+              <ImageThumb src={imageSrc(shot.imageKey)} alt={title} size="sm" />
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+};

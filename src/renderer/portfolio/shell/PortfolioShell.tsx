@@ -1,0 +1,204 @@
+import React, { useEffect, useRef } from 'react';
+import { hasOpenDialog } from '../../components/TopBar';
+import type { ModeRenderContext } from '../../modes';
+import { DefaultsSection } from '../master/DefaultsSection';
+import { IntroSection } from '../master/IntroSection';
+import { WorksList } from '../master/WorksList';
+import { READ_ONLY_MESSAGE, versionWorkCount } from './model';
+import { usePortfolio } from './usePortfolio';
+
+const MASTER_TAB = 'master';
+
+const textButton = 'text-[13px] underline-offset-2 hover:underline';
+
+/** Which tab a mode shortcut lands on, or null when the key is not one of them. */
+export function resolvePortfolioTabShortcut(
+  e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>,
+  tabs: readonly string[],
+  active: string,
+): string | null {
+  if ((!e.ctrlKey && !e.metaKey) || e.altKey || tabs.length === 0) return null;
+  if (e.key === 'Tab') {
+    const current = Math.max(0, tabs.indexOf(active));
+    return tabs[(current + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length];
+  }
+  if (e.shiftKey || !/^[1-4]$/.test(e.key)) return null;
+  return tabs[Number(e.key) - 1] ?? null;
+}
+
+export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
+  const portfolio = usePortfolio(ctx);
+  const { data } = portfolio;
+
+  const tabs = [MASTER_TAB, ...(data?.versions.map((v) => `v:${v.data.id}`) ?? [])];
+  const stored = typeof ctx.modeState.tab === 'string' ? ctx.modeState.tab : MASTER_TAB;
+  const active = tabs.includes(stored) ? stored : MASTER_TAB;
+  const selectTab = (tab: string) => ctx.setModeState((prev) => ({ ...prev, tab }));
+
+  const keysRef = useRef({ tabs, active, selectTab });
+  keysRef.current = { tabs, active, selectTab };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const { tabs: list, active: current, selectTab: select } = keysRef.current;
+      const target = resolvePortfolioTabShortcut(e, list, current);
+      if (!target || hasOpenDialog()) return;
+      e.preventDefault();
+      // Hands a half-typed field over before its tab goes away.
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      select(target);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+
+  if (!ctx.vaultLinked) {
+    return (
+      <Centered testId="portfolio-unlinked">
+        Portfolio is available again when the vault folder is back.
+      </Centered>
+    );
+  }
+  if (!data) {
+    return (
+      <Centered testId={portfolio.loadError ? 'portfolio-load-error' : 'portfolio-loading'}>
+        {portfolio.loadError ?? 'Loading your portfolio…'}
+        {portfolio.loadError && (
+          <button type="button" className={textButton} onClick={() => void portfolio.reload()}>
+            Try again
+          </button>
+        )}
+      </Centered>
+    );
+  }
+
+  const version = data.versions.find((v) => `v:${v.data.id}` === active);
+  const readOnly = data.master.readOnly;
+  const empty = data.snapshot.works.length === 0;
+  const notice = portfolio.notice ?? portfolio.loadError;
+
+  return (
+    <div
+      data-testid="portfolio-shell"
+      className="flex-1 min-w-0 min-h-0 flex flex-col"
+      style={{ color: 'var(--text-primary)' }}
+    >
+      <div className="flex items-center justify-between gap-4 pr-4">
+        <div className="category-folder-tabs" role="tablist" aria-label="Portfolio versions">
+          {tabs.map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={tab === active}
+              tabIndex={tab === active ? 0 : -1}
+              data-testid={`portfolio-tab-${tab.replace('v:', '')}`}
+              className={`category-tab-btn${tab === active ? ' active' : ''}`}
+              onClick={() => selectTab(tab)}
+              onKeyDown={(e) => {
+                if (e.ctrlKey || e.metaKey || e.altKey) return;
+                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+                e.preventDefault();
+                const step = e.key === 'ArrowRight' ? 1 : -1;
+                selectTab(tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length]);
+              }}
+            >
+              {tab === MASTER_TAB
+                ? 'Master'
+                : data.versions.find((v) => `v:${v.data.id}` === tab)?.data.name}
+            </button>
+          ))}
+        </div>
+        <span className="text-[11px]" role="status" style={{ color: 'var(--text-muted)' }}>
+          {portfolio.saving ? 'Saving…' : ''}
+        </span>
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">
+        <div className="max-w-3xl flex flex-col gap-8">
+          {(readOnly || notice || data.corruptVersions.length > 0 || portfolio.removalUndo) && (
+            <div className="flex flex-col gap-1 text-[13px]" role="status">
+              {readOnly && <p data-testid="portfolio-read-only">{READ_ONLY_MESSAGE}</p>}
+              {notice && <p data-testid="portfolio-notice">{notice}</p>}
+              {data.corruptVersions.map((c) => (
+                <p key={c.id} data-testid="portfolio-damaged-version">
+                  The version “{c.id}” is damaged and is not shown. TEKA did not change its file.
+                  Bring back an earlier copy from your backup or sync history.
+                </p>
+              ))}
+              {portfolio.removalUndo && (
+                <p data-testid="portfolio-removed">
+                  {portfolio.removalUndo.title} was removed from the portfolio.{' '}
+                  <button
+                    type="button"
+                    data-testid="portfolio-undo-remove"
+                    className={textButton}
+                    disabled={portfolio.saving}
+                    onClick={() => void portfolio.undoRemoval()}
+                  >
+                    Undo
+                  </button>
+                </p>
+              )}
+            </div>
+          )}
+
+          {empty ? (
+            <div data-testid="portfolio-empty" className="py-16 flex flex-col items-center gap-3 text-[13px]">
+              <p>No works in your portfolio yet. Mark works for Portfolio in Browse.</p>
+              <button
+                type="button"
+                data-testid="portfolio-go-to-browse"
+                className="px-3 py-1.5 rounded-[6px] bg-[var(--state-selected)]"
+                onClick={() => ctx.setMode('browse')}
+              >
+                Go to Browse
+              </button>
+            </div>
+          ) : version ? (
+            <div data-testid="portfolio-version" className="flex flex-col gap-1 text-[13px]">
+              <h2 className="text-[15px] font-medium">{version.data.name}</h2>
+              <p data-testid="portfolio-version-count">
+                Works in this version: {versionWorkCount(version.data, portfolio.order)}
+              </p>
+              <p style={{ color: 'var(--text-muted)' }}>
+                {version.readOnly
+                  ? READ_ONLY_MESSAGE
+                  : 'Preview and settings for a version are not available yet.'}
+              </p>
+            </div>
+          ) : (
+            <>
+              {data.versions.length === 0 && (
+                <p className="text-[13px]">
+                  <button
+                    type="button"
+                    data-testid="portfolio-create"
+                    className={textButton}
+                    disabled={readOnly}
+                    onClick={() => void portfolio.createFullPortfolio()}
+                  >
+                    Create Full portfolio
+                  </button>
+                </p>
+              )}
+              <WorksList portfolio={portfolio} openArtwork={ctx.openArtworkInBrowse} />
+              <IntroSection portfolio={portfolio} />
+              <DefaultsSection portfolio={portfolio} />
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const Centered: React.FC<{ testId: string; children: React.ReactNode }> = ({ testId, children }) => (
+  <div
+    data-testid={testId}
+    className="flex-1 flex flex-col items-center justify-center gap-3 px-6 text-center text-[13px]"
+    style={{ color: 'var(--text-secondary)' }}
+  >
+    {children}
+  </div>
+);

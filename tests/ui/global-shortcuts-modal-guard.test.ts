@@ -343,7 +343,7 @@ describe('Global shortcuts modal & first-run guard', () => {
       expect(fakeWin.listeners).toHaveLength(0);
     });
 
-    it('dispatches Ctrl+B and Cmd+I, leaves Ctrl+P and Ctrl+1/2/3 unused, and ignores modified/unrelated keys', () => {
+    it('dispatches Ctrl+B, Cmd+I and Ctrl+P, leaves Ctrl+1/2/3 unused, and ignores modified/unrelated keys', () => {
       const fakeWin = createFakeStageWindow();
       const onSelectStage = vi.fn<(stage: AppStage) => void>();
       const detach = appMod.attachStageShortcutListener(fakeWin.win, {
@@ -362,9 +362,9 @@ describe('Global shortcuts modal & first-run guard', () => {
       fakeWin.dispatchKeydown(cmdI);
 
       expect(ctrlB.preventDefault).toHaveBeenCalledTimes(1);
-      expect(ctrlP.preventDefault).not.toHaveBeenCalled();
+      expect(ctrlP.preventDefault).toHaveBeenCalledTimes(1);
       expect(cmdI.preventDefault).toHaveBeenCalledTimes(1);
-      expect(onSelectStage.mock.calls).toEqual([['browse'], ['ingest']]);
+      expect(onSelectStage.mock.calls).toEqual([['browse'], ['portfolio'], ['ingest']]);
 
       onSelectStage.mockClear();
       const ignoredCombos = [

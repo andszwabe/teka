@@ -3578,6 +3578,10 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
 
         {activeMode !== 'browse' && activeMode !== 'ingest' && activeModeDef?.component && (
           <activeModeDef.component
+            key={summary?.archiveHash}
+            dataRevision={`${rehydrateSeq}:${summary?.indexedAt ?? 0}`}
+            saveMetadata={handleSaveMetadataCommand}
+            undoMetadataSave={handleUndoMetadataSave}
             summary={summary}
             activeVaultRawPath={activeVaultRawPath}
             vaultLinked={vaultLinked}
