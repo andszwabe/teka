@@ -96,11 +96,6 @@ select option {
   -moz-appearance: textfield;
 }
 
-/* Mockup v6 alignment (plan 93 s4 / plan 94 done-when) */
-[data-testid='browse-filter-bar'] {
-  min-height: 36px;
-}
-
 /* Layout carries hierarchy: strip residual bottom dividers under year headings,
    folder page header, and event detail section headings (keep table column-header dividers). */
 [data-testid='year-group-header'],

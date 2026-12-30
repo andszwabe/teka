@@ -132,7 +132,7 @@ describe('UpdateNotice', () => {
     expect(bridge.api.openReleasesPage).not.toHaveBeenCalled();
   });
 
-  it('replaces the full-width banner and lives in the top bar between search and actions', () => {
+  it('replaces the full-width banner and lives in the top bar between modes and actions', () => {
     const appSource = fs.readFileSync(path.resolve(__dirname, '../../src/renderer/App.tsx'), 'utf8');
     const topBarSource = fs.readFileSync(
       path.resolve(__dirname, '../../src/renderer/components/TopBar.tsx'),
@@ -141,11 +141,11 @@ describe('UpdateNotice', () => {
     expect(appSource).not.toContain('UpdateBanner');
     expect(appSource).not.toMatch(/<LeftSidebar[\s\S]*?updateNotice=/);
     expect(appSource).toMatch(/<TopBar[\s\S]*?updateNotice=\{/);
-    const search = topBarSource.indexOf('data-testid="topbar-search-input"');
+    const modes = topBarSource.indexOf('data-testid="topbar-modes"');
     const notice = topBarSource.indexOf('{updateNotice}');
     const actions = topBarSource.indexOf('data-testid="topbar-export-btn"');
-    expect(search).toBeGreaterThan(-1);
-    expect(notice).toBeGreaterThan(search);
+    expect(modes).toBeGreaterThan(-1);
+    expect(notice).toBeGreaterThan(modes);
     expect(actions).toBeGreaterThan(notice);
   });
 });

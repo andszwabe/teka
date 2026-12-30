@@ -143,6 +143,22 @@ export function hasActiveArtworkFilters(artworkFilter: ArtworkFilter): boolean {
   );
 }
 
+export function getBrowseSearchPlaceholder(viewMode: ViewMode): string {
+  switch (viewMode) {
+    case 'events':
+      return 'Search events';
+    case 'venues':
+      return 'Search venues';
+    case 'people':
+      return 'Search people';
+    case 'folders':
+      return 'Search folders';
+    case 'artworks':
+    default:
+      return 'Search artworks';
+  }
+}
+
 export function buildClearArtworksFilterPatch(): Partial<ArtworkFilter> {
   return {
     medium: null,
@@ -406,6 +422,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       ? (resolvedMode as AppStage)
       : stage;
   const isBrowseMode = resolvedMode === BROWSE_MODE.id;
+  const searchPlaceholder = getBrowseSearchPlaceholder(viewMode);
   const wordmarkLabel = displayName?.trim() || 'TEKA';
   const trimmedVaultName = vaultName?.trim() || '';
 
@@ -535,46 +552,6 @@ export const TopBar: React.FC<TopBarProps> = ({
               →
             </button>
           </div>
-
-          {/* Global Search (Browse mode) */}
-          {isBrowseMode && (
-            <div className="relative flex-1 max-w-[240px] min-w-[90px]">
-              <input
-                ref={searchInputRef}
-                data-testid="topbar-search-input"
-                type="text"
-                value={search}
-                onChange={(e) => onSearchChange(e.target.value)}
-                onBlur={() => onSearchBlur?.()}
-                placeholder={
-                  viewMode === 'events'
-                    ? 'Search events, venues, cities… (Ctrl+K)'
-                    : viewMode === 'venues'
-                      ? 'Search venues, cities, countries… (Ctrl+K)'
-                      : viewMode === 'people'
-                        ? 'Search people, curators, text authors… (Ctrl+K)'
-                        : 'Search artworks, mediums, events… (Ctrl+K)'
-                }
-                aria-label="Search vault"
-                className={`w-full h-7 pl-1.5 pr-6 text-[13px] border-0 border-b rounded-none bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition-colors hover:bg-[var(--state-hover)] focus:bg-transparent focus:border-b-[var(--text-primary)] focus:shadow-[0_1px_0_var(--text-primary)] ${
-                  search
-                    ? 'border-b-[var(--text-primary)] shadow-[0_1px_0_var(--text-primary)]'
-                    : 'border-b-[var(--border-strong)]'
-                }`}
-              />
-              {search && (
-                <button
-                  type="button"
-                  data-testid="topbar-search-clear"
-                  onClick={() => (onClearSearch ? onClearSearch() : onSearchChange(''))}
-                  aria-label="Clear search"
-                  className="absolute right-1 top-1/2 -translate-y-1/2 text-[12px] leading-none px-1 py-0.5 border-0 rounded-[4px] bg-transparent text-[var(--text-secondary)] cursor-pointer hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]"
-                >
-                  ×
-                </button>
-              )}
-            </div>
-          )}
         </div>
 
         {/* Centred Mode Switcher */}
@@ -714,16 +691,11 @@ export const TopBar: React.FC<TopBarProps> = ({
       {/* Category Folder Tabs (Browse only) */}
       {categoryTabs}
 
-      {/* Mode-specific Inline Filter Bar (Browse mode only) */}
-      {isBrowseMode && (
-        <div
-          data-testid="browse-filter-bar"
-          className="flex flex-wrap items-center gap-1.5 px-4 py-1.5"
-          style={{
-            backgroundColor: 'var(--surface-panel)',
-          }}
-        >
-          {viewMode === 'artworks' && (
+      {/* Mode-specific Search & Inline Filter Bar (Browse mode only) */}
+      {isBrowseMode && (() => {
+        let filterControls: React.ReactNode = null;
+        if (viewMode === 'artworks') {
+          filterControls = (
             <>
               <FilterSelect
                 ariaLabel="Filter artworks by medium"
@@ -891,9 +863,9 @@ export const TopBar: React.FC<TopBarProps> = ({
                 </button>
               )}
             </>
-          )}
-
-          {viewMode === 'events' && (
+          );
+        } else if (viewMode === 'events') {
+          filterControls = (
             <>
               <FilterSelect
                 ariaLabel="Filter events by kind"
@@ -1019,9 +991,9 @@ export const TopBar: React.FC<TopBarProps> = ({
                 </button>
               )}
             </>
-          )}
-
-          {viewMode === 'venues' && onVenueFilterChange && (
+          );
+        } else if (viewMode === 'venues' && onVenueFilterChange) {
+          filterControls = (
             <>
               <FilterSelect
                 ariaLabel="Filter venues by city"
@@ -1066,9 +1038,9 @@ export const TopBar: React.FC<TopBarProps> = ({
                 </button>
               )}
             </>
-          )}
-
-          {viewMode === 'people' && onPersonFilterChange && (
+          );
+        } else if (viewMode === 'people' && onPersonFilterChange) {
+          filterControls = (
             <>
               <FilterSelect
                 ariaLabel="Filter people by role"
@@ -1095,9 +1067,9 @@ export const TopBar: React.FC<TopBarProps> = ({
                 </button>
               )}
             </>
-          )}
-
-          {viewMode === 'folders' && (
+          );
+        } else if (viewMode === 'folders') {
+          filterControls = (
             <>
               <FilterSelect
                 ariaLabel="Filter by year"
@@ -1152,9 +1124,55 @@ export const TopBar: React.FC<TopBarProps> = ({
                 {ONLY_IN_DRIVE_LABEL}
               </button>
             </>
-          )}
-        </div>
-      )}
+          );
+        }
+
+        return (
+          <div
+            data-testid="browse-filter-bar"
+            className="teka-browse-filter-bar"
+            style={{
+              backgroundColor: 'var(--surface-panel)',
+            }}
+          >
+            <div data-testid="browse-search-field" className="teka-browse-search">
+              <input
+                ref={searchInputRef}
+                data-testid="topbar-search-input"
+                type="text"
+                value={search}
+                onChange={(e) => onSearchChange(e.target.value)}
+                onBlur={() => onSearchBlur?.()}
+                placeholder={searchPlaceholder}
+                aria-label={searchPlaceholder}
+                title={`${searchPlaceholder} (Ctrl+K)`}
+                className={`w-full h-7 pl-0.5 pr-6 text-[13px] border-0 border-b rounded-none bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition-colors hover:bg-[var(--state-hover)] focus:bg-transparent focus:border-b-[var(--text-primary)] focus:shadow-[0_1px_0_var(--text-primary)] ${
+                  search
+                    ? 'border-b-[var(--text-primary)] shadow-[0_1px_0_var(--text-primary)]'
+                    : 'border-b-[var(--border-strong)]'
+                }`}
+              />
+              {search && (
+                <button
+                  type="button"
+                  data-testid="topbar-search-clear"
+                  onClick={() => (onClearSearch ? onClearSearch() : onSearchChange(''))}
+                  aria-label="Clear search"
+                  className="absolute right-0.5 top-1/2 -translate-y-1/2 text-[12px] leading-none px-1 py-0.5 border-0 rounded-[4px] bg-transparent text-[var(--text-secondary)] cursor-pointer hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+
+            {filterControls && (
+              <div data-testid="browse-filter-controls" className="teka-browse-filters">
+                {filterControls}
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </header>
   );
 };

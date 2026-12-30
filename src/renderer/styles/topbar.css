@@ -114,3 +114,52 @@
     gap: 18px;
   }
 }
+
+/* Browse search + inline filter row directly under category tabs (T2) */
+.teka-browse-filter-bar,
+[data-testid='browse-filter-bar'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 24px;
+  row-gap: 6px;
+  min-height: 40px;
+  padding: 6px 16px;
+  background-color: var(--surface-panel);
+}
+
+.teka-browse-search {
+  position: relative;
+  flex: 0 1 clamp(200px, 24vw, 320px);
+  width: clamp(200px, 24vw, 320px);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.teka-browse-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 16px;
+  row-gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+@media (max-width: 800px) {
+  .teka-browse-filter-bar,
+  [data-testid='browse-filter-bar'] {
+    padding: 6px 12px;
+    column-gap: 16px;
+    row-gap: 8px;
+  }
+
+  .teka-browse-search {
+    flex: 0 1 clamp(200px, 24vw, 320px);
+  }
+
+  .teka-browse-filters {
+    flex: 1 1 100%;
+    column-gap: 12px;
+  }
+}

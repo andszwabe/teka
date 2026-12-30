@@ -187,6 +187,63 @@ export function createExternalChangeQueue(
   };
 }
 
+export type CategorySearchMap = Record<NavigationViewMode, string>;
+
+export function createEmptyCategorySearchMap(): CategorySearchMap {
+  return {
+    artworks: '',
+    events: '',
+    venues: '',
+    people: '',
+    folders: '',
+  };
+}
+
+export function reconcileCategorySearch(
+  prev: NavigationLocation,
+  next: NavigationLocation,
+  searchByCategory: CategorySearchMap,
+): { next: NavigationLocation; searchByCategory: CategorySearchMap } {
+  if (next.viewMode === prev.viewMode) {
+    if (searchByCategory[next.viewMode] === next.filters.search) {
+      return { next, searchByCategory };
+    }
+    return {
+      next,
+      searchByCategory: {
+        ...searchByCategory,
+        [next.viewMode]: next.filters.search,
+      },
+    };
+  }
+
+  const updatedMap: CategorySearchMap = {
+    ...searchByCategory,
+    [prev.viewMode]: prev.filters.search,
+  };
+
+  if (next.filters.needsDetailsOnly || next.filters.search !== prev.filters.search) {
+    return {
+      next,
+      searchByCategory: {
+        ...updatedMap,
+        [next.viewMode]: next.filters.search,
+      },
+    };
+  }
+
+  return {
+    next: {
+      ...next,
+      filters: {
+        ...next.filters,
+        search: updatedMap[next.viewMode] ?? '',
+      },
+    },
+    searchByCategory: updatedMap,
+  };
+}
+
 function createDefaultNavigationLocation(): NavigationLocation {
   return {
     stage: 'browse',
@@ -1216,14 +1273,32 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     return navQueueRef.current;
   }, []);
 
+  const searchByCategoryRef = useRef<CategorySearchMap>(createEmptyCategorySearchMap());
+  const resetCategorySearches = useCallback(() => {
+    searchByCategoryRef.current = createEmptyCategorySearchMap();
+  }, []);
+
   const commitNavigation = useCallback(
     (
       updater: (prev: NavigationLocation) => NavigationLocation,
       options?: NavigationCommitOptions,
       keepFocus = false,
+      resetSearches = false,
     ) => {
       const prev = navLocationRef.current;
-      const updated = normalizeNavigationLocation(updater(prev));
+      const rawNext = updater(prev);
+      let reconciledNext: NavigationLocation;
+      if (resetSearches) {
+        const fresh = createEmptyCategorySearchMap();
+        fresh[rawNext.viewMode] = rawNext.filters.search;
+        searchByCategoryRef.current = fresh;
+        reconciledNext = rawNext;
+      } else {
+        const reconciled = reconcileCategorySearch(prev, rawNext, searchByCategoryRef.current);
+        searchByCategoryRef.current = reconciled.searchByCategory;
+        reconciledNext = reconciled.next;
+      }
+      const updated = normalizeNavigationLocation(reconciledNext);
       const next = keepFocus ? updated : clearFocusOnRecordChange(prev, updated);
       navLocationRef.current = next;
       if (next.stage === 'browse' && activeModeRef.current === 'browse') {
@@ -1277,6 +1352,10 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         setNavStatus({ canBack: status.canBack, canForward: status.canForward });
         if (status.present) {
           const normalized = normalizeNavigationLocation(status.present);
+          searchByCategoryRef.current = {
+            ...searchByCategoryRef.current,
+            [normalized.viewMode]: normalized.filters.search,
+          };
           navLocationRef.current = normalized;
           setNavLocation(normalized);
           if (normalized.stage === 'browse' || normalized.stage === 'ingest') {
@@ -1367,7 +1446,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       updateSelectedShotKeys([]);
       activeModeRef.current = 'browse';
       setActiveMode('browse');
-      commitNavigation(() => homeLocation);
+      commitNavigation(() => homeLocation, undefined, false, true);
       setScrollToTopSeq((n) => n + 1);
       return true;
     } finally {
@@ -1552,33 +1631,33 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   const effectiveArtworkFilter = useMemo<ArtworkFilter>(
     () => ({
       ...artworkFilter,
-      search: search.trim() || undefined,
+      search: viewMode === 'artworks' ? search.trim() || undefined : undefined,
     }),
-    [artworkFilter, search],
+    [artworkFilter, viewMode, search],
   );
 
   const effectiveEventFilter = useMemo<EventFilter>(
     () => ({
       ...eventFilter,
-      search: search.trim() || undefined,
+      search: viewMode === 'events' ? search.trim() || undefined : undefined,
     }),
-    [eventFilter, search],
+    [eventFilter, viewMode, search],
   );
 
   const effectiveVenueFilter = useMemo<VenueFilter>(
     () => ({
       ...venueFilter,
-      search: search.trim() || undefined,
+      search: viewMode === 'venues' ? search.trim() || undefined : undefined,
     }),
-    [venueFilter, search],
+    [venueFilter, viewMode, search],
   );
 
   const effectivePersonFilter = useMemo<PersonFilter>(
     () => ({
       ...personFilter,
-      search: search.trim() || undefined,
+      search: viewMode === 'people' ? search.trim() || undefined : undefined,
     }),
-    [personFilter, search],
+    [personFilter, viewMode, search],
   );
 
   const effectiveSelectedPersonKey = useMemo(
@@ -1699,7 +1778,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       folderPathNfc: viewMode === 'folders' ? selectedFolderNfc : null,
       artworkInvNo: selectedArtworkInvNo,
       eventId: selectedEventId,
-      search,
+      search: viewMode === 'folders' ? search : '',
       year,
       assetRole,
       missingJpegOnly,
@@ -1766,6 +1845,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         ? navLocationRef.current
         : createDefaultNavigationLocation();
       if (!options?.keepPlace) {
+        resetCategorySearches();
         setArtworkDetail(null);
         setEventDetail(null);
         updateSelectedShotKeys([]);
@@ -1812,7 +1892,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       setPendingRecovery(pending);
       await refreshMetadataHistoryStatus();
     },
-    [enqueueNav, refreshMetadataHistoryStatus, resetMetadataHistoryState, updateSelectedShotKeys],
+    [enqueueNav, refreshMetadataHistoryStatus, resetCategorySearches, resetMetadataHistoryState, updateSelectedShotKeys],
   );
 
   const openVaultAtPath = useCallback(
@@ -1964,6 +2044,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           setArtworkDetail(null);
           setEventDetail(null);
           updateSelectedShotKeys([]);
+          resetCategorySearches();
           const initial = createDefaultNavigationLocation();
           navLocationRef.current = initial;
           setNavLocation(initial);
@@ -1981,7 +2062,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         setLoading(false);
       }
     },
-    [applyOpenedVault, resetMetadataHistoryState, updateSelectedShotKeys],
+    [applyOpenedVault, resetCategorySearches, resetMetadataHistoryState, updateSelectedShotKeys],
   );
 
   const lookForVault = useCallback(async (vaultId: string) => {
@@ -2187,29 +2268,25 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         commitFocusedField();
         activeModeRef.current = 'browse';
         setActiveMode('browse');
-        commitNavigation((prev) => {
-          const next: NavigationLocation = {
-            ...prev,
-            stage: 'browse',
-            viewMode: target.viewMode,
-            selection: {
-              ...prev.selection,
-              folderPathNfc: null,
-              artworkInvNo: null,
-              eventId: null,
-              venueKey: null,
-              personKey: null,
-              loupeShotKey: null,
-            },
-            filters: {
-              ...prev.filters,
-              needsDetailsOnly: false,
-              person: {},
-            },
-          };
-          browseLocationRef.current = next;
-          return next;
-        });
+        commitNavigation((prev) => ({
+          ...prev,
+          stage: 'browse',
+          viewMode: target.viewMode,
+          selection: {
+            ...prev.selection,
+            folderPathNfc: null,
+            artworkInvNo: null,
+            eventId: null,
+            venueKey: null,
+            personKey: null,
+            loupeShotKey: null,
+          },
+          filters: {
+            ...prev.filters,
+            needsDetailsOnly: false,
+            person: {},
+          },
+        }));
         return;
       }
       handleViewModeChangeRef.current(target.viewMode);
