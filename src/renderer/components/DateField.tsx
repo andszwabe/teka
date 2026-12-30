@@ -16,6 +16,7 @@ import {
   type DateFormatPreference,
   type ResolvedDateFormat,
 } from '../../shared/date-format';
+import { PAPER_FIELD_CLASS } from './SmartCombobox';
 
 let settingsHydration: Promise<void> | null = null;
 
@@ -264,140 +265,152 @@ export function DateField({
         : style;
 
   return (
-    <div ref={wrapperRef} className="relative flex items-center w-full" onBlur={onWrapperBlur}>
-      <input
-        type="text"
-        inputMode="numeric"
-        autoComplete="off"
-        id={id}
-        data-testid={testId}
-        data-date-format={resolved}
-        data-iso-value={value || ''}
-        data-autofilled={autofilled && value ? 'true' : undefined}
-        value={draft ?? (invalidText || formatIsoDate(value, resolved))}
-        placeholder={placeholder ?? getDateFormatPlaceholder(resolved)}
-        disabled={disabled}
-        title={title ?? `Date as ${resolved}`}
-        aria-label={ariaLabel}
-        aria-invalid={shownError ? 'true' : undefined}
-        className={`${className ?? ''} pr-8`}
-        style={inputStyle}
-        onChange={(event) => {
-          const text = event.target.value;
-          setDraft(text);
-          const parsed = parseDateInput(text, resolved);
-          reportInvalidText(parsed.ok ? '' : text);
-          if (parsed.ok) {
-            setError(null);
-            if (parsed.iso !== value) {
-              lastEmittedIsoRef.current = parsed.iso;
-              onChange(parsed.iso);
+    <div ref={wrapperRef} className="relative flex flex-col w-full" onBlur={onWrapperBlur}>
+      <div className="relative flex items-center w-full">
+        <input
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          id={id}
+          data-testid={testId}
+          data-date-format={resolved}
+          data-iso-value={value || ''}
+          data-autofilled={autofilled && value ? 'true' : undefined}
+          value={draft ?? (invalidText || formatIsoDate(value, resolved))}
+          placeholder={placeholder ?? getDateFormatPlaceholder(resolved)}
+          disabled={disabled}
+          title={title ?? `Date as ${resolved}`}
+          aria-label={ariaLabel}
+          aria-invalid={shownError ? 'true' : undefined}
+          className={`${className ?? PAPER_FIELD_CLASS} pr-8`}
+          style={inputStyle}
+          onChange={(event) => {
+            const text = event.target.value;
+            setDraft(text);
+            const parsed = parseDateInput(text, resolved);
+            reportInvalidText(parsed.ok ? '' : text);
+            if (parsed.ok) {
+              setError(null);
+              if (parsed.iso !== value) {
+                lastEmittedIsoRef.current = parsed.iso;
+                onChange(parsed.iso);
+              }
             }
-          }
-        }}
-        onKeyDown={onKeyDown}
-      />
-      <button
-        type="button"
-        data-testid={testId ? `${testId}-calendar-btn` : 'date-field-calendar-btn'}
-        aria-label="Open calendar"
-        aria-expanded={calendarOpen}
-        title="Pick from a calendar"
-        disabled={disabled}
-        onMouseDown={keepFocus}
-        onClick={() => {
-          setMonth(resolveCalendarInitialMonth(value));
-          setCalendarOpen((open) => !open);
-        }}
-        className="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 inline-flex items-center justify-center cursor-pointer bg-transparent border-0"
-        style={{ color: 'var(--text-secondary)' }}
-      >
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true">
-          <rect x="2" y="3" width="12" height="11" />
-          <path d="M2 6.5h12M5 1.5v3M11 1.5v3" />
-        </svg>
-      </button>
+          }}
+          onKeyDown={onKeyDown}
+        />
+        <button
+          type="button"
+          data-testid={testId ? `${testId}-calendar-btn` : 'date-field-calendar-btn'}
+          aria-label="Open calendar"
+          aria-expanded={calendarOpen}
+          title="Pick from a calendar"
+          disabled={disabled}
+          onMouseDown={keepFocus}
+          onClick={() => {
+            setMonth(resolveCalendarInitialMonth(value));
+            setCalendarOpen((open) => !open);
+          }}
+          className="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 inline-flex items-center justify-center cursor-pointer bg-transparent border-0 rounded-[4px] transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true">
+            <rect x="2" y="3" width="12" height="11" />
+            <path d="M2 6.5h12M5 1.5v3M11 1.5v3" />
+          </svg>
+        </button>
+        {calendarOpen && (
+          <div
+            data-testid={testId ? `${testId}-calendar` : 'date-field-calendar'}
+            role="dialog"
+            aria-label="Calendar"
+            onMouseDown={keepFocus}
+            className="absolute left-0 top-full mt-1 z-50 p-2 border rounded-[5px] shadow-sm text-[11px] w-[224px]"
+            style={{
+              backgroundColor: 'var(--surface-panel)',
+              borderColor: 'var(--border-strong)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            <div className="flex items-center justify-between mb-1">
+              <button
+                type="button"
+                aria-label="Previous month"
+                className="w-6 h-6 cursor-pointer bg-transparent border-0 rounded-[4px] hover:bg-[var(--state-hover)] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                onClick={() => setMonth((m) => shiftCalendarMonth(m.year, m.month, -1))}
+              >
+                ‹
+              </button>
+              <span className="tabular-nums">
+                {MONTH_LABELS[month.month - 1]} {month.year}
+              </span>
+              <button
+                type="button"
+                aria-label="Next month"
+                className="w-6 h-6 cursor-pointer bg-transparent border-0 rounded-[4px] hover:bg-[var(--state-hover)] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                onClick={() => setMonth((m) => shiftCalendarMonth(m.year, m.month, 1))}
+              >
+                ›
+              </button>
+            </div>
+            <div className="grid grid-cols-7 text-center" style={{ color: 'var(--text-muted)' }}>
+              {WEEKDAY_LABELS.map((label) => (
+                <span key={label}>{label}</span>
+              ))}
+            </div>
+            <div className="grid grid-cols-7 text-center">
+              {grid.map((cell) => (
+                <button
+                  key={cell.iso}
+                  type="button"
+                  data-date={cell.iso}
+                  aria-pressed={cell.iso === value}
+                  onClick={() => pick(cell.iso)}
+                  className={`h-6 cursor-pointer border-0 rounded-[4px] tabular-nums outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+                    cell.iso === value ? '' : 'bg-transparent hover:bg-[var(--state-hover)]'
+                  }`}
+                  style={{
+                    backgroundColor: cell.iso === value ? 'var(--accent-bg)' : undefined,
+                    color:
+                      cell.iso === value
+                        ? 'var(--accent-fg)'
+                        : cell.inMonth
+                          ? 'var(--text-primary)'
+                          : 'var(--text-muted)',
+                  }}
+                >
+                  {cell.day}
+                </button>
+              ))}
+            </div>
+            <div className="flex justify-between mt-1">
+              <button
+                type="button"
+                className="cursor-pointer bg-transparent border-0 px-1.5 py-0.5 rounded-[4px] hover:bg-[var(--state-hover)] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                onClick={() => pick(todayIso())}
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                className="cursor-pointer bg-transparent border-0 px-1.5 py-0.5 rounded-[4px] hover:bg-[var(--state-hover)] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                onClick={() => pick('')}
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
       {shownError && (
         <span
           role="alert"
           data-testid={testId ? `${testId}-error` : undefined}
-          className="absolute left-0 top-full mt-0.5 text-[10px]"
+          className="mt-0.5 text-[10px] leading-snug"
           style={{ color: 'var(--alert-error)' }}
         >
           {shownError}
         </span>
-      )}
-      {calendarOpen && (
-        <div
-          data-testid={testId ? `${testId}-calendar` : 'date-field-calendar'}
-          role="dialog"
-          aria-label="Calendar"
-          onMouseDown={keepFocus}
-          className="absolute left-0 top-full mt-1 z-50 p-2 border text-[11px] w-[224px]"
-          style={{
-            backgroundColor: 'var(--surface-panel)',
-            borderColor: 'var(--border-strong)',
-            color: 'var(--text-primary)',
-          }}
-        >
-          <div className="flex items-center justify-between mb-1">
-            <button
-              type="button"
-              aria-label="Previous month"
-              className="w-6 h-6 cursor-pointer bg-transparent border-0"
-              onClick={() => setMonth((m) => shiftCalendarMonth(m.year, m.month, -1))}
-            >
-              ‹
-            </button>
-            <span className="tabular-nums">
-              {MONTH_LABELS[month.month - 1]} {month.year}
-            </span>
-            <button
-              type="button"
-              aria-label="Next month"
-              className="w-6 h-6 cursor-pointer bg-transparent border-0"
-              onClick={() => setMonth((m) => shiftCalendarMonth(m.year, m.month, 1))}
-            >
-              ›
-            </button>
-          </div>
-          <div className="grid grid-cols-7 text-center" style={{ color: 'var(--text-muted)' }}>
-            {WEEKDAY_LABELS.map((label) => (
-              <span key={label}>{label}</span>
-            ))}
-          </div>
-          <div className="grid grid-cols-7 text-center">
-            {grid.map((cell) => (
-              <button
-                key={cell.iso}
-                type="button"
-                data-date={cell.iso}
-                aria-pressed={cell.iso === value}
-                onClick={() => pick(cell.iso)}
-                className="h-6 cursor-pointer border-0 tabular-nums"
-                style={{
-                  backgroundColor: cell.iso === value ? 'var(--accent-bg)' : 'transparent',
-                  color:
-                    cell.iso === value
-                      ? 'var(--accent-fg)'
-                      : cell.inMonth
-                        ? 'var(--text-primary)'
-                        : 'var(--text-muted)',
-                }}
-              >
-                {cell.day}
-              </button>
-            ))}
-          </div>
-          <div className="flex justify-between mt-1">
-            <button type="button" className="cursor-pointer bg-transparent border-0" onClick={() => pick(todayIso())}>
-              Today
-            </button>
-            <button type="button" className="cursor-pointer bg-transparent border-0" onClick={() => pick('')}>
-              Clear
-            </button>
-          </div>
-        </div>
       )}
     </div>
   );

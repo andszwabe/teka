@@ -15,7 +15,7 @@ import { HistoryControls, MetadataHistoryContext } from './DetailsPanel';
 import { FieldLabel } from './FieldLabel';
 import { SaveButton, type SaveButtonState } from './SaveButton';
 import { isSaveShortcut, useSaveShortcut } from './save-shortcut';
-import { SmartCombobox, type ComboboxOption } from './SmartCombobox';
+import { PAPER_FIELD_CLASS, SmartCombobox, type ComboboxOption } from './SmartCombobox';
 import { EVENT_KIND_OPTIONS } from './import/StepContext';
 
 /** Everything typed into one event's form, with what its photos said when typing started. */
@@ -94,12 +94,8 @@ async function suggestPeople(field: 'curator' | 'person', query: string): Promis
   }
 }
 
-// Text with an underline while it is being typed in; no box (UI rule 1).
-const fieldClass =
-  'w-full h-7 px-0 text-[12px] bg-transparent border-0 border-b border-transparent outline-none focus:border-[var(--text-primary)] text-[var(--text-primary)]';
-// The name lists draw their own box; this leaves only its underline.
-const chipsClass =
-  '[&>div>div:first-child]:bg-transparent! [&>div>div:first-child]:border-x-0! [&>div>div:first-child]:border-t-0! [&>div>div:first-child]:px-0!';
+// Quiet paper field with bottom hairline, hover fill, accent focus underline and visible focus ring.
+const fieldClass = PAPER_FIELD_CLASS;
 
 export interface EventPanelProps {
   eventId: string;
@@ -264,22 +260,32 @@ export const EventPanel: React.FC<EventPanelProps> = ({
     setSaveState('saved');
   };
 
-  const textField = (key: 'title' | 'year' | 'venue' | 'city' | 'country', label: string) => (
-    <label className="flex flex-col gap-0.5 text-[11px]">
-      <FieldLabel label={label} required={key === 'title'} />
-      <input
-        ref={key === 'title' ? titleRef : undefined}
-        data-testid={`event-edit-${key}`}
-        value={form?.fields[key] ?? ''}
-        placeholder="Not set"
-        onChange={(event) => {
-          const { value } = event.target;
-          updateFields(() => ({ [key]: value }));
-        }}
-        className={fieldClass}
-      />
-    </label>
-  );
+  const textField = (key: 'title' | 'year' | 'venue' | 'city' | 'country', label: string) => {
+    const invalid =
+      form !== null &&
+      ((key === 'title' && !form.fields.title.trim()) ||
+        (key === 'year' &&
+          Boolean(form.fields.year.trim()) &&
+          !/^(19|20)\d{2}$/.test(form.fields.year.trim())));
+    return (
+      <label className="flex flex-col gap-0.5 text-[11px] min-w-0">
+        <FieldLabel label={label} required={key === 'title'} />
+        <input
+          ref={key === 'title' ? titleRef : undefined}
+          data-testid={`event-edit-${key}`}
+          value={form?.fields[key] ?? ''}
+          placeholder="Not set"
+          aria-invalid={invalid ? 'true' : undefined}
+          onChange={(event) => {
+            const { value } = event.target;
+            updateFields(() => ({ [key]: value }));
+          }}
+          className={fieldClass}
+          style={invalid ? { borderColor: 'var(--alert-error)' } : undefined}
+        />
+      </label>
+    );
+  };
 
   const dateField = (
     key: 'openingDate' | 'closingDate',
@@ -311,7 +317,7 @@ export const EventPanel: React.FC<EventPanelProps> = ({
     suggest: 'curator' | 'person',
     placeholder: string,
   ) => (
-    <div className={`flex flex-col gap-0.5 text-[11px] ${chipsClass}`}>
+    <div className="flex flex-col gap-0.5 text-[11px] min-w-0">
       <FieldLabel label={label} />
       <SmartCombobox
         mode="chips"
@@ -366,7 +372,7 @@ export const EventPanel: React.FC<EventPanelProps> = ({
                   const kind = event.target.value as EventFields['kind'];
                   updateFields(() => ({ kind }));
                 }}
-                className={fieldClass}
+                className={`${fieldClass} cursor-pointer`}
               >
                 <option value="">Not set</option>
                 {EVENT_KIND_OPTIONS.map((option) => (
@@ -423,7 +429,7 @@ export const EventPanel: React.FC<EventPanelProps> = ({
           savingLabel="Saving…"
           title="Save (Ctrl+S)"
           disabled={busy || historyBusy || !form || Boolean(problem) || Boolean(loadProblem)}
-          className="h-8 text-[12px] font-medium border cursor-pointer disabled:opacity-50"
+          className="h-8 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-50"
         />
 
         {isDirty && (
@@ -438,7 +444,7 @@ export const EventPanel: React.FC<EventPanelProps> = ({
               data-testid="event-unsaved-discard-btn"
               disabled={busy}
               onClick={discard}
-              className="underline cursor-pointer disabled:opacity-40"
+              className="underline cursor-pointer border-0 bg-transparent p-0 rounded-[4px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40"
               style={{ color: 'var(--text-primary)' }}
             >
               Discard changes

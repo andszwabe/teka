@@ -105,6 +105,7 @@ import {
   type EventCorrectionActions,
 } from './DisagreementsNotice';
 import {
+  PAPER_FIELD_CLASS,
   ShotVariantCombobox,
   SmartCombobox,
   type ComboboxOption,
@@ -686,13 +687,13 @@ const DirtyDraftNotice: React.FC<{
   onDiscard: () => void;
   onDismiss: () => void;
 }> = ({ message, onDiscard, onDismiss }) => (
-  <div data-testid="metadata-dirty-draft-notice" role="status" className="mt-1.5 p-2 border flex flex-col gap-1.5 text-[11px]" style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--surface-app)', color: 'var(--text-primary)' }}>
+  <div data-testid="metadata-dirty-draft-notice" role="status" className="mt-1.5 flex flex-col gap-1.5 text-[11px]" style={{ color: 'var(--text-primary)' }}>
     <div>{message}</div>
-    <div className="flex items-center gap-1.5">
-      <button type="button" data-testid="details-discard-draft-btn" onClick={onDiscard} className="h-6 px-2 text-[11px] border cursor-pointer" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}>
+    <div className="flex flex-wrap items-center gap-1.5">
+      <button type="button" data-testid="details-discard-draft-btn" onClick={onDiscard} className="h-6 px-2 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]" style={{ color: 'var(--text-primary)' }}>
         Discard changes
       </button>
-      <button type="button" onClick={onDismiss} className="h-6 px-2 text-[11px] border cursor-pointer" style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}>
+      <button type="button" onClick={onDismiss} className="h-6 px-2 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]" style={{ color: 'var(--text-secondary)' }}>
         Dismiss
       </button>
     </div>
@@ -776,12 +777,11 @@ export const HistoryControls: React.FC<HistoryControlsProps> = ({
       ? historyCtx.largeUndo
       : null;
   const historyBtnClass =
-    'w-full h-7 px-2 text-[11px] border text-left truncate cursor-pointer disabled:opacity-40 disabled:cursor-default';
-  const historyBtnStyle = { backgroundColor: 'var(--surface-app)', borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' };
+    'w-full h-7 px-2 text-[11px] border-0 rounded-[5px] bg-transparent text-left truncate cursor-pointer transition-colors text-[var(--text-secondary)] hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent';
 
   return (
-    <div data-testid="details-history-controls" className="flex flex-col gap-1.5 pt-2 border-t" style={{ borderColor: 'var(--border-hairline)' }}>
-      <div className="flex flex-col gap-1.5">
+    <div data-testid="details-history-controls" className="flex flex-col gap-1.5 pt-2">
+      <div className="flex flex-col gap-0.5">
         <button
           type="button"
           data-testid="metadata-undo-btn"
@@ -789,7 +789,6 @@ export const HistoryControls: React.FC<HistoryControlsProps> = ({
           title={undoButtonTitle}
           onClick={() => void handleHistoryButtonClick('undo')}
           className={historyBtnClass}
-          style={historyBtnStyle}
         >
           {historyStatus.undoLabel ?? 'Undo'}
         </button>
@@ -800,7 +799,6 @@ export const HistoryControls: React.FC<HistoryControlsProps> = ({
           title={redoTitle}
           onClick={() => void handleHistoryButtonClick('redo')}
           className={historyBtnClass}
-          style={historyBtnStyle}
         >
           {historyStatus.redoLabel ?? 'Redo'}
         </button>
@@ -810,11 +808,8 @@ export const HistoryControls: React.FC<HistoryControlsProps> = ({
         <div
           data-testid="large-undo-notice"
           role="status"
-          className="p-2.5 border flex flex-col gap-2 text-[11px]"
-          style={{
-            borderColor: 'var(--border-strong)',
-            backgroundColor: 'var(--surface-app)',
-          }}
+          className="py-1 flex flex-col gap-1.5 text-[11px]"
+          style={{ color: 'var(--text-primary)' }}
         >
           <div>
             {`${largeUndone.fileCount} files are back to their previous names. Links to them — an image placed in InDesign, a file opened from Photoshop — will break again.`}
@@ -824,8 +819,8 @@ export const HistoryControls: React.FC<HistoryControlsProps> = ({
             data-testid="large-undo-redo"
             disabled={!historyStatus.canRedo || historyBusy || saving}
             onClick={() => void handleHistoryButtonClick('redo')}
-            className="self-start h-7 px-3 border cursor-pointer disabled:opacity-40"
-            style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
+            className="self-start h-7 px-2.5 border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40"
+            style={{ color: 'var(--text-primary)' }}
           >
             Redo
           </button>
@@ -837,8 +832,8 @@ export const HistoryControls: React.FC<HistoryControlsProps> = ({
       )}
 
       {blockedOrRefusal && (
-        <div data-testid="metadata-history-refusal" role="alert" className="p-2.5 border flex flex-col gap-1.5 text-[11px]" style={{ borderColor: 'var(--alert-error)', backgroundColor: 'var(--surface-app)', color: 'var(--text-primary)' }}>
-          {displayMessage && <div>{displayMessage}</div>}
+        <div data-testid="metadata-history-refusal" role="alert" className="pl-2.5 py-1 border-0 border-l-2 flex flex-col gap-1.5 text-[11px]" style={{ borderColor: 'var(--alert-error)', color: 'var(--text-primary)' }}>
+          {displayMessage && <div style={{ color: 'var(--alert-error)' }}>{displayMessage}</div>}
           {displayNextSteps && <div style={{ color: 'var(--text-secondary)' }}>{displayNextSteps}</div>}
           {displayedRefusal?.affectedPaths && displayedRefusal.affectedPaths.length > 0 && (
             <ul data-testid="metadata-refusal-paths" className="m-0 pl-4 flex flex-col gap-0.5 text-[10px] font-mono" style={{ color: 'var(--text-secondary)' }}>
@@ -860,14 +855,14 @@ export const HistoryControls: React.FC<HistoryControlsProps> = ({
                 data-testid="metadata-retire-conflict-btn"
                 disabled={historyBusy || saving}
                 onClick={() => void historyCtx?.onRetireMetadataHistoryCommand(displayedRefusal.commandTxId, displayedRefusal.code)}
-                className="h-6 px-2 text-[11px] border cursor-pointer disabled:opacity-40"
-                style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
+                className="h-6 px-2 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40"
+                style={{ color: 'var(--text-primary)' }}
               >
                 {SKIP_CHANGE_LABEL}
               </button>
             )}
             {displayedRefusal !== null && (
-              <button type="button" data-testid="metadata-refusal-dismiss-btn" onClick={() => historyCtx?.onDismissRefusal()} className="h-6 px-2 text-[11px] border cursor-pointer" style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}>
+              <button type="button" data-testid="metadata-refusal-dismiss-btn" onClick={() => historyCtx?.onDismissRefusal()} className="h-6 px-2 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]" style={{ color: 'var(--text-secondary)' }}>
                 Dismiss
               </button>
             )}
@@ -2267,8 +2262,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       />
     );
 
-  const inputClass =
-    'w-full h-7 px-2 text-[12px] border outline-none bg-[var(--surface-app)] border-[var(--border-hairline)] text-[var(--text-primary)]';
+  const inputClass = PAPER_FIELD_CLASS;
 
   return (
     <aside
@@ -2281,7 +2275,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     >
       {isMulti ? (
         <form onSubmit={(e) => void handleBatchApply(e)} className="p-5 flex flex-col gap-4">
-          <div className="border-b pb-3" style={{ borderColor: 'var(--border-hairline)' }}>
+          <div className="pb-1">
             <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
               Edit together
             </div>
@@ -2290,12 +2284,12 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
             </h2>
           </div>
 
-          <label className="flex flex-col gap-1 text-[11px]">
+          <label className="flex flex-col gap-1 text-[11px] min-w-0">
             <span style={{ color: 'var(--text-muted)' }}>Gather Under Existing Artwork</span>
             <select
               value={batchAssignArtworkId}
               onChange={(e) => setBatchAssignArtworkId(e.target.value)}
-              className={inputClass}
+              className={`${inputClass} cursor-pointer`}
             >
               <option value="">— Leave Unchanged —</option>
               {allArtworks.map((a) => (
@@ -2310,7 +2304,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
             Event, venue and curator are changed on the event.
           </p>
 
-          <label className="flex flex-col gap-1 text-[11px]">
+          <label className="flex flex-col gap-1 text-[11px] min-w-0">
             <span style={{ color: 'var(--text-muted)' }}>Photographer</span>
             <input
               value={batchPhotographer}
@@ -2327,7 +2321,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
             savingLabel="Saving…"
             title="Save (Ctrl+S)"
             disabled={saving}
-            className="h-8 px-3 text-[12px] font-medium border cursor-pointer disabled:opacity-50"
+            className="h-8 px-3 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-50"
           />
 
           {renderHistoryControls()}
@@ -2382,14 +2376,14 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
               type="button"
               data-testid="details-back-to-event"
               onClick={onBackToEvent}
-              className="self-start text-[11px] cursor-pointer"
+              className="self-start text-[11px] border-0 bg-transparent p-0 rounded-[4px] cursor-pointer hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
               style={{ color: 'var(--text-secondary)' }}
             >
               ← Event details
             </button>
           )}
           {/* Header */}
-          <div className="border-b pb-3" style={{ borderColor: 'var(--border-hairline)' }}>
+          <div className="pb-1">
             <div className="flex items-center justify-between gap-2 mb-1">
               <div
                 className="text-[10px] uppercase tracking-[0.08em] min-w-0"
@@ -2403,7 +2397,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   data-testid="details-show-large-photo"
                   onClick={() => onShowLargePhoto(selectedStack.shotKey)}
                   title="Show this photo filling the window (F or Space)"
-                  className="flex items-center gap-1 shrink-0 text-[11px] bg-transparent border-0 p-0 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline"
+                  className="flex items-center gap-1 shrink-0 text-[11px] bg-transparent border-0 p-0 rounded-[4px] cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                 >
                   <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true">
                     <path d="M1 4.5V1h3.5M7.5 1H11v3.5M11 7.5V11H7.5M4.5 11H1V7.5" />
@@ -2430,8 +2424,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   if (next) loadRenameWarnings(selectedStack.shotKey);
                   else setRenameWarnings([]);
                 }}
-                className="h-6 px-2 text-[10px] border cursor-pointer shrink-0"
-                style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+                className="h-6 px-2 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer shrink-0 transition-colors text-[var(--text-secondary)] hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
               >
                 {renaming ? 'Cancel' : 'Rename'}
               </button>
@@ -2446,7 +2439,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   data-testid="details-folder-link"
                   onClick={() => onRevealFolder?.(selectedStack.logicalParentDirNfc)}
                   title="Reveal folder in Folders tree"
-                  className="text-[11px] font-mono truncate text-left underline cursor-pointer bg-transparent border-0 p-0"
+                  className="text-[11px] font-mono truncate text-left underline cursor-pointer bg-transparent border-0 p-0 rounded-[4px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                   style={{ color: 'var(--text-secondary)' }}
                 >
                   {selectedStack.relativeFolderNfc}
@@ -2464,7 +2457,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                     setRenameBlockedNote(null);
                     setRenameArtworkSaveState('idle');
                   }}
-                  className="text-[10px] ml-auto shrink-0 cursor-pointer bg-transparent border-0 p-0 underline"
+                  className="text-[10px] ml-auto shrink-0 cursor-pointer bg-transparent border-0 p-0 rounded-[4px] underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                   style={{ color: 'var(--text-muted)' }}
                 >
                   {renamingArtwork ? 'Cancel' : 'Rename artwork'}
@@ -2490,8 +2483,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   data-testid="rename-artwork-input"
                   aria-invalid={artworkRenameProblem ? 'true' : undefined}
                   placeholder="New title for the work"
-                  className="h-7 px-2 text-[12px] border flex-1 min-w-0"
-                  style={{ borderColor: 'var(--border-hairline)' }}
+                  className={`${inputClass} flex-1 min-w-0`}
+                  style={artworkRenameProblem ? { borderColor: 'var(--alert-error)' } : undefined}
                 />
                 <SaveButton
                   type="button"
@@ -2500,7 +2493,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   label="Rename"
                   disabled={saving || !artworkRenameValue.trim() || artworkRenameProblem !== null}
                   onClick={() => void handleArtworkRenameSubmit()}
-                  className="h-7 px-3 text-[12px] border cursor-pointer disabled:opacity-50 shrink-0"
+                  className="h-7 px-3 text-[12px] border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-50 shrink-0"
                 />
               </div>
             )}
@@ -2509,11 +2502,9 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                 {renameWarnings.map((w, idx) => (
                   <div
                     key={idx}
-                    className="p-2 border text-[11px]"
+                    className="text-[11px] leading-snug"
                     style={{
-                      borderColor: 'var(--alert-error)',
                       color: 'var(--alert-error)',
-                      backgroundColor: 'var(--surface-app)',
                     }}
                   >
                     {w}
@@ -2543,7 +2534,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                     label="Apply"
                     disabled={saving || !renameBase.trim() || renameBase.trim() === selectedStack.baseName}
                     onClick={() => void handleRenameSubmit()}
-                    className="h-7 px-2.5 text-[11px] border cursor-pointer shrink-0 disabled:opacity-40"
+                    className="h-7 px-2.5 text-[11px] border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] shrink-0 disabled:opacity-40"
                   />
                 </div>
               </div>
@@ -2603,12 +2594,11 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                         setShotVariant('');
                       }
                     }}
-                    className="h-7 text-[11px] border cursor-pointer"
-                    style={{
-                      backgroundColor: assetType === t ? 'var(--accent-bg)' : 'var(--surface-app)',
-                      color: assetType === t ? 'var(--accent-fg)' : 'var(--text-secondary)',
-                      borderColor: assetType === t ? 'var(--accent-bg)' : 'var(--border-hairline)',
-                    }}
+                    className={`h-7 text-[11px] border-0 rounded-[5px] cursor-pointer transition-colors outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+                      assetType === t
+                        ? 'bg-[var(--state-selected)] text-[var(--text-primary)] font-medium'
+                        : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
+                    }`}
                   >
                     {t === 'artwork' ? 'Artwork' : t === 'view' ? 'Event View' : 'Other'}
                   </button>
@@ -2622,6 +2612,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                     <input
                       data-testid="details-title-input"
                       data-required-empty={isReq('title') && !title.trim() ? 'true' : undefined}
+                      aria-invalid={!titleValidation.ok ? 'true' : undefined}
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
                       className={inputClass}
@@ -2690,8 +2681,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                             <span
                               key={name}
                               data-testid="details-creator-order-item"
-                              className="inline-flex items-center gap-0.5 px-1 py-0.5 border"
-                              style={{ borderColor: 'var(--border-hairline)', backgroundColor: 'var(--surface-panel)', color: 'var(--text-secondary)' }}
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 border-0 rounded-[4px]"
+                              style={{ backgroundColor: 'var(--state-hover)', color: 'var(--text-secondary)' }}
                             >
                               <span className="truncate max-w-[110px]">{name}</span>
                               <button
@@ -2700,7 +2691,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                                 aria-label={`Move ${name} earlier`}
                                 disabled={idx === 0}
                                 onClick={() => setCreators((prev) => moveCreatorInList(prev, idx, idx - 1))}
-                                className="px-0.5 border-0 bg-transparent cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                                className="px-0.5 border-0 bg-transparent rounded-[3px] cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-30 disabled:cursor-not-allowed"
                                 style={{ color: 'var(--text-secondary)' }}
                               >
                                 ←
@@ -2711,7 +2702,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                                 aria-label={`Move ${name} later`}
                                 disabled={idx === creators.length - 1}
                                 onClick={() => setCreators((prev) => moveCreatorInList(prev, idx, idx + 1))}
-                                className="px-0.5 border-0 bg-transparent cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                                className="px-0.5 border-0 bg-transparent rounded-[3px] cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-30 disabled:cursor-not-allowed"
                                 style={{ color: 'var(--text-secondary)' }}
                               >
                                 →
@@ -2745,7 +2736,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                     const depthEmpty = isReq('depth') && !depthStr.trim();
                     return (
                       <div className="grid gap-1.5 grid-cols-3">
-                        <label className="flex flex-col gap-1 text-[11px]">
+                        <label className="flex flex-col gap-1 text-[11px] min-w-0">
                           <span style={{ color: 'var(--text-muted)' }}>H (cm)</span>
                           <input
                             data-testid="details-height-input"
@@ -2756,7 +2747,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                             style={heightEmpty ? { borderColor: 'var(--alert-error)' } : undefined}
                           />
                         </label>
-                        <label className="flex flex-col gap-1 text-[11px]">
+                        <label className="flex flex-col gap-1 text-[11px] min-w-0">
                           <span style={{ color: 'var(--text-muted)' }}>W (cm)</span>
                           <input
                             data-testid="details-width-input"
@@ -2767,7 +2758,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                             style={widthEmpty ? { borderColor: 'var(--alert-error)' } : undefined}
                           />
                         </label>
-                        <label className="flex flex-col gap-1 text-[11px]">
+                        <label className="flex flex-col gap-1 text-[11px] min-w-0">
                           <span style={{ color: 'var(--text-muted)' }}>D (cm)</span>
                           <input
                             data-testid="details-depth-input"
@@ -3143,7 +3134,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <div className="flex flex-col gap-1 text-[11px]">
+                <div className="flex flex-col gap-1 text-[11px] min-w-0">
                   <span style={{ color: 'var(--text-muted)' }}>Photographer</span>
                   <SmartCombobox
                     mode="single"
@@ -3184,15 +3175,14 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                     className={inputClass}
                   />
                 </div>
-                <div className="flex flex-col gap-1 text-[11px]">
+                <div className="flex flex-col gap-1 text-[11px] min-w-0">
                   <div className="flex items-center justify-between gap-1">
                     <span style={{ color: 'var(--text-muted)' }}>Photo credit (as published)</span>
                     <span
                       title={PHOTO_CREDIT_HELP_TEXT}
                       aria-label={PHOTO_CREDIT_HELP_TEXT}
-                      className="inline-flex items-center justify-center w-3.5 h-3.5 text-[9px] border cursor-help shrink-0"
+                      className="inline-flex items-center justify-center w-3.5 h-3.5 text-[9px] border-0 rounded-full bg-[var(--state-hover)] cursor-help shrink-0"
                       style={{
-                        borderColor: 'var(--border-hairline)',
                         color: 'var(--text-muted)',
                       }}
                     >
@@ -3277,12 +3267,11 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                       key={d}
                       type="button"
                       onClick={() => toggleDestination(d)}
-                      className="h-6 px-2 border capitalize cursor-pointer"
-                      style={{
-                        backgroundColor: active ? 'var(--accent-bg)' : 'var(--surface-app)',
-                        color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
-                        borderColor: active ? 'var(--accent-bg)' : 'var(--border-hairline)',
-                      }}
+                      className={`h-6 px-2 border-0 rounded-[5px] capitalize cursor-pointer transition-colors outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+                        active
+                          ? 'bg-[var(--state-selected)] text-[var(--text-primary)] font-medium'
+                          : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
+                      }`}
                     >
                       {d}
                     </button>
@@ -3292,7 +3281,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
               </>
               )}
 
-              <div className="flex items-center gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-2 pt-1">
                 <SaveButton
                   type="submit"
                   data-testid="details-save-btn"
@@ -3301,17 +3290,12 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   savingLabel="Saving…"
                   title="Save (Ctrl+S)"
                   disabled={saving || !titleValidation.ok}
-                  className="flex-1 h-8 text-[12px] font-medium border cursor-pointer disabled:opacity-50"
+                  className="flex-1 h-8 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-50"
                 />
                 <button
                   type="button"
                   onClick={() => void handleCopyCaption()}
-                  className="h-8 px-2.5 text-[12px] border cursor-pointer whitespace-nowrap"
-                  style={{
-                    backgroundColor: 'var(--surface-panel)',
-                    borderColor: 'var(--border-hairline)',
-                    color: 'var(--text-primary)',
-                  }}
+                  className="h-8 px-2.5 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer whitespace-nowrap transition-colors text-[var(--text-secondary)] hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                 >
                   {copiedNote ? 'Copied' : 'Copy Caption'}
                 </button>
@@ -3329,7 +3313,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                     data-testid="details-unsaved-discard-btn"
                     disabled={saving}
                     onClick={handleDiscardDraft}
-                    className="underline cursor-pointer disabled:opacity-40"
+                    className="underline cursor-pointer border-0 bg-transparent p-0 rounded-[4px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40"
                     style={{ color: 'var(--text-primary)' }}
                   >
                     Discard changes
@@ -3342,11 +3326,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
               {propagationPreview && (
                 <div
                   data-testid="propagation-preview-prompt"
-                  className="p-2.5 border flex flex-col gap-2 text-[11px]"
-                  style={{
-                    borderColor: 'var(--border-strong)',
-                    backgroundColor: 'var(--surface-app)',
-                  }}
+                  className="py-1 flex flex-col gap-2 text-[11px]"
                 >
                   <div className="font-medium">
                     This work also appears in {propagationPreview.preview.referencingFiles.length} other{' '}
@@ -3379,17 +3359,16 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                       available offline, then save again.
                     </div>
                   )}
-                  <div className="flex gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
                     <button
                       type="button"
                       data-testid="propagation-confirm-all-btn"
                       disabled={saving || propagationPreview.preview.hasDatalessReferences}
                       onClick={() => void commitSingleSave(propagationPreview.draft, true)}
-                      className="flex-1 h-7 px-2 border cursor-pointer font-medium disabled:opacity-40"
+                      className="flex-1 h-7 px-2 border-0 rounded-[5px] cursor-pointer font-medium transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40"
                       style={{
                         backgroundColor: 'var(--accent-bg)',
                         color: 'var(--accent-fg)',
-                        borderColor: 'var(--accent-bg)',
                       }}
                     >
                       Update all
@@ -3399,16 +3378,16 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                       data-testid="propagation-this-stack-btn"
                       disabled={saving}
                       onClick={() => void commitSingleSave(propagationPreview.draft, false)}
-                      className="h-7 px-2 border cursor-pointer"
-                      style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' }}
+                      className="h-7 px-2 border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                      style={{ color: 'var(--text-primary)' }}
                     >
                       Only this shot
                     </button>
                     <button
                       type="button"
                       onClick={() => setPropagationPreview(null)}
-                      className="h-7 px-2 border cursor-pointer"
-                      style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+                      className="h-7 px-2 border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                      style={{ color: 'var(--text-secondary)' }}
                     >
                       Cancel
                     </button>
@@ -3419,11 +3398,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
               {renameConfirmation && (
                 <div
                   data-testid="save-rename-confirm-sheet"
-                  className="p-2.5 border flex flex-col gap-2 text-[11px]"
-                  style={{
-                    borderColor: 'var(--border-strong)',
-                    backgroundColor: 'var(--surface-app)',
-                  }}
+                  className="py-1 flex flex-col gap-2 text-[11px]"
                 >
                   <div className="font-medium">Rename this artwork's files?</div>
                   <div>
@@ -3437,17 +3412,16 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                     Anything that points at these files — an image placed in InDesign, or a file
                     opened from Photoshop — will need to be re-linked afterwards.
                   </div>
-                  <div className="flex gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
                     <button
                       type="button"
                       data-testid="save-rename-confirm"
                       disabled={saving}
                       onClick={() => void confirmRenameSave()}
-                      className="flex-1 h-7 px-2 border cursor-pointer font-medium disabled:opacity-40"
+                      className="flex-1 h-7 px-2 border-0 rounded-[5px] cursor-pointer font-medium transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40"
                       style={{
                         backgroundColor: 'var(--accent-bg)',
                         color: 'var(--accent-fg)',
-                        borderColor: 'var(--accent-bg)',
                       }}
                     >
                       Rename and save
@@ -3457,8 +3431,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                       data-testid="save-rename-cancel"
                       disabled={saving}
                       onClick={cancelRenameSave}
-                      className="h-7 px-2 border cursor-pointer"
-                      style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+                      className="h-7 px-2 border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                      style={{ color: 'var(--text-secondary)' }}
                     >
                       Cancel
                     </button>
@@ -3470,10 +3444,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                 <div
                   data-testid="external-dirty-notice"
                   role="status"
-                  className="p-2.5 border flex flex-col gap-2 text-[11px]"
+                  className="py-1 flex flex-col gap-2 text-[11px]"
                   style={{
-                    borderColor: 'var(--border-strong)',
-                    backgroundColor: 'var(--surface-app)',
                     color: 'var(--text-primary)',
                   }}
                 >
@@ -3491,8 +3463,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                         handleDiscardDraft();
                         void onRescan?.();
                       }}
-                      className="flex-1 h-7 px-2 border cursor-pointer"
-                      style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
+                      className="flex-1 h-7 px-2 border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                      style={{ color: 'var(--text-primary)' }}
                     >
                       Use the file’s version
                     </button>
@@ -3503,17 +3475,16 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
               {externalConflictFiles && (
                 <div
                   data-testid="external-conflict-prompt"
-                  className="p-2.5 border flex flex-col gap-2 text-[11px]"
+                  className="pl-2.5 py-1 border-0 border-l-2 flex flex-col gap-2 text-[11px]"
                   style={{
                     borderColor: 'var(--alert-error)',
-                    backgroundColor: 'var(--surface-app)',
                   }}
                 >
                   <div style={{ color: 'var(--alert-error)' }}>
                     Changed outside TEKA while you were editing: {externalConflictFiles.join(', ')}.
                     Which version do you want to keep?
                   </div>
-                  <div className="flex gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
                     <button
                       type="button"
                       onClick={() => {
@@ -3522,19 +3493,18 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                         handleDiscardDraft();
                         void onRescan?.();
                       }}
-                      className="flex-1 h-7 px-2 border cursor-pointer"
-                      style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
+                      className="flex-1 h-7 px-2 border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                      style={{ color: 'var(--text-primary)' }}
                     >
                       Use the file’s version
                     </button>
                     <button
                       type="button"
                       onClick={() => void executeSaveSingle()}
-                      className="flex-1 h-7 px-2 border cursor-pointer font-medium"
+                      className="flex-1 h-7 px-2 border-0 rounded-[5px] cursor-pointer font-medium transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                       style={{
                         backgroundColor: 'var(--accent-bg)',
                         color: 'var(--accent-fg)',
-                        borderColor: 'var(--accent-bg)',
                       }}
                     >
                       Keep my edits
@@ -3569,8 +3539,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
           {/* Text Snippet for Accompanying Texts */}
           {textSnippet && (
             <section
-              className="border-t pt-4 flex flex-col gap-2"
-              style={{ borderColor: 'var(--border-hairline)' }}
+              className="pt-3 flex flex-col gap-2"
             >
               <div
                 className="text-[10px] uppercase tracking-[0.08em]"
@@ -3580,10 +3549,9 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
               </div>
               {textSnippet.content ? (
                 <pre
-                  className="text-[12px] whitespace-pre-wrap font-sans p-3 border m-0 max-h-48 overflow-y-auto"
+                  className="text-[12px] whitespace-pre-wrap font-sans p-3 border-0 rounded-[4px] m-0 max-h-48 overflow-y-auto"
                   style={{
                     backgroundColor: 'var(--surface-app)',
-                    borderColor: 'var(--border-hairline)',
                     color: 'var(--text-primary)',
                   }}
                 >
@@ -3604,8 +3572,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
             (selectedStack.hasMaster && !selectedStack.hasJpeg)) && (
             <section
               data-testid="color-profile-section"
-              className="border-t pt-4 flex flex-col gap-2 text-[11px]"
-              style={{ borderColor: 'var(--border-hairline)' }}
+              className="pt-3 flex flex-col gap-2 text-[11px]"
             >
               <div
                 className="text-[10px] uppercase tracking-[0.08em]"
@@ -3616,10 +3583,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
               {colorInfo && colorInfo.warnings.length > 0 && (
                 <div
                   data-testid="color-profile-notice"
-                  className="p-2 border"
+                  className="py-1"
                   style={{
-                    borderColor: 'var(--border-strong)',
-                    backgroundColor: 'var(--surface-app)',
                     color: 'var(--text-primary)',
                   }}
                 >
@@ -3646,14 +3611,14 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
               {selectedStack.hasMaster && !selectedStack.hasJpeg && (
                 <div className="flex flex-col gap-2 pt-1">
                   {colorInfo?.isUntagged && (
-                    <label className="flex flex-col gap-1 text-[11px]">
+                    <label className="flex flex-col gap-1 text-[11px] min-w-0">
                       <span style={{ color: 'var(--text-muted)' }}>
                         Color profile the image was edited in
                       </span>
                       <select
                         value={assignProfile}
                         onChange={(e) => setAssignProfile(e.target.value as SourceProfileChoice)}
-                        className={inputClass}
+                        className={`${inputClass} cursor-pointer`}
                       >
                         <option value="srgb">sRGB (choose this if you are not sure)</option>
                         <option value="adobe-rgb">Adobe RGB (1998)</option>
@@ -3666,11 +3631,10 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                     data-testid="generate-jpeg-btn"
                     disabled={generatingJpeg || selectedStack.hasCloudOnlyFiles}
                     onClick={() => void handleGenerateJpeg()}
-                    className="h-8 px-3 text-[12px] font-medium border cursor-pointer disabled:opacity-40"
+                    className="h-8 px-3 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40"
                     style={{
                       backgroundColor: 'var(--accent-bg)',
                       color: 'var(--accent-fg)',
-                      borderColor: 'var(--accent-bg)',
                     }}
                   >
                     {generatingJpeg ? 'Making web JPEG…' : 'Make web JPEG'}
@@ -3682,8 +3646,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
 
           {/* Constituent Stack Files */}
           <section
-            className="border-t pt-4 flex flex-col gap-2"
-            style={{ borderColor: 'var(--border-hairline)' }}
+            className="pt-3 flex flex-col gap-2"
           >
             <div className="flex items-center justify-between">
               <span
@@ -3700,10 +3663,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
             {selectedStack.ambiguous && selectedStack.ambiguousReason && (
               <div
                 data-testid="details-ambiguous-warning"
-                className="p-2 border text-[11px]"
+                className="py-1 text-[11px]"
                 style={{
-                  borderColor: 'var(--border-strong)',
-                  backgroundColor: 'var(--surface-app)',
                   color: 'var(--text-primary)',
                 }}
               >
@@ -3715,7 +3676,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
               </div>
             )}
 
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1">
               {selectedStack.files.map((file) => {
                 const dimsLabel = formatPixelDimensions(file.pixelWidth, file.pixelHeight);
                 const sizeLabel = file.isDataless ? ONLY_IN_DRIVE_LABEL : formatBytes(file.stSize);
@@ -3723,11 +3684,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   <div
                     key={file.fileId}
                     data-testid="details-stack-file"
-                    className="p-2 border flex flex-col gap-0.5"
-                    style={{
-                      backgroundColor: 'var(--surface-app)',
-                      borderColor: 'var(--border-hairline)',
-                    }}
+                    className="py-1.5 border-0 flex flex-col gap-0.5"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-medium tabular-nums">

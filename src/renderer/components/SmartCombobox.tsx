@@ -28,9 +28,22 @@ export interface ComboboxChip {
 }
 
 /**
- * The one committed-pill look: a bordered inline token holding a value that has been recorded.
- * Chips (Medium, Artwork Type, Works Visible) and the committed artwork title all render through
- * this component, so a committed value never grows a second visual language.
+ * Shared paper-field style: quiet resting bottom hairline, soft hover fill, crisp accent focus
+ * underline, and visible keyboard focus ring. Error states apply inline `borderColor` so both the
+ * visual bottom rule and computed border colour reflect `--alert-error`.
+ */
+export const PAPER_FIELD_CLASS =
+  'w-full h-7 px-1 text-[12px] border-0 border-b border-b-[var(--border-strong)] rounded-none bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition-colors hover:bg-[var(--state-hover)] focus:bg-transparent focus:border-b-[var(--text-primary)] focus:shadow-[0_1px_0_var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] data-[required-empty=true]:focus:shadow-[0_1px_0_var(--alert-error)] aria-[invalid=true]:focus:shadow-[0_1px_0_var(--alert-error)] disabled:opacity-50 disabled:cursor-default disabled:hover:bg-transparent';
+
+const DEFAULT_COMBOBOX_INPUT_CLASS = PAPER_FIELD_CLASS.replace('h-7', 'h-8');
+
+const PAPER_FIELD_READONLY_CLASS =
+  'w-full h-8 px-1 text-[12px] border-0 rounded-none bg-transparent text-[var(--text-secondary)] cursor-default outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]';
+
+/**
+ * The one committed-pill look: a quiet inline token holding a value that has been recorded.
+ * Vocabulary chips use a soft fill with no box border; custom extension chips keep a dashed
+ * outline so they stay visually distinct.
  */
 export const FieldPill: React.FC<{
   label: string;
@@ -44,11 +57,12 @@ export const FieldPill: React.FC<{
     data-testid={testId}
     data-chip-kind={isExtension ? 'extension' : 'vocab'}
     data-autofilled={autofilled ? 'true' : undefined}
-    className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] border max-w-full"
+    className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] rounded-[4px] max-w-full ${
+      isExtension ? 'border border-dashed' : 'border-0'
+    }`}
     style={{
-      backgroundColor: isExtension ? 'var(--surface-app)' : 'var(--surface-panel)',
-      borderColor: isExtension ? 'var(--border-strong)' : 'var(--border-hairline)',
-      borderStyle: isExtension ? 'dashed' : 'solid',
+      backgroundColor: isExtension ? 'transparent' : 'var(--state-hover)',
+      borderColor: isExtension ? 'var(--border-strong)' : undefined,
       color: autofilled ? 'var(--text-autofill)' : 'var(--text-primary)',
     }}
   >
@@ -69,7 +83,7 @@ export const FieldPill: React.FC<{
           e.stopPropagation();
           onRemove();
         }}
-        className="border-0 bg-transparent p-0 text-[12px] leading-none cursor-pointer"
+        className="border-0 bg-transparent p-0 text-[12px] leading-none cursor-pointer rounded-[3px] hover:text-[var(--text-primary)] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
         style={{ color: 'var(--text-muted)' }}
       >
         ×
@@ -465,7 +479,7 @@ export const ShotVariantCombobox: React.FC<{
         }}
         onBlur={handleBlur}
         onKeyDown={handleKeyDown}
-        className={className}
+        className={className ?? PAPER_FIELD_CLASS}
       />
 
       {open && (
@@ -474,7 +488,7 @@ export const ShotVariantCombobox: React.FC<{
           id={listboxId}
           aria-label={ariaLabel ?? 'Shot variants'}
           data-testid={`${testId}-listbox`}
-          className="absolute left-0 right-0 top-full mt-0.5 z-30 border max-h-60 overflow-y-auto shadow-sm"
+          className="absolute left-0 right-0 top-full mt-0.5 z-30 border rounded-[5px] max-h-60 overflow-y-auto shadow-sm"
           style={{
             backgroundColor: 'var(--surface-panel)',
             borderColor: 'var(--border-strong)',
@@ -497,10 +511,9 @@ export const ShotVariantCombobox: React.FC<{
                   commitOption(opt);
                 }}
                 onMouseEnter={() => setHighlighted(idx)}
-                className="w-full px-2.5 py-1.5 text-left flex flex-col gap-0.5 border-b cursor-pointer last:border-b-0"
+                className="w-full px-2.5 py-1.5 text-left flex flex-col gap-0.5 border-0 cursor-pointer"
                 style={{
-                  backgroundColor: active ? 'var(--surface-subtle)' : 'var(--surface-panel)',
-                  borderColor: 'var(--border-hairline)',
+                  backgroundColor: active ? 'var(--state-hover)' : 'transparent',
                   color: 'var(--text-primary)',
                 }}
               >
@@ -953,8 +966,19 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
   };
 
   const singleInputClass =
-    className ??
-    'w-full h-8 px-2.5 text-[12px] border outline-none bg-[var(--surface-app)] border-[var(--border-hairline)] text-[var(--text-primary)]';
+    readOnly && !className
+      ? PAPER_FIELD_READONLY_CLASS
+      : (className ?? DEFAULT_COMBOBOX_INPUT_CLASS);
+
+  const chipWrapperClass = readOnly
+    ? 'w-full min-h-8 px-1 py-1 border-0 rounded-none bg-transparent flex flex-wrap items-center gap-1 cursor-default'
+    : `w-full min-h-8 px-1 py-1 border-0 border-b rounded-none bg-transparent flex flex-wrap items-center gap-1 cursor-text transition-colors hover:bg-[var(--state-hover)] focus-within:bg-transparent focus-within:outline focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-[var(--text-primary)] ${
+        focused
+          ? requiredEmpty
+            ? 'border-b-[var(--alert-error)] shadow-[0_1px_0_var(--alert-error)]'
+            : 'border-b-[var(--text-primary)] shadow-[0_1px_0_var(--text-primary)]'
+          : 'border-b-[var(--border-strong)]'
+      } focus-within:border-b-[var(--text-primary)] focus-within:shadow-[0_1px_0_var(--text-primary)] data-[required-empty=true]:focus-within:shadow-[0_1px_0_var(--alert-error)]`;
 
   return (
     <div className="relative">
@@ -963,15 +987,8 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
           data-testid={wrapperTestId}
           data-required-empty={requiredEmpty ? 'true' : undefined}
           onClick={() => inputRef.current?.focus()}
-          className="w-full min-h-8 px-2 py-1 border flex flex-wrap items-center gap-1 cursor-text"
-          style={{
-            backgroundColor: 'var(--surface-app)',
-            borderColor: requiredEmpty
-              ? 'var(--alert-error)'
-              : focused
-                ? 'var(--border-strong)'
-                : 'var(--border-hairline)',
-          }}
+          className={chipWrapperClass}
+          style={!readOnly && requiredEmpty ? { borderColor: 'var(--alert-error)' } : undefined}
         >
           {chips.map((chip, idx) => (
             <FieldPill
@@ -1015,7 +1032,7 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
               setHighlightedIdx(-1);
             }}
             onKeyDown={handleKeyDown}
-            className="flex-1 min-w-[90px] h-6 text-[12px] outline-none bg-transparent border-0 text-[var(--text-primary)]"
+            className="flex-1 min-w-[72px] h-6 text-[12px] outline-none bg-transparent border-0 text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
           />
         </div>
       ) : (
@@ -1051,19 +1068,21 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
           }}
           onKeyDown={handleKeyDown}
           className={singleInputClass}
-          style={{
-            ...(readOnly
+          style={
+            readOnly
               ? {
                   color: 'var(--text-secondary)',
                   cursor: 'default',
-                  backgroundColor: 'var(--surface-panel)',
-                  borderStyle: 'dashed',
+                  backgroundColor: 'transparent',
+                  borderColor: 'transparent',
+                  borderBottomWidth: 0,
+                  boxShadow: 'none',
                 }
-              : autofilled
-                ? { color: 'var(--text-autofill)' }
-                : undefined),
-            ...(requiredEmpty ? { borderColor: 'var(--alert-error)' } : undefined),
-          }}
+              : {
+                  ...(autofilled ? { color: 'var(--text-autofill)' } : undefined),
+                  ...(requiredEmpty ? { borderColor: 'var(--alert-error)' } : undefined),
+                }
+          }
           title={readOnly ? 'Derived from City — change the city to change the country' : undefined}
         />
       )}
@@ -1072,7 +1091,7 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
         <div
           role="listbox"
           data-testid={listTestId}
-          className="absolute left-0 right-0 top-full mt-0.5 z-30 border max-h-60 overflow-y-auto shadow-sm"
+          className="absolute left-0 right-0 top-full mt-0.5 z-30 border rounded-[5px] max-h-60 overflow-y-auto shadow-sm"
           style={{
             backgroundColor: 'var(--surface-panel)',
             borderColor: 'var(--border-strong)',
@@ -1087,10 +1106,8 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
                     role="presentation"
                     data-testid={listTestId ? `${listTestId}-separator` : undefined}
                     data-separator={opt.separatorBefore}
-                    className="px-2.5 py-1 text-[10px] uppercase tracking-[0.06em] border-b"
+                    className="px-2.5 pt-2 pb-1 text-[10px] uppercase tracking-[0.06em]"
                     style={{
-                      backgroundColor: 'var(--surface-app)',
-                      borderColor: 'var(--border-hairline)',
                       color: 'var(--text-muted)',
                     }}
                   >
@@ -1108,10 +1125,9 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
                     acceptOption(opt);
                   }}
                   onMouseEnter={() => setHighlightedIdx(idx)}
-                  className="w-full px-2.5 py-1.5 text-left flex items-center justify-between gap-2 border-b cursor-pointer"
+                  className="w-full px-2.5 py-1.5 text-left flex items-center justify-between gap-2 border-0 cursor-pointer"
                   style={{
-                    backgroundColor: active ? 'var(--surface-subtle)' : 'var(--surface-panel)',
-                    borderColor: 'var(--border-hairline)',
+                    backgroundColor: active ? 'var(--state-hover)' : 'transparent',
                     color: 'var(--text-primary)',
                   }}
                 >
@@ -1128,10 +1144,9 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
                   </div>
                   {opt.badge && (
                     <span
-                      className="text-[9px] uppercase tracking-[0.06em] px-1.5 py-0.5 border shrink-0"
+                      className="text-[10px] shrink-0"
                       style={{
-                        borderColor: 'var(--border-hairline)',
-                        color: 'var(--text-secondary)',
+                        color: 'var(--text-muted)',
                       }}
                     >
                       {opt.badge}
@@ -1166,9 +1181,8 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
                 setDismissed(true);
                 setHighlightedIdx(-1);
               }}
-              className="w-full px-2.5 py-1.5 text-left text-[11px] flex items-center justify-between gap-2 cursor-pointer"
+              className="w-full px-2.5 py-1.5 text-left text-[11px] flex items-center justify-between gap-2 border-0 bg-transparent hover:bg-[var(--state-hover)] cursor-pointer"
               style={{
-                backgroundColor: 'var(--surface-app)',
                 color: 'var(--text-secondary)',
               }}
             >
