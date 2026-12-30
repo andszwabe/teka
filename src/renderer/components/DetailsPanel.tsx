@@ -1336,6 +1336,9 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   }, []);
 
   const handleDiscardDraft = () => {
+    // An open question still holds the text being thrown away.
+    setPropagationPreview(null);
+    setRenameConfirmation(null);
     if (isMulti) {
       applyBatchDraft(EMPTY_BATCH_DRAFT);
       setBatchSaveState('idle');
@@ -3300,7 +3303,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   type="submit"
                   data-testid="details-save-btn"
                   state={singleSaveState}
-                  label="Save Metadata"
+                  label="Save"
                   savingLabel="Saving…"
                   title="Save (Ctrl+S)"
                   disabled={saving || !titleValidation.ok || hasInvalidDate}
@@ -3319,6 +3322,26 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   {copiedNote ? 'Copied' : 'Copy Caption'}
                 </button>
               </div>
+
+              {isDirty && (
+                <div
+                  data-testid="details-unsaved"
+                  role="status"
+                  className="flex items-center justify-between gap-2 text-[11px]"
+                >
+                  <span style={{ color: 'var(--text-secondary)' }}>Not saved yet</span>
+                  <button
+                    type="button"
+                    data-testid="details-unsaved-discard-btn"
+                    disabled={saving}
+                    onClick={handleDiscardDraft}
+                    className="underline cursor-pointer disabled:opacity-40"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    Discard changes
+                  </button>
+                </div>
+              )}
 
               {renderHistoryControls()}
 

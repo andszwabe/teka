@@ -36,6 +36,7 @@ interface AppInitialState {
   stage?: AppStage;
   viewMode?: NavigationViewMode;
   stacks?: ImageStack[];
+  artworkInvNo?: string | null;
   artworkDetail?: ArtworkDetail | null;
   focusedShotKey?: string | null;
   selectedShotKeys?: string[];
@@ -58,6 +59,17 @@ interface AppModule {
     focusedShotKey: string | null,
     selectedShotKeys: readonly string[],
   ) => string[];
+  clearFocusOnRecordChange: (
+    prev: NavigationLocation,
+    next: NavigationLocation,
+  ) => NavigationLocation;
+  resolvePanelShotKey: (input: {
+    stage: AppStage;
+    viewMode: NavigationViewMode;
+    artworkInvNo: string | null;
+    artworkDetail: ArtworkDetail | null;
+    focusedShotKey: string | null;
+  }) => string | null;
 }
 
 interface ImageStackModule {
@@ -607,6 +619,85 @@ describe('Shot focus vs checkbox selection mode (S3-S13 / #32)', () => {
     expect(multiSelectedAppHtml).toContain('data-testid="selection-dock"');
     expect(multiSelectedAppHtml).toContain('2 selected');
     expect(multiSelectedAppHtml).toContain('2 shots selected');
+  });
+
+  it('91 s1: an open artwork starts on its first photo, ready to edit, unless one of its photos is focused', () => {
+    const shotA = makeStack('shot-a', 'Blue Field — Shot A');
+    const shotB = makeStack('shot-b', 'Blue Field — Shot B');
+    const artworkDetail: ArtworkDetail = {
+      artwork: makeArtworkSummary('inv-blue-field', 'Blue Field', shotA.previewFile),
+      shotsByVariant: { crop: [], wall: [shotA, shotB], view: [], detail: [], angle: [], verso: [], other: [] },
+      artworkShots: [shotA, shotB],
+      eventImages: [],
+      events: [],
+      hasNoEvents: true,
+    };
+    const open = {
+      stage: 'browse' as const,
+      viewMode: 'artworks' as const,
+      artworkInvNo: 'inv-blue-field',
+      artworkDetail,
+    };
+
+    const { resolvePanelShotKey } = appMod;
+    expect(resolvePanelShotKey({ ...open, focusedShotKey: null })).toBe('shot-a');
+    expect(resolvePanelShotKey({ ...open, focusedShotKey: 'shot-b' })).toBe('shot-b');
+    expect(resolvePanelShotKey({ ...open, focusedShotKey: 'elsewhere' })).toBe('shot-a');
+    // The detail of the artwork open before must not supply a photo while the new one loads.
+    expect(resolvePanelShotKey({ ...open, artworkInvNo: 'inv-other', focusedShotKey: null })).toBeNull();
+    expect(resolvePanelShotKey({ ...open, viewMode: 'folders', focusedShotKey: null })).toBeNull();
+
+    const html = renderApp({
+      summary: makeSummary(),
+      vaultIdentityStatus: null,
+      ...open,
+    });
+    const cards = extractElementsByTestId(html, 'stack-card');
+    expect(cards[0]).toContain('data-focused="true"');
+    expect(cards[1]).toContain('data-focused="false"');
+    expect(html).toContain('data-testid="details-year-input"');
+    expect(html).toContain('data-testid="details-save-btn"');
+  });
+
+  it('91 s1: opening or leaving an artwork or event forgets the earlier photo; revealing its folder keeps it', () => {
+    const at = (
+      viewMode: NavigationViewMode,
+      selection: Partial<NavigationLocation['selection']>,
+    ): NavigationLocation => ({
+      stage: 'browse',
+      viewMode,
+      selection: {
+        folderPathNfc: null,
+        artworkInvNo: null,
+        eventId: null,
+        venueKey: null,
+        personKey: null,
+        shotKeys: ['shot-a'],
+        loupeShotKey: null,
+        ...selection,
+      },
+      filters: {
+        search: '',
+        year: null,
+        assetRole: 'all',
+        missingJpegOnly: false,
+        cloudOnly: false,
+        artwork: {},
+        event: {},
+        venue: {},
+        person: {},
+      },
+    });
+    const keys = (prev: NavigationLocation, next: NavigationLocation) =>
+      appMod.clearFocusOnRecordChange(prev, next).selection.shotKeys;
+
+    const list = at('artworks', {});
+    const artwork = at('artworks', { artworkInvNo: 'inv-1' });
+    expect(keys(list, artwork)).toEqual([]);
+    expect(keys(artwork, list)).toEqual([]);
+    expect(keys(list, at('events', { eventId: 'ev-1' }))).toEqual([]);
+    expect(keys(artwork, artwork)).toEqual(['shot-a']);
+    expect(keys(artwork, at('folders', { folderPathNfc: '/vault/2026/blue-field' }))).toEqual(['shot-a']);
   });
 
   it('EventsView wires focusedShotKey and selectedShotKeys across installation views and texts', () => {

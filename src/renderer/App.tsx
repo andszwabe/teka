@@ -367,6 +367,62 @@ function isEditableEventTarget(target: EventTarget | null): boolean {
   );
 }
 
+/**
+ * Opening (or going back to the list of) an artwork or event forgets the photo focused before it, so the panel
+ * never shows a photo from somewhere else. Revealing a photo's folder changes the view instead and keeps it.
+ */
+export function clearFocusOnRecordChange(
+  prev: NavigationLocation,
+  next: NavigationLocation,
+): NavigationLocation {
+  const changed = (key: 'artworkInvNo' | 'eventId', listView: NavigationViewMode) =>
+    next.selection[key] !== prev.selection[key] &&
+    (next.selection[key] !== null || (next.stage === 'browse' && next.viewMode === listView));
+  if (!changed('artworkInvNo', 'artworks') && !changed('eventId', 'events')) return next;
+  return { ...next, selection: { ...next.selection, shotKeys: [] } };
+}
+
+/** Every photo an open artwork shows, once each, in the order of the page. */
+function listArtworkViewShots(detail: ArtworkDetail): ImageStack[] {
+  const seen = new Set<string>();
+  return [
+    ...detail.artworkShots,
+    ...detail.eventImages,
+    ...detail.shotsByVariant.crop,
+    ...detail.shotsByVariant.wall,
+    ...detail.shotsByVariant.view,
+    ...detail.shotsByVariant.detail,
+    ...detail.shotsByVariant.angle,
+    ...detail.shotsByVariant.verso,
+    ...detail.shotsByVariant.other,
+  ].filter((s) => {
+    if (seen.has(s.shotKey)) return false;
+    seen.add(s.shotKey);
+    return true;
+  });
+}
+
+/**
+ * The photo the details panel shows and the page highlights. An open artwork starts on its first photo; this is
+ * worked out here rather than stored, so it adds no Back step.
+ */
+export function resolvePanelShotKey(input: {
+  stage: NavigationStage;
+  viewMode: NavigationViewMode;
+  artworkInvNo: string | null;
+  artworkDetail: ArtworkDetail | null;
+  focusedShotKey: string | null;
+}): string | null {
+  const { stage, viewMode, artworkInvNo, artworkDetail, focusedShotKey } = input;
+  if (stage !== 'browse' || viewMode !== 'artworks' || !artworkInvNo) return focusedShotKey;
+  // Until the opened artwork has loaded, the one still in memory is another.
+  if (artworkDetail?.artwork.artworkInvNo !== artworkInvNo) return focusedShotKey;
+  if (listArtworkViewShots(artworkDetail).some((s) => s.shotKey === focusedShotKey)) {
+    return focusedShotKey;
+  }
+  return artworkDetail.artworkShots[0]?.shotKey ?? null;
+}
+
 export const DIRTY_DRAFT_NAV_MESSAGE = 'Save or discard your changes before going back.';
 export const DIRTY_DRAFT_EVENT_MESSAGE = 'Save or discard your changes before editing the event.';
 
@@ -745,6 +801,7 @@ export interface AppInitialState {
   stage?: AppStage;
   viewMode?: NavigationViewMode;
   stacks?: ImageStack[];
+  artworkInvNo?: string | null;
   artworkDetail?: ArtworkDetail | null;
   focusedShotKey?: string | null;
   selectedShotKeys?: string[];
@@ -783,14 +840,11 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       ...base,
       ...(initialState?.stage ? { stage: initialState.stage } : {}),
       ...(initialState?.viewMode ? { viewMode: initialState.viewMode } : {}),
-      ...(initialState?.focusedShotKey !== undefined
-        ? {
-            selection: {
-              ...base.selection,
-              shotKeys: initialState.focusedShotKey ? [initialState.focusedShotKey] : [],
-            },
-          }
-        : {}),
+      selection: {
+        ...base.selection,
+        artworkInvNo: initialState?.artworkInvNo ?? null,
+        shotKeys: initialState?.focusedShotKey ? [initialState.focusedShotKey] : [],
+      },
     };
   });
   const navLocationRef = useRef<NavigationLocation>(navLocation);
@@ -968,8 +1022,11 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     (
       updater: (prev: NavigationLocation) => NavigationLocation,
       options?: NavigationCommitOptions,
+      keepFocus = false,
     ) => {
-      const next = normalizeNavigationLocation(updater(navLocationRef.current));
+      const prev = navLocationRef.current;
+      const updated = normalizeNavigationLocation(updater(prev));
+      const next = keepFocus ? updated : clearFocusOnRecordChange(prev, updated);
       navLocationRef.current = next;
       setNavLocation(next);
       if (!summaryRef.current || typeof window.teka.navigationCommit !== 'function') return;
@@ -1952,7 +2009,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           commitNavigation((prev) => ({
             ...prev,
             selection: { ...prev.selection, eventId: reply.eventId },
-          }));
+          }), undefined, true);
         }
         try {
           await refreshArchiveViews();
@@ -2245,12 +2302,20 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       .filter((s): s is ImageStack => Boolean(s));
   }, [knownStacks, selectedShotKeys]);
 
+  const panelShotKey = resolvePanelShotKey({
+    stage,
+    viewMode,
+    artworkInvNo: selectedArtworkInvNo,
+    artworkDetail,
+    focusedShotKey,
+  });
+
   const inspectorStacks = useMemo(() => {
-    const keys = resolveInspectorShotKeys(focusedShotKey, selectedShotKeys);
+    const keys = resolveInspectorShotKeys(panelShotKey, selectedShotKeys);
     if (keys.length === 0) return [];
     const set = new Set(keys);
     return knownStacks.filter((s) => set.has(s.shotKey));
-  }, [knownStacks, focusedShotKey, selectedShotKeys]);
+  }, [knownStacks, panelShotKey, selectedShotKeys]);
 
   const activeSelectedShotKeys = useMemo(
     () => checkedStacks.map((s) => s.shotKey),
@@ -2259,23 +2324,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
 
   const visibleShotKeys = useMemo(() => {
     if (viewMode === 'artworks' && artworkDetail) {
-      const seen = new Set<string>();
-      const ordered = [
-        ...artworkDetail.artworkShots,
-        ...artworkDetail.eventImages,
-        ...artworkDetail.shotsByVariant.crop,
-        ...artworkDetail.shotsByVariant.wall,
-        ...artworkDetail.shotsByVariant.view,
-        ...artworkDetail.shotsByVariant.detail,
-        ...artworkDetail.shotsByVariant.angle,
-        ...artworkDetail.shotsByVariant.verso,
-        ...artworkDetail.shotsByVariant.other,
-      ];
-      return ordered.filter((s) => {
-        if (seen.has(s.shotKey)) return false;
-        seen.add(s.shotKey);
-        return true;
-      }).map((s) => s.shotKey);
+      return listArtworkViewShots(artworkDetail).map((s) => s.shotKey);
     }
     if (viewMode === 'events' && eventDetail) {
       const keys = new Set<string>();
@@ -2818,7 +2867,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
                   onImport={() => handleStageChange('ingest')}
                   detail={artworkDetail}
                   disagreements={disagreements}
-                  focusedShotKey={focusedShotKey}
+                  focusedShotKey={panelShotKey}
                   selectedShotKeys={selectedShotKeys}
                   onSelectArtwork={(invNo) => {
                     commitNavigation((prev) => {

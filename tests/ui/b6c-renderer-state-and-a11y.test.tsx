@@ -996,6 +996,64 @@ describe('B6c renderer state and accessibility regressions', () => {
     }
   });
 
+  it('91 s1: a changed year reads "Not saved yet", Ctrl+S presses Save, and Discard changes takes it back', async () => {
+    const dom = createMinimalDom();
+    dom.win.teka = {
+      getIngestDefaults: async () => null,
+      getArtistProfile: async () => null,
+      getUserProfile: async () => null,
+      getArchiveFieldSuggestions: async () => emptySuggestions,
+      getVaultLanguages: async () => ({ mainLanguage: 'en', secondLanguage: null }),
+      inspectStackColorProfile: async () => null,
+    };
+    const shot = makeStack({ shotKey: 'shot-s1', invNo: 'TK-26-S1', title: 'Saved title' });
+    let root: Root | null = null;
+    try {
+      root = createRoot(dom.container as unknown as Element);
+      await act(async () => {
+        root!.render(
+          React.createElement(detailsMod.DetailsPanel, {
+            summary: makeSummary(),
+            selectedStacks: [shot],
+            allArtworks: [],
+            onSaveStackMetadata: async () => {},
+            onBatchSaveMetadata: async () => {},
+          }),
+        );
+      });
+      const find = (testId: string) => dom.container.querySelector(`[data-testid="${testId}"]`);
+      const savedYear = find('details-year-input')!.value;
+      expect(find('details-unsaved')).toBeNull();
+
+      await act(async () => {
+        find('details-year-input')!.focus();
+        dom.setInputValue(find('details-year-input')!, '1968');
+      });
+      expect(find('details-unsaved')).not.toBeNull();
+
+      // The stand-in DOM has no click(), which is what the shortcut calls on the button.
+      const pressed = vi.fn();
+      Object.assign(find('details-save-btn')!, { click: pressed });
+      await act(async () => {
+        dom.keyDown(find('details-year-input')!, 's', { ctrlKey: true });
+      });
+      expect(pressed).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        dom.click(find('details-unsaved-discard-btn')!);
+      });
+      expect(find('details-year-input')!.value).toBe(savedYear);
+      expect(find('details-unsaved')).toBeNull();
+    } finally {
+      if (root) {
+        await act(async () => {
+          root!.unmount();
+        });
+      }
+      dom.cleanup();
+    }
+  });
+
   it('P-36: detects external change during a dirty edit even after watcher rescan aligns index and disk', async () => {
     const dom = createMinimalDom();
     const checkConflict = vi.fn(async () => ({ hasConflict: false, files: [] }));
