@@ -68,6 +68,8 @@ import { normalizeFirstRunArchiveDefaults, normalizeVaultNameParts } from '../sh
 import type { VaultLanguages } from '../shared/title-languages';
 import { isReleaseUrl, RELEASES_URL } from '../shared/updates';
 import type { CallTracker, UpdateService } from './update-service';
+import { registerPortfolioIpcHandlers } from './portfolio/ipc';
+import { PortfolioService } from './portfolio/service';
 import type {
   AddVaultInput,
   AppSettings,
@@ -569,7 +571,12 @@ export function registerIpcHandlers(
   archiveService: ArchiveService,
   getMainWindow: () => BrowserWindow | null,
   updateService?: UpdateService,
+  portfolioService?: PortfolioService,
 ): void {
+  registerPortfolioIpcHandlers(
+    portfolioService ?? new PortfolioService(archiveService),
+    updateService?.calls,
+  );
   const handleSafe = <TArgs extends unknown[], TResult>(
     channel: string,
     fn: (event: Electron.IpcMainInvokeEvent, ...args: TArgs) => Promise<TResult> | TResult,

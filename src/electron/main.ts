@@ -4,7 +4,13 @@ import { app, BrowserWindow, dialog } from 'electron';
 import { ArchiveService } from '../core/archive-service';
 import { setAppVersion } from '../core/app-version';
 import { registerIpcHandlers } from './ipc-handlers';
-import { registerThumbProtocolHandler, registerThumbSchemePrivilege } from './protocol';
+import {
+  registerPortfolioProtocolHandler,
+  registerThumbProtocolHandler,
+  registerThumbSchemePrivilege,
+} from './protocol';
+import { PortfolioImageRegistry } from './portfolio/images';
+import { PortfolioService } from './portfolio/service';
 import { createAppImageUpdater } from './appimage-updater';
 import { usesGitHubFeed } from './update-feed';
 import { UpdateService } from './update-service';
@@ -53,6 +59,10 @@ if (process.platform === 'linux') {
 
 setAppVersion(app.getVersion());
 const archiveService = new ArchiveService();
+const portfolioImageRegistry = new PortfolioImageRegistry();
+const portfolioService = new PortfolioService(archiveService, {
+  imageRegistry: portfolioImageRegistry,
+});
 let mainWindow: BrowserWindow | null = null;
 let isQuitting = false;
 let quitPending = false;
@@ -193,8 +203,9 @@ function scheduleUpdateStartup(win: BrowserWindow, updateService: UpdateService)
 
 app.whenReady().then(() => {
   registerThumbProtocolHandler(archiveService);
+  registerPortfolioProtocolHandler(portfolioImageRegistry);
   updateService = createUpdateService();
-  registerIpcHandlers(archiveService, () => mainWindow, updateService);
+  registerIpcHandlers(archiveService, () => mainWindow, updateService, portfolioService);
   archiveService.setExternalChangeListener(() => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('teka:archiveExternalChange');

@@ -2,3 +2,8 @@ export * from './types';
 export * from './ids';
 export * from './schema';
 export * from './store';
+export * from './snapshot';
+export * from './resolve';
+export * from './text';
+export * from './paginate';
+export * from './compose';

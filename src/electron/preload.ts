@@ -10,6 +10,12 @@ import type {
   NavigationCommitOptions,
   OpenArchiveIpcOptions,
   ProbeImportSourceOptions,
+  PortfolioCreateVersionInput,
+  PortfolioExportPdfInput,
+  PortfolioMaster,
+  PortfolioPreviewInput,
+  PortfolioSaveOptions,
+  PortfolioVersion,
   SaveVaultNameInput,
   TekaApi,
 } from '../shared/ipc';
@@ -363,6 +369,23 @@ const api: TekaApi = {
       ipcRenderer.removeListener('teka:updateState', wrapped);
     };
   },
+  portfolioLoad: () => ipcRenderer.invoke('teka:portfolioLoad'),
+  portfolioSaveMaster: (master: PortfolioMaster, options?: PortfolioSaveOptions) =>
+    ipcRenderer.invoke('teka:portfolioSaveMaster', master, options),
+  portfolioSaveVersion: (version: PortfolioVersion, options?: PortfolioSaveOptions) =>
+    ipcRenderer.invoke('teka:portfolioSaveVersion', version, options),
+  portfolioCreateVersion: (input: PortfolioCreateVersionInput) =>
+    ipcRenderer.invoke('teka:portfolioCreateVersion', input),
+  portfolioDuplicateVersion: (sourceVersionId: string, newName: string, newId?: string) =>
+    ipcRenderer.invoke('teka:portfolioDuplicateVersion', sourceVersionId, newName, newId),
+  portfolioDeleteVersion: (versionId: string) =>
+    ipcRenderer.invoke('teka:portfolioDeleteVersion', versionId),
+  portfolioPreview: (input?: PortfolioPreviewInput) =>
+    ipcRenderer.invoke('teka:portfolioPreview', input),
+  portfolioExportPdf: (input: PortfolioExportPdfInput) =>
+    ipcRenderer.invoke('teka:portfolioExportPdf', input),
+  portfolioShowExportedPdf: (filePath: string) =>
+    ipcRenderer.invoke('teka:portfolioShowExportedPdf', filePath),
 };
 
 contextBridge.exposeInMainWorld('teka', api);

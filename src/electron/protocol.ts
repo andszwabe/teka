@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { protocol } from 'electron';
 import type { ArchiveService } from '../core/archive-service';
 import type { ThumbnailVariant } from '../shared/types';
+import { PORTFOLIO_SCHEME, type PortfolioImageRegistry } from './portfolio/images';
 
 export function registerThumbSchemePrivilege(): void {
   protocol.registerSchemesAsPrivileged([
@@ -13,7 +14,20 @@ export function registerThumbSchemePrivilege(): void {
         supportFetchAPI: true,
       },
     },
+    {
+      scheme: PORTFOLIO_SCHEME,
+      privileges: {
+        standard: true,
+        secure: true,
+        supportFetchAPI: true,
+        corsEnabled: true,
+      },
+    },
   ]);
+}
+
+export function registerPortfolioProtocolHandler(imageRegistry: PortfolioImageRegistry): void {
+  protocol.handle(PORTFOLIO_SCHEME, (request) => imageRegistry.handleProtocolRequest(request));
 }
 
 export function resolveIncomingPreviewMaxEdge(sizeParam: string | null): number {

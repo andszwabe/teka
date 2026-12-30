@@ -93,6 +93,354 @@ import type {
 import type { VaultLanguages } from './title-languages';
 import type { VaultLinkStatus } from './vault-link';
 
+/* -------------------------------------------------------------------------- */
+/* Portfolio IPC wire types (self-contained so tsconfig.web.json compiles)    */
+/* -------------------------------------------------------------------------- */
+
+export type PortfolioPageFormat = '16:9' | 'a4-landscape';
+export type PortfolioLayoutRole = 'opener' | 'pair' | 'wide';
+export type PortfolioPairPhotosMode = 'auto' | 'never';
+export type PortfolioTextSource = 'auto' | 'photo' | 'artwork';
+export type PortfolioImageFit = 'contain' | 'cover';
+export type PortfolioOrientation = 'vertical' | 'square' | 'horizontal';
+export type PortfolioTextTier = 'none' | 'S' | 'M' | 'L' | 'XL';
+export type PortfolioSlideKind = 'intro' | 'project-opener' | 'work' | 'work-text' | 'continuation';
+export type PortfolioSelectionMode = 'follow' | 'chosen';
+export type PortfolioRoleLayouts = Record<PortfolioLayoutRole, string>;
+
+export interface PortfolioShotSettings {
+  showTitle: boolean;
+  showDescription: boolean;
+  showCaption: boolean;
+  textSource: PortfolioTextSource;
+  imageFit: PortfolioImageFit;
+}
+
+export interface PortfolioSlideSettings extends PortfolioShotSettings {
+  background: string;
+  layout: 'auto' | string;
+  variant: 'auto' | string;
+}
+
+export interface PortfolioSettings extends PortfolioShotSettings {
+  pageFormat: PortfolioPageFormat;
+  layouts: PortfolioRoleLayouts;
+  pairPhotos: PortfolioPairPhotosMode;
+  maxPhotosPerWork: number;
+  background: string;
+}
+
+export type PortfolioSettingsOverride = Partial<Omit<PortfolioSettings, 'layouts'>> & {
+  layouts?: Partial<PortfolioRoleLayouts>;
+};
+
+export interface PortfolioShotIdentityRef {
+  documentIds?: string[];
+  contentHashes?: string[];
+  originalDocumentIds?: string[];
+}
+
+export interface PortfolioIntro {
+  heading: string;
+  body: string;
+  contact: string;
+  shotId?: string;
+}
+
+export interface PortfolioIntroOverride {
+  heading?: string;
+  body?: string;
+  contact?: string;
+  shotId?: string | null;
+}
+
+export interface PortfolioMaster {
+  schema: number;
+  order: string[];
+  excludedShots: string[];
+  intro: PortfolioIntro;
+  settings: PortfolioSettingsOverride;
+  shotRefs?: Record<string, PortfolioShotIdentityRef>;
+}
+
+export interface PortfolioVersionSelection {
+  mode: PortfolioSelectionMode;
+  ids: string[];
+}
+
+export interface PortfolioSlideAdjustment {
+  shots: string[];
+  settings: Partial<PortfolioSlideSettings>;
+}
+
+export interface PortfolioVersion {
+  schema: number;
+  id: string;
+  name: string;
+  selection: PortfolioVersionSelection;
+  order?: string[];
+  hiddenShots: string[];
+  intro?: PortfolioIntroOverride;
+  settings: PortfolioSettingsOverride;
+  slides: Record<string, PortfolioSlideAdjustment>;
+  shots: Record<string, Partial<PortfolioShotSettings>>;
+}
+
+export interface PortfolioSnapshotShot {
+  id: string;
+  order: number | null;
+  isCover: boolean;
+  width: number;
+  height: number;
+  ratio: number;
+  orientation: PortfolioOrientation;
+  variant: string | null;
+  title: string | null;
+  description: string | null;
+  caption: string | null;
+  imageKey: string;
+}
+
+export interface PortfolioSnapshotWork {
+  id: string;
+  projectIds: string[];
+  title: string;
+  titleSecondary?: string | null;
+  creators: string[];
+  year: string | null;
+  medium: string | null;
+  dimensions: string | null;
+  caption: string | null;
+  description: string | null;
+  shots: PortfolioSnapshotShot[];
+}
+
+export interface PortfolioSnapshotProject {
+  id: string;
+  title: string;
+  year: string | null;
+  openingDate: string | null;
+  closingDate: string | null;
+  venue: string | null;
+  city: string | null;
+  country: string | null;
+  description: string | null;
+  workIds: string[];
+}
+
+export interface PortfolioSnapshotArtist {
+  name: string;
+  bio: string | null;
+  contact: string | null;
+}
+
+export interface PortfolioSnapshot {
+  schema: number;
+  artist: PortfolioSnapshotArtist;
+  projects: PortfolioSnapshotProject[];
+  works: PortfolioSnapshotWork[];
+}
+
+export interface PortfolioDeckText {
+  title?: string;
+  description?: string;
+  contact?: string;
+}
+
+export interface PortfolioDeckImage {
+  shotId: string;
+  workId?: string;
+  src: string;
+  alt: string;
+  ratio: number;
+  orientation: PortfolioOrientation;
+  fit: PortfolioImageFit;
+  title?: string;
+  description?: string;
+  caption?: string;
+  showTitle: boolean;
+  showDescription: boolean;
+  showCaption: boolean;
+}
+
+export interface PortfolioDeckTheme {
+  background: string;
+  foreground: string;
+  format: PortfolioPageFormat;
+}
+
+export interface PortfolioDeckSlide {
+  id: string;
+  kind: PortfolioSlideKind;
+  sourceId: string;
+  role: PortfolioLayoutRole;
+  layoutId: string;
+  variant: string;
+  tier: PortfolioTextTier;
+  pinned: boolean;
+  pageIndex: number;
+  text: PortfolioDeckText;
+  images: PortfolioDeckImage[];
+  theme: PortfolioDeckTheme;
+}
+
+export type PortfolioDeckWarningKind =
+  | 'work-without-photos'
+  | 'orphaned-pin'
+  | 'missing-shot-in-pin'
+  | 'layout-fallback'
+  | 'text-overflow';
+
+export interface PortfolioDeckWarning {
+  kind: PortfolioDeckWarningKind;
+  message: string;
+  slideId?: string;
+  workId?: string;
+  shotId?: string;
+}
+
+export interface PortfolioDeck {
+  schema: number;
+  versionId: string;
+  versionName: string;
+  format: PortfolioPageFormat;
+  slides: PortfolioDeckSlide[];
+  warnings: PortfolioDeckWarning[];
+}
+
+export interface PortfolioFitCheckHint {
+  slideId: string;
+  fontSizeStep?: number;
+  forceSplit?: boolean;
+  overflows?: boolean;
+}
+
+export interface PortfolioMissingImageWarning {
+  shotId: string;
+  imageKey: string;
+  reason: 'missing' | 'cloud_only' | 'unsupported' | 'invalid_key';
+  message: string;
+}
+
+export interface PortfolioLoadedRecord<T> {
+  data: T;
+  readOnly: boolean;
+  schema: number;
+  filePath: string;
+  revision: string;
+  created: boolean;
+}
+
+export interface PortfolioCorruptFileEntry {
+  id: string;
+  filePath: string;
+  backupPath: string | null;
+  message: string;
+  issues: Array<{ path: string; message: string }>;
+}
+
+export interface PortfolioLayoutSummary {
+  id: string;
+  name: string;
+  role: PortfolioLayoutRole;
+  variants: string[];
+  builtIn: boolean;
+  valid: boolean;
+  summary: string;
+}
+
+export type PortfolioErrorCode =
+  | 'NO_VAULT'
+  | 'VAULT_NOT_AVAILABLE'
+  | 'NOT_FOUND'
+  | 'CONFLICT'
+  | 'CORRUPT_FILE'
+  | 'NEWER_SCHEMA'
+  | 'VALIDATION_ERROR'
+  | 'INVALID_PATH'
+  | 'EXPORT_FAILED'
+  | 'IO_ERROR';
+
+export type PortfolioReply<T> =
+  | { readonly ok: true; readonly data: T }
+  | {
+      readonly ok: false;
+      readonly code: PortfolioErrorCode;
+      readonly message: string;
+      readonly filePath?: string;
+      readonly backupPath?: string | null;
+      readonly foundSchema?: number;
+      readonly supportedSchema?: number;
+      readonly previousExportPreserved?: boolean;
+      readonly detail?: string;
+    };
+
+export interface PortfolioLoadResult {
+  master: PortfolioLoadedRecord<PortfolioMaster>;
+  versions: PortfolioLoadedRecord<PortfolioVersion>[];
+  corruptVersions: PortfolioCorruptFileEntry[];
+  layouts: PortfolioLayoutSummary[];
+  snapshot: PortfolioSnapshot;
+}
+
+export interface PortfolioSaveOptions {
+  expectedRevision?: string;
+}
+
+export interface PortfolioCreateVersionInput {
+  name: string;
+  id?: string;
+  selection?: PortfolioVersion['selection'];
+  order?: PortfolioVersion['order'];
+  hiddenShots?: PortfolioVersion['hiddenShots'];
+  intro?: PortfolioVersion['intro'];
+  settings?: PortfolioVersion['settings'];
+  slides?: PortfolioVersion['slides'];
+  shots?: PortfolioVersion['shots'];
+}
+
+export interface PortfolioPreviewInput {
+  versionId?: string;
+  masterOverride?: PortfolioMaster;
+  versionOverride?: PortfolioVersion;
+  mode?: 'export' | 'sheet';
+  fitHints?: PortfolioFitCheckHint[];
+  runFitCheck?: boolean;
+  useBrowserFitCheck?: boolean;
+}
+
+export interface PortfolioPreviewResult {
+  html: string;
+  deck: PortfolioDeck;
+  warnings: PortfolioDeckWarning[];
+  missingImages: PortfolioMissingImageWarning[];
+  fitHints: PortfolioFitCheckHint[];
+  fontSizeSteps: Record<string, number>;
+  passes: number;
+  format: PortfolioPageFormat;
+  slideCount: number;
+}
+
+export interface PortfolioExportPdfInput {
+  versionId: string;
+  exportName?: string;
+  outputPath?: string;
+  masterOverride?: PortfolioMaster;
+  versionOverride?: PortfolioVersion;
+  fitHints?: PortfolioFitCheckHint[];
+}
+
+export interface PortfolioExportPdfResult {
+  outputPath: string;
+  pageCount: number;
+  format: PortfolioPageFormat;
+  warnings: PortfolioDeckWarning[];
+  missingImages: PortfolioMissingImageWarning[];
+  fitHints: PortfolioFitCheckHint[];
+  passes: number;
+  blockedRequests: string[];
+}
+
 export interface CompleteFirstRunIdentityInput extends FirstRunArchiveDefaults {
   displayName?: string;
   role: UserRole;
@@ -434,6 +782,29 @@ export interface TekaApi {
   /** Opens `url` if it is a TEKA release address, the Releases page without one. */
   openReleasesPage(url?: string): Promise<void>;
   onUpdateState(listener: (state: UpdateState) => void): () => void;
+  portfolioLoad(): Promise<PortfolioReply<PortfolioLoadResult>>;
+  portfolioSaveMaster(
+    master: PortfolioMaster,
+    options?: PortfolioSaveOptions,
+  ): Promise<PortfolioReply<PortfolioLoadedRecord<PortfolioMaster>>>;
+  portfolioSaveVersion(
+    version: PortfolioVersion,
+    options?: PortfolioSaveOptions,
+  ): Promise<PortfolioReply<PortfolioLoadedRecord<PortfolioVersion>>>;
+  portfolioCreateVersion(
+    input: PortfolioCreateVersionInput,
+  ): Promise<PortfolioReply<PortfolioLoadedRecord<PortfolioVersion>>>;
+  portfolioDuplicateVersion(
+    sourceVersionId: string,
+    newName: string,
+    newId?: string,
+  ): Promise<PortfolioReply<PortfolioLoadedRecord<PortfolioVersion>>>;
+  portfolioDeleteVersion(versionId: string): Promise<PortfolioReply<{ deleted: boolean }>>;
+  portfolioPreview(input?: PortfolioPreviewInput): Promise<PortfolioReply<PortfolioPreviewResult>>;
+  portfolioExportPdf(
+    input: PortfolioExportPdfInput,
+  ): Promise<PortfolioReply<PortfolioExportPdfResult>>;
+  portfolioShowExportedPdf(filePath: string): Promise<PortfolioReply<{ shown: boolean }>>;
 }
 
 declare global {

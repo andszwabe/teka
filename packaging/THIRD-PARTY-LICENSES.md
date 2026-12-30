@@ -34,6 +34,8 @@ distributes the third-party components below, each under its own license. Versio
 | GeoNames city and country data | — | CC BY 4.0 | https://www.geonames.org/ |
 | `heic-decode` | 2.1.0 | ISC | https://github.com/catdad-experiments/heic-decode |
 | `libheif-js` (`libheif`, `libde265`) | 1.23.5 | LGPL-3.0 | https://github.com/catdad-experiments/libheif-js |
+| `liquidjs` | 10.31.2 | MIT | https://github.com/harttle/liquidjs/tree/v10.31.2 |
+| `commander` | 5.1.0 | MIT | https://github.com/tj/commander.js/tree/v5.1.0 |
 
 License files shipped by the npm packages remain next to their code inside the application package. Electron's own
 `LICENSE` and `LICENSES.chromium.html` are part of the Electron distribution at the source link above.
@@ -132,6 +134,8 @@ Applies to the components marked MIT above, including:
 - Tailwind CSS — Copyright (c) Tailwind Labs, Inc.
 - better-sqlite3 — Copyright (c) Joshua Wise
 - exiftool-vendored, batch-cluster — Copyright (c) Matthew McEachen
+- liquidjs — Copyright (c) 2016 Jun Yang
+- commander — Copyright (c) 2011 TJ Holowaychuk
 
 ```text
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
