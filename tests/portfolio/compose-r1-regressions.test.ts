@@ -272,11 +272,12 @@ describe('R1 regressions — composer & P5 render integration', () => {
       'UNIQ_TITLE_PAIR_SAME',
       'UNIQ_TITLE_CROSS_A',
       'UNIQ_TITLE_CROSS_B',
-      'UNIQ_TITLE_FB',
     ]) {
       expect(countOccurrences(visibleHtml, singleTitle), singleTitle).toBe(1);
     }
 
+    // Full bleed is the picture alone: no title, no description.
+    expect(countOccurrences(visibleHtml, 'UNIQ_TITLE_FB')).toBe(0);
     expect(countOccurrences(visibleHtml, 'UNIQ_DESC_FB_HIDDEN')).toBe(0);
 
     // Real shared fixture vault deck rendered through P5: no duplicate descriptions.

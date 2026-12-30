@@ -1,4 +1,4 @@
-import type { TextTier } from '../portfolio/types';
+import type { PageFormat, TextTier } from '../portfolio/types';
 
 const SHORT_HEX_RE = /^#([0-9a-fA-F]{3})$/;
 const FULL_HEX_RE = /^#([0-9a-fA-F]{6})$/;
@@ -7,8 +7,8 @@ const MIN_WCAG_AA_CONTRAST = 4.5;
 
 const TIER_BODY_PX: Readonly<Record<TextTier, number>> = {
   none: 14,
-  S: 18,
-  M: 16,
+  S: 14,
+  M: 14,
   L: 14,
   XL: 14,
 };
@@ -108,11 +108,17 @@ export function computeMutedForeground(background: string, foreground: string): 
 }
 
 /**
- * Resolves body text size in CSS pixels from the slide's text tier (`S=18`, `M=16`, `L/XL=14`),
- * lowered by `2px` per fit-check step down to a `12px` floor.
+ * Resolves body text size in CSS pixels. Every tier is `14px` (`13px` on A4), lowered by `2px`
+ * per fit-check step down to a `12px` floor. Intro pages start at `13px` and step by `1px`
+ * down to `11px`.
  */
-export function resolveBodyFontSizePx(tier: TextTier, fontSizeStep = 0): number {
-  const base = TIER_BODY_PX[tier] ?? 14;
+export function resolveBodyFontSizePx(
+  tier: TextTier,
+  fontSizeStep = 0,
+  options: { format?: PageFormat; intro?: boolean } = {},
+): number {
   const steps = Number.isFinite(fontSizeStep) && fontSizeStep > 0 ? Math.floor(fontSizeStep) : 0;
+  if (options.intro) return Math.max(11, 13 - steps);
+  const base = (TIER_BODY_PX[tier] ?? 14) - (options.format === 'a4-landscape' ? 1 : 0);
   return Math.max(12, base - steps * 2);
 }

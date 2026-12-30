@@ -40,10 +40,10 @@ describe('text normalization, length measurement, and tier boundaries', () => {
     { length: -5, tier: 'none', bodySizePx: null },
     { length: Number.NaN, tier: 'none', bodySizePx: null },
     { length: 0, tier: 'none', bodySizePx: null },
-    { length: 1, tier: 'S', bodySizePx: 18 },
-    { length: 280, tier: 'S', bodySizePx: 18 },
-    { length: 281, tier: 'M', bodySizePx: 16 },
-    { length: 900, tier: 'M', bodySizePx: 16 },
+    { length: 1, tier: 'S', bodySizePx: 14 },
+    { length: 280, tier: 'S', bodySizePx: 14 },
+    { length: 281, tier: 'M', bodySizePx: 14 },
+    { length: 900, tier: 'M', bodySizePx: 14 },
     { length: 901, tier: 'L', bodySizePx: 14 },
     { length: 1500, tier: 'L', bodySizePx: 14 },
     { length: 1501, tier: 'XL', bodySizePx: 14 },
@@ -65,13 +65,13 @@ describe('text normalization, length measurement, and tier boundaries', () => {
     expect(measureAndClassifyText(boundaryS)).toEqual({
       length: 280,
       tier: 'S',
-      bodySizePx: 18,
+      bodySizePx: 14,
       paragraphCount: 2,
     });
     expect(measureAndClassifyText(boundaryM)).toEqual({
       length: 281,
       tier: 'M',
-      bodySizePx: 16,
+      bodySizePx: 14,
       paragraphCount: 2,
     });
 

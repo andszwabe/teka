@@ -47,16 +47,19 @@ describe('Layouts contrast and typography helpers', () => {
     }
   });
 
-  it('maps text tiers to 18/16/14px and applies fit-check fontSizeStep with 12px floor', () => {
-    expect(resolveBodyFontSizePx('S')).toBe(18);
-    expect(resolveBodyFontSizePx('M')).toBe(16);
-    expect(resolveBodyFontSizePx('L')).toBe(14);
-    expect(resolveBodyFontSizePx('XL')).toBe(14);
-    expect(resolveBodyFontSizePx('none')).toBe(14);
-
-    expect(resolveBodyFontSizePx('S', 1)).toBe(16);
-    expect(resolveBodyFontSizePx('M', 1)).toBe(14);
-    expect(resolveBodyFontSizePx('L', 1)).toBe(12);
+  it('uses one body size for every tier: 14px, 13px on A4, with a 12px floor', () => {
+    for (const tier of ['none', 'S', 'M', 'L', 'XL'] as const) {
+      expect(resolveBodyFontSizePx(tier)).toBe(14);
+      expect(resolveBodyFontSizePx(tier, 0, { format: 'a4-landscape' })).toBe(13);
+    }
+    expect(resolveBodyFontSizePx('S', 1)).toBe(12);
     expect(resolveBodyFontSizePx('L', 5)).toBe(12);
+    expect(resolveBodyFontSizePx('L', 1, { format: 'a4-landscape' })).toBe(12);
+  });
+
+  it('starts intro text at 13px and steps down 1px at a time to 11px', () => {
+    expect([0, 1, 2, 5].map((step) => resolveBodyFontSizePx('L', step, { intro: true }))).toEqual([
+      13, 12, 11, 11,
+    ]);
   });
 });

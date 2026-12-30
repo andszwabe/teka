@@ -210,7 +210,7 @@ export function buildAllVariantsFixtureDeck(format: PageFormat = '16:9'): Deck {
             alt: 'Widok poziomy wystawy',
             ratio: 1.45,
             orientation: 'horizontal',
-            title: 'Widok sali',
+            title: `Widok sali ${POLISH_SAMPLE_CHARS}`,
             caption: '2026 · Dokumentacja wystawy · Example Gallery',
             description: 'Ściana północna.',
           }),

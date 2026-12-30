@@ -10,8 +10,8 @@ export const TEXT_TIER_THRESHOLDS = Object.freeze({
 
 export const TEXT_TIER_BODY_SIZE_PX: Readonly<Record<TextTier, number | null>> = Object.freeze({
   none: null,
-  S: 18,
-  M: 16,
+  S: 14,
+  M: 14,
   L: 14,
   XL: 14,
 });

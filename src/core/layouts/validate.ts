@@ -32,7 +32,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function nullableText(value: string | undefined): string | null {
+function nullableText(value: string | null | undefined): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
@@ -378,7 +378,7 @@ export function createValidationFixtures(manifest: LayoutManifest): ValidationFi
           contact: 'Biuro · Łódź · przykład@example.invalid',
         },
         {
-          title: 'Gęśl i jaźń',
+          title: 'Zażółć gęślą jaźń',
           caption: '2026 · Olej na płótnie · 100 × 70 cm',
           description: 'Opis próbny z polskimi znakami.',
         },

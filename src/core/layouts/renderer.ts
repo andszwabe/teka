@@ -33,8 +33,12 @@ function buildBaseCss(format: PageFormat, mode: 'export' | 'sheet'): string {
   const printHeight = isA4 ? '210mm' : '720px';
   const marginCss = isA4 ? '42px' : '48px';
   const gutterCss = isA4 ? '21px' : '24px';
-  const titleSizeCss = isA4 ? '30px' : '32px';
-  const captionSizeCss = isA4 ? '11.5px' : '12px';
+  const titleSizeCss = '34px';
+  const introTitleSizeCss = '39px';
+  const captionSizeCss = '10px';
+  // One unit of the 1280×720 reference page, per axis.
+  const unitXCss = isA4 ? '0.8765625px' : '1px';
+  const unitYCss = isA4 ? '1.1013889px' : '1px';
 
   const sheetBodyCss =
     mode === 'sheet'
@@ -86,6 +90,9 @@ ${sheetBodyCss}
   --slide-gutter: ${gutterCss};
   --slide-title-size: ${titleSizeCss};
   --slide-caption-size: ${captionSizeCss};
+  --slide-intro-title-size: ${introTitleSizeCss};
+  --slide-ux: ${unitXCss};
+  --slide-uy: ${unitYCss};
   page-break-after: always;
   break-after: page;
 }
@@ -232,8 +239,6 @@ export function renderSlide(slide: DeckSlide, options: RenderSlideOptions = {}):
     slide,
     options.forceAutoForeground ?? false,
   );
-  const bodySizePx = resolveBodyFontSizePx(slide.tier, options.fontSizeStep ?? 0);
-
   const candidate = resolveCandidateLayout(slide, builtIns, customLayouts);
   if (candidate.fallbackWarning) warnings.push(candidate.fallbackWarning);
 
@@ -271,6 +276,10 @@ export function renderSlide(slide: DeckSlide, options: RenderSlideOptions = {}):
     innerHtml = renderWith(fallback, variant);
   }
 
+  const bodySizePx = resolveBodyFontSizePx(slide.tier, options.fontSizeStep ?? 0, {
+    format: slide.theme.format,
+    intro: usedLayout.manifest.role === 'opener' && variant === 'intro',
+  });
   const styleVars = buildSlideStyleVars(slide, background, foreground, mutedForeground, bodySizePx);
   const sectionHtml = [
     `<section class="teka-slide teka-layout-${escapeHtmlText(usedLayout.id)}"`,

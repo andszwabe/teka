@@ -3,7 +3,7 @@
   "id": "opener",
   "name": "Text + photo",
   "role": "opener",
-  "variants": ["photo-right", "text-only"],
+  "variants": ["photo-right", "text-only", "intro", "photo-only"],
   "images": { "min": 0, "max": 1 },
   "textTiers": ["none", "S", "M", "L", "XL"]
 }

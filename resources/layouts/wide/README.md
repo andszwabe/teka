@@ -4,22 +4,23 @@ Built-in TEKA portfolio Layout for horizontal artworks and installation views.
 
 ## Variants
 
-- `text-below` — large centred photo with a compact title, description, and caption band underneath.
-- `text-left` — 32% left text column, 24px gutter, wide photo on the right with optional caption below.
-- `full-bleed` — edge-to-edge canvas with zero margins; if a title or caption is enabled, a minimal strip sits below the image frame so artwork pixels are never covered.
+- `text-below` — large photo from the left (at most 1182×641 on a 1280×720 page) with its caption directly underneath, at most three lines.
+- `text-left` — chosen by hand or for medium-length text: text column on the left, photo on the right, on the same grid as Text + photo.
+- `full-bleed` — the photo fills the page and may be cropped. No text and no caption are shown.
 
 ## Template variables
 
 - `slide.id`, `slide.role`, `slide.variant`, `slide.tier`, `slide.kind`, `slide.pageIndex`
-- `text.title`, `text.description`, `text.contact`
-- `images[].src`, `images[].alt`, `images[].ratio`, `images[].fit`, `images[].title`, `images[].description`, `images[].caption`
+- `text.title`, `text.year`, `text.meta`, `text.paragraphs`, `text.description`, `text.contact`
+- `images[].src`, `images[].alt`, `images[].ratio`, `images[].fit`, `images[].title`, `images[].description`, `images[].paragraphs`, `images[].caption`
 - `theme.background`, `theme.foreground`, `theme.format`
 
 ## CSS custom properties
 
 - `--slide-bg`, `--slide-fg`, `--slide-fg-muted`
-- `--slide-margin` (`48px`), `--slide-gutter` (`24px`)
-- `--slide-title-size`, `--slide-body-size` (`18px` / `16px` / `14px` by text tier), `--slide-caption-size`
+- `--slide-ux`, `--slide-uy` (one unit of the 1280×720 page, per direction)
+- `--slide-margin`, `--slide-gutter`
+- `--slide-title-size` (`34px`), `--slide-body-size` (`14px`, `13px` on A4), `--slide-caption-size` (`10px`)
 
 ## Customising
 
@@ -31,4 +32,4 @@ Use **Customise Layout** in Portfolio mode to copy this folder into `.teka/layou
 - Do not use `include`, `render`, `layout`, `block`, or `raw` tags.
 - Do not add `<script>`, `<iframe>`, `<svg>`, inline event handlers, CSS `@import`, `@font-face`, or remote URLs.
 - Keep all CSS selectors scoped to your Layout class.
-- Artworks are never cropped by default (`object-fit: contain`).
+- Artworks are never cropped by default (`object-fit: contain`); `full-bleed` is the exception.

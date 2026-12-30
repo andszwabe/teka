@@ -1,66 +1,64 @@
-{%- capture nl %}
-{% endcapture -%}
-{%- assign has_text = false -%}
-{%- if text.title or text.description or text.contact -%}
-  {%- assign has_text = true -%}
-{%- endif -%}
 {%- assign image = images[0] -%}
-{%- if slide.variant == 'text-only' -%}
-<div class="teka-opener teka-opener--text-only teka-opener--tier-{{ slide.tier | downcase }}">
-  {%- if text.title -%}
-  <h1 class="teka-opener__title">{{ text.title }}</h1>
+{%- assign under = image.caption -%}
+{%- if text.meta -%}
+  {%- assign year_meta = text.year | append: ', ' | append: text.meta -%}
+  {%- if under == text.meta or under == year_meta -%}
+    {%- assign under = nil -%}
   {%- endif -%}
-  {%- if text.description -%}
-  <div class="teka-opener__body">
-    {%- assign paragraphs = text.description | split: nl -%}
-    {%- for paragraph in paragraphs -%}
-      {%- assign trimmed = paragraph | strip -%}
-      {%- if trimmed != '' -%}
-    <p>{{ trimmed }}</p>
-      {%- endif -%}
-    {%- endfor -%}
-  </div>
-  {%- endif -%}
-  {%- if text.contact -%}
-  <p class="teka-opener__contact">{{ text.contact }}</p>
-  {%- endif -%}
-</div>
+{%- endif -%}
+{%- assign mode = slide.variant -%}
+{%- unless mode == 'text-only' or mode == 'intro' or mode == 'photo-only' -%}
+  {%- assign mode = 'photo-right' -%}
+{%- endunless -%}
+{%- if mode == 'photo-only' -%}
+  {%- assign photo_title = image.title | default: text.title -%}
+  {%- assign under = image.caption -%}
 {%- else -%}
-<div class="teka-opener teka-opener--photo-right teka-opener--tier-{{ slide.tier | downcase }}{% unless has_text %} teka-opener--image-only{% endunless %}{% unless image %} teka-opener--no-image{% endunless %}">
-  {%- if has_text -%}
+  {%- assign photo_title = image.title -%}
+{%- endif -%}
+<div class="teka-opener teka-opener--{{ mode }} teka-opener--kind-{{ slide.kind }} teka-opener--tier-{{ slide.tier | downcase }}{% unless image %} teka-opener--no-image{% endunless %}">
+  {%- if mode != 'photo-only' -%}
+    {%- if text.title or text.paragraphs.size > 0 or text.meta or text.contact or image.paragraphs.size > 0 -%}
   <div class="teka-opener__text">
-    {%- if text.title -%}
-    <h1 class="teka-opener__title">{{ text.title }}</h1>
-    {%- endif -%}
-    {%- if text.description -%}
+      {%- if text.title -%}
+    <div class="teka-opener__head">
+      <h1 class="teka-opener__title">{{ text.title }}{% if text.year %} <span class="teka-opener__year">({{ text.year }})</span>{% endif %}</h1>
+    </div>
+      {%- endif -%}
     <div class="teka-opener__body">
-      {%- assign paragraphs = text.description | split: nl -%}
-      {%- for paragraph in paragraphs -%}
-        {%- assign trimmed = paragraph | strip -%}
-        {%- if trimmed != '' -%}
-      <p>{{ trimmed }}</p>
-        {%- endif -%}
+      {%- if text.meta -%}
+      <p class="teka-opener__meta">{% unless text.title %}{% if text.year %}{{ text.year }}, {% endif %}{% endunless %}{{ text.meta }}</p>
+      {%- endif -%}
+      {%- for paragraph in text.paragraphs -%}
+      <p>{{ paragraph }}</p>
       {%- endfor -%}
+      {%- if mode != 'text-only' -%}
+        {%- for paragraph in image.paragraphs -%}
+      <p>{{ paragraph }}</p>
+        {%- endfor -%}
+      {%- endif -%}
     </div>
-    {%- endif -%}
-    {%- if text.contact -%}
+      {%- if text.contact -%}
     <p class="teka-opener__contact">{{ text.contact }}</p>
-    {%- endif -%}
+      {%- endif -%}
   </div>
+    {%- endif -%}
   {%- endif -%}
-  {%- if image -%}
-  <figure class="teka-opener__media">
-    <div class="teka-opener__frame">
-      <img class="teka-opener__img teka-opener__img--{{ image.fit | default: 'contain' }}" src="{{ image.src }}" alt="{{ image.alt }}">
-    </div>
-    {%- if image.title or image.caption or image.description -%}
+  {%- if image and mode != 'text-only' -%}
+  <figure class="teka-opener__media teka-opener__media--{{ image.fit | default: 'contain' }}{% if image.ratio > 1.15 %} teka-opener__media--landscape{% endif %}{% if under or photo_title %} teka-opener__media--captioned{% endif %}">
+    <img class="teka-opener__img teka-opener__img--{{ image.fit | default: 'contain' }}" src="{{ image.src }}" alt="{{ image.alt }}">
+    {%- if photo_title or under or mode == 'photo-only' and image.paragraphs.size > 0 -%}
     <figcaption class="teka-opener__caption">
-      {%- if image.title -%}<span class="teka-opener__caption-title">{{ image.title }}</span>{%- endif -%}
-      {%- if image.caption -%}<span class="teka-opener__caption-meta">{{ image.caption }}</span>{%- endif -%}
-      {%- if image.description -%}<span class="teka-opener__caption-note">{{ image.description }}</span>{%- endif -%}
+      {%- if photo_title or under -%}
+      <span class="teka-opener__caption-line">{{ photo_title }}{% if photo_title and under %}, {% endif %}{{ under }}</span>
+      {%- endif -%}
+      {%- if mode == 'photo-only' -%}
+        {%- for paragraph in image.paragraphs -%}
+      <span class="teka-opener__caption-note">{{ paragraph }}</span>
+        {%- endfor -%}
+      {%- endif -%}
     </figcaption>
     {%- endif -%}
   </figure>
   {%- endif -%}
 </div>
-{%- endif -%}

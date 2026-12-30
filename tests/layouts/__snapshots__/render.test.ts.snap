@@ -37,8 +37,11 @@ body {
   color: var(--slide-fg, #111111);
   --slide-margin: 48px;
   --slide-gutter: 24px;
-  --slide-title-size: 32px;
-  --slide-caption-size: 12px;
+  --slide-title-size: 34px;
+  --slide-caption-size: 10px;
+  --slide-intro-title-size: 39px;
+  --slide-ux: 1px;
+  --slide-uy: 1px;
   page-break-after: always;
   break-after: page;
 }
@@ -71,59 +74,63 @@ body {
   }
 }
 
+/* Geometry is on the 1280×720 reference page; --slide-ux / --slide-uy scale it to the page format. */
 .teka-layout-opener .teka-opener {
-  display: flex;
+  position: relative;
   width: 100%;
   height: 100%;
-  padding: var(--slide-margin);
-  gap: var(--slide-gutter);
-  color: var(--slide-fg);
+  color: var(--slide-fg-muted);
   background: var(--slide-bg);
-}
-
-.teka-layout-opener .teka-opener--photo-right {
-  flex-direction: row;
-  align-items: stretch;
-}
-
-.teka-layout-opener .teka-opener--image-only {
-  justify-content: center;
-  align-items: center;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-align: left;
 }
 
 .teka-layout-opener .teka-opener__text {
-  flex: 0 0 45%;
-  min-width: 0;
+  position: absolute;
+  left: calc(23 * var(--slide-ux));
+  top: calc(65 * var(--slide-uy));
+  width: calc(563 * var(--slide-ux));
+  height: calc(631 * var(--slide-uy));
   display: flex;
   flex-direction: column;
-  justify-content: flex-start;
-  padding-right: 4px;
 }
 
-.teka-layout-opener .teka-opener--no-image .teka-opener__text {
-  flex: 1 1 auto;
-  max-width: 68ch;
+.teka-layout-opener .teka-opener__head {
+  flex: 0 0 auto;
+  min-height: calc(92 * var(--slide-uy));
+  padding-bottom: 8px;
 }
 
 .teka-layout-opener .teka-opener__title {
-  margin: 0 0 20px 0;
+  margin: 0;
   font-size: var(--slide-title-size);
-  font-weight: 500;
-  line-height: 1.18;
-  letter-spacing: -0.02em;
-  color: var(--slide-fg);
+  font-style: italic;
+  font-weight: 400;
+  line-height: 1.15;
+}
+
+.teka-layout-opener .teka-opener__year {
+  font-style: normal;
+}
+
+.teka-layout-opener .teka-opener--kind-intro .teka-opener__title,
+.teka-layout-opener .teka-opener--intro .teka-opener__title {
+  font-size: var(--slide-intro-title-size);
+  font-style: normal;
 }
 
 .teka-layout-opener .teka-opener__body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
   font-size: var(--slide-body-size);
-  font-weight: 400;
-  line-height: 1.5;
-  color: var(--slide-fg);
-  max-width: 62ch;
+  line-height: 1.4;
 }
 
 .teka-layout-opener .teka-opener__body p {
   margin: 0 0 0.85em 0;
+  white-space: pre-line;
 }
 
 .teka-layout-opener .teka-opener__body p:last-child {
@@ -131,250 +138,309 @@ body {
 }
 
 .teka-layout-opener .teka-opener__contact {
-  margin: auto 0 0 0;
-  padding-top: 24px;
-  font-size: var(--slide-caption-size);
-  line-height: 1.5;
-  color: var(--slide-fg-muted);
+  flex: 0 0 auto;
+  margin: 0;
+  padding-top: 12px;
+  font-size: var(--slide-body-size);
+  line-height: 1.4;
   white-space: pre-line;
 }
 
+/* Continuation pages only: two columns. */
+.teka-layout-opener .teka-opener--text-only.teka-opener--kind-continuation .teka-opener__body {
+  column-count: 2;
+  column-gap: calc(24 * var(--slide-ux));
+  column-fill: balance;
+}
+
+/* Intro */
+.teka-layout-opener .teka-opener--intro .teka-opener__text {
+  width: calc(620 * var(--slide-ux));
+  height: calc(655 * var(--slide-uy));
+}
+
+.teka-layout-opener .teka-opener--intro .teka-opener__head {
+  min-height: calc(70 * var(--slide-uy));
+}
+
+.teka-layout-opener .teka-opener--intro .teka-opener__body {
+  flex: 0 1 auto;
+  max-height: calc(525 * var(--slide-uy));
+}
+
+.teka-layout-opener .teka-opener--intro .teka-opener__contact {
+  position: absolute;
+  left: 0;
+  top: calc(604 * var(--slide-uy));
+  padding-top: 0;
+}
+
+/* Photo: the figure is exactly as wide as the picture, so the caption lines up with it. */
 .teka-layout-opener .teka-opener__media {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 0;
+  position: absolute;
   margin: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+  right: calc(9 * var(--slide-ux));
+  top: calc(10 * var(--slide-uy));
+  width: min(
+    calc(605 * var(--slide-ux)),
+    calc(700 * var(--slide-uy) * var(--teka-img-0-ratio, 1))
+  );
 }
 
-.teka-layout-opener .teka-opener__frame {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
+.teka-layout-opener .teka-opener__media--captioned {
+  width: min(
+    calc(605 * var(--slide-ux)),
+    calc(655 * var(--slide-uy) * var(--teka-img-0-ratio, 1))
+  );
 }
 
-.teka-layout-opener .teka-opener--image-only .teka-opener__frame {
-  justify-content: center;
+.teka-layout-opener .teka-opener__media--landscape {
+  top: calc(157 * var(--slide-uy));
+  width: min(
+    calc(605 * var(--slide-ux)),
+    calc(553 * var(--slide-uy) * var(--teka-img-0-ratio, 1))
+  );
+}
+
+.teka-layout-opener .teka-opener__media--landscape.teka-opener__media--captioned {
+  width: min(
+    calc(605 * var(--slide-ux)),
+    calc(510 * var(--slide-uy) * var(--teka-img-0-ratio, 1))
+  );
+}
+
+.teka-layout-opener .teka-opener--intro .teka-opener__media {
+  right: calc(24 * var(--slide-ux));
+  top: calc(135 * var(--slide-uy));
+  width: min(
+    calc(460 * var(--slide-ux)),
+    calc(560 * var(--slide-uy) * var(--teka-img-0-ratio, 1))
+  );
+}
+
+.teka-layout-opener .teka-opener--intro .teka-opener__media--captioned {
+  width: min(
+    calc(460 * var(--slide-ux)),
+    calc(525 * var(--slide-uy) * var(--teka-img-0-ratio, 1))
+  );
+}
+
+.teka-layout-opener .teka-opener--photo-only .teka-opener__media {
+  right: auto;
+  left: calc(49 * var(--slide-ux));
+  top: calc(24 * var(--slide-uy));
+  width: min(
+    calc(1182 * var(--slide-ux)),
+    calc(641 * var(--slide-uy) * var(--teka-img-0-ratio, 1))
+  );
 }
 
 .teka-layout-opener .teka-opener__img {
   display: block;
-  max-width: 100%;
-  max-height: 100%;
-  width: auto;
+  width: 100%;
   height: auto;
+  aspect-ratio: var(--teka-img-0-ratio, 1);
   object-fit: contain;
+}
+
+/* "Fill" is an explicit choice on a photo: it fills the whole photo box. */
+.teka-layout-opener .teka-opener__media--cover {
+  width: calc(605 * var(--slide-ux));
 }
 
 .teka-layout-opener .teka-opener__img--cover {
-  width: 100%;
-  height: 100%;
+  height: calc(655 * var(--slide-uy));
+  aspect-ratio: auto;
   object-fit: cover;
+}
+
+.teka-layout-opener .teka-opener__media--landscape .teka-opener__img--cover {
+  height: calc(510 * var(--slide-uy));
+}
+
+.teka-layout-opener .teka-opener--intro .teka-opener__media--cover {
+  width: calc(460 * var(--slide-ux));
+}
+
+.teka-layout-opener .teka-opener--intro .teka-opener__img--cover {
+  height: calc(525 * var(--slide-uy));
+}
+
+.teka-layout-opener .teka-opener--photo-only .teka-opener__media--cover {
+  width: calc(1182 * var(--slide-ux));
+}
+
+.teka-layout-opener .teka-opener--photo-only .teka-opener__img--cover {
+  height: calc(641 * var(--slide-uy));
 }
 
 .teka-layout-opener .teka-opener__caption {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  margin-top: 9px;
+  max-height: 39px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
   font-size: var(--slide-caption-size);
-  line-height: 1.38;
-  color: var(--slide-fg-muted);
-  text-align: right;
+  line-height: 1.3;
 }
 
-.teka-layout-opener .teka-opener--image-only .teka-opener__caption {
-  text-align: center;
+.teka-layout-opener .teka-opener__caption-line,
+.teka-layout-opener .teka-opener__caption-note {
+  display: block;
+  white-space: pre-line;
 }
 
-.teka-layout-opener .teka-opener__caption-title {
-  color: var(--slide-fg);
-  font-weight: 500;
-}
-
-.teka-layout-opener .teka-opener--text-only {
-  flex-direction: column;
-  justify-content: flex-start;
-  align-items: stretch;
-}
-
-.teka-layout-opener .teka-opener--text-only .teka-opener__body {
-  max-width: 68ch;
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.teka-layout-opener .teka-opener--text-only.teka-opener--tier-l .teka-opener__body,
-.teka-layout-opener .teka-opener--text-only.teka-opener--tier-xl .teka-opener__body {
-  max-width: none;
-  column-count: 2;
-  column-gap: calc(var(--slide-gutter) * 1.5);
-  column-fill: balance;
-}
-
-.teka-layout-opener .teka-opener--text-only .teka-opener__body p {
-  break-inside: avoid;
-}
-
+/* Shared height = min(641, (1182 - 16) / (r0 + r1)) on the 1280×720 reference page. */
 .teka-layout-pair .teka-pair {
-  display: flex;
-  flex-direction: column;
+  --teka-pair-height: min(
+    calc(641 * var(--slide-uy)),
+    calc(1166 * var(--slide-ux) / (var(--teka-img-0-ratio, 1) + var(--teka-img-1-ratio, 1)))
+  );
+  position: relative;
   width: 100%;
   height: 100%;
-  padding: var(--slide-margin);
-  gap: 20px;
-  color: var(--slide-fg);
-  background: var(--slide-bg);
-}
-
-.teka-layout-pair .teka-pair__header {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.teka-layout-pair .teka-pair__title {
-  margin: 0;
-  font-size: calc(var(--slide-title-size) * 0.72);
-  font-weight: 500;
-  line-height: 1.22;
-  letter-spacing: -0.015em;
-  color: var(--slide-fg);
-}
-
-.teka-layout-pair .teka-pair__description {
-  margin: 0;
-  font-size: var(--slide-body-size);
-  line-height: 1.45;
   color: var(--slide-fg-muted);
-  max-width: 72ch;
-}
-
-.teka-layout-pair .teka-pair__grid {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-  gap: var(--slide-gutter);
+  background: var(--slide-bg);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-align: left;
 }
 
 .teka-layout-pair .teka-pair__item {
+  position: absolute;
+  top: calc(24 * var(--slide-uy));
   margin: 0;
-  min-width: 0;
-  min-height: 0;
-  max-height: 100%;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
 }
 
 .teka-layout-pair .teka-pair__item[data-slot='0'] {
-  flex: var(--teka-img-0-ratio, 1) 1 0;
+  left: calc(49 * var(--slide-ux));
+  width: calc(var(--teka-pair-height) * var(--teka-img-0-ratio, 1));
 }
 
 .teka-layout-pair .teka-pair__item[data-slot='1'] {
-  flex: var(--teka-img-1-ratio, 1) 1 0;
+  right: calc(49 * var(--slide-ux));
+  width: calc(var(--teka-pair-height) * var(--teka-img-1-ratio, 1));
 }
 
-.teka-layout-pair .teka-pair__frame {
-  flex: 0 1 auto;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
+/* The box has the picture's own proportions, so neither "fit" nor "fill" crops it. */
 .teka-layout-pair .teka-pair__img {
   display: block;
   width: 100%;
-  height: auto;
-  max-height: 100%;
+  height: var(--teka-pair-height);
   object-fit: contain;
 }
 
-.teka-layout-pair .teka-pair__img--cover {
-  aspect-ratio: auto;
+.teka-layout-pair .teka-pair__caption {
+  margin-top: 9px;
+  max-height: 39px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font-size: var(--slide-caption-size);
+  line-height: 1.3;
+}
+
+.teka-layout-pair .teka-pair__caption-line,
+.teka-layout-pair .teka-pair__caption-note {
+  display: block;
+  white-space: pre-line;
+}
+
+/* Geometry is on the 1280×720 reference page; --slide-ux / --slide-uy scale it to the page format. */
+.teka-layout-wide .teka-wide {
+  position: relative;
+  width: 100%;
   height: 100%;
+  color: var(--slide-fg-muted);
+  background: var(--slide-bg);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-align: left;
+}
+
+.teka-layout-wide .teka-wide__media {
+  position: absolute;
+  margin: 0;
+}
+
+.teka-layout-wide .teka-wide__img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: var(--teka-img-0-ratio, 1);
+  object-fit: contain;
+}
+
+/* Text below: flush left, caption directly under the photo. */
+.teka-layout-wide .teka-wide--text-below .teka-wide__media {
+  left: calc(49 * var(--slide-ux));
+  top: calc(24 * var(--slide-uy));
+  width: min(
+    calc(1182 * var(--slide-ux)),
+    calc(641 * var(--slide-uy) * var(--teka-img-0-ratio, 1))
+  );
+}
+
+.teka-layout-wide .teka-wide--text-below .teka-wide__media--cover {
+  width: calc(1182 * var(--slide-ux));
+}
+
+.teka-layout-wide .teka-wide--text-below .teka-wide__img--cover {
+  height: calc(641 * var(--slide-uy));
+  aspect-ratio: auto;
   object-fit: cover;
 }
 
-.teka-layout-pair .teka-pair__caption {
-  flex: 0 0 auto;
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: var(--slide-caption-size);
-  line-height: 1.38;
-  color: var(--slide-fg-muted);
-}
-
-.teka-layout-pair .teka-pair__caption-title {
-  color: var(--slide-fg);
-  font-weight: 500;
-}
-
-.teka-layout-wide .teka-wide {
-  display: flex;
+/* Full bleed: the picture is the page. */
+.teka-layout-wide .teka-wide--full-bleed .teka-wide__img {
   width: 100%;
   height: 100%;
-  color: var(--slide-fg);
-  background: var(--slide-bg);
+  aspect-ratio: auto;
+  object-fit: cover;
 }
 
-.teka-layout-wide .teka-wide--text-below {
-  padding: var(--slide-margin);
-  flex-direction: column;
-}
-
-.teka-layout-wide .teka-wide--text-left {
-  padding: var(--slide-margin);
-  flex-direction: row;
-  align-items: stretch;
-  gap: var(--slide-gutter);
-}
-
-.teka-layout-wide .teka-wide--full-bleed {
-  padding: 0;
-  flex-direction: column;
-}
-
+/* Text left: the same grid as Text + photo. */
 .teka-layout-wide .teka-wide__text {
-  flex: 0 0 32%;
-  min-width: 0;
+  position: absolute;
+  left: calc(23 * var(--slide-ux));
+  top: calc(65 * var(--slide-uy));
+  width: calc(563 * var(--slide-ux));
+  height: calc(631 * var(--slide-uy));
   display: flex;
   flex-direction: column;
-  justify-content: flex-start;
-  padding-right: 4px;
+}
+
+.teka-layout-wide .teka-wide__head {
+  flex: 0 0 auto;
+  min-height: calc(92 * var(--slide-uy));
+  padding-bottom: 8px;
 }
 
 .teka-layout-wide .teka-wide__title {
-  margin: 0 0 16px 0;
-  font-size: calc(var(--slide-title-size) * 0.78);
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: -0.015em;
-  color: var(--slide-fg);
+  margin: 0;
+  font-size: var(--slide-title-size);
+  font-style: italic;
+  font-weight: 400;
+  line-height: 1.15;
+}
+
+.teka-layout-wide .teka-wide__year {
+  font-style: normal;
 }
 
 .teka-layout-wide .teka-wide__body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
   font-size: var(--slide-body-size);
-  line-height: 1.48;
-  color: var(--slide-fg);
+  line-height: 1.4;
 }
 
 .teka-layout-wide .teka-wide__body p {
-  margin: 0 0 0.8em 0;
+  margin: 0 0 0.85em 0;
+  white-space: pre-line;
 }
 
 .teka-layout-wide .teka-wide__body p:last-child {
@@ -382,183 +448,103 @@ body {
 }
 
 .teka-layout-wide .teka-wide__contact {
-  margin: auto 0 0 0;
-  padding-top: 20px;
-  font-size: var(--slide-caption-size);
-  color: var(--slide-fg-muted);
+  flex: 0 0 auto;
+  margin: 0;
+  padding-top: 12px;
+  font-size: var(--slide-body-size);
+  line-height: 1.4;
   white-space: pre-line;
 }
 
-.teka-layout-wide .teka-wide__media {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 0;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
+.teka-layout-wide .teka-wide--text-left .teka-wide__media {
+  right: calc(9 * var(--slide-ux));
+  top: calc(157 * var(--slide-uy));
+  width: min(
+    calc(605 * var(--slide-ux)),
+    calc(553 * var(--slide-uy) * var(--teka-img-0-ratio, 1))
+  );
 }
 
-.teka-layout-wide .teka-wide__frame {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.teka-layout-wide .teka-wide__img {
-  display: block;
-  max-width: 100%;
-  max-height: 100%;
-  width: auto;
-  height: auto;
-  object-fit: contain;
-}
-
-.teka-layout-wide .teka-wide__img--cover {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.teka-layout-wide .teka-wide__band {
-  flex: 0 0 auto;
-  margin-top: 14px;
-  display: flex;
-  flex-direction: row;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--slide-gutter);
-}
-
-.teka-layout-wide .teka-wide__band-main {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.teka-layout-wide .teka-wide__band-title {
-  font-size: var(--slide-body-size);
-  font-weight: 500;
-  line-height: 1.3;
-  color: var(--slide-fg);
-}
-
-.teka-layout-wide .teka-wide__band-desc {
-  font-size: var(--slide-caption-size);
-  line-height: 1.4;
-  color: var(--slide-fg-muted);
-  max-width: 72ch;
-}
-
-.teka-layout-wide .teka-wide__band-meta {
-  flex: 0 0 auto;
-  font-size: var(--slide-caption-size);
-  line-height: 1.35;
-  color: var(--slide-fg-muted);
-  text-align: right;
-  white-space: nowrap;
+.teka-layout-wide .teka-wide--text-left .teka-wide__media--captioned {
+  width: min(
+    calc(605 * var(--slide-ux)),
+    calc(510 * var(--slide-uy) * var(--teka-img-0-ratio, 1))
+  );
 }
 
 .teka-layout-wide .teka-wide__caption {
-  flex: 0 0 auto;
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  margin-top: 9px;
+  max-height: 39px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
   font-size: var(--slide-caption-size);
-  line-height: 1.38;
-  color: var(--slide-fg-muted);
-  text-align: right;
+  line-height: 1.3;
 }
 
-.teka-layout-wide .teka-wide__caption-title {
-  color: var(--slide-fg);
-  font-weight: 500;
-}
-
-.teka-layout-wide .teka-wide__strip {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: row;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--slide-gutter);
-  padding: 10px 20px;
-  font-size: var(--slide-caption-size);
-  line-height: 1.35;
-  color: var(--slide-fg-muted);
-  background: var(--slide-bg);
-}
-
-.teka-layout-wide .teka-wide__strip-title {
-  color: var(--slide-fg);
-  font-weight: 500;
+.teka-layout-wide .teka-wide__caption-line,
+.teka-layout-wide .teka-wide__caption-note {
+  display: block;
+  white-space: pre-line;
 }
 </style>
 </head>
 <body>
 <main class="teka-deck">
-<section class="teka-slide teka-layout-opener" data-slide-id="sl_opener_photo_right_s" data-role="opener" data-layout="opener" data-variant="photo-right" data-tier="S" data-format="16:9" style="--slide-bg:#F7F6F3;--slide-fg:#111111;--slide-fg-muted:#626160;--slide-body-size:18px;--teka-img-0-ratio:0.72">
-<div class="teka-opener teka-opener--photo-right teka-opener--tier-s"><div class="teka-opener__text"><h1 class="teka-opener__title">Marcel Broodthaers</h1><div class="teka-opener__body"><p>Selected paintings, objects, and installation views prepared for Example Gallery.</p></div><p class="teka-opener__contact">Example Gallery
-hello@example.invalid</p></div><figure class="teka-opener__media">
-    <div class="teka-opener__frame">
-      <img class="teka-opener__img teka-opener__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Portrait artwork by Marcel Broodthaers">
-    </div></figure></div>
+<section class="teka-slide teka-layout-opener" data-slide-id="sl_opener_photo_right_s" data-role="opener" data-layout="opener" data-variant="photo-right" data-tier="S" data-format="16:9" style="--slide-bg:#F7F6F3;--slide-fg:#111111;--slide-fg-muted:#626160;--slide-body-size:14px;--teka-img-0-ratio:0.72">
+<div class="teka-opener teka-opener--photo-right teka-opener--kind-intro teka-opener--tier-s"><div class="teka-opener__text"><div class="teka-opener__head">
+      <h1 class="teka-opener__title">Marcel Broodthaers</h1>
+    </div><div class="teka-opener__body"><p>Selected paintings, objects, and installation views prepared for Example Gallery.</p></div><p class="teka-opener__contact">Example Gallery
+hello@example.invalid</p></div><figure class="teka-opener__media teka-opener__media--contain">
+    <img class="teka-opener__img teka-opener__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Portrait artwork by Marcel Broodthaers"></figure></div>
+
 </section>
-<section class="teka-slide teka-layout-opener" data-slide-id="sl_opener_photo_right_m" data-role="opener" data-layout="opener" data-variant="photo-right" data-tier="M" data-format="16:9" style="--slide-bg:#FFFFFF;--slide-fg:#111111;--slide-fg-muted:#646464;--slide-body-size:16px;--teka-img-0-ratio:0.75">
-<div class="teka-opener teka-opener--photo-right teka-opener--tier-m"><div class="teka-opener__text"><h1 class="teka-opener__title">Quiet Rooms — 2026</h1><div class="teka-opener__body"><p>Marcel Broodthaers arranged painted panels and printed captions across the main hall of Example Gallery. Each surface stays matte and quiet, leaving generous room between works so light moves across the plaster wall without distraction.</p><p>The sequence moves from vertical studies to wide installation views, allowing proportions and material texture to dictate the rhythm of the room.</p></div></div><figure class="teka-opener__media">
-    <div class="teka-opener__frame">
-      <img class="teka-opener__img teka-opener__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Vertical study in quiet room">
-    </div><figcaption class="teka-opener__caption"><span class="teka-opener__caption-title">Untitled Study</span><span class="teka-opener__caption-meta">2026 · Oil on linen · 80 × 60 cm</span><span class="teka-opener__caption-note">Oil on linen, photographed under diffused daylight.</span></figcaption></figure></div>
+<section class="teka-slide teka-layout-opener" data-slide-id="sl_opener_photo_right_m" data-role="opener" data-layout="opener" data-variant="photo-right" data-tier="M" data-format="16:9" style="--slide-bg:#FFFFFF;--slide-fg:#111111;--slide-fg-muted:#646464;--slide-body-size:14px;--teka-img-0-ratio:0.75">
+<div class="teka-opener teka-opener--photo-right teka-opener--kind-project-opener teka-opener--tier-m"><div class="teka-opener__text"><div class="teka-opener__head">
+      <h1 class="teka-opener__title">Quiet Rooms — 2026</h1>
+    </div><div class="teka-opener__body"><p>Marcel Broodthaers arranged painted panels and printed captions across the main hall of Example Gallery. Each surface stays matte and quiet, leaving generous room between works so light moves across the plaster wall without distraction.</p><p>The sequence moves from vertical studies to wide installation views, allowing proportions and material texture to dictate the rhythm of the room.</p><p>Oil on linen, photographed under diffused daylight.</p></div></div><figure class="teka-opener__media teka-opener__media--contain teka-opener__media--captioned">
+    <img class="teka-opener__img teka-opener__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Vertical study in quiet room"><figcaption class="teka-opener__caption"><span class="teka-opener__caption-line">Untitled Study, 2026 · Oil on linen · 80 × 60 cm</span></figcaption></figure></div>
+
 </section>
 <section class="teka-slide teka-layout-opener" data-slide-id="sl_opener_text_only_l" data-role="opener" data-layout="opener" data-variant="text-only" data-tier="L" data-format="16:9" style="--slide-bg:#FFFFFF;--slide-fg:#111111;--slide-fg-muted:#646464;--slide-body-size:14px">
-<div class="teka-opener teka-opener--text-only teka-opener--tier-l"><h1 class="teka-opener__title">Exhibition Statement</h1><div class="teka-opener__body"><p>Marcel Broodthaers prepared this group of works for Example Gallery between 2024 and 2026. The catalogue gathers archival studies, painted boards, and small wall pieces built from ordinary studio materials.</p><p>Rather than hanging works in dense rows, the exhibition pairs quiet vertical frames with wide horizontal room views. Each wall section keeps wide margins and restrained captions below the image plane.</p><p>Notes compiled during installation describe shifts in daylight, surface grain, and the spacing between neighbouring panels. These records remain attached to the artwork itself so every portfolio version inherits accurate titles, dates, media, and dimensions without manual retyping.</p></div><p class="teka-opener__contact">Example Gallery · Catalogue Note</p></div>
+<div class="teka-opener teka-opener--text-only teka-opener--kind-work-text teka-opener--tier-l teka-opener--no-image"><div class="teka-opener__text"><div class="teka-opener__head">
+      <h1 class="teka-opener__title">Exhibition Statement</h1>
+    </div><div class="teka-opener__body"><p>Marcel Broodthaers prepared this group of works for Example Gallery between 2024 and 2026. The catalogue gathers archival studies, painted boards, and small wall pieces built from ordinary studio materials.</p><p>Rather than hanging works in dense rows, the exhibition pairs quiet vertical frames with wide horizontal room views. Each wall section keeps wide margins and restrained captions below the image plane.</p><p>Notes compiled during installation describe shifts in daylight, surface grain, and the spacing between neighbouring panels. These records remain attached to the artwork itself so every portfolio version inherits accurate titles, dates, media, and dimensions without manual retyping.</p></div><p class="teka-opener__contact">Example Gallery · Catalogue Note</p></div></div>
+
 </section>
 <section class="teka-slide teka-layout-opener" data-slide-id="sl_opener_text_only_xl" data-role="opener" data-layout="opener" data-variant="text-only" data-tier="XL" data-format="16:9" style="--slide-bg:#D9D9D9;--slide-fg:#111111;--slide-fg-muted:#575757;--slide-body-size:14px">
-<div class="teka-opener teka-opener--text-only teka-opener--tier-xl"><h1 class="teka-opener__title">Exhibition Statement (continued)</h1><div class="teka-opener__body"><p>Marcel Broodthaers prepared this group of works for Example Gallery between 2024 and 2026. The catalogue gathers archival studies, painted boards, and small wall pieces built from ordinary studio materials.</p><p>Rather than hanging works in dense rows, the exhibition pairs quiet vertical frames with wide horizontal room views. Each wall section keeps wide margins and restrained captions below the image plane.</p><p>Notes compiled during installation describe shifts in daylight, surface grain, and the spacing between neighbouring panels. These records remain attached to the artwork itself so every portfolio version inherits accurate titles, dates, media, and dimensions without manual retyping.</p><p>Marcel Broodthaers prepared this group of works for Example Gallery between 2024 and 2026. The catalogue gathers archival studies, painted boards, and small wall pieces built from ordinary studio materials.</p><p>Rather than hanging works in dense rows, the exhibition pairs quiet vertical frames with wide horizontal room views. Each wall section keeps wide margins and restrained captions below the image plane.</p><p>Notes compiled during installation describe shifts in daylight, surface grain, and the spacing between neighbouring panels. These records remain attached to the artwork itself so every portfolio version inherits accurate titles, dates, media, and dimensions without manual retyping.</p></div></div>
+<div class="teka-opener teka-opener--text-only teka-opener--kind-continuation teka-opener--tier-xl teka-opener--no-image"><div class="teka-opener__text"><div class="teka-opener__head">
+      <h1 class="teka-opener__title">Exhibition Statement (continued)</h1>
+    </div><div class="teka-opener__body"><p>Marcel Broodthaers prepared this group of works for Example Gallery between 2024 and 2026. The catalogue gathers archival studies, painted boards, and small wall pieces built from ordinary studio materials.</p><p>Rather than hanging works in dense rows, the exhibition pairs quiet vertical frames with wide horizontal room views. Each wall section keeps wide margins and restrained captions below the image plane.</p><p>Notes compiled during installation describe shifts in daylight, surface grain, and the spacing between neighbouring panels. These records remain attached to the artwork itself so every portfolio version inherits accurate titles, dates, media, and dimensions without manual retyping.</p><p>Marcel Broodthaers prepared this group of works for Example Gallery between 2024 and 2026. The catalogue gathers archival studies, painted boards, and small wall pieces built from ordinary studio materials.</p><p>Rather than hanging works in dense rows, the exhibition pairs quiet vertical frames with wide horizontal room views. Each wall section keeps wide margins and restrained captions below the image plane.</p><p>Notes compiled during installation describe shifts in daylight, surface grain, and the spacing between neighbouring panels. These records remain attached to the artwork itself so every portfolio version inherits accurate titles, dates, media, and dimensions without manual retyping.</p></div></div></div>
+
 </section>
 <section class="teka-slide teka-layout-pair" data-slide-id="sl_pair_equal_height_none" data-role="pair" data-layout="pair" data-variant="equal-height" data-tier="none" data-format="16:9" style="--slide-bg:#FFFFFF;--slide-fg:#111111;--slide-fg-muted:#646464;--slide-body-size:14px;--teka-img-0-ratio:0.75;--teka-img-1-ratio:0.8">
-<div class="teka-pair teka-pair--equal-height teka-pair--tier-none"><div class="teka-pair__grid"><figure class="teka-pair__item" data-slot="0">
-      <div class="teka-pair__frame">
-        <img class="teka-pair__img teka-pair__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="First vertical study">
-      </div><figcaption class="teka-pair__caption"><span class="teka-pair__caption-title">Study I</span><span class="teka-pair__caption-meta">2025 · Oil on linen · 90 × 68 cm</span></figcaption></figure><figure class="teka-pair__item" data-slot="1">
-      <div class="teka-pair__frame">
-        <img class="teka-pair__img teka-pair__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Second vertical study">
-      </div><figcaption class="teka-pair__caption"><span class="teka-pair__caption-title">Study II</span><span class="teka-pair__caption-meta">2026 · Oil on linen · 85 × 68 cm</span></figcaption></figure></div>
-</div>
+<div class="teka-pair teka-pair--equal-height teka-pair--tier-none"><figure class="teka-pair__item" data-slot="0">
+    <img class="teka-pair__img teka-pair__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="First vertical study"><figcaption class="teka-pair__caption"><span class="teka-pair__caption-line">Study I, 2025 · Oil on linen · 90 × 68 cm</span></figcaption></figure><figure class="teka-pair__item" data-slot="1">
+    <img class="teka-pair__img teka-pair__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Second vertical study"><figcaption class="teka-pair__caption"><span class="teka-pair__caption-line">Study II, 2026 · Oil on linen · 85 × 68 cm</span></figcaption></figure></div>
 
 </section>
-<section class="teka-slide teka-layout-pair" data-slide-id="sl_pair_equal_height_s_pl" data-role="pair" data-layout="pair" data-variant="equal-height" data-tier="S" data-format="16:9" style="--slide-bg:#FFFFFF;--slide-fg:#111111;--slide-fg-muted:#646464;--slide-body-size:18px;--teka-img-0-ratio:0.7;--teka-img-1-ratio:1.45">
-<div class="teka-pair teka-pair--equal-height teka-pair--tier-s teka-pair--with-header"><header class="teka-pair__header"><h2 class="teka-pair__title">Dwie prace — ąćęłńóśźżĄĆĘŁŃÓŚŹŻ</h2><p class="teka-pair__description">Zażółć gęślą jaźń. Zestawienie dwóch obrazów z Example Gallery w Łodzi.</p></header><div class="teka-pair__grid"><figure class="teka-pair__item" data-slot="0">
-      <div class="teka-pair__frame">
-        <img class="teka-pair__img teka-pair__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Praca pionowa z Łodzi">
-      </div><figcaption class="teka-pair__caption"><span class="teka-pair__caption-title">Zażółć gęślą jaźń</span><span class="teka-pair__caption-meta">2026 · Olej na płótnie · 100 × 70 cm</span><span class="teka-pair__caption-note">Światło dzienne.</span></figcaption></figure><figure class="teka-pair__item" data-slot="1">
-      <div class="teka-pair__frame">
-        <img class="teka-pair__img teka-pair__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Widok poziomy wystawy">
-      </div><figcaption class="teka-pair__caption"><span class="teka-pair__caption-title">Widok sali</span><span class="teka-pair__caption-meta">2026 · Dokumentacja wystawy · Example Gallery</span><span class="teka-pair__caption-note">Ściana północna.</span></figcaption></figure></div>
-</div>
+<section class="teka-slide teka-layout-pair" data-slide-id="sl_pair_equal_height_s_pl" data-role="pair" data-layout="pair" data-variant="equal-height" data-tier="S" data-format="16:9" style="--slide-bg:#FFFFFF;--slide-fg:#111111;--slide-fg-muted:#646464;--slide-body-size:14px;--teka-img-0-ratio:0.7;--teka-img-1-ratio:1.45">
+<div class="teka-pair teka-pair--equal-height teka-pair--tier-s"><figure class="teka-pair__item" data-slot="0">
+    <img class="teka-pair__img teka-pair__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Praca pionowa z Łodzi"><figcaption class="teka-pair__caption"><span class="teka-pair__caption-line">Zażółć gęślą jaźń, 2026 · Olej na płótnie · 100 × 70 cm</span><span class="teka-pair__caption-note">Zażółć gęślą jaźń. Zestawienie dwóch obrazów z Example Gallery w Łodzi.</span><span class="teka-pair__caption-note">Światło dzienne.</span></figcaption></figure><figure class="teka-pair__item" data-slot="1">
+    <img class="teka-pair__img teka-pair__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Widok poziomy wystawy"><figcaption class="teka-pair__caption"><span class="teka-pair__caption-line">Widok sali ąćęłńóśźżĄĆĘŁŃÓŚŹŻ, 2026 · Dokumentacja wystawy · Example Gallery</span><span class="teka-pair__caption-note">Ściana północna.</span></figcaption></figure></div>
 
 </section>
-<section class="teka-slide teka-layout-wide" data-slide-id="sl_wide_text_below_s" data-role="wide" data-layout="wide" data-variant="text-below" data-tier="S" data-format="16:9" style="--slide-bg:#FFFFFF;--slide-fg:#111111;--slide-fg-muted:#646464;--slide-body-size:18px;--teka-img-0-ratio:1.6">
-<div class="teka-wide teka-wide--text-below teka-wide--tier-s">
-  <figure class="teka-wide__media">
-    <div class="teka-wide__frame"><img class="teka-wide__img teka-wide__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="North wall installation view"></div><figcaption class="teka-wide__band">
-      <div class="teka-wide__band-main"><span class="teka-wide__band-title">North Wall Installation</span><span class="teka-wide__band-desc">Wide view of three mounted panels in afternoon light.</span></div><span class="teka-wide__band-meta">2026 · Mixed media · 120 × 210 cm</span></figcaption></figure>
-</div>
+<section class="teka-slide teka-layout-wide" data-slide-id="sl_wide_text_below_s" data-role="wide" data-layout="wide" data-variant="text-below" data-tier="S" data-format="16:9" style="--slide-bg:#FFFFFF;--slide-fg:#111111;--slide-fg-muted:#646464;--slide-body-size:14px;--teka-img-0-ratio:1.6">
+<div class="teka-wide teka-wide--text-below teka-wide--tier-s"><figure class="teka-wide__media teka-wide__media--contain">
+    <img class="teka-wide__img teka-wide__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="North wall installation view"><figcaption class="teka-wide__caption"><span class="teka-wide__caption-line">North Wall Installation, 2026 · Mixed media · 120 × 210 cm</span><span class="teka-wide__caption-note">Wide view of three mounted panels in afternoon light.</span></figcaption></figure></div>
 </section>
-<section class="teka-slide teka-layout-wide" data-slide-id="sl_wide_text_left_m" data-role="wide" data-layout="wide" data-variant="text-left" data-tier="M" data-format="16:9" style="--slide-bg:#111111;--slide-fg:#FFFFFF;--slide-fg-muted:#ACACAC;--slide-body-size:16px;--teka-img-0-ratio:1.5">
-<div class="teka-wide teka-wide--text-left teka-wide--tier-m"><div class="teka-wide__text"><h2 class="teka-wide__title">Room II — South View</h2><div class="teka-wide__body"><p>Marcel Broodthaers arranged painted panels and printed captions across the main hall of Example Gallery. Each surface stays matte and quiet, leaving generous room between works so light moves across the plaster wall without distraction.</p><p>The sequence moves from vertical studies to wide installation views, allowing proportions and material texture to dictate the rhythm of the room.</p></div></div><figure class="teka-wide__media">
-    <div class="teka-wide__frame"><img class="teka-wide__img teka-wide__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="South wall wide photograph"></div><figcaption class="teka-wide__caption"><span class="teka-wide__caption-title">Untitled Study</span><span class="teka-wide__caption-meta">2026 · Archival pigment print · 100 × 150 cm</span><span class="teka-wide__caption-note">Oil on linen, photographed under diffused daylight.</span></figcaption></figure>
-</div>
+<section class="teka-slide teka-layout-wide" data-slide-id="sl_wide_text_left_m" data-role="wide" data-layout="wide" data-variant="text-left" data-tier="M" data-format="16:9" style="--slide-bg:#111111;--slide-fg:#FFFFFF;--slide-fg-muted:#ACACAC;--slide-body-size:14px;--teka-img-0-ratio:1.5">
+<div class="teka-wide teka-wide--text-left teka-wide--tier-m"><div class="teka-wide__text"><div class="teka-wide__head">
+      <h2 class="teka-wide__title">Room II — South View</h2>
+    </div><div class="teka-wide__body"><p>Marcel Broodthaers arranged painted panels and printed captions across the main hall of Example Gallery. Each surface stays matte and quiet, leaving generous room between works so light moves across the plaster wall without distraction.</p><p>The sequence moves from vertical studies to wide installation views, allowing proportions and material texture to dictate the rhythm of the room.</p><p>Oil on linen, photographed under diffused daylight.</p></div></div><figure class="teka-wide__media teka-wide__media--captioned">
+    <img class="teka-wide__img teka-wide__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="South wall wide photograph"><figcaption class="teka-wide__caption">
+      <span class="teka-wide__caption-line">Untitled Study, 2026 · Archival pigment print · 100 × 150 cm</span>
+    </figcaption></figure></div>
 </section>
 <section class="teka-slide teka-layout-wide" data-slide-id="sl_wide_full_bleed_none" data-role="wide" data-layout="wide" data-variant="full-bleed" data-tier="none" data-format="16:9" style="--slide-bg:#111111;--slide-fg:#FFFFFF;--slide-fg-muted:#ACACAC;--slide-body-size:14px;--teka-img-0-ratio:1.78">
-<div class="teka-wide teka-wide--full-bleed teka-wide--tier-none">
-  <figure class="teka-wide__media">
-    <div class="teka-wide__frame"><img class="teka-wide__img teka-wide__img--cover" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Full bleed exhibition overview"></div></figure>
-</div>
+<div class="teka-wide teka-wide--full-bleed teka-wide--tier-none"><img class="teka-wide__img teka-wide__img--cover" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Full bleed exhibition overview"></div>
 </section>
 </main>
 </body>
@@ -567,87 +553,82 @@ hello@example.invalid</p></div><figure class="teka-opener__media">
 `;
 
 exports[`Layouts rendering, determinism, Polish support, and snapshots > matches snapshots for every Layout variant and text tier > sl_opener_photo_right_m 1`] = `
-"<section class="teka-slide teka-layout-opener" data-slide-id="sl_opener_photo_right_m" data-role="opener" data-layout="opener" data-variant="photo-right" data-tier="M" data-format="16:9" style="--slide-bg:#FFFFFF;--slide-fg:#111111;--slide-fg-muted:#646464;--slide-body-size:16px;--teka-img-0-ratio:0.75">
-<div class="teka-opener teka-opener--photo-right teka-opener--tier-m"><div class="teka-opener__text"><h1 class="teka-opener__title">Quiet Rooms — 2026</h1><div class="teka-opener__body"><p>Marcel Broodthaers arranged painted panels and printed captions across the main hall of Example Gallery. Each surface stays matte and quiet, leaving generous room between works so light moves across the plaster wall without distraction.</p><p>The sequence moves from vertical studies to wide installation views, allowing proportions and material texture to dictate the rhythm of the room.</p></div></div><figure class="teka-opener__media">
-    <div class="teka-opener__frame">
-      <img class="teka-opener__img teka-opener__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Vertical study in quiet room">
-    </div><figcaption class="teka-opener__caption"><span class="teka-opener__caption-title">Untitled Study</span><span class="teka-opener__caption-meta">2026 · Oil on linen · 80 × 60 cm</span><span class="teka-opener__caption-note">Oil on linen, photographed under diffused daylight.</span></figcaption></figure></div>
+"<section class="teka-slide teka-layout-opener" data-slide-id="sl_opener_photo_right_m" data-role="opener" data-layout="opener" data-variant="photo-right" data-tier="M" data-format="16:9" style="--slide-bg:#FFFFFF;--slide-fg:#111111;--slide-fg-muted:#646464;--slide-body-size:14px;--teka-img-0-ratio:0.75">
+<div class="teka-opener teka-opener--photo-right teka-opener--kind-project-opener teka-opener--tier-m"><div class="teka-opener__text"><div class="teka-opener__head">
+      <h1 class="teka-opener__title">Quiet Rooms — 2026</h1>
+    </div><div class="teka-opener__body"><p>Marcel Broodthaers arranged painted panels and printed captions across the main hall of Example Gallery. Each surface stays matte and quiet, leaving generous room between works so light moves across the plaster wall without distraction.</p><p>The sequence moves from vertical studies to wide installation views, allowing proportions and material texture to dictate the rhythm of the room.</p><p>Oil on linen, photographed under diffused daylight.</p></div></div><figure class="teka-opener__media teka-opener__media--contain teka-opener__media--captioned">
+    <img class="teka-opener__img teka-opener__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Vertical study in quiet room"><figcaption class="teka-opener__caption"><span class="teka-opener__caption-line">Untitled Study, 2026 · Oil on linen · 80 × 60 cm</span></figcaption></figure></div>
+
 </section>"
 `;
 
 exports[`Layouts rendering, determinism, Polish support, and snapshots > matches snapshots for every Layout variant and text tier > sl_opener_photo_right_s 1`] = `
-"<section class="teka-slide teka-layout-opener" data-slide-id="sl_opener_photo_right_s" data-role="opener" data-layout="opener" data-variant="photo-right" data-tier="S" data-format="16:9" style="--slide-bg:#F7F6F3;--slide-fg:#111111;--slide-fg-muted:#626160;--slide-body-size:18px;--teka-img-0-ratio:0.72">
-<div class="teka-opener teka-opener--photo-right teka-opener--tier-s"><div class="teka-opener__text"><h1 class="teka-opener__title">Marcel Broodthaers</h1><div class="teka-opener__body"><p>Selected paintings, objects, and installation views prepared for Example Gallery.</p></div><p class="teka-opener__contact">Example Gallery
-hello@example.invalid</p></div><figure class="teka-opener__media">
-    <div class="teka-opener__frame">
-      <img class="teka-opener__img teka-opener__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Portrait artwork by Marcel Broodthaers">
-    </div></figure></div>
+"<section class="teka-slide teka-layout-opener" data-slide-id="sl_opener_photo_right_s" data-role="opener" data-layout="opener" data-variant="photo-right" data-tier="S" data-format="16:9" style="--slide-bg:#F7F6F3;--slide-fg:#111111;--slide-fg-muted:#626160;--slide-body-size:14px;--teka-img-0-ratio:0.72">
+<div class="teka-opener teka-opener--photo-right teka-opener--kind-intro teka-opener--tier-s"><div class="teka-opener__text"><div class="teka-opener__head">
+      <h1 class="teka-opener__title">Marcel Broodthaers</h1>
+    </div><div class="teka-opener__body"><p>Selected paintings, objects, and installation views prepared for Example Gallery.</p></div><p class="teka-opener__contact">Example Gallery
+hello@example.invalid</p></div><figure class="teka-opener__media teka-opener__media--contain">
+    <img class="teka-opener__img teka-opener__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Portrait artwork by Marcel Broodthaers"></figure></div>
+
 </section>"
 `;
 
 exports[`Layouts rendering, determinism, Polish support, and snapshots > matches snapshots for every Layout variant and text tier > sl_opener_text_only_l 1`] = `
 "<section class="teka-slide teka-layout-opener" data-slide-id="sl_opener_text_only_l" data-role="opener" data-layout="opener" data-variant="text-only" data-tier="L" data-format="16:9" style="--slide-bg:#FFFFFF;--slide-fg:#111111;--slide-fg-muted:#646464;--slide-body-size:14px">
-<div class="teka-opener teka-opener--text-only teka-opener--tier-l"><h1 class="teka-opener__title">Exhibition Statement</h1><div class="teka-opener__body"><p>Marcel Broodthaers prepared this group of works for Example Gallery between 2024 and 2026. The catalogue gathers archival studies, painted boards, and small wall pieces built from ordinary studio materials.</p><p>Rather than hanging works in dense rows, the exhibition pairs quiet vertical frames with wide horizontal room views. Each wall section keeps wide margins and restrained captions below the image plane.</p><p>Notes compiled during installation describe shifts in daylight, surface grain, and the spacing between neighbouring panels. These records remain attached to the artwork itself so every portfolio version inherits accurate titles, dates, media, and dimensions without manual retyping.</p></div><p class="teka-opener__contact">Example Gallery · Catalogue Note</p></div>
+<div class="teka-opener teka-opener--text-only teka-opener--kind-work-text teka-opener--tier-l teka-opener--no-image"><div class="teka-opener__text"><div class="teka-opener__head">
+      <h1 class="teka-opener__title">Exhibition Statement</h1>
+    </div><div class="teka-opener__body"><p>Marcel Broodthaers prepared this group of works for Example Gallery between 2024 and 2026. The catalogue gathers archival studies, painted boards, and small wall pieces built from ordinary studio materials.</p><p>Rather than hanging works in dense rows, the exhibition pairs quiet vertical frames with wide horizontal room views. Each wall section keeps wide margins and restrained captions below the image plane.</p><p>Notes compiled during installation describe shifts in daylight, surface grain, and the spacing between neighbouring panels. These records remain attached to the artwork itself so every portfolio version inherits accurate titles, dates, media, and dimensions without manual retyping.</p></div><p class="teka-opener__contact">Example Gallery · Catalogue Note</p></div></div>
+
 </section>"
 `;
 
 exports[`Layouts rendering, determinism, Polish support, and snapshots > matches snapshots for every Layout variant and text tier > sl_opener_text_only_xl 1`] = `
 "<section class="teka-slide teka-layout-opener" data-slide-id="sl_opener_text_only_xl" data-role="opener" data-layout="opener" data-variant="text-only" data-tier="XL" data-format="16:9" style="--slide-bg:#D9D9D9;--slide-fg:#111111;--slide-fg-muted:#575757;--slide-body-size:14px">
-<div class="teka-opener teka-opener--text-only teka-opener--tier-xl"><h1 class="teka-opener__title">Exhibition Statement (continued)</h1><div class="teka-opener__body"><p>Marcel Broodthaers prepared this group of works for Example Gallery between 2024 and 2026. The catalogue gathers archival studies, painted boards, and small wall pieces built from ordinary studio materials.</p><p>Rather than hanging works in dense rows, the exhibition pairs quiet vertical frames with wide horizontal room views. Each wall section keeps wide margins and restrained captions below the image plane.</p><p>Notes compiled during installation describe shifts in daylight, surface grain, and the spacing between neighbouring panels. These records remain attached to the artwork itself so every portfolio version inherits accurate titles, dates, media, and dimensions without manual retyping.</p><p>Marcel Broodthaers prepared this group of works for Example Gallery between 2024 and 2026. The catalogue gathers archival studies, painted boards, and small wall pieces built from ordinary studio materials.</p><p>Rather than hanging works in dense rows, the exhibition pairs quiet vertical frames with wide horizontal room views. Each wall section keeps wide margins and restrained captions below the image plane.</p><p>Notes compiled during installation describe shifts in daylight, surface grain, and the spacing between neighbouring panels. These records remain attached to the artwork itself so every portfolio version inherits accurate titles, dates, media, and dimensions without manual retyping.</p></div></div>
+<div class="teka-opener teka-opener--text-only teka-opener--kind-continuation teka-opener--tier-xl teka-opener--no-image"><div class="teka-opener__text"><div class="teka-opener__head">
+      <h1 class="teka-opener__title">Exhibition Statement (continued)</h1>
+    </div><div class="teka-opener__body"><p>Marcel Broodthaers prepared this group of works for Example Gallery between 2024 and 2026. The catalogue gathers archival studies, painted boards, and small wall pieces built from ordinary studio materials.</p><p>Rather than hanging works in dense rows, the exhibition pairs quiet vertical frames with wide horizontal room views. Each wall section keeps wide margins and restrained captions below the image plane.</p><p>Notes compiled during installation describe shifts in daylight, surface grain, and the spacing between neighbouring panels. These records remain attached to the artwork itself so every portfolio version inherits accurate titles, dates, media, and dimensions without manual retyping.</p><p>Marcel Broodthaers prepared this group of works for Example Gallery between 2024 and 2026. The catalogue gathers archival studies, painted boards, and small wall pieces built from ordinary studio materials.</p><p>Rather than hanging works in dense rows, the exhibition pairs quiet vertical frames with wide horizontal room views. Each wall section keeps wide margins and restrained captions below the image plane.</p><p>Notes compiled during installation describe shifts in daylight, surface grain, and the spacing between neighbouring panels. These records remain attached to the artwork itself so every portfolio version inherits accurate titles, dates, media, and dimensions without manual retyping.</p></div></div></div>
+
 </section>"
 `;
 
 exports[`Layouts rendering, determinism, Polish support, and snapshots > matches snapshots for every Layout variant and text tier > sl_pair_equal_height_none 1`] = `
 "<section class="teka-slide teka-layout-pair" data-slide-id="sl_pair_equal_height_none" data-role="pair" data-layout="pair" data-variant="equal-height" data-tier="none" data-format="16:9" style="--slide-bg:#FFFFFF;--slide-fg:#111111;--slide-fg-muted:#646464;--slide-body-size:14px;--teka-img-0-ratio:0.75;--teka-img-1-ratio:0.8">
-<div class="teka-pair teka-pair--equal-height teka-pair--tier-none"><div class="teka-pair__grid"><figure class="teka-pair__item" data-slot="0">
-      <div class="teka-pair__frame">
-        <img class="teka-pair__img teka-pair__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="First vertical study">
-      </div><figcaption class="teka-pair__caption"><span class="teka-pair__caption-title">Study I</span><span class="teka-pair__caption-meta">2025 · Oil on linen · 90 × 68 cm</span></figcaption></figure><figure class="teka-pair__item" data-slot="1">
-      <div class="teka-pair__frame">
-        <img class="teka-pair__img teka-pair__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Second vertical study">
-      </div><figcaption class="teka-pair__caption"><span class="teka-pair__caption-title">Study II</span><span class="teka-pair__caption-meta">2026 · Oil on linen · 85 × 68 cm</span></figcaption></figure></div>
-</div>
+<div class="teka-pair teka-pair--equal-height teka-pair--tier-none"><figure class="teka-pair__item" data-slot="0">
+    <img class="teka-pair__img teka-pair__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="First vertical study"><figcaption class="teka-pair__caption"><span class="teka-pair__caption-line">Study I, 2025 · Oil on linen · 90 × 68 cm</span></figcaption></figure><figure class="teka-pair__item" data-slot="1">
+    <img class="teka-pair__img teka-pair__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Second vertical study"><figcaption class="teka-pair__caption"><span class="teka-pair__caption-line">Study II, 2026 · Oil on linen · 85 × 68 cm</span></figcaption></figure></div>
 
 </section>"
 `;
 
 exports[`Layouts rendering, determinism, Polish support, and snapshots > matches snapshots for every Layout variant and text tier > sl_pair_equal_height_s_pl 1`] = `
-"<section class="teka-slide teka-layout-pair" data-slide-id="sl_pair_equal_height_s_pl" data-role="pair" data-layout="pair" data-variant="equal-height" data-tier="S" data-format="16:9" style="--slide-bg:#FFFFFF;--slide-fg:#111111;--slide-fg-muted:#646464;--slide-body-size:18px;--teka-img-0-ratio:0.7;--teka-img-1-ratio:1.45">
-<div class="teka-pair teka-pair--equal-height teka-pair--tier-s teka-pair--with-header"><header class="teka-pair__header"><h2 class="teka-pair__title">Dwie prace — ąćęłńóśźżĄĆĘŁŃÓŚŹŻ</h2><p class="teka-pair__description">Zażółć gęślą jaźń. Zestawienie dwóch obrazów z Example Gallery w Łodzi.</p></header><div class="teka-pair__grid"><figure class="teka-pair__item" data-slot="0">
-      <div class="teka-pair__frame">
-        <img class="teka-pair__img teka-pair__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Praca pionowa z Łodzi">
-      </div><figcaption class="teka-pair__caption"><span class="teka-pair__caption-title">Zażółć gęślą jaźń</span><span class="teka-pair__caption-meta">2026 · Olej na płótnie · 100 × 70 cm</span><span class="teka-pair__caption-note">Światło dzienne.</span></figcaption></figure><figure class="teka-pair__item" data-slot="1">
-      <div class="teka-pair__frame">
-        <img class="teka-pair__img teka-pair__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Widok poziomy wystawy">
-      </div><figcaption class="teka-pair__caption"><span class="teka-pair__caption-title">Widok sali</span><span class="teka-pair__caption-meta">2026 · Dokumentacja wystawy · Example Gallery</span><span class="teka-pair__caption-note">Ściana północna.</span></figcaption></figure></div>
-</div>
+"<section class="teka-slide teka-layout-pair" data-slide-id="sl_pair_equal_height_s_pl" data-role="pair" data-layout="pair" data-variant="equal-height" data-tier="S" data-format="16:9" style="--slide-bg:#FFFFFF;--slide-fg:#111111;--slide-fg-muted:#646464;--slide-body-size:14px;--teka-img-0-ratio:0.7;--teka-img-1-ratio:1.45">
+<div class="teka-pair teka-pair--equal-height teka-pair--tier-s"><figure class="teka-pair__item" data-slot="0">
+    <img class="teka-pair__img teka-pair__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Praca pionowa z Łodzi"><figcaption class="teka-pair__caption"><span class="teka-pair__caption-line">Zażółć gęślą jaźń, 2026 · Olej na płótnie · 100 × 70 cm</span><span class="teka-pair__caption-note">Zażółć gęślą jaźń. Zestawienie dwóch obrazów z Example Gallery w Łodzi.</span><span class="teka-pair__caption-note">Światło dzienne.</span></figcaption></figure><figure class="teka-pair__item" data-slot="1">
+    <img class="teka-pair__img teka-pair__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Widok poziomy wystawy"><figcaption class="teka-pair__caption"><span class="teka-pair__caption-line">Widok sali ąćęłńóśźżĄĆĘŁŃÓŚŹŻ, 2026 · Dokumentacja wystawy · Example Gallery</span><span class="teka-pair__caption-note">Ściana północna.</span></figcaption></figure></div>
 
 </section>"
 `;
 
 exports[`Layouts rendering, determinism, Polish support, and snapshots > matches snapshots for every Layout variant and text tier > sl_wide_full_bleed_none 1`] = `
 "<section class="teka-slide teka-layout-wide" data-slide-id="sl_wide_full_bleed_none" data-role="wide" data-layout="wide" data-variant="full-bleed" data-tier="none" data-format="16:9" style="--slide-bg:#111111;--slide-fg:#FFFFFF;--slide-fg-muted:#ACACAC;--slide-body-size:14px;--teka-img-0-ratio:1.78">
-<div class="teka-wide teka-wide--full-bleed teka-wide--tier-none">
-  <figure class="teka-wide__media">
-    <div class="teka-wide__frame"><img class="teka-wide__img teka-wide__img--cover" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Full bleed exhibition overview"></div></figure>
-</div>
+<div class="teka-wide teka-wide--full-bleed teka-wide--tier-none"><img class="teka-wide__img teka-wide__img--cover" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Full bleed exhibition overview"></div>
 </section>"
 `;
 
 exports[`Layouts rendering, determinism, Polish support, and snapshots > matches snapshots for every Layout variant and text tier > sl_wide_text_below_s 1`] = `
-"<section class="teka-slide teka-layout-wide" data-slide-id="sl_wide_text_below_s" data-role="wide" data-layout="wide" data-variant="text-below" data-tier="S" data-format="16:9" style="--slide-bg:#FFFFFF;--slide-fg:#111111;--slide-fg-muted:#646464;--slide-body-size:18px;--teka-img-0-ratio:1.6">
-<div class="teka-wide teka-wide--text-below teka-wide--tier-s">
-  <figure class="teka-wide__media">
-    <div class="teka-wide__frame"><img class="teka-wide__img teka-wide__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="North wall installation view"></div><figcaption class="teka-wide__band">
-      <div class="teka-wide__band-main"><span class="teka-wide__band-title">North Wall Installation</span><span class="teka-wide__band-desc">Wide view of three mounted panels in afternoon light.</span></div><span class="teka-wide__band-meta">2026 · Mixed media · 120 × 210 cm</span></figcaption></figure>
-</div>
+"<section class="teka-slide teka-layout-wide" data-slide-id="sl_wide_text_below_s" data-role="wide" data-layout="wide" data-variant="text-below" data-tier="S" data-format="16:9" style="--slide-bg:#FFFFFF;--slide-fg:#111111;--slide-fg-muted:#646464;--slide-body-size:14px;--teka-img-0-ratio:1.6">
+<div class="teka-wide teka-wide--text-below teka-wide--tier-s"><figure class="teka-wide__media teka-wide__media--contain">
+    <img class="teka-wide__img teka-wide__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="North wall installation view"><figcaption class="teka-wide__caption"><span class="teka-wide__caption-line">North Wall Installation, 2026 · Mixed media · 120 × 210 cm</span><span class="teka-wide__caption-note">Wide view of three mounted panels in afternoon light.</span></figcaption></figure></div>
 </section>"
 `;
 
 exports[`Layouts rendering, determinism, Polish support, and snapshots > matches snapshots for every Layout variant and text tier > sl_wide_text_left_m 1`] = `
-"<section class="teka-slide teka-layout-wide" data-slide-id="sl_wide_text_left_m" data-role="wide" data-layout="wide" data-variant="text-left" data-tier="M" data-format="16:9" style="--slide-bg:#111111;--slide-fg:#FFFFFF;--slide-fg-muted:#ACACAC;--slide-body-size:16px;--teka-img-0-ratio:1.5">
-<div class="teka-wide teka-wide--text-left teka-wide--tier-m"><div class="teka-wide__text"><h2 class="teka-wide__title">Room II — South View</h2><div class="teka-wide__body"><p>Marcel Broodthaers arranged painted panels and printed captions across the main hall of Example Gallery. Each surface stays matte and quiet, leaving generous room between works so light moves across the plaster wall without distraction.</p><p>The sequence moves from vertical studies to wide installation views, allowing proportions and material texture to dictate the rhythm of the room.</p></div></div><figure class="teka-wide__media">
-    <div class="teka-wide__frame"><img class="teka-wide__img teka-wide__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="South wall wide photograph"></div><figcaption class="teka-wide__caption"><span class="teka-wide__caption-title">Untitled Study</span><span class="teka-wide__caption-meta">2026 · Archival pigment print · 100 × 150 cm</span><span class="teka-wide__caption-note">Oil on linen, photographed under diffused daylight.</span></figcaption></figure>
-</div>
+"<section class="teka-slide teka-layout-wide" data-slide-id="sl_wide_text_left_m" data-role="wide" data-layout="wide" data-variant="text-left" data-tier="M" data-format="16:9" style="--slide-bg:#111111;--slide-fg:#FFFFFF;--slide-fg-muted:#ACACAC;--slide-body-size:14px;--teka-img-0-ratio:1.5">
+<div class="teka-wide teka-wide--text-left teka-wide--tier-m"><div class="teka-wide__text"><div class="teka-wide__head">
+      <h2 class="teka-wide__title">Room II — South View</h2>
+    </div><div class="teka-wide__body"><p>Marcel Broodthaers arranged painted panels and printed captions across the main hall of Example Gallery. Each surface stays matte and quiet, leaving generous room between works so light moves across the plaster wall without distraction.</p><p>The sequence moves from vertical studies to wide installation views, allowing proportions and material texture to dictate the rhythm of the room.</p><p>Oil on linen, photographed under diffused daylight.</p></div></div><figure class="teka-wide__media teka-wide__media--captioned">
+    <img class="teka-wide__img teka-wide__img--contain" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="South wall wide photograph"><figcaption class="teka-wide__caption">
+      <span class="teka-wide__caption-line">Untitled Study, 2026 · Archival pigment print · 100 × 150 cm</span>
+    </figcaption></figure></div>
 </section>"
 `;
