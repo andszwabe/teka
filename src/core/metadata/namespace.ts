@@ -7,13 +7,14 @@ export const TEKA_NAMESPACE_PREFIX = 'teka';
 export const TEKA_NAMESPACE_URI = 'http://ns.teka.app/1.0/';
 
 /**
- * Closed list of all 18 core properties registered in `packaging/teka.config`.
+ * Closed list of all 19 core properties registered in `packaging/teka.config`.
  */
 export const TEKA_PROPERTIES = [
   'AssetType',
   'ShotVariant',
   'ImageVariant',
   'ShotNote',
+  'ShotDescription',
   'StackOrder', // legacy: read as a fallback, never written (docs/60 §3)
   'Destinations',
   'ImportSession',

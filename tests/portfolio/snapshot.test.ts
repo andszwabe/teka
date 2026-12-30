@@ -446,6 +446,56 @@ describe('portfolio allowlisted catalogue snapshot (P2)', () => {
       expect(snapshot.works[0].description).toBeNull();
     });
 
+    it('publishes shotDescription as the photo text, yields to shotTexts, and never publishes shotNote', () => {
+      const file = makeSimpleFile({ fileId: 'f-desc', shotKey: 'shot-desc' });
+      const stack = makeSimpleStack({
+        shotKey: 'shot-desc',
+        files: [file],
+        meta: makeSimpleMeta({
+          artworks: [
+            {
+              invNo: 'INV-DESC',
+              title: 'Moules rouges',
+              creator: 'Marcel Broodthaers',
+              year: '1965',
+              medium: null,
+              heightCm: null,
+              widthCm: null,
+              depthCm: null,
+              dimensionsRaw: null,
+              copyright: null,
+            },
+          ],
+          shotNote: 'PRIVATE-NOTE-CANARY',
+          shotDescription: '  Seen up close.\r\nSecond line.  ',
+        }),
+      });
+      const input = {
+        artworks: [makeSimpleArtwork({ artworkInvNo: 'INV-DESC', title: 'Moules rouges' })],
+        stacks: [stack],
+        files: [file],
+      };
+
+      const snapshot = buildPortfolioSnapshot(input);
+      const shot = snapshot.works[0].shots[0];
+      expect(shot.description).toBe('Seen up close.\nSecond line.');
+      expect(shot.caption).toBeNull();
+
+      const overridden = buildPortfolioSnapshot({
+        ...input,
+        shotTexts: { [shot.id]: { description: 'Chosen text.' } },
+      });
+      expect(overridden.works[0].shots[0].description).toBe('Chosen text.');
+
+      const deck = composeDeck({
+        snapshot,
+        master: createDefaultMaster(),
+        version: createDefaultVersion('v-desc', 'Test'),
+      });
+      expect(JSON.stringify(deck)).toContain('Seen up close.');
+      expect(JSON.stringify([snapshot, deck])).not.toContain('PRIVATE-NOTE-CANARY');
+    });
+
     it('supports Portfolio-neutral destination modes ("website" and null)', () => {
       const catalogue = createPortfolioFixtureCatalogue();
       const websiteSnap = buildPortfolioSnapshot({ ...catalogue, destination: 'website' });

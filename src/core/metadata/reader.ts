@@ -324,6 +324,7 @@ export function parseDualLayerMetadata(
     tekaShotVariant ?? (tekaAssetTypeRaw === 'detail' ? 'detail' : legacyShotVariant);
   const imageVariant = asString(raw['XMP-teka:ImageVariant']);
   const shotNote = asString(raw['XMP-teka:ShotNote']);
+  const shotDescription = asString(raw['XMP-teka:ShotDescription']);
 
   const stackOrder = parsePositiveInt(raw['XMP-teka:StackOrder']);
 
@@ -544,6 +545,7 @@ export function parseDualLayerMetadata(
     shotVariant,
     ...(imageVariant ? { imageVariant } : {}),
     ...(shotNote ? { shotNote } : {}),
+    ...(shotDescription ? { shotDescription } : {}),
     artworks,
     eventTitle: asString(raw['XMP-iptcExt:Event']),
     ...(isPermanentEventId(eventId) ? { eventId } : {}),

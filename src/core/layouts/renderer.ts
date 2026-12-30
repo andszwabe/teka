@@ -35,7 +35,7 @@ function buildBaseCss(format: PageFormat, mode: 'export' | 'sheet'): string {
   const gutterCss = isA4 ? '21px' : '24px';
   const titleSizeCss = '34px';
   const introTitleSizeCss = '39px';
-  const captionSizeCss = '10px';
+  const captionSizeCss = isA4 ? '11px' : '12px';
   // One unit of the 1280×720 reference page, per axis.
   const unitXCss = isA4 ? '0.8765625px' : '1px';
   const unitYCss = isA4 ? '1.1013889px' : '1px';

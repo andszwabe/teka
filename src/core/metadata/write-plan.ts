@@ -664,6 +664,13 @@ export function buildDualLayerWritePlan(
     jsonPayload['XMP-teka:ShotNote'] = cleanShotNote;
   }
 
+  const cleanShotDescription = meta.shotDescription?.trim()
+    ? toNfc(meta.shotDescription.trim())
+    : null;
+  if (cleanShotDescription) {
+    jsonPayload['XMP-teka:ShotDescription'] = cleanShotDescription;
+  }
+
   if (meta.destinations.length > 0) {
     jsonPayload['XMP-teka:Destinations'] = [...meta.destinations];
   }
@@ -809,6 +816,12 @@ export function buildDualLayerWritePlan(
   }
   if (meta.shotNote === null || (typeof meta.shotNote === 'string' && !cleanShotNote)) {
     args.push('-XMP-teka:ShotNote=');
+  }
+  if (
+    meta.shotDescription === null ||
+    (typeof meta.shotDescription === 'string' && !cleanShotDescription)
+  ) {
+    args.push('-XMP-teka:ShotDescription=');
   }
   if (meta.importSession === null) args.push('-XMP-teka:ImportSession=');
   if (meta.sourceRawHash === null) args.push('-XMP-teka:SourceRawHash=');

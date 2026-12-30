@@ -39,8 +39,8 @@
 }
 
 .teka-layout-pair .teka-pair__caption {
-  margin-top: 9px;
-  max-height: 39px;
+  margin-top: 8px;
+  max-height: calc(var(--slide-caption-size) * 3.9);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;

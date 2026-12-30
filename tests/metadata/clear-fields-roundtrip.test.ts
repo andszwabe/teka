@@ -1,6 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  canonicalSnapshotDigest,
+  type MetadataSnapshotV2,
+} from '../../src/core/history/journal-records';
+import { buildRestorePlan, isRestoreRefusal } from '../../src/core/history/restore-plan';
 import { PersistentExifToolEngine, type RawTagRecord } from '../../src/core/metadata/exiftool-adapter';
 import { parseDualLayerMetadata } from '../../src/core/metadata/reader';
 import { buildDualLayerWritePlan } from '../../src/core/metadata/write-plan';
@@ -109,6 +114,12 @@ const CLEAR_CASES: ClearCase[] = [
   },
 ];
 
+function snapshotOf(tags: RawTagRecord): MetadataSnapshotV2 {
+  const value: MetadataSnapshotV2 = { tags, digest: '' };
+  value.digest = canonicalSnapshotDigest(value);
+  return value;
+}
+
 /** The embedded values as text, without the random document/instance ids. */
 function embeddedText(raw: RawTagRecord): string {
   return JSON.stringify(
@@ -170,6 +181,41 @@ describe('Emptying a field in the Details form removes it from the file', () => 
         if (!tags.includes(tag)) expect(raw[tag], tag).toEqual(filledRaw[tag]);
       }
     }
+  });
+
+  // The Details form has no field for it, so a form save must keep it and only null may clear it.
+  it('shot description survives a form save, is cleared by null, and comes back on undo', async () => {
+    const description = 'Widok z bliska.\nDrugi wiersz.';
+    const seeded = await write(filled, { ...base, shotDescription: description });
+    const seededRaw = await engine.readRawTags(seeded);
+    const seededMeta = parseDualLayerMetadata(seededRaw);
+    expect(seededMeta.shotDescription).toBe(description);
+
+    const saved = await write(
+      seeded,
+      buildDetailsMetadata(FULL_FORM, { metadata: seededMeta, dimensionsRawFallback: null }),
+    );
+    expect((await engine.readRawTags(saved))['XMP-teka:ShotDescription']).toBe(description);
+
+    const cleared = await write(seeded, { ...seededMeta, shotDescription: null });
+    const clearedRaw = await engine.readRawTags(cleared);
+    expect(clearedRaw['XMP-teka:ShotDescription']).toBeUndefined();
+    expect(clearedRaw['XMP-teka:ShotNote']).toBe('raking light');
+
+    const restore = buildRestorePlan({
+      target: snapshotOf({
+        'XMP-teka:AssetType': seededRaw['XMP-teka:AssetType'],
+        'XMP-teka:ShotDescription': seededRaw['XMP-teka:ShotDescription'],
+      }),
+      currentRaw: clearedRaw,
+      recordIdentity: {
+        documentId: String(seededRaw['XMP-xmpMM:DocumentID'] ?? ''),
+        originalDocumentId: null,
+      },
+      mintInstanceId: () => 'xmp.iid:00000000-0000-4000-8000-000000000001',
+    });
+    if (isRestoreRefusal(restore)) throw new Error(restore.message);
+    expect(restore.jsonPayload['XMP-teka:ShotDescription']).toBe(description);
   });
 
   it('clearing the title removes the second title but keeps a foreign language member', async () => {

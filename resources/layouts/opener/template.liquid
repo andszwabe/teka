@@ -45,7 +45,7 @@
     {%- endif -%}
   {%- endif -%}
   {%- if image and mode != 'text-only' -%}
-  <figure class="teka-opener__media teka-opener__media--{{ image.fit | default: 'contain' }}{% if image.ratio > 1.15 %} teka-opener__media--landscape{% endif %}{% if under or photo_title %} teka-opener__media--captioned{% endif %}">
+  <figure class="teka-opener__media teka-opener__media--{{ image.fit | default: 'contain' }}{% if image.ratio > 1.15 %} teka-opener__media--landscape{% endif %}{% if mode == 'photo-only' and image.ratio < 0.9 %} teka-opener__media--vertical{% endif %}{% if under or photo_title %} teka-opener__media--captioned{% endif %}">
     <img class="teka-opener__img teka-opener__img--{{ image.fit | default: 'contain' }}" src="{{ image.src }}" alt="{{ image.alt }}">
     {%- if photo_title or under or mode == 'photo-only' and image.paragraphs.size > 0 -%}
     <figcaption class="teka-opener__caption">

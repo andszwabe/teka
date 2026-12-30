@@ -325,6 +325,7 @@ function hasAnyMetadata(parsed: DualLayerMetadata): boolean {
     Boolean(parsed.shotVariant) ||
     Boolean(parsed.imageVariant) ||
     Boolean(parsed.shotNote) ||
+    Boolean(parsed.shotDescription) ||
     Boolean(parsed.eventTitle) ||
     Boolean(parsed.openingDate) ||
     Boolean(parsed.closingDate) ||
@@ -425,6 +426,9 @@ function extractStackMetadata(files: FileRecord[]): DualLayerMetadata | null {
     const mergedShotNote: string | null =
       (merged.shotNote && merged.shotNote.trim() ? merged.shotNote : null) ??
       (parsed.shotNote && parsed.shotNote.trim() ? parsed.shotNote : null);
+    const mergedShotDescription: string | null =
+      (merged.shotDescription?.trim() ? merged.shotDescription : null) ??
+      (parsed.shotDescription?.trim() ? parsed.shotDescription : null);
 
     merged = {
       assetType:
@@ -434,6 +438,7 @@ function extractStackMetadata(files: FileRecord[]): DualLayerMetadata | null {
       shotVariant: merged.shotVariant ?? parsed.shotVariant,
       ...(mergedImageVariant ? { imageVariant: mergedImageVariant } : {}),
       ...(mergedShotNote ? { shotNote: mergedShotNote } : {}),
+      ...(mergedShotDescription ? { shotDescription: mergedShotDescription } : {}),
       artworks: merged.artworks.length > 0 ? merged.artworks : [...parsed.artworks],
       eventTitle: merged.eventTitle ?? parsed.eventTitle,
       ...(merged.eventId || parsed.eventId ? { eventId: merged.eventId ?? parsed.eventId } : {}),

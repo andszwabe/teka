@@ -129,7 +129,7 @@
 .teka-layout-opener .teka-opener__media--landscape.teka-opener__media--captioned {
   width: min(
     calc(605 * var(--slide-ux)),
-    calc(510 * var(--slide-uy) * var(--teka-img-0-ratio, 1))
+    calc(506 * var(--slide-uy) * var(--teka-img-0-ratio, 1))
   );
 }
 
@@ -159,6 +159,14 @@
   );
 }
 
+/* A single vertical photo sits in the middle of the page. */
+.teka-layout-opener .teka-opener--photo-only .teka-opener__media--vertical {
+  left: 0;
+  right: 0;
+  margin-left: auto;
+  margin-right: auto;
+}
+
 .teka-layout-opener .teka-opener__img {
   display: block;
   width: 100%;
@@ -179,7 +187,7 @@
 }
 
 .teka-layout-opener .teka-opener__media--landscape .teka-opener__img--cover {
-  height: calc(510 * var(--slide-uy));
+  height: calc(506 * var(--slide-uy));
 }
 
 .teka-layout-opener .teka-opener--intro .teka-opener__media--cover {
@@ -199,8 +207,8 @@
 }
 
 .teka-layout-opener .teka-opener__caption {
-  margin-top: 9px;
-  max-height: 39px;
+  margin-top: 8px;
+  max-height: calc(var(--slide-caption-size) * 3.9);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;

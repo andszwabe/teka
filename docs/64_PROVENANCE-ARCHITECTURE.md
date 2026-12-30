@@ -150,4 +150,4 @@ stay as calibrated in `docs/65`; nothing was loosened to make a test pass.
 **Deviations forced by reality.**
 - **Session provenance DB separation:** Session fingerprints and links live in `<cache>/sessions/<session_id>/provenance.sqlite` (`session_assets` FK) rather than vault `index.sqlite` (`files` FK), keeping sessions outside the vault index.
 - **`unsupported` RAW PDQ sentinel:** `provenance_fingerprint.pdq` stays `BLOB NOT NULL` (32 zero bytes when `anchor_source = 'unsupported'`), while XMP omits `teka:AssetPDQ`.
-- **`TEKA_PROPERTIES` split:** The 8 provenance tags live in `TEKA_PROVENANCE_PROPERTIES`, and `TEKA_PROPERTIES` has since grown to 18 core tags (`ALL_TEKA_PROPERTIES` = 26 tags in `src/core/metadata/namespace.ts`); `StayOpenWorker.verifyConfigLoaded` checks `ALL_TEKA_PROPERTIES`.
+- **`TEKA_PROPERTIES` split:** The 8 provenance tags live in `TEKA_PROVENANCE_PROPERTIES`, and `TEKA_PROPERTIES` has since grown to 19 core tags (`ALL_TEKA_PROPERTIES` = 27 tags in `src/core/metadata/namespace.ts`); `StayOpenWorker.verifyConfigLoaded` checks `ALL_TEKA_PROPERTIES`.

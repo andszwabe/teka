@@ -542,7 +542,9 @@ function buildShotCandidate(params: {
 
   const customText = shotTexts?.[shotId] ?? null;
   const title = cleanSingleLine(customText?.title);
-  const description = cleanMultiline(customText?.description);
+  // `shotNote` is private and is never read here.
+  const description =
+    cleanMultiline(customText?.description) ?? cleanMultiline(stackMeta?.shotDescription);
   const caption =
     cleanSingleLine(customText?.caption) ?? cleanSingleLine(stackMeta?.captionExtra);
 

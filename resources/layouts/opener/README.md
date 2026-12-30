@@ -8,7 +8,7 @@ Sizes below are on a 1280×720 page; A4 landscape scales them to the page.
 - `photo-right` (default) — text on the left, photo aligned to the top right. A landscape photo (wider than 1.15:1) starts level with the body text. The artwork details (`text.meta`) are the first body line; a photo's own caption sits under the photo.
 - `text-only` — one reading column; continuation pages use two columns. No photo.
 - `intro` — name in upright type, introduction below it, contact near the bottom, photo on the right. Text starts at 13px and can step down to 11px.
-- `photo-only` — no text, one large photo from the left, caption below when there is one.
+- `photo-only` — no text, one large photo from the left (a vertical photo is centred), caption below when there is one.
 
 ## Template variables
 
@@ -26,7 +26,7 @@ Provided by TEKA on every slide:
 - `--slide-bg`, `--slide-fg`, `--slide-fg-muted`
 - `--slide-ux`, `--slide-uy` (one unit of the 1280×720 page, per direction)
 - `--slide-margin`, `--slide-gutter`
-- `--slide-title-size` (`34px`), `--slide-intro-title-size` (`39px`), `--slide-body-size` (`14px`, `13px` on A4), `--slide-caption-size` (`10px`)
+- `--slide-title-size` (`34px`), `--slide-intro-title-size` (`39px`), `--slide-body-size` (`14px`, `13px` on A4), `--slide-caption-size` (`12px`, `11px` on A4)
 - `--teka-img-0-ratio` (the photo's width divided by its height)
 
 ## Customising

@@ -58,9 +58,9 @@ describe('Test #5: teka: namespace registration, all 18 properties, unknown name
     cleanupTempDir(tmpRoot);
   });
 
-  it('registers http://ns.teka.app/1.0/ and round-trips all 18 XMP-teka:* properties on JPEG, TIFF, and PNG', async () => {
+  it('registers http://ns.teka.app/1.0/ and round-trips all 19 XMP-teka:* properties on JPEG, TIFF, and PNG', async () => {
     expect(TEKA_NAMESPACE_URI).toBe('http://ns.teka.app/1.0/');
-    expect(TEKA_PROPERTIES).toHaveLength(18);
+    expect(TEKA_PROPERTIES).toHaveLength(19);
     const configSrc = fs.readFileSync(path.resolve(process.cwd(), 'packaging/teka.config'), 'utf8');
     expect(configSrc).toContain("'teka' => 'http://ns.teka.app/1.0/'");
     expect(configSrc).not.toContain('https://ns.teka.app');
@@ -70,6 +70,7 @@ describe('Test #5: teka: namespace registration, all 18 properties, unknown name
       shotVariant: 'wall',
       imageVariant: 'BW-Print',
       shotNote: 'IMG_0042_ciepłe.tif — wariant do druku',
+      shotDescription: 'Widok z bliska.\nDrugi wiersz.',
       stackOrder: 2,
       lockedFields: ['eventTitle'],
       destinations: ['website', 'press'],
@@ -144,6 +145,7 @@ describe('Test #5: teka: namespace registration, all 18 properties, unknown name
       expect(raw['XMP-teka:ShotVariant']).toBe('wall');
       expect(raw['XMP-teka:ImageVariant']).toBe('BW-Print');
       expect(raw['XMP-teka:ShotNote']).toBe('IMG_0042_ciepłe.tif — wariant do druku');
+      expect(raw['XMP-teka:ShotDescription']).toBe('Widok z bliska.\nDrugi wiersz.');
       expect(raw['XMP-teka:StackOrder']).toBe(2);
       expect(asList(raw['XMP-teka:Destinations'])).toEqual(['website', 'press']);
       expect(raw['XMP-teka:ImportSession']).toBe('26-03-01_studio-shoot');
@@ -163,6 +165,7 @@ describe('Test #5: teka: namespace registration, all 18 properties, unknown name
       expect(parsed.shotVariant).toBe('wall');
       expect(parsed.imageVariant).toBe('BW-Print');
       expect(parsed.shotNote).toBe('IMG_0042_ciepłe.tif — wariant do druku');
+      expect(parsed.shotDescription).toBe('Widok z bliska.\nDrugi wiersz.');
       expect(parsed.stackOrder).toBe(2);
       expect(parsed.destinations).toEqual(['website', 'press']);
       expect(parsed.importSession).toBe('26-03-01_studio-shoot');
@@ -183,16 +186,18 @@ describe('Test #5: teka: namespace registration, all 18 properties, unknown name
 
     // Verify CLI args helper as well; `meta.stackOrder` is set, but never written.
     const cliDst = path.join(tmpRoot, 'all14-cli.jpg');
-    await engine.writeMetadataToStaging(sources[0].path, cliDst, buildDualLayerWriteArgs(meta));
+    // The argument-line helper cannot carry line breaks; saves send them in the JSON payload above.
+    const cliMeta = { ...meta, shotDescription: 'Widok z bliska.' };
+    await engine.writeMetadataToStaging(sources[0].path, cliDst, buildDualLayerWriteArgs(cliMeta));
     const parsedCli = parseDualLayerMetadata(await engine.readRawTags(cliDst));
     expect(parsedCli.shotVariant).toBe('wall');
     expect(parsedCli.stackOrder).toBeUndefined();
   });
 
-  it('unifies ALL_TEKA_PROPERTIES (26) across packaging/teka.config and rejects unknown teka:* keys in extractExpectedTekaFromWritePlan', () => {
-    expect(ALL_TEKA_PROPERTIES).toHaveLength(26);
-    expect(new Set(ALL_TEKA_PROPERTIES).size).toBe(26);
-    expect(TEKA_PROPERTIES).toHaveLength(18);
+  it('unifies ALL_TEKA_PROPERTIES (27) across packaging/teka.config and rejects unknown teka:* keys in extractExpectedTekaFromWritePlan', () => {
+    expect(ALL_TEKA_PROPERTIES).toHaveLength(27);
+    expect(new Set(ALL_TEKA_PROPERTIES).size).toBe(27);
+    expect(TEKA_PROPERTIES).toHaveLength(19);
     expect(TEKA_PROVENANCE_PROPERTIES).toHaveLength(8);
     expect([...TEKA_PROPERTIES, ...TEKA_PROVENANCE_PROPERTIES]).toEqual([...ALL_TEKA_PROPERTIES]);
 
@@ -238,6 +243,7 @@ describe('Test #5: teka: namespace registration, all 18 properties, unknown name
       shotVariant: 'wall',
       imageVariant: 'BW-Print',
       shotNote: 'IMG_0042_ciepłe.tif — wariant do druku',
+      shotDescription: 'Widok z bliska.\nDrugi wiersz.',
       stackOrder: 2,
       lockedFields: ['eventTitle'],
       destinations: ['website', 'press'],
@@ -587,10 +593,10 @@ describe('Test #5: teka: namespace registration, all 18 properties, unknown name
     ).toHaveLength(2);
   });
 
-  it('keeps TEKA_PROPERTIES (18) and TEKA_PROVENANCE_PROPERTIES (8) disjoint and type-narrowed', () => {
-    expect(TEKA_PROPERTIES).toHaveLength(18);
+  it('keeps TEKA_PROPERTIES (19) and TEKA_PROVENANCE_PROPERTIES (8) disjoint and type-narrowed', () => {
+    expect(TEKA_PROPERTIES).toHaveLength(19);
     expect(TEKA_PROVENANCE_PROPERTIES).toHaveLength(8);
-    expect(ALL_TEKA_PROPERTIES).toHaveLength(26);
+    expect(ALL_TEKA_PROPERTIES).toHaveLength(27);
 
     const coreSet = new Set<string>(TEKA_PROPERTIES);
     const provenanceSet = new Set<string>(TEKA_PROVENANCE_PROPERTIES);

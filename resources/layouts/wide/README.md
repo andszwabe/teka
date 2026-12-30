@@ -20,7 +20,7 @@ Built-in TEKA portfolio Layout for horizontal artworks and installation views.
 - `--slide-bg`, `--slide-fg`, `--slide-fg-muted`
 - `--slide-ux`, `--slide-uy` (one unit of the 1280×720 page, per direction)
 - `--slide-margin`, `--slide-gutter`
-- `--slide-title-size` (`34px`), `--slide-body-size` (`14px`, `13px` on A4), `--slide-caption-size` (`10px`)
+- `--slide-title-size` (`34px`), `--slide-body-size` (`14px`, `13px` on A4), `--slide-caption-size` (`12px`, `11px` on A4)
 
 ## Customising
 

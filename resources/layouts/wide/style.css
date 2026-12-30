@@ -118,13 +118,13 @@
 .teka-layout-wide .teka-wide--text-left .teka-wide__media--captioned {
   width: min(
     calc(605 * var(--slide-ux)),
-    calc(510 * var(--slide-uy) * var(--teka-img-0-ratio, 1))
+    calc(506 * var(--slide-uy) * var(--teka-img-0-ratio, 1))
   );
 }
 
 .teka-layout-wide .teka-wide__caption {
-  margin-top: 9px;
-  max-height: 39px;
+  margin-top: 8px;
+  max-height: calc(var(--slide-caption-size) * 3.9);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;

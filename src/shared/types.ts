@@ -151,6 +151,8 @@ export interface DualLayerMetadata {
   shotVariant: ShotVariant | null;
   imageVariant?: string | null;
   shotNote?: string | null;
+  /** Public text about this photo (`XMP-teka:ShotDescription`); unlike `shotNote`, it may be published. */
+  shotDescription?: string | null;
   artworks: ArtworkObjectEntry[];
   eventTitle: string | null;
   /**

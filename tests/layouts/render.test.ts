@@ -154,7 +154,8 @@ describe('Editorial page geometry and typography', () => {
     const { height, first, second } = pairBoxes(r0, r1);
     expect(second.left - (first.left + first.width)).toBeGreaterThanOrEqual(16 - 1e-9);
     expect(second.left + second.width).toBeCloseTo(1231, 6);
-    expect(24 + height + 9 + 39).toBeLessThanOrEqual(720);
+    // Gap plus three caption lines at 12px.
+    expect(24 + height + 8 + 12 * 3.9).toBeLessThanOrEqual(720);
 
     const slide = fixture('sl_pair_equal_height_none');
     slide.images[0].ratio = r0;
@@ -171,7 +172,8 @@ describe('Editorial page geometry and typography', () => {
     expect(css).toContain('left: calc(49 * var(--slide-ux));');
     expect(css).toContain('right: calc(49 * var(--slide-ux));');
     expect(css).toContain('height: var(--teka-pair-height);');
-    expect(css).toContain('margin-top: 9px;');
+    expect(css).toContain('margin-top: 8px;');
+    expect(css).toContain('max-height: calc(var(--slide-caption-size) * 3.9);');
     expect(css).toContain('-webkit-line-clamp: 3;');
   });
 
@@ -230,6 +232,27 @@ describe('Editorial page geometry and typography', () => {
     expect(rendered.html).toContain('<img ');
     expect(rendered.html).toContain('>Untitled Study, 2026 · Oil on linen · 80 × 60 cm<');
     expect(validateLayout(builtIns.opener).valid).toBe(true);
+  });
+
+  it('centres a single vertical photo-only slide, and no other', () => {
+    const render = (variant: string, ratio: number) => {
+      const slide = { ...fixture('sl_opener_photo_right_m'), variant };
+      slide.images[0] = { ...slide.images[0], ratio };
+      return renderSlide(slide).html;
+    };
+    expect(render('photo-only', 0.8)).toContain('teka-opener__media--vertical');
+    expect(render('photo-only', 1)).not.toContain('teka-opener__media--vertical');
+    expect(render('photo-only', 1.5)).not.toContain('teka-opener__media--vertical');
+    expect(builtIns.opener.style).toMatch(
+      /--photo-only \.teka-opener__media--vertical \{\s*left: 0;\s*right: 0;\s*margin-left: auto;\s*margin-right: auto;/,
+    );
+  });
+
+  it('sets captions to 12px on 16:9 and 11px on A4', () => {
+    for (const [format, size] of [['16:9', '12px'], ['a4-landscape', '11px']] as const) {
+      const { html } = renderDeck(buildAllVariantsFixtureDeck(format), { fontMode: 'none' });
+      expect(html).toContain(`--slide-caption-size: ${size};`);
+    }
   });
 
   it('shows the year upright and the artwork details as the first body line', () => {

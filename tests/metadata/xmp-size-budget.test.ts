@@ -37,6 +37,7 @@ function makeMaximal22TagMeta(
     shotVariant: 'install',
     imageVariant: 'print',
     shotNote: '2026_09_16_Repassage_ABC_XYZ7008.tif — graded print master',
+    shotDescription: 'Seen from the left, with the frame and the wall around it.',
     stackOrder: 1,
     lockedFields: ['eventTitle'],
     artworks: [

@@ -40,6 +40,7 @@ const TEKA_PROPERTY_MUTATION_CLASS: Readonly<Record<AllTekaPropertyName, 'restor
   ShotVariant: 'restorable',
   ImageVariant: 'restorable',
   ShotNote: 'restorable',
+  ShotDescription: 'restorable',
   StackOrder: 'restorable',
   Destinations: 'restorable',
   EventID: 'restorable',

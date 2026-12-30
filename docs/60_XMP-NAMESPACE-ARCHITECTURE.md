@@ -33,14 +33,15 @@ what `ns.adobe.com`, `ns.digiKam` and friends do. If `teka.app` is ever ours, no
 
 ## 3. Property list (v1)
 
-26 registered properties: 18 core (this table) and 8 provenance (the next one).
+27 registered properties: 19 core (this table) and 8 provenance (the next one).
 
 | Property | Type | What it holds | If it is stripped |
 | --- | --- | --- | --- |
 | `teka:AssetType` | string | `view` · `artwork` · `detail` · `other` | re-derivable from filename |
 | `teka:ShotVariant` | string | our shot vocabulary (`wall`, `crop`, …) | re-derivable from filename |
 | `teka:ImageVariant` | string | optional sub-variant label within a shot | re-derivable from filename |
-| `teka:ShotNote` | string | free-text note for the shot | user re-enters |
+| `teka:ShotNote` | string | private free-text note for the shot; never published | user re-enters |
+| `teka:ShotDescription` | string | optional public text about this photo; a Portfolio shows it in place of the artwork description | the Portfolio uses the artwork description |
 | `teka:StackOrder` | integer | **legacy, read only**: shot order written by older versions; order now lives in `.teka/presentation.json` (`docs/71`) | nothing, once an order is saved there; else filename `_NN` |
 | `teka:Destinations` | Bag | publishing targets (`website`, `instagram`, …) | user re-picks; no data loss |
 | `teka:LockedFields` | Bag | field keys locked against bulk overwrite | user re-locks |
