@@ -289,7 +289,8 @@ export type PortfolioDeckWarningKind =
   | 'orphaned-pin'
   | 'missing-shot-in-pin'
   | 'layout-fallback'
-  | 'text-overflow';
+  | 'text-overflow'
+  | 'photos-capped';
 
 export interface PortfolioDeckWarning {
   kind: PortfolioDeckWarningKind;
