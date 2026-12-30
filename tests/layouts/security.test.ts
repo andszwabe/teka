@@ -72,7 +72,7 @@ describe('Layouts security and fallback handling', () => {
     const goodUrls = [
       VALIDATION_PIXEL_PNG,
       'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
-      'file:///home/user/vault/work_web.jpg',
+      'file:///vault/work_web.jpg',
       'thumb://abc123',
       'teka-portfolio://sh_001',
       'images/work_web.jpg',
