@@ -191,7 +191,7 @@ export interface SnapshotShot {
   title: string | null;
   description: string | null;
   caption: string | null;
-  /** Content-keyed derivative lookup handle (never an absolute filesystem path). */
+  /** Content-keyed web file lookup handle (never an absolute filesystem path). */
   imageKey: string;
 }
 
