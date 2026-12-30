@@ -82,6 +82,7 @@ import { EventsView } from './components/EventsView';
 import {
   CATEGORY_TABPANEL_ID,
   CategoryFolderTabs,
+  categoryTabShortcutTarget,
   getCategoryTabDomId,
   isPrimaryCategoryTab,
 } from './components/CategoryFolderTabs';
@@ -688,7 +689,7 @@ export function resolveStageShortcutAction(input: StageShortcutInput): AppStage 
   if (!(input.metaKey || input.ctrlKey) || input.altKey || input.shiftKey) return null;
   if (input.needsFirstRunIdentity || input.modalOpen) return null;
   if (input.key === '1') return 'browse';
-  if (input.key === '3') return 'ingest';
+  if (input.key === '3' || input.key.toLowerCase() === 'i') return 'ingest';
   return null;
 }
 
@@ -1070,6 +1071,9 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   const historyEpochRef = useRef(0);
   const stageRef = useRef<NavigationStage>(stage);
   stageRef.current = stage;
+  const viewModeRef = useRef<NavigationViewMode>(viewMode);
+  viewModeRef.current = viewMode;
+  const handleViewModeChangeRef = useRef<(mode: NavigationViewMode) => void>(() => {});
 
   const resetMetadataHistoryState = useCallback(() => {
     historyEpochRef.current += 1;
@@ -1973,6 +1977,25 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   }, [refreshMetadataHistoryStatus]);
 
   useEffect(() => {
+    const handleCategoryTabShortcut = (e: KeyboardEvent) => {
+      if (stageRef.current !== 'browse') return;
+      if (modalOpenRef.current || hasOpenDialog()) return;
+      const target = categoryTabShortcutTarget(viewModeRef.current, e.key, {
+        altKey: e.altKey,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        shiftKey: e.shiftKey,
+      });
+      if (!target) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      handleViewModeChangeRef.current(target);
+    };
+    window.addEventListener('keydown', handleCategoryTabShortcut, true);
+    return () => window.removeEventListener('keydown', handleCategoryTabShortcut, true);
+  }, []);
+
+  useEffect(() => {
     return attachStageShortcutListener(window, {
       getNeedsFirstRunIdentity: () => needsFirstRunIdentityRef.current,
       getModalOpen: () => modalOpenRef.current,
@@ -2662,6 +2685,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       },
     }));
   };
+  handleViewModeChangeRef.current = handleViewModeChange;
 
   const categoryTabPanelActive =
     !needsFirstRunIdentity && stage === 'browse' && isPrimaryCategoryTab(viewMode);

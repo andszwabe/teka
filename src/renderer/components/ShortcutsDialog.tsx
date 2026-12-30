@@ -11,8 +11,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     title: 'Everywhere',
     keys: [
       ['?', 'Show these shortcuts'],
-      ['Ctrl + 1', 'Browse'],
-      ['Ctrl + 3', 'Import'],
+      ['Ctrl + I', 'Import'],
       ['Ctrl + K', 'Search'],
       ['Ctrl + ,', 'Settings'],
       ['Alt + ← →', 'Back and forward'],
@@ -22,6 +21,8 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   {
     title: 'Browse',
     keys: [
+      ['Ctrl + Tab / Ctrl + Shift + Tab', 'Next or previous tab (Artworks, Events, Venues, People)'],
+      ['Ctrl + 1 … Ctrl + 4', 'Artworks, Events, Venues or People'],
       ['← → ↑ ↓', 'Go to another artwork, event or photo'],
       ['Enter', 'Open it'],
       ['Space', 'Show the photo large'],

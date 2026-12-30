@@ -37,6 +37,55 @@ export function resolveCategoryTabKey(
   return null;
 }
 
+export type CategoryTabShortcut =
+  | { kind: 'select'; index: number }
+  | { kind: 'cycle'; delta: 1 | -1 };
+
+/**
+ * Browser-style category tab keys, active in Browse: Ctrl/Cmd+Tab and Ctrl/Cmd+Shift+Tab cycle
+ * the tabs, Ctrl/Cmd+1..4 pick Artworks, Events, Venues and People. Alt is left for future
+ * application tabs, so it never triggers this.
+ */
+export function resolveCategoryTabShortcut(
+  key: string,
+  modifiers: CategoryTabShortcutModifiers,
+): CategoryTabShortcut | null {
+  if ((!modifiers.ctrlKey && !modifiers.metaKey) || modifiers.altKey) return null;
+  if (key === 'Tab') return { kind: 'cycle', delta: modifiers.shiftKey ? -1 : 1 };
+  if (modifiers.shiftKey) return null;
+  const n = Number(key);
+  if (Number.isInteger(n) && n >= 1 && n <= PRIMARY_TABS.length) {
+    return { kind: 'select', index: n - 1 };
+  }
+  return null;
+}
+
+export interface CategoryTabShortcutModifiers {
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+}
+
+/** The category tab a browser-style shortcut lands on, or null when the key is not one. */
+export function categoryTabShortcutTarget(
+  viewMode: ViewMode,
+  key: string,
+  modifiers: CategoryTabShortcutModifiers,
+): PrimaryCategoryTab | null {
+  const action = resolveCategoryTabShortcut(key, modifiers);
+  if (!action) return null;
+  if (action.kind === 'select') return PRIMARY_TABS[action.index]?.id ?? null;
+  const current = PRIMARY_TABS.findIndex((tab) => tab.id === viewMode);
+  const next =
+    current < 0
+      ? action.delta === 1
+        ? 0
+        : PRIMARY_TABS.length - 1
+      : (current + action.delta + PRIMARY_TABS.length) % PRIMARY_TABS.length;
+  return PRIMARY_TABS[next]?.id ?? null;
+}
+
 export interface CategoryFolderTabsProps {
   viewMode: ViewMode;
   onViewModeChange: (mode: ViewMode) => void;

@@ -2752,7 +2752,7 @@ describe('SettingsDrawer surface & defaults', () => {
           expect(app.find('details-title-input')!.value).toBe('Original');
           await app.type('details-title-input', 'Edited in Browse');
 
-          await app.pressStageShortcut('3');
+          await app.pressStageShortcut('i');
           expect(app.find('details-title-input')).toBeNull();
           // Nothing shows the draft now, and closing still asks and says where it is.
           expect(await app.closeWindowAsks()).toBe(true);
@@ -2777,7 +2777,7 @@ describe('SettingsDrawer surface & defaults', () => {
       try {
         await app.click(toggle);
         await app.type(input, 'New name');
-        for (const key of ['2', '3', '1']) await app.pressStageShortcut(key);
+        for (const key of ['2', 'i', '1']) await app.pressStageShortcut(key);
         expect(app.find(input)!.value).toBe('New name');
         expect(app.find('rename-unsaved-note')!.textContent).toContain("isn't in use yet");
         expect(await app.closeWindowAsks()).toBe(true);
@@ -2821,7 +2821,7 @@ describe('SettingsDrawer surface & defaults', () => {
     it('creates no draft and shows no warning when nothing was typed, or it was typed back', async () => {
       const app = await mountWithShot();
       try {
-        for (const key of ['2', '3', '1']) await app.pressStageShortcut(key);
+        for (const key of ['2', 'i', '1']) await app.pressStageShortcut(key);
         expect(app.find('details-title-input')!.value).toBe('Original');
         expect(app.find('metadata-dirty-draft-notice')).toBeNull();
         expect(await app.closeWindowAsks()).toBe(false);
@@ -2999,7 +2999,7 @@ describe('SettingsDrawer surface & defaults', () => {
       await app.notifyExternalChange();
       expect(app.rescanArchive).toHaveBeenCalledTimes(2);
 
-      await app.pressStageShortcut('3');
+      await app.pressStageShortcut('i');
       await app.notifyExternalChange();
       expect(app.rescanArchive).toHaveBeenCalledTimes(2);
     } finally {

@@ -31,6 +31,15 @@ interface CategoryFolderTabsModule {
     count: number,
     modifiers: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean },
   ) => number | null;
+  resolveCategoryTabShortcut: (
+    key: string,
+    modifiers: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean },
+  ) => { kind: 'select'; index: number } | { kind: 'cycle'; delta: 1 | -1 } | null;
+  categoryTabShortcutTarget: (
+    viewMode: ViewMode,
+    key: string,
+    modifiers: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean },
+  ) => 'artworks' | 'events' | 'venues' | 'people' | null;
 }
 
 interface AppModule {
@@ -159,6 +168,23 @@ describe('CategoryFolderTabs (plan 93 slice 2)', () => {
       expect(tag).toContain('tabindex="-1"');
       expect(tag).not.toContain('aria-controls=');
     }
+  });
+
+  it('resolves browser-style Ctrl+Tab cycling and Ctrl+1..4 selection without touching Alt', () => {
+    const mods = { altKey: false, ctrlKey: true, metaKey: false, shiftKey: false };
+    expect(tabsMod.categoryTabShortcutTarget('artworks', 'Tab', mods)).toBe('events');
+    expect(tabsMod.categoryTabShortcutTarget('people', 'Tab', mods)).toBe('artworks');
+    expect(tabsMod.categoryTabShortcutTarget('artworks', 'Tab', { ...mods, shiftKey: true })).toBe('people');
+    expect(tabsMod.categoryTabShortcutTarget('folders', 'Tab', mods)).toBe('artworks');
+    expect(tabsMod.categoryTabShortcutTarget('folders', 'Tab', { ...mods, shiftKey: true })).toBe('people');
+    for (const [key, expected] of [['1', 'artworks'], ['2', 'events'], ['3', 'venues'], ['4', 'people']] as const) {
+      expect(tabsMod.categoryTabShortcutTarget('events', key, mods)).toBe(expected);
+      expect(tabsMod.categoryTabShortcutTarget('events', key, { altKey: false, ctrlKey: false, metaKey: true, shiftKey: false })).toBe(expected);
+    }
+    expect(tabsMod.categoryTabShortcutTarget('events', '1', { ...mods, altKey: true })).toBeNull();
+    expect(tabsMod.categoryTabShortcutTarget('events', '1', { ...mods, shiftKey: true })).toBeNull();
+    expect(tabsMod.categoryTabShortcutTarget('events', '5', mods)).toBeNull();
+    expect(tabsMod.categoryTabShortcutTarget('events', 'Tab', { altKey: false, ctrlKey: false, metaKey: false, shiftKey: false })).toBeNull();
   });
 
   it('marks no tab selected in Folders view and keeps Artworks as the single tab stop', () => {
