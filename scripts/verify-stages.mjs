@@ -661,7 +661,7 @@ try {
         .map(el => (el.textContent || '').trim()),
       hasImportButton: Boolean(document.querySelector('[data-testid="topbar-import-btn"]')),
       launchStage: (document.querySelector('[data-testid="stage-switcher"] [aria-selected="true"]')?.textContent || '').trim(),
-      browseTabs: Array.from(document.querySelectorAll('[role="tablist"][aria-label="Browse modes"] [role="tab"]'))
+      browseTabs: Array.from(document.querySelectorAll('[role="tablist"][aria-label="Categories"] [role="tab"]'))
         .map(el => (el.textContent || '').trim()),
       hasProjectsTab: Boolean(document.querySelector('[data-testid="view-tab-projects"]')),
       hasProjectsText: /virtual projects/i.test(document.body.innerText || ''),
