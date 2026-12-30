@@ -455,6 +455,8 @@ export interface ArchiveSummary {
   unclassifiedCount: number;
   cloudOnlyCount: number;
   missingJpegCount: number;
+  /** Vault-wide number of pictures that still lack a required detail. */
+  needsDetailsCount?: number;
   /**
    * Whether external changes are still being watched. When the OS cannot watch this many paths, changes made outside
    * the app stop appearing and nothing else would say so (A-P2-6).
@@ -483,6 +485,7 @@ export interface FilterQuery {
   eventKind?: EventKind | null;
   assetRole?: AssetRole | 'all';
   missingJpegOnly?: boolean;
+  needsDetailsOnly?: boolean;
   cloudOnly?: boolean;
   artworkInvNo?: string | null;
   eventId?: string | null;

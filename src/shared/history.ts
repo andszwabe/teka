@@ -38,6 +38,7 @@ export interface NavigationFilters {
   year: string | null;
   assetRole: AssetRole | 'all';
   missingJpegOnly: boolean;
+  needsDetailsOnly?: boolean;
   cloudOnly: boolean;
   artwork: ArtworkFilter;
   event: EventFilter;

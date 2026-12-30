@@ -123,7 +123,11 @@ import { extractLegacyTekaTokens } from '../shared/keywords';
 import type { EventFields } from '../shared/event-fields';
 import { replaceFirstPerson } from '../shared/person-names';
 import { canServeAsShotCover } from '../shared/shot-cover';
-import { DEFAULT_REQUIRED_FIELDS, normalizeRequiredFields } from '../shared/required-fields';
+import {
+  DEFAULT_REQUIRED_FIELDS,
+  getMissingRequiredFieldsForStack,
+  normalizeRequiredFields,
+} from '../shared/required-fields';
 import {
   VIEW_KIND_SEEDS,
   deduplicateMultiValues,
@@ -6957,6 +6961,7 @@ export class ArchiveService {
         .length,
       cloudOnlyCount: this.cachedStacks.filter((s) => s.hasCloudOnlyFiles).length,
       missingJpegCount: this.cachedStacks.filter((s) => s.hasMaster && !s.hasJpeg).length,
+      needsDetailsCount: this.stacksNeedingDetails(this.cachedStacks).length,
       watch: {
         degraded: this.watcher.isWatchLimitReached(),
         reason: this.watcher.getWatchLimitReason(),
@@ -6974,6 +6979,12 @@ export class ArchiveService {
       eventCount: allEvents.length,
       indexedAt: this.lastIndexedAt,
     };
+  }
+
+  /** One rule for both the count and the filter, so the two always agree. */
+  private stacksNeedingDetails(stacks: ImageStack[]): ImageStack[] {
+    const { requiredFields } = this.getIngestDefaults();
+    return stacks.filter((s) => getMissingRequiredFieldsForStack(s, requiredFields).length > 0);
   }
 
   getDatabaseDiagnostics(): DatabaseDiagnostics {
@@ -7181,6 +7192,10 @@ export class ArchiveService {
 
     if (filter.missingJpegOnly) {
       items = items.filter((s) => s.hasMaster && !s.hasJpeg);
+    }
+
+    if (filter.needsDetailsOnly) {
+      items = this.stacksNeedingDetails(items);
     }
 
     if (filter.cloudOnly) {

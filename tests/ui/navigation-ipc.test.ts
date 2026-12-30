@@ -315,6 +315,12 @@ describe('navigation IPC preload -> ipcMain -> ArchiveService wiring', () => {
     expect(sForward.present).toEqual(locSearch);
     expect(sForward.canBack).toBe(true);
     expect(sForward.canForward).toBe(false);
+
+    // The optional "details missing" filter is its own history step
+    const locDetails = makeLocation({ filters: { needsDetailsOnly: true } });
+    expect((await window.teka.navigationCommit(locDetails)).present).toEqual(locDetails);
+    expect((await window.teka.navigationBack()).present).toEqual(locSearch);
+    expect((await window.teka.navigationForward()).present).toEqual(locDetails);
   });
 
   it('rejects malformed IPC arguments with /Invalid IPC argument/', async () => {
@@ -362,6 +368,12 @@ describe('navigation IPC preload -> ipcMain -> ArchiveService wiring', () => {
           shotKeys: 'not-an-array' as unknown as string[],
         },
       }),
+    ).rejects.toThrow(/Invalid IPC argument/);
+
+    await expect(
+      window.teka.navigationCommit(
+        makeLocation({ filters: { needsDetailsOnly: 'yes' as unknown as boolean } }),
+      ),
     ).rejects.toThrow(/Invalid IPC argument/);
 
     await expect(

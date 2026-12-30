@@ -177,12 +177,16 @@ describe('Task 6: Autofill green tracking and non-blocking required fields', () 
         'medium',
       ]);
       expect(stackNeedsMetadata(stacks[0], settings.requiredFields)).toBe(true);
+      expect(svc.getSummary()?.needsDetailsCount).toBe(1);
+      expect(svc.listStacks({ needsDetailsOnly: true })).toHaveLength(1);
 
       // Updating settings.requiredFields persists and changes what counts as missing
       const updated = svc.saveAppSettings({ ...settings, requiredFields: ['title'] });
       expect(updated.requiredFields).toEqual(['title']);
       expect(svc.getAppSettings().requiredFields).toEqual(['title']);
       expect(stackNeedsMetadata(stacks[0], updated.requiredFields)).toBe(false);
+      expect(svc.getSummary()?.needsDetailsCount).toBe(0);
+      expect(svc.listStacks({ needsDetailsOnly: true })).toHaveLength(0);
     } finally {
       await svc.close();
     }

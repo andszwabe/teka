@@ -257,6 +257,12 @@ function validateNavigationLocation(raw: unknown): NavigationLocation {
   if (typeof rawFilters.missingJpegOnly !== 'boolean') {
     throw new Error('Invalid IPC argument: location.filters.missingJpegOnly must be a boolean');
   }
+  if (
+    rawFilters.needsDetailsOnly !== undefined &&
+    typeof rawFilters.needsDetailsOnly !== 'boolean'
+  ) {
+    throw new Error('Invalid IPC argument: location.filters.needsDetailsOnly must be a boolean');
+  }
   if (typeof rawFilters.cloudOnly !== 'boolean') {
     throw new Error('Invalid IPC argument: location.filters.cloudOnly must be a boolean');
   }
@@ -300,6 +306,9 @@ function validateNavigationLocation(raw: unknown): NavigationLocation {
       assetRole: rawFilters.assetRole as AssetRole | 'all',
       missingJpegOnly: rawFilters.missingJpegOnly,
       cloudOnly: rawFilters.cloudOnly,
+      ...(rawFilters.needsDetailsOnly !== undefined
+        ? { needsDetailsOnly: rawFilters.needsDetailsOnly }
+        : {}),
       artwork: { ...(rawFilters.artwork as ArtworkFilter) },
       event: { ...(rawFilters.event as EventFilter) },
       venue: { ...(rawFilters.venue as VenueFilter) },
