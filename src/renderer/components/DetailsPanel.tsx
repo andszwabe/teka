@@ -1676,11 +1676,20 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     // A photo that leaves an event, or starts a name no event has yet, keeps no id or year of the old one.
     if (move.kind === 'leave' || move.kind === 'new') {
       withFacts.eventId = null;
-      withFacts.eventYear = null;
+      const opening = (facts.openingDate ?? '').trim();
+      withFacts.eventYear =
+        move.kind === 'new' && /^\d{4}/.test(opening) ? opening.slice(0, 4) : null;
     }
+    // Event-level press release author belongs to the old event; it must not follow the photo.
+    if (move.kind !== 'stay') delete withFacts.pressReleaseAuthor;
     // Who took part belongs to the event too, so the old event's solo or group label does not move.
     if ((move.kind === 'join' || move.kind === 'leave') && !participantsEdited) {
-      withFacts.showKind = participants.length > 0 ? deriveEventComposition(participants) : null;
+      withFacts.showKind =
+        participants.length > 0
+          ? deriveEventComposition(participants)
+          : move.kind === 'join'
+            ? (move.event.composition ?? null)
+            : null;
     }
     return applySecondaryTitleToMetadata(withFacts, { titleSecondary, secondLanguage });
   };
@@ -2128,6 +2137,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       value={eventTitle}
       autofilled={Boolean(autofilledFields.eventTitle)}
       requiredEmpty={requiredEmpty}
+      ariaLabel={testId === 'details-other-event-input' ? 'Event (other)' : 'Event'}
       options={eventOptions}
       onChange={(val, meta) => {
         if (!meta?.fromSuggestion) chooseEvent(val, '');

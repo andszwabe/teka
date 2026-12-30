@@ -577,6 +577,7 @@ interface SmartComboboxProps {
   placeholder?: string;
   wrapperTestId?: string;
   inputTestId?: string;
+  ariaLabel?: string;
   dataPrestageField?: string;
   listTestId?: string;
   itemTestId?: string;
@@ -649,6 +650,7 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
   placeholder,
   wrapperTestId,
   inputTestId,
+  ariaLabel,
   dataPrestageField,
   listTestId,
   itemTestId,
@@ -986,6 +988,7 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
         <div
           data-testid={wrapperTestId}
           data-required-empty={requiredEmpty ? 'true' : undefined}
+          aria-invalid={requiredEmpty ? true : undefined}
           onClick={() => inputRef.current?.focus()}
           className={chipWrapperClass}
           style={!readOnly && requiredEmpty ? { borderColor: 'var(--alert-error)' } : undefined}
@@ -1025,6 +1028,8 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
               // Suggestion rows prevent default on mousedown, so a click on one never gets here.
               commitTyped();
             }}
+            aria-label={ariaLabel}
+            aria-invalid={requiredEmpty ? true : undefined}
             onChange={(e) => {
               pendingRef.current = true;
               setText(e.target.value, { fromSuggestion: false });
@@ -1046,6 +1051,8 @@ export const SmartCombobox: React.FC<SmartComboboxProps> = ({
           data-prestage-field={dataPrestageField}
           data-autofilled={autofilled && !readOnly ? 'true' : undefined}
           data-required-empty={requiredEmpty ? 'true' : undefined}
+          aria-label={ariaLabel}
+          aria-invalid={requiredEmpty ? true : undefined}
           aria-autocomplete={readOnly ? undefined : 'list'}
           aria-expanded={readOnly ? undefined : isOpen}
           placeholder={placeholder}

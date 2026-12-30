@@ -797,7 +797,7 @@ try {
       const cs = el ? getComputedStyle(el) : null;
       return {
         requiredEmpty: el?.getAttribute('data-required-empty') === 'true',
-        borderColor: cs?.borderTopColor || cs?.borderColor || '',
+        borderColor: cs?.borderBottomColor || cs?.borderColor || '',
         nextDisabled: Boolean(document.querySelector('[data-testid="import-next"]')?.disabled),
       };
     })()`,
@@ -1264,7 +1264,7 @@ try {
         optionValues: options.map((o) => o.value),
         versoLabel: options.find((o) => o.value === 'verso')?.label || '',
         emptyTitleRed: titleInput?.getAttribute('data-required-empty') === 'true',
-        emptyTitleBorderColor: titleCs?.borderTopColor || titleCs?.borderColor || '',
+        emptyTitleBorderColor: titleCs?.borderBottomColor || titleCs?.borderColor || '',
         summaryEnabled: Boolean(summaryBtn && !summaryBtn.disabled),
       };
     })()`,
