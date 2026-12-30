@@ -58,6 +58,9 @@ export interface TopBarProps {
   onToggleMissingJpeg: () => void;
   cloudOnly: boolean;
   onToggleCloudOnly: () => void;
+  /** Whether Browse is listing the photos that miss required details. */
+  needsDetailsOnly?: boolean;
+  onToggleNeedsDetails?: () => void;
   onRescan: () => void;
   onOpenExport?: () => void;
   theme: 'light' | 'dark';
@@ -370,6 +373,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleMissingJpeg,
   cloudOnly,
   onToggleCloudOnly,
+  needsDetailsOnly = false,
+  onToggleNeedsDetails,
   onRescan,
   onOpenExport,
   theme,
@@ -585,6 +590,24 @@ export const TopBar: React.FC<TopBarProps> = ({
               {loading ? 'Reading the vault…' : 'May be out of date — read again'}
             </button>
           )}
+
+          {stage === 'browse' &&
+            ((summary?.needsDetailsCount ?? 0) > 0 || needsDetailsOnly) && (
+              <button
+                type="button"
+                data-testid="topbar-details-missing-btn"
+                aria-pressed={needsDetailsOnly}
+                title="Show the photos that still need details"
+                onClick={onToggleNeedsDetails}
+                className={`h-7 px-2.5 text-[12px] leading-none tabular-nums border-0 rounded-[5px] cursor-pointer whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+                  needsDetailsOnly
+                    ? 'bg-[var(--state-selected)] text-[var(--text-primary)] font-medium'
+                    : 'bg-transparent text-[var(--text-primary)] hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)]'
+                }`}
+              >
+                Details missing ({summary?.needsDetailsCount ?? 0})
+              </button>
+            )}
 
           <button
             type="button"

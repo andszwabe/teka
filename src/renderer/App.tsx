@@ -292,6 +292,13 @@ export function resolveInspectorShotKeys(
 export function normalizeNavigationLocation(location: NavigationLocation): NavigationLocation {
   const inPeopleView = location.stage === 'browse' && location.viewMode === 'people';
   const focusedKey = getFocusedShotKeyFromLocation(location);
+  const { needsDetailsOnly, ...filters } = location.filters;
+  // The missing-details list is every photo of the vault; opening anything else leaves it.
+  const onAllPhotos =
+    location.viewMode === 'folders' &&
+    !location.selection.folderPathNfc &&
+    !location.selection.artworkInvNo &&
+    !location.selection.eventId;
   return {
     stage: location.stage,
     viewMode: location.viewMode,
@@ -301,13 +308,48 @@ export function normalizeNavigationLocation(location: NavigationLocation): Navig
       shotKeys: focusedKey ? [focusedKey] : [],
     },
     filters: {
-      ...location.filters,
+      ...filters,
+      ...(needsDetailsOnly && onAllPhotos ? { needsDetailsOnly: true } : {}),
       artwork: cleanFilter(location.filters.artwork),
       event: cleanFilter(location.filters.event),
       venue: cleanFilter(location.filters.venue),
       person: inPeopleView ? cleanFilter(location.filters.person) : {},
     },
   };
+}
+
+/**
+ * Shows the photos that miss required details, with every other filter cleared so the list matches the number on
+ * the button. Used a second time, it shows all photos again.
+ */
+export function toggleNeedsDetailsFilter(prev: NavigationLocation): NavigationLocation {
+  if (prev.filters.needsDetailsOnly) {
+    return normalizeNavigationLocation({
+      ...prev,
+      filters: { ...prev.filters, needsDetailsOnly: false },
+    });
+  }
+  const cleared = createDefaultNavigationLocation();
+  return normalizeNavigationLocation({
+    ...cleared,
+    viewMode: 'folders',
+    filters: { ...cleared.filters, needsDetailsOnly: true },
+  });
+}
+
+/** The photo to open once a saved one has left the list: the next still listed, else the one before. */
+export function nextShotAfterRemoval(
+  before: readonly string[],
+  after: readonly string[],
+  savedKey: string,
+): string | null {
+  const at = before.indexOf(savedKey);
+  if (at < 0 || after.includes(savedKey)) return null;
+  const listed = new Set(after);
+  const next =
+    before.slice(at + 1).find((key) => listed.has(key)) ??
+    before.slice(0, at).reverse().find((key) => listed.has(key));
+  return next ?? after[0] ?? null;
 }
 
 export function applyPersonFilterChange(
@@ -613,7 +655,7 @@ export async function runBatchMetadataSaveCommand(
     setHistoryRefusal: (refusal: MetadataHistoryRefusal | null) => void;
     clearDirtyDraft: () => void;
     refreshArchiveViews: () => Promise<void>;
-    refreshStacks: () => Promise<void>;
+    refreshStacks: () => Promise<unknown>;
     refreshMetadataHistoryStatus: () => Promise<void>;
     bumpRehydrateSeq: () => void;
   },
@@ -936,6 +978,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     year,
     assetRole,
     missingJpegOnly,
+    needsDetailsOnly = false,
     cloudOnly,
     artwork: artworkFilter,
     event: eventFilter,
@@ -1479,9 +1522,11 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       year,
       assetRole,
       missingJpegOnly,
+      needsDetailsOnly,
       cloudOnly,
     });
     setStacks(list);
+    return list;
   }, [
     summary,
     viewMode,
@@ -1492,8 +1537,11 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     year,
     assetRole,
     missingJpegOnly,
+    needsDetailsOnly,
     cloudOnly,
   ]);
+  const stacksRef = useRef(stacks);
+  stacksRef.current = stacks;
 
   const applyOpenedVault = useCallback(
     async (
@@ -2009,6 +2057,10 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     ): Promise<MetadataHistoryResult<{ txId: string; updatedFiles: number }>> => {
       historyBusyRef.current = true;
       setHistoryBusy(true);
+      // Only the missing-details list loses a photo by saving it.
+      const listedBefore = navLocationRef.current.filters.needsDetailsOnly
+        ? stacksRef.current.map((s) => s.shotKey)
+        : null;
       try {
         const res = await window.teka.saveMetadataCommand(input);
         if (res.ok) {
@@ -2016,9 +2068,15 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           setDirtyDraftNotice(null);
           detailsDirtyRef.current = false;
           await refreshArchiveViews();
-          await refreshStacks();
+          const listed = await refreshStacks();
           await refreshMetadataHistoryStatus();
           setRehydrateSeq((s) => s + 1);
+          const focused = getFocusedShotKeyFromLocation(navLocationRef.current);
+          if (listedBefore && listed && focused && input.items.some((i) => i.shotKey === focused)) {
+            const after = listed.map((s) => s.shotKey);
+            const next = nextShotAfterRemoval(listedBefore, after, focused);
+            if (next) commitNavigation((prev) => applyFocusShot(prev, next));
+          }
         } else {
           setHistoryRefusal(res);
           await refreshMetadataHistoryStatus();
@@ -2029,7 +2087,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         setHistoryBusy(false);
       }
     },
-    [refreshArchiveViews, refreshStacks, refreshMetadataHistoryStatus],
+    [commitNavigation, refreshArchiveViews, refreshStacks, refreshMetadataHistoryStatus],
   );
 
   /**
@@ -2467,10 +2525,10 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       people: 'People',
     };
     return {
-      title: labels[viewMode] ?? 'Artworks',
+      title: needsDetailsOnly ? 'Details missing' : (labels[viewMode] ?? 'Artworks'),
       subtitle: activeVault ? activeVault.label : summary.archiveRootNfc,
     };
-  }, [summary, activeVault, selectedFolderNfc, viewMode]);
+  }, [summary, activeVault, selectedFolderNfc, viewMode, needsDetailsOnly]);
 
   const pendingReplaceLabel = useMemo(() => {
     if (!pendingArtistReplacePath) return '';
@@ -2601,6 +2659,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       // selection resets made the two disagree (returning to People still showed the role).
       filters: {
         ...prev.filters,
+        needsDetailsOnly: false,
         person: {},
       },
     }));
@@ -2711,6 +2770,12 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
             filters: { ...prev.filters, cloudOnly: !prev.filters.cloudOnly },
           }))
         }
+        needsDetailsOnly={needsDetailsOnly}
+        onToggleNeedsDetails={() => {
+          commitFocusedField();
+          updateSelectedShotKeys([]);
+          commitNavigation(toggleNeedsDetailsFilter);
+        }}
         onRescan={() => void handleRescan()}
         onOpenExport={
           needsFirstRunIdentity || !vaultLinked ? undefined : () => setShowExportModal(true)
@@ -3053,6 +3118,12 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
                 headingTitle={heading.title}
                 headingSubtitle={heading.subtitle}
               />
+            ) : needsDetailsOnly && summary.needsDetailsCount === 0 ? (
+              <main className="flex-1 flex items-center justify-center min-w-0 px-6">
+                <p className="text-[13px]" style={{ color: 'var(--text-muted)' }}>
+                  Everything is described. No photo is missing details.
+                </p>
+              </main>
             ) : (
               <GalleryGrid
                 stacks={stacks}
@@ -3138,6 +3209,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
                 year ||
                 assetRole !== 'all' ||
                 missingJpegOnly ||
+                needsDetailsOnly ||
                 cloudOnly ||
                 (viewMode === 'folders' && selectedFolderNfc) ||
                 selectedArtworkInvNo ||
@@ -3160,6 +3232,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
                   year: null,
                   assetRole: 'all',
                   missingJpegOnly: false,
+                  needsDetailsOnly: false,
                   cloudOnly: false,
                   artwork: {},
                   event: {},
@@ -3297,6 +3370,10 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
             }
             const clamped = clampGridColumns(updated.gridColumns);
             setAppSettings(updated);
+            // Other required fields change which photos miss details, and how many.
+            if (String(updated.requiredFields) !== String(appSettings?.requiredFields)) {
+              void refreshArchiveViews();
+            }
             gridColumnsRef.current = clamped;
             setGridColumns(clamped);
             // A Settings draft kept from before the last theme switch still carries the old theme.
