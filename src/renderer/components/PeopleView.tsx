@@ -50,7 +50,6 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
   onOpenArtwork,
   onOpenEvent,
   headingTitle,
-  headingSubtitle,
 }) => {
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
 
@@ -70,6 +69,9 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
         : null,
     [people, selectedPersonKey],
   );
+  const selectedPersonRoles = selectedPerson
+    ? selectedPerson.roles.map(formatPersonRoleLabel).join(' · ')
+    : '';
 
   const displayedPeople = selectedPerson ? [selectedPerson] : people;
 
@@ -79,15 +81,15 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
 
   return (
     <main data-testid="people-browse-view" className="flex-1 flex flex-col min-w-0 min-h-0">
-      <div
-        className="px-6 py-4 border-b flex flex-wrap items-center justify-between gap-4 shrink-0"
-        style={{
-          backgroundColor: 'var(--surface-app)',
-          borderColor: 'var(--border-hairline)',
-        }}
-      >
-        <div className="min-w-0 flex items-center gap-3">
-          {selectedPerson && (
+      {selectedPerson ? (
+        <div
+          className="px-6 py-4 border-b flex items-center justify-between gap-4 shrink-0"
+          style={{
+            backgroundColor: 'var(--surface-app)',
+            borderColor: 'var(--border-hairline)',
+          }}
+        >
+          <div className="min-w-0 flex items-center gap-3">
             <button
               type="button"
               data-testid="person-detail-back"
@@ -101,49 +103,57 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
             >
               ← All People
             </button>
-          )}
-          <div className="min-w-0">
-            <h1 className="font-editorial text-[24px] font-normal leading-tight truncate m-0">
-              {selectedPerson ? selectedPerson.name : headingTitle}
-            </h1>
-            <p className="text-[12px] mt-0.5 mb-0 truncate" style={{ color: 'var(--text-secondary)' }}>
-              {selectedPerson
-                ? selectedPerson.roles.map(formatPersonRoleLabel).join(' · ')
-                : headingSubtitle}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {!selectedPerson && (
-            <div className="flex items-center gap-1" role="group" aria-label="Filter people by role">
-              {ROLE_OPTIONS.map((opt) => {
-                const active = selectedRole === opt.id;
-                return (
-                  <button
-                    key={opt.label}
-                    type="button"
-                    data-testid={`people-role-${opt.id ?? 'all'}`}
-                    aria-pressed={active}
-                    onClick={() => onSelectRole(opt.id)}
-                    className="h-7 px-2.5 text-[11px] border cursor-pointer transition-colors"
-                    style={{
-                      backgroundColor: active ? 'var(--accent-bg)' : 'var(--surface-panel)',
-                      color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
-                      borderColor: active ? 'var(--accent-bg)' : 'var(--border-hairline)',
-                    }}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
+            <div className="min-w-0">
+              <h1 className="font-editorial text-[24px] font-normal leading-tight truncate m-0">
+                {selectedPerson.name}
+              </h1>
+              {selectedPersonRoles && (
+                <p
+                  className="text-[12px] mt-0.5 mb-0 truncate"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  {selectedPersonRoles}
+                </p>
+              )}
             </div>
-          )}
-          <div className="text-[12px] tabular-nums ml-2" style={{ color: 'var(--text-muted)' }}>
+          </div>
+          <div className="text-[12px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
             {displayedPeople.length} {displayedPeople.length === 1 ? 'person' : 'people'}
           </div>
         </div>
-      </div>
+      ) : (
+        <div
+          className="px-6 pt-3 pb-2 flex flex-wrap items-center justify-between gap-4 shrink-0"
+          style={{ backgroundColor: 'var(--surface-app)' }}
+        >
+          <h1 className="sr-only">{headingTitle}</h1>
+          <div className="text-[12px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
+            {displayedPeople.length} {displayedPeople.length === 1 ? 'person' : 'people'}
+          </div>
+          <div className="flex items-center gap-1 shrink-0" role="group" aria-label="Filter people by role">
+            {ROLE_OPTIONS.map((opt) => {
+              const active = selectedRole === opt.id;
+              return (
+                <button
+                  key={opt.label}
+                  type="button"
+                  data-testid={`people-role-${opt.id ?? 'all'}`}
+                  aria-pressed={active}
+                  onClick={() => onSelectRole(opt.id)}
+                  className="h-7 px-2.5 text-[11px] border cursor-pointer transition-colors"
+                  style={{
+                    backgroundColor: active ? 'var(--accent-bg)' : 'var(--surface-panel)',
+                    color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
+                    borderColor: active ? 'var(--accent-bg)' : 'var(--border-hairline)',
+                  }}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="flex-1 overflow-y-auto px-6 py-4">
         {displayedPeople.length === 0 ? (

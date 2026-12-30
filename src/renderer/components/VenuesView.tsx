@@ -22,7 +22,6 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
   onSelectVenue,
   onOpenEvent,
   headingTitle,
-  headingSubtitle,
 }) => {
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
 
@@ -30,6 +29,9 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
     () => (selectedVenueKey ? venues.find((v) => v.venueKey === selectedVenueKey) ?? null : null),
     [venues, selectedVenueKey],
   );
+  const selectedVenueLocation = selectedVenue
+    ? [selectedVenue.city, selectedVenue.country].filter(Boolean).join(', ')
+    : '';
 
   const displayedVenues = selectedVenue ? [selectedVenue] : venues;
 
@@ -39,15 +41,15 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
 
   return (
     <main data-testid="venues-browse-view" className="flex-1 flex flex-col min-w-0 min-h-0">
-      <div
-        className="px-6 py-4 border-b flex items-baseline justify-between gap-4 shrink-0"
-        style={{
-          backgroundColor: 'var(--surface-app)',
-          borderColor: 'var(--border-hairline)',
-        }}
-      >
-        <div className="min-w-0 flex items-center gap-3">
-          {selectedVenue && (
+      {selectedVenue ? (
+        <div
+          className="px-6 py-4 border-b flex items-baseline justify-between gap-4 shrink-0"
+          style={{
+            backgroundColor: 'var(--surface-app)',
+            borderColor: 'var(--border-hairline)',
+          }}
+        >
+          <div className="min-w-0 flex items-center gap-3">
             <button
               type="button"
               data-testid="venue-detail-back"
@@ -61,23 +63,35 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
             >
               ← All Venues
             </button>
-          )}
-          <div className="min-w-0">
-            <h1 className="font-editorial text-[24px] font-normal leading-tight truncate m-0">
-              {selectedVenue ? selectedVenue.name : headingTitle}
-            </h1>
-            <p className="text-[12px] mt-0.5 mb-0 truncate" style={{ color: 'var(--text-secondary)' }}>
-              {selectedVenue
-                ? [selectedVenue.city, selectedVenue.country].filter(Boolean).join(', ') ||
-                  headingSubtitle
-                : headingSubtitle}
-            </p>
+            <div className="min-w-0">
+              <h1 className="font-editorial text-[24px] font-normal leading-tight truncate m-0">
+                {selectedVenue.name}
+              </h1>
+              {selectedVenueLocation && (
+                <p
+                  className="text-[12px] mt-0.5 mb-0 truncate"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  {selectedVenueLocation}
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="text-[12px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
+            {displayedVenues.length} {displayedVenues.length === 1 ? 'venue' : 'venues'}
           </div>
         </div>
-        <div className="text-[12px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
-          {displayedVenues.length} {displayedVenues.length === 1 ? 'venue' : 'venues'}
+      ) : (
+        <div
+          className="px-6 pt-3 pb-2 flex items-center justify-between gap-4 shrink-0"
+          style={{ backgroundColor: 'var(--surface-app)' }}
+        >
+          <h1 className="sr-only">{headingTitle}</h1>
+          <div className="text-[12px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
+            {displayedVenues.length} {displayedVenues.length === 1 ? 'venue' : 'venues'}
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="flex-1 overflow-y-auto px-6 py-4">
         {displayedVenues.length === 0 ? (

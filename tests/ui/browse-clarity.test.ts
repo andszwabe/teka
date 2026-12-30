@@ -21,6 +21,7 @@ import type {
   PersonFilter,
   PersonRole,
   PersonSummary,
+  VenueSummary,
 } from '../../src/shared/types';
 import { cleanupTempDir, createTempDir } from '../fixtures/helpers';
 
@@ -52,6 +53,17 @@ interface EventsViewModule {
     onOpenArtwork: (invNo: string) => void;
     onSelectStack: (shotKey: string, additive: boolean) => void;
     onOpenLoupe: (shotKey: string) => void;
+    headingTitle: string;
+    headingSubtitle: string;
+  }>;
+}
+
+interface VenuesViewModule {
+  VenuesView: React.FC<{
+    venues: VenueSummary[];
+    selectedVenueKey: string | null;
+    onSelectVenue: (venueKey: string | null) => void;
+    onOpenEvent: (eventId: string) => void;
     headingTitle: string;
     headingSubtitle: string;
   }>;
@@ -223,6 +235,7 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
 
   let artworksViewMod: ArtworksViewModule;
   let eventsViewMod: EventsViewModule;
+  let venuesViewMod: VenuesViewModule;
   let peopleViewMod: PeopleViewModule;
   let appHelpersMod: AppHelpersModule;
   let imageStackMod: ImageStackModule;
@@ -243,6 +256,9 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
     eventsViewMod = (await server.ssrLoadModule(
       '/src/renderer/components/EventsView.tsx',
     )) as unknown as EventsViewModule;
+    venuesViewMod = (await server.ssrLoadModule(
+      '/src/renderer/components/VenuesView.tsx',
+    )) as unknown as VenuesViewModule;
     peopleViewMod = (await server.ssrLoadModule(
       '/src/renderer/components/PeopleView.tsx',
     )) as unknown as PeopleViewModule;
@@ -1019,5 +1035,126 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
     expect(sidebarHtml).not.toContain('Artworks (0)');
     expect(sidebarHtml).toContain('data-testid="view-tab-folders"');
     expect(sidebarHtml).toContain('All Artworks');
+  });
+
+  it('plan 93 s3: hides Venues and People headings as sr-only, drops vault subtitle, and keeps selected names visible', () => {
+    const venueWithLocation: VenueSummary = {
+      venueKey: 'v:example-gallery',
+      name: 'Example Gallery',
+      city: 'Warsaw',
+      country: 'Poland',
+      eventCount: 1,
+      artworkCount: 2,
+      years: ['2026'],
+      events: [],
+    };
+    const venueWithoutLocation: VenueSummary = {
+      venueKey: 'v:untitled-space',
+      name: 'Untitled Space',
+      city: null,
+      country: null,
+      eventCount: 0,
+      artworkCount: 0,
+      years: [],
+      events: [],
+    };
+    const person: PersonSummary = {
+      personKey: 'p:marcel-broodthaers',
+      name: 'Marcel Broodthaers',
+      roles: ['artist', 'curator'],
+      isSelf: false,
+      artworkCount: 2,
+      eventCount: 1,
+      artworkInvNos: [],
+      eventIds: [],
+    };
+
+    const venuesListHtml = renderToStaticMarkup(
+      React.createElement(venuesViewMod.VenuesView, {
+        venues: [venueWithLocation, venueWithoutLocation],
+        selectedVenueKey: null,
+        onSelectVenue: () => {},
+        onOpenEvent: () => {},
+        headingTitle: 'Venues',
+        headingSubtitle: 'Vault Subtitle',
+      }),
+    );
+    expect(venuesListHtml).toContain('<h1 class="sr-only">Venues</h1>');
+    expect(venuesListHtml).not.toContain('Vault Subtitle');
+    expect(venuesListHtml).not.toContain('data-testid="venue-detail-back"');
+
+    const venueDetailHtml = renderToStaticMarkup(
+      React.createElement(venuesViewMod.VenuesView, {
+        venues: [venueWithLocation, venueWithoutLocation],
+        selectedVenueKey: venueWithLocation.venueKey,
+        onSelectVenue: () => {},
+        onOpenEvent: () => {},
+        headingTitle: 'Venues',
+        headingSubtitle: 'Vault Subtitle',
+      }),
+    );
+    const venueHeading = venueDetailHtml.match(/<h1[^>]*>([\s\S]*?)<\/h1>/);
+    expect(venueHeading?.[0]).not.toContain('sr-only');
+    expect(venueHeading?.[1]).toContain('Example Gallery');
+    expect(venueDetailHtml).toContain('data-testid="venue-detail-back"');
+    expect(venueDetailHtml).toContain('Warsaw, Poland');
+    expect(venueDetailHtml).not.toContain('Vault Subtitle');
+
+    const venueNoLocationHtml = renderToStaticMarkup(
+      React.createElement(venuesViewMod.VenuesView, {
+        venues: [venueWithLocation, venueWithoutLocation],
+        selectedVenueKey: venueWithoutLocation.venueKey,
+        onSelectVenue: () => {},
+        onOpenEvent: () => {},
+        headingTitle: 'Venues',
+        headingSubtitle: 'Vault Subtitle',
+      }),
+    );
+    const noLocHeading = venueNoLocationHtml.match(/<h1[^>]*>([\s\S]*?)<\/h1>/);
+    expect(noLocHeading?.[0]).not.toContain('sr-only');
+    expect(noLocHeading?.[1]).toContain('Untitled Space');
+    expect(venueNoLocationHtml).not.toContain('Vault Subtitle');
+
+    const peopleListHtml = renderToStaticMarkup(
+      React.createElement(peopleViewMod.PeopleView, {
+        people: [person],
+        artworks: [],
+        events: [],
+        selectedPersonKey: null,
+        selectedRole: null,
+        onSelectPerson: () => {},
+        onSelectRole: () => {},
+        onOpenArtwork: () => {},
+        onOpenEvent: () => {},
+        headingTitle: 'People',
+        headingSubtitle: 'Vault Subtitle',
+      }),
+    );
+    expect(peopleListHtml).toContain('<h1 class="sr-only">People</h1>');
+    expect(peopleListHtml).not.toContain('Vault Subtitle');
+    expect(peopleListHtml).toContain('data-testid="people-role-all"');
+    expect(peopleListHtml).not.toContain('data-testid="person-detail-back"');
+
+    const personDetailHtml = renderToStaticMarkup(
+      React.createElement(peopleViewMod.PeopleView, {
+        people: [person],
+        artworks: [],
+        events: [],
+        selectedPersonKey: person.personKey,
+        selectedRole: null,
+        onSelectPerson: () => {},
+        onSelectRole: () => {},
+        onOpenArtwork: () => {},
+        onOpenEvent: () => {},
+        headingTitle: 'People',
+        headingSubtitle: 'Vault Subtitle',
+      }),
+    );
+    const personHeading = personDetailHtml.match(/<h1[^>]*>([\s\S]*?)<\/h1>/);
+    expect(personHeading?.[0]).not.toContain('sr-only');
+    expect(personHeading?.[1]).toContain('Marcel Broodthaers');
+    expect(personDetailHtml).toContain('data-testid="person-detail-back"');
+    expect(personDetailHtml).toContain('Artist · Curator');
+    expect(personDetailHtml).not.toContain('Vault Subtitle');
   });
 });
