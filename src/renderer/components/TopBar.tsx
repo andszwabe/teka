@@ -64,10 +64,50 @@ export interface TopBarProps {
   onToggleTheme: () => void;
   loading: boolean;
   onOpenSettings?: () => void;
+  /** Whether the Settings drawer is open; drives the cog button's pressed look. */
+  settingsOpen?: boolean;
   onOpenShortcuts?: () => void;
   /** Quiet update control shown between search and the utility actions (Browse only). */
   updateNotice?: React.ReactNode;
   shortcutsDisabled?: boolean;
+}
+
+function IconCog() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={15}
+      height={15}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.4}
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="block shrink-0"
+    >
+      <circle cx="12" cy="12" r="3.4" />
+      <path d="M10.49 4.55 L10.85 2.07 L13.15 2.07 L13.51 4.55 A7.6 7.6 0 0 1 16.20 5.67 L18.21 4.16 L19.84 5.79 L18.33 7.80 A7.6 7.6 0 0 1 19.45 10.49 L21.93 10.85 L21.93 13.15 L19.45 13.51 A7.6 7.6 0 0 1 18.33 16.20 L19.84 18.21 L18.21 19.84 L16.20 18.33 A7.6 7.6 0 0 1 13.51 19.45 L13.15 21.93 L10.85 21.93 L10.49 19.45 A7.6 7.6 0 0 1 7.80 18.33 L5.79 19.84 L4.16 18.21 L5.67 16.20 A7.6 7.6 0 0 1 4.55 13.51 L2.07 13.15 L2.07 10.85 L4.55 10.49 A7.6 7.6 0 0 1 5.67 7.80 L4.16 5.79 L5.79 4.16 L7.80 5.67 A7.6 7.6 0 0 1 10.49 4.55Z" />
+    </svg>
+  );
+}
+
+function IconSun() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={15}
+      height={15}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.4}
+      strokeLinecap="round"
+      aria-hidden="true"
+      className="block shrink-0"
+    >
+      <circle cx="12" cy="12" r="3.6" />
+      <path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.69 1.69M16.81 16.81l1.69 1.69M18.5 5.5l-1.69 1.69M7.19 16.81l-1.69 1.69" />
+    </svg>
+  );
 }
 
 function parseDimFilter(val: string): number | null {
@@ -254,6 +294,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleTheme,
   loading,
   onOpenSettings,
+  settingsOpen = false,
   onOpenShortcuts,
   updateNotice,
   shortcutsDisabled = false,
@@ -528,15 +569,17 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             data-testid="topbar-settings-btn"
             title="Settings (Ctrl+,)"
+            aria-label="Settings"
+            aria-pressed={settingsOpen}
             onClick={onOpenSettings}
-            className="h-8 px-2.5 text-[12px] border cursor-pointer"
+            className="h-8 w-7 inline-flex items-center justify-center border cursor-pointer"
             style={{
-              backgroundColor: 'var(--surface-panel)',
-              borderColor: 'var(--border-hairline)',
-              color: 'var(--text-secondary)',
+              backgroundColor: settingsOpen ? 'var(--accent-bg)' : 'var(--surface-panel)',
+              borderColor: settingsOpen ? 'var(--accent-bg)' : 'var(--border-hairline)',
+              color: settingsOpen ? 'var(--accent-fg)' : 'var(--text-secondary)',
             }}
           >
-            Settings
+            <IconCog />
           </button>
 
           <button
@@ -544,14 +587,16 @@ export const TopBar: React.FC<TopBarProps> = ({
             data-testid="topbar-theme-btn"
             onClick={onToggleTheme}
             aria-label={theme === 'light' ? 'Switch to dark' : 'Switch to light'}
-            className="h-8 px-2.5 text-[12px] border cursor-pointer"
+            title={theme === 'light' ? 'Switch to dark' : 'Switch to light'}
+            aria-pressed={theme === 'dark'}
+            className="h-8 w-7 inline-flex items-center justify-center border cursor-pointer"
             style={{
-              backgroundColor: 'var(--surface-panel)',
-              borderColor: 'var(--border-hairline)',
-              color: 'var(--text-secondary)',
+              backgroundColor: theme === 'dark' ? 'var(--accent-bg)' : 'var(--surface-panel)',
+              borderColor: theme === 'dark' ? 'var(--accent-bg)' : 'var(--border-hairline)',
+              color: theme === 'dark' ? 'var(--accent-fg)' : 'var(--text-secondary)',
             }}
           >
-            {theme === 'light' ? 'Dark' : 'Light'}
+            <IconSun />
           </button>
 
           {onOpenShortcuts && (

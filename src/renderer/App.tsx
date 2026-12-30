@@ -2450,6 +2450,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         onStageChange={handleStageChange}
         shortcutsDisabled={isModalOrGateOpen}
         onOpenShortcuts={() => setShowShortcuts(true)}
+        settingsOpen={showSettings}
         viewMode={viewMode}
         displayName={userProfile.displayName}
         summary={summary}

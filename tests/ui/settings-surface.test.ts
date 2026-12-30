@@ -2907,9 +2907,9 @@ describe('SettingsDrawer surface & defaults', () => {
       const app = await mountApp({}, { teka: { getAppSettings: async () => stored, saveAppSettings } });
       try {
         const before = stored;
-        expect(app.find('topbar-theme-btn')!.textContent).toBe('Dark');
+        expect(app.find('topbar-theme-btn')!.getAttribute('aria-pressed')).toBe('false');
         await app.click('topbar-theme-btn');
-        expect(app.find('topbar-theme-btn')!.textContent).toBe('Light');
+        expect(app.find('topbar-theme-btn')!.getAttribute('aria-pressed')).toBe('true');
         expect(saveAppSettings).toHaveBeenCalledExactlyOnceWith({ ...before, theme: 'dark' });
       } finally {
         await app.unmount();
