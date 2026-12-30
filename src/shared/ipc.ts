@@ -340,6 +340,11 @@ export interface PortfolioCorruptFileEntry {
   issues: Array<{ path: string; message: string }>;
 }
 
+export interface PortfolioLayoutValidationIssue {
+  area: 'manifest' | 'template' | 'style' | 'render' | 'files';
+  message: string;
+}
+
 export interface PortfolioLayoutSummary {
   id: string;
   name: string;
@@ -348,6 +353,22 @@ export interface PortfolioLayoutSummary {
   builtIn: boolean;
   valid: boolean;
   summary: string;
+  issues?: PortfolioLayoutValidationIssue[];
+  images?: { min: number; max: number };
+  textTiers?: PortfolioTextTier[];
+}
+
+export interface PortfolioCustomizeLayoutInput {
+  sourceRole: PortfolioLayoutRole;
+  /** Optional valid custom Layout id to copy from instead of the built-in for `sourceRole`. */
+  sourceLayoutId?: string;
+  newId: string;
+  newName?: string;
+}
+
+export interface PortfolioCustomizeLayoutResult {
+  layout: PortfolioLayoutSummary;
+  layouts: PortfolioLayoutSummary[];
 }
 
 export type PortfolioErrorCode =
@@ -806,6 +827,11 @@ export interface TekaApi {
     input: PortfolioExportPdfInput,
   ): Promise<PortfolioReply<PortfolioExportPdfResult>>;
   portfolioShowExportedPdf(filePath: string): Promise<PortfolioReply<{ shown: boolean }>>;
+  portfolioListLayouts(): Promise<PortfolioReply<PortfolioLayoutSummary[]>>;
+  portfolioCustomizeLayout(
+    input: PortfolioCustomizeLayoutInput,
+  ): Promise<PortfolioReply<PortfolioCustomizeLayoutResult>>;
+  portfolioShowLayoutFolder(layoutId: string): Promise<PortfolioReply<{ shown: boolean }>>;
 }
 
 declare global {

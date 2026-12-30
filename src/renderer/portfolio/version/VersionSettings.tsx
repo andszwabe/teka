@@ -2,6 +2,7 @@ import React from 'react';
 import type { PortfolioLayoutRole, PortfolioMaster, PortfolioVersion } from '../../../shared/ipc';
 import type { PortfolioLayoutSummary } from '../../../shared/ipc';
 import { InheritedSetting } from '../InheritedSetting';
+import { roleAssignmentStatus } from '../layouts/model';
 import {
   BUILT_IN_SETTINGS,
   shownSetting,
@@ -57,9 +58,17 @@ interface Props {
   layouts: PortfolioLayoutSummary[];
   readOnly: boolean;
   change: (edit: (version: PortfolioVersion) => PortfolioVersion) => void;
+  onManageLayouts?: () => void;
 }
 
-export const VersionSettings: React.FC<Props> = ({ master, version, layouts, readOnly, change }) => {
+export const VersionSettings: React.FC<Props> = ({
+  master,
+  version,
+  layouts,
+  readOnly,
+  change,
+  onManageLayouts,
+}) => {
   const set = (key: PlainSettingKey, value: unknown) => change((v) => withSetting(v, key, value));
   const shown = <K extends PlainSettingKey>(key: K) =>
     shownSetting(key, master.settings, version.settings);
@@ -159,7 +168,10 @@ export const VersionSettings: React.FC<Props> = ({ master, version, layouts, rea
       {ROLES.map(([role, label]) => {
         const options = layouts.filter((l) => l.role === role && l.valid);
         const own = version.settings.layouts?.[role];
-        if (options.length < 2 && own === undefined) return null;
+        const effectiveId =
+          own ?? master.settings.layouts?.[role] ?? BUILT_IN_SETTINGS.layouts[role];
+        const status = roleAssignmentStatus(role, effectiveId, layouts);
+        if (options.length < 2 && own === undefined && !status.broken) return null;
         return (
           <InheritedSetting
             key={role}
@@ -175,18 +187,59 @@ export const VersionSettings: React.FC<Props> = ({ master, version, layouts, rea
               data-testid={`portfolio-version-layout-${role}`}
               className={select}
               disabled={readOnly}
-              value={own ?? master.settings.layouts?.[role] ?? BUILT_IN_SETTINGS.layouts[role]}
-              onChange={(e) => change((v) => withRoleLayout(v, role, e.target.value))}
+              value={status.broken ? '' : effectiveId}
+              onChange={(e) => {
+                const chosen = e.target.value;
+                change((v) => withRoleLayout(v, role, chosen === role ? undefined : chosen));
+              }}
             >
+              {status.broken && (
+                <option value="" disabled>
+                  Using built-in ({status.fallbackName})
+                </option>
+              )}
               {options.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.name}
                 </option>
               ))}
             </select>
+            {status.broken && status.message && (
+              <p
+                role="alert"
+                data-testid={`portfolio-version-layout-fallback-${role}`}
+                className="text-[11px] pt-0.5"
+                style={{ color: 'var(--color-danger, #b42318)' }}
+              >
+                {status.message}{' '}
+                {!readOnly && (
+                  <button
+                    type="button"
+                    data-testid={`portfolio-version-layout-use-builtin-${role}`}
+                    className="underline underline-offset-2"
+                    onClick={() =>
+                      change((v) => withRoleLayout(v, role, own === undefined ? role : undefined))
+                    }
+                  >
+                    Use built-in
+                  </button>
+                )}
+              </p>
+            )}
           </InheritedSetting>
         );
       })}
+      {onManageLayouts && (
+        <button
+          type="button"
+          data-testid="portfolio-version-manage-layouts"
+          className="self-start text-[12px] underline-offset-2 hover:underline"
+          style={{ color: 'var(--text-secondary)' }}
+          onClick={onManageLayouts}
+        >
+          Manage Layouts…
+        </button>
+      )}
     </div>
   );
 };

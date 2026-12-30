@@ -11,6 +11,7 @@ import type {
   OpenArchiveIpcOptions,
   ProbeImportSourceOptions,
   PortfolioCreateVersionInput,
+  PortfolioCustomizeLayoutInput,
   PortfolioExportPdfInput,
   PortfolioMaster,
   PortfolioPreviewInput,
@@ -386,6 +387,11 @@ const api: TekaApi = {
     ipcRenderer.invoke('teka:portfolioExportPdf', input),
   portfolioShowExportedPdf: (filePath: string) =>
     ipcRenderer.invoke('teka:portfolioShowExportedPdf', filePath),
+  portfolioListLayouts: () => ipcRenderer.invoke('teka:portfolioListLayouts'),
+  portfolioCustomizeLayout: (input: PortfolioCustomizeLayoutInput) =>
+    ipcRenderer.invoke('teka:portfolioCustomizeLayout', input),
+  portfolioShowLayoutFolder: (layoutId: string) =>
+    ipcRenderer.invoke('teka:portfolioShowLayoutFolder', layoutId),
 };
 
 contextBridge.exposeInMainWorld('teka', api);

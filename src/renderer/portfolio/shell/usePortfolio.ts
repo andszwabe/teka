@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  PortfolioCustomizeLayoutInput,
   PortfolioLoadResult,
   PortfolioMaster,
   PortfolioReply,
@@ -50,6 +51,10 @@ export interface PortfolioController {
   createVersion: (name: string) => Promise<string | null>;
   duplicateVersion: (versionId: string) => Promise<string | null>;
   deleteVersion: (versionId: string) => Promise<boolean>;
+  reloadLayouts: () => Promise<string | null>;
+  customizeLayout: (
+    input: PortfolioCustomizeLayoutInput,
+  ) => Promise<{ ok: true; id: string } | { ok: false; message: string }>;
   removeWork: (workId: string, confirmed?: boolean) => Promise<void>;
   cancelRemoval: () => void;
   undoRemoval: () => Promise<void>;
@@ -266,6 +271,59 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
     [changeVersions],
   );
 
+  const reloadLayouts = useCallback((): Promise<string | null> => {
+    return enqueue(async () => {
+      try {
+        const reply = await window.teka.portfolioListLayouts();
+        if (!reply.ok) {
+          return reply.message || failureMessage(reply);
+        }
+        const current = dataRef.current;
+        if (current) {
+          const next = { ...current, layouts: reply.data };
+          dataRef.current = next;
+          setData(next);
+          setLoadCount((n) => n + 1);
+        }
+        return null;
+      } catch {
+        return 'TEKA could not reload Layouts. Check that the vault folder is available, then try again.';
+      }
+    });
+  }, [enqueue]);
+
+  const customizeLayout = useCallback(
+    (
+      input: PortfolioCustomizeLayoutInput,
+    ): Promise<{ ok: true; id: string } | { ok: false; message: string }> => {
+      return enqueue(async () => {
+        try {
+          const reply = await window.teka.portfolioCustomizeLayout(input);
+          if (!reply.ok) {
+            return {
+              ok: false,
+              message: reply.message || failureMessage(reply),
+            };
+          }
+          const current = dataRef.current;
+          if (current) {
+            const next = { ...current, layouts: reply.data.layouts };
+            dataRef.current = next;
+            setData(next);
+            setLoadCount((n) => n + 1);
+          }
+          return { ok: true, id: reply.data.layout.id };
+        } catch {
+          return {
+            ok: false,
+            message: 'TEKA could not create the custom Layout. Check that the vault folder is writable and try again.',
+          };
+        }
+      });
+    },
+    [enqueue],
+  );
+
   const reorder = useCallback(
     (visible: string[]) => {
       orderRef.current = visible;
@@ -384,6 +442,8 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
     createVersion,
     duplicateVersion,
     deleteVersion,
+    reloadLayouts,
+    customizeLayout,
     removeWork,
     cancelRemoval: () => setPendingRemoval(null),
     undoRemoval,

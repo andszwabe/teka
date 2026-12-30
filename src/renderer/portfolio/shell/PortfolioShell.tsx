@@ -1,10 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { hasOpenDialog } from '../../components/TopBar';
+import type { PortfolioLayoutRole, PortfolioSettingsOverride } from '../../../shared/ipc';
 import type { ModeRenderContext } from '../../modes';
+import { ExportStatusBar } from '../export/ExportStatusBar';
+import { usePortfolioExport } from '../export/usePortfolioExport';
+import { LayoutsModal } from '../layouts/LayoutsModal';
 import { DefaultsSection } from '../master/DefaultsSection';
 import { IntroSection } from '../master/IntroSection';
 import { WorksList } from '../master/WorksList';
 import { VersionWorkspace } from '../version/VersionWorkspace';
+import { withRoleLayout } from '../version/model';
 import { READ_ONLY_MESSAGE } from './model';
 import { usePortfolio } from './usePortfolio';
 
@@ -29,6 +34,8 @@ export function resolvePortfolioTabShortcut(
 
 export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
   const portfolio = usePortfolio(ctx);
+  const pdfExport = usePortfolioExport();
+  const [layoutsOpen, setLayoutsOpen] = useState(false);
   const { data } = portfolio;
 
   const tabs = [MASTER_TAB, ...(data?.versions.map((v) => `v:${v.data.id}`) ?? [])];
@@ -92,6 +99,32 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
   const version = data.versions.find((v) => `v:${v.data.id}` === active);
   const readOnly = data.master.readOnly;
   const empty = data.snapshot.works.length === 0;
+  const exportState = version ? pdfExport.stateFor(version.data.id) : null;
+  const assignedLayouts: Partial<Record<PortfolioLayoutRole, string>> = version
+    ? { ...data.master.data.settings.layouts, ...version.data.settings.layouts }
+    : { ...data.master.data.settings.layouts };
+  const assignLayoutRole = (role: PortfolioLayoutRole, layoutId: string | undefined) => {
+    if (version) {
+      void portfolio.saveVersion(version.data.id, (v) => withRoleLayout(v, role, layoutId));
+      return;
+    }
+    void portfolio.saveMaster((m) => {
+      const layouts = { ...m.settings.layouts };
+      if (layoutId === undefined) delete layouts[role];
+      else layouts[role] = layoutId;
+      const settings: PortfolioSettingsOverride = { ...m.settings, layouts };
+      if (Object.keys(layouts).length === 0) delete settings.layouts;
+      return { ...m, settings };
+    });
+  };
+  const showLayoutFolder = async (layoutId: string): Promise<string | null> => {
+    try {
+      const reply = await window.teka.portfolioShowLayoutFolder(layoutId);
+      return reply.ok ? null : reply.message || 'TEKA could not open the custom Layout folder.';
+    } catch {
+      return 'TEKA could not open the custom Layout folder.';
+    }
+  };
   const notice = portfolio.notice ?? portfolio.loadError;
   const notices = (readOnly ||
     notice ||
@@ -198,7 +231,35 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
         <span className="text-[11px]" role="status" style={{ color: 'var(--text-muted)' }}>
           {portfolio.saving ? 'Saving…' : ''}
         </span>
+        <button
+          type="button"
+          data-testid="portfolio-layouts-open"
+          className={textButton}
+          onClick={() => setLayoutsOpen(true)}
+        >
+          Layouts
+        </button>
+        {version && !empty && (
+          <button
+            type="button"
+            data-testid="portfolio-export-pdf"
+            className="px-2.5 py-1 rounded-[5px] text-[13px] bg-[var(--state-selected)] disabled:opacity-40"
+            disabled={exportState?.status === 'exporting'}
+            onClick={() => void pdfExport.exportVersion(version.data.id, version.data.name)}
+          >
+            {exportState?.status === 'exporting' ? 'Exporting…' : 'Export PDF'}
+          </button>
+        )}
       </div>
+
+      {version && !empty && exportState && (
+        <ExportStatusBar
+          state={exportState}
+          onShowFile={() => void pdfExport.showFile(version.data.id)}
+          onRetry={() => void pdfExport.exportVersion(version.data.id, version.data.name)}
+          onClose={() => pdfExport.dismiss(version.data.id)}
+        />
+      )}
 
       {version && !empty ? (
         <>
@@ -211,6 +272,7 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
             openArtwork={ctx.openArtworkInBrowse}
             rememberedSlideId={slideByVersion[version.data.id] ?? null}
             rememberSlide={(slideId) => rememberSlide(version.data.id, slideId)}
+            onManageLayouts={() => setLayoutsOpen(true)}
           />
         </>
       ) : (
@@ -253,6 +315,19 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
         </div>
       </div>
       )}
+      <LayoutsModal
+        open={layoutsOpen}
+        layouts={data.layouts}
+        targetLabel={version ? `“${version.data.name}”` : 'Master defaults'}
+        assignedLayouts={assignedLayouts}
+        inheritedLayouts={version ? data.master.data.settings.layouts : undefined}
+        readOnly={version ? version.readOnly : readOnly}
+        onAssignRole={assignLayoutRole}
+        onReload={portfolio.reloadLayouts}
+        onCustomize={portfolio.customizeLayout}
+        onShowFolder={showLayoutFolder}
+        onClose={() => setLayoutsOpen(false)}
+      />
     </div>
   );
 };

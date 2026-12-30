@@ -22,6 +22,7 @@ interface Props {
   /** The slide last looked at, so coming back from Browse returns to it. */
   rememberedSlideId: string | null;
   rememberSlide: (slideId: string | null) => void;
+  onManageLayouts?: () => void;
 }
 
 const muted = { color: 'var(--text-muted)' };
@@ -34,6 +35,7 @@ export const VersionWorkspace: React.FC<Props> = ({
   openArtwork,
   rememberedSlideId,
   rememberSlide,
+  onManageLayouts,
 }) => {
   const data = portfolio.data!;
   const version = record.data;
@@ -54,11 +56,19 @@ export const VersionWorkspace: React.FC<Props> = ({
     void portfolio.saveVersion(version.id, edit);
 
   const warnings = preview.result?.warnings ?? [];
+  const fallbackWarnings = [
+    ...new Set(warnings.filter((w) => w.kind === 'layout-fallback').map((w) => w.message)),
+  ];
   // Adjustments that no longer apply have their own list, with a way to clear them.
   const notes = [
     ...new Set(
       [
-        ...warnings.filter((w) => w.kind !== 'orphaned-pin' && w.kind !== 'missing-shot-in-pin'),
+        ...warnings.filter(
+          (w) =>
+            w.kind !== 'orphaned-pin' &&
+            w.kind !== 'missing-shot-in-pin' &&
+            w.kind !== 'layout-fallback',
+        ),
         ...(preview.result?.missingImages ?? []),
       ].map((w) => w.message),
     ),
@@ -132,6 +142,17 @@ export const VersionWorkspace: React.FC<Props> = ({
             There is nothing to show in this version yet. Include at least one work with a photo.
           </p>
         )}
+        {fallbackWarnings.map((warning) => (
+          <p
+            key={warning}
+            role="alert"
+            data-testid="portfolio-layout-fallback-warning"
+            className="text-[12px]"
+            style={{ color: 'var(--color-danger, #b42318)' }}
+          >
+            {warning}
+          </p>
+        ))}
         {notes.map((note) => (
           <p key={note} data-testid="portfolio-preview-note" style={muted}>
             {note}
@@ -223,6 +244,7 @@ export const VersionWorkspace: React.FC<Props> = ({
               layouts={data.layouts}
               readOnly={readOnly}
               change={change}
+              onManageLayouts={onManageLayouts}
             />
             <VersionWorks
               works={works}

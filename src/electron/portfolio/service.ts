@@ -32,7 +32,6 @@ import type {
   Deck,
   DeckWarning,
   FitCheckHint,
-  LayoutId,
   LayoutRole,
   Master,
   PageFormat,
@@ -45,6 +44,11 @@ import type {
 import { loadShotPresentation } from '../../core/vault/presentation';
 import { VaultLinkError } from '../../core/vault/root-guard';
 import { readVaultId } from '../../core/vault/vault-id';
+import type {
+  PortfolioCustomizeLayoutInput,
+  PortfolioCustomizeLayoutResult,
+  PortfolioLayoutSummary,
+} from '../../shared/ipc';
 import type { ImageStack } from '../../shared/types';
 import { measureOverflowConservative, runFitCheck } from './fit-check';
 import {
@@ -52,6 +56,14 @@ import {
   isPathStrictlyInside,
   type PortfolioMissingImageWarning,
 } from './images';
+import {
+  PortfolioLayoutPathError,
+  PortfolioLayoutValidationError,
+  customizeVaultLayout,
+  enrichLayoutFallbackWarnings,
+  resolveCustomLayoutFolder,
+  summarizePortfolioLayouts,
+} from './layouts';
 import {
   createElectronPortfolioRenderer,
   exportPortfolioDeckToPdf,
@@ -84,15 +96,7 @@ export type PortfolioReply<T> =
       readonly detail?: string;
     };
 
-export interface PortfolioLayoutSummary {
-  id: LayoutId;
-  name: string;
-  role: LayoutRole;
-  variants: string[];
-  builtIn: boolean;
-  valid: boolean;
-  summary: string;
-}
+export type { PortfolioLayoutSummary } from '../../shared/ipc';
 
 export interface PortfolioLoadResult {
   master: LoadedRecord<Master>;
@@ -207,37 +211,6 @@ export function resolvePortfolioLayoutsDir(
     }
   }
   return resolveBuiltInLayoutsDir(overrideDir);
-}
-
-function summarizeLayouts(
-  builtIns: Readonly<Record<LayoutRole, LoadedLayout>>,
-  customEntries: readonly CustomLayoutEntry[],
-): PortfolioLayoutSummary[] {
-  const result: PortfolioLayoutSummary[] = [];
-  for (const role of ['opener', 'pair', 'wide'] as const) {
-    const layout = builtIns[role];
-    result.push({
-      id: layout.id,
-      name: layout.manifest.name,
-      role: layout.manifest.role,
-      variants: [...layout.manifest.variants],
-      builtIn: true,
-      valid: true,
-      summary: 'Built-in Layout',
-    });
-  }
-  for (const entry of customEntries) {
-    result.push({
-      id: entry.id,
-      name: entry.layout?.manifest.name ?? entry.id,
-      role: entry.layout?.manifest.role ?? 'opener',
-      variants: entry.layout ? [...entry.layout.manifest.variants] : [],
-      builtIn: false,
-      valid: entry.validation.valid,
-      summary: entry.validation.summary,
-    });
-  }
-  return result;
 }
 
 function mapPortfolioError(err: unknown): Extract<PortfolioReply<never>, { ok: false }> {
@@ -370,7 +343,7 @@ export class PortfolioService {
     const builtIns = loadBuiltInLayouts(builtInDir);
     const customEntries = discoverCustomLayouts(vaultRoot);
     const customLoaded = customEntries.flatMap((e) => (e.layout ? [e.layout] : []));
-    const summaries = summarizeLayouts(builtIns, customEntries);
+    const summaries = summarizePortfolioLayouts(builtIns, customEntries);
     return { builtInDir, builtIns, customEntries, customLoaded, summaries };
   }
 
@@ -475,10 +448,17 @@ export class PortfolioService {
           message: err.message,
         };
       }
-      if (err instanceof InvalidExportPathError) {
+      if (err instanceof InvalidExportPathError || err instanceof PortfolioLayoutPathError) {
         return {
           ok: false,
           code: 'INVALID_PATH',
+          message: err.message,
+        };
+      }
+      if (err instanceof PortfolioLayoutValidationError) {
+        return {
+          ok: false,
+          code: 'VALIDATION_ERROR',
           message: err.message,
         };
       }
@@ -579,7 +559,7 @@ export class PortfolioService {
       }
 
       const mode: RenderMode = input.mode ?? 'export';
-      const { builtInDir, builtIns, customLoaded } = this.loadLayouts(vaultRoot);
+      const { builtInDir, builtIns, customEntries, customLoaded } = this.loadLayouts(vaultRoot);
       const snapshot = await this.buildSnapshotForVault(vaultRoot, master);
 
       const cacheKey = cacheKeyForFit(
@@ -627,10 +607,17 @@ export class PortfolioService {
           this.fitHintCache.set(cacheKey, fitResult.fitHints);
         }
 
+        const warnings = enrichLayoutFallbackWarnings(
+          fitResult.rendered.warnings,
+          customEntries,
+          builtIns,
+          fitResult.deck,
+        );
+
         return {
           html: fitResult.rendered.html,
           deck: fitResult.deck,
-          warnings: fitResult.rendered.warnings,
+          warnings,
           missingImages: fitResult.missingImages,
           fitHints: fitResult.fitHints,
           fontSizeSteps: fitResult.fontSizeSteps,
@@ -663,7 +650,7 @@ export class PortfolioService {
         };
       }
 
-      const { builtInDir, builtIns, customLoaded } = this.loadLayouts(vaultRoot);
+      const { builtInDir, builtIns, customEntries, customLoaded } = this.loadLayouts(vaultRoot);
       const snapshot = await this.buildSnapshotForVault(vaultRoot, master);
 
       const exported = await exportPortfolioDeckToPdf({
@@ -692,13 +679,19 @@ export class PortfolioService {
         };
       }
 
+      const warnings = enrichLayoutFallbackWarnings(
+        exported.warnings,
+        customEntries,
+        builtIns,
+      );
+
       return {
         ok: true,
         data: {
           outputPath: exported.outputPath,
           pageCount: exported.pageCount,
           format: exported.format,
-          warnings: exported.warnings,
+          warnings,
           missingImages: exported.missingImages,
           fitHints: exported.fitHints,
           passes: exported.passes,
@@ -733,6 +726,42 @@ export class PortfolioService {
       if (!fs.existsSync(resolved)) {
         throw new InvalidExportPathError('That exported PDF could not be found.');
       }
+      this.showItemInFolderImpl(resolved);
+      return { shown: true };
+    });
+  }
+
+  async listLayouts(): Promise<PortfolioReply<PortfolioLayoutSummary[]>> {
+    return this.runSafe(() => {
+      const vaultRoot = this.requireVaultRoot();
+      this.fitHintCache.clear();
+      return this.loadLayouts(vaultRoot).summaries;
+    });
+  }
+
+  async customizeLayout(
+    input: PortfolioCustomizeLayoutInput,
+  ): Promise<PortfolioReply<PortfolioCustomizeLayoutResult>> {
+    return this.runSafe(async () => {
+      const vaultRoot = this.requireVaultRoot();
+      await this.archiveService.assertVaultWritable();
+      const builtInDir = resolvePortfolioLayoutsDir(this.builtInLayoutsDirOverride);
+      this.fitHintCache.clear();
+      return customizeVaultLayout({
+        vaultRoot,
+        builtInDir,
+        sourceRole: input.sourceRole,
+        sourceLayoutId: input.sourceLayoutId,
+        newId: input.newId,
+        newName: input.newName,
+      });
+    });
+  }
+
+  async showLayoutFolder(layoutId: string): Promise<PortfolioReply<{ shown: boolean }>> {
+    return this.runSafe(() => {
+      const vaultRoot = this.requireVaultRoot();
+      const resolved = resolveCustomLayoutFolder(vaultRoot, layoutId);
       this.showItemInFolderImpl(resolved);
       return { shown: true };
     });

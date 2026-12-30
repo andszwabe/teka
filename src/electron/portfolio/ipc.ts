@@ -3,7 +3,8 @@ import type {
   CreateVersionInput,
   SaveOptions,
 } from '../../core/portfolio/store';
-import type { Master, Version, VersionId } from '../../core/portfolio/types';
+import type { LayoutRole, Master, Version, VersionId } from '../../core/portfolio/types';
+import type { PortfolioCustomizeLayoutInput } from '../../shared/ipc';
 import type { CallTracker } from '../update-service';
 import type {
   PortfolioExportPdfInput,
@@ -16,6 +17,15 @@ function requireNonEmptyString(val: unknown, label: string): string {
     throw new Error(`Invalid IPC argument: ${label} must be a non-empty string`);
   }
   return val;
+}
+
+const VALID_LAYOUT_ROLES = new Set<LayoutRole>(['opener', 'pair', 'wide']);
+
+function requireLayoutRole(val: unknown, label: string): LayoutRole {
+  if (typeof val !== 'string' || !VALID_LAYOUT_ROLES.has(val as LayoutRole)) {
+    throw new Error(`Invalid IPC argument: ${label} must be "opener", "pair", or "wide"`);
+  }
+  return val as LayoutRole;
 }
 
 function isPlainObject(val: unknown): val is Record<string, unknown> {
@@ -125,5 +135,36 @@ export function registerPortfolioIpcHandlers(
     'teka:portfolioShowExportedPdf',
     async (_e, filePath: string) =>
       portfolioService.showExportedPdf(requireNonEmptyString(filePath, 'filePath')),
+  );
+
+  handleSafe('teka:portfolioListLayouts', async () => portfolioService.listLayouts());
+
+  handleSafe(
+    'teka:portfolioCustomizeLayout',
+    async (_e, input: unknown) => {
+      if (!isPlainObject(input)) {
+        throw new Error('Invalid IPC argument: input must be an object');
+      }
+      const parsed: PortfolioCustomizeLayoutInput = {
+        sourceRole: requireLayoutRole(input.sourceRole, 'input.sourceRole'),
+        newId: requireNonEmptyString(input.newId, 'input.newId'),
+      };
+      if (input.sourceLayoutId !== undefined) {
+        parsed.sourceLayoutId = requireNonEmptyString(input.sourceLayoutId, 'input.sourceLayoutId');
+      }
+      if (input.newName !== undefined) {
+        if (typeof input.newName !== 'string') {
+          throw new Error('Invalid IPC argument: input.newName must be a string');
+        }
+        parsed.newName = input.newName;
+      }
+      return portfolioService.customizeLayout(parsed);
+    },
+  );
+
+  handleSafe(
+    'teka:portfolioShowLayoutFolder',
+    async (_e, layoutId: string) =>
+      portfolioService.showLayoutFolder(requireNonEmptyString(layoutId, 'layoutId')),
   );
 }
