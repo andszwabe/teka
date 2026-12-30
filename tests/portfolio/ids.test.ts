@@ -1,0 +1,248 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildSlideId,
+  deriveShotId,
+  extractShotIdentityTokens,
+  isValidLayoutId,
+  isValidShotId,
+  isValidSlideId,
+  isValidVersionId,
+  isValidWorkId,
+  recordShotRef,
+  resolveShotId,
+  slugifyVersionId,
+} from '../../src/core/portfolio/ids';
+import type { ShotIdentityFile, ShotIdentityRef } from '../../src/core/portfolio/types';
+
+describe('portfolio IDs and rename-safe ShotId resolution', () => {
+  describe('deriveShotId', () => {
+    it('stays identical across simulated folder renames, file renames, XMP doc ID minting, and shuffling', () => {
+      const before: ShotIdentityFile[] = [
+        {
+          imageRole: 'web',
+          imageDataHash: 'jpeg-scan:aaaa1111',
+          xmpDocId: null,
+        },
+        {
+          imageRole: 'master',
+          imageDataHash: 'raw-pixels:bbbb2222',
+          xmpDocId: null,
+        },
+      ];
+
+      // After renaming artwork folder/files and writing XMP metadata (which mints xmpDocId)
+      const afterShuffled: ShotIdentityFile[] = [
+        {
+          imageRole: 'web',
+          imageDataHash: 'jpeg-scan:aaaa1111',
+          xmpDocId: 'xmp.did:web-new',
+        },
+        {
+          imageRole: 'master',
+          imageDataHash: 'raw-pixels:bbbb2222',
+          xmpDocId: 'xmp.did:master-new',
+        },
+      ];
+
+      const idBefore = deriveShotId(before);
+      const idAfter = deriveShotId([...afterShuffled].reverse());
+
+      expect(idBefore).toMatch(/^sh_[0-9a-f]{16}$/);
+      expect(idAfter).toBe(idBefore);
+    });
+
+    it('ranks master > web > raw > other > sidecar and ignores sidecar tokens when media exists', () => {
+      const sidecar: ShotIdentityFile = { imageRole: 'sidecar', xmpDocId: 'xmp.did:sidecar' };
+      const raw: ShotIdentityFile = { imageRole: 'raw', headTailHash: 'headtail-1' };
+      const web: ShotIdentityFile = { imageRole: 'web', imageDataHash: 'jpeg-scan:web-1' };
+      const master: ShotIdentityFile = { imageRole: 'master', imageDataHash: 'raw-pixels:master-1' };
+
+      expect(deriveShotId([sidecar, raw, web, master])).toBe(deriveShotId([master]));
+      expect(deriveShotId([sidecar, raw, web])).toBe(deriveShotId([web]));
+      expect(deriveShotId([sidecar, raw])).toBe(deriveShotId([raw]));
+      expect(deriveShotId([sidecar])).toMatch(/^sh_[0-9a-f]{16}$/);
+    });
+
+    it('tie-breaks lexicographically by token when multiple files share a role', () => {
+      const a: ShotIdentityFile = { imageRole: 'web', imageDataHash: 'jpeg-scan:111' };
+      const b: ShotIdentityFile = { imageRole: 'web', imageDataHash: 'jpeg-scan:222' };
+      expect(deriveShotId([a, b])).toBe(deriveShotId([b, a]));
+      expect(deriveShotId([a, b])).toBe(deriveShotId([a]));
+    });
+
+    it('returns null when no file carries any durable identity token (never falls back to path)', () => {
+      expect(deriveShotId([])).toBeNull();
+      expect(
+        deriveShotId([
+          { imageRole: 'web', imageDataHash: null, headTailHash: null, xmpDocId: '   ' },
+        ]),
+      ).toBeNull();
+    });
+  });
+
+  describe('resolveShotId and recordShotRef', () => {
+    it('preserves ShotId across in-place pixel retouching via xmpDocId', () => {
+      const originalFiles: ShotIdentityFile[] = [
+        {
+          imageRole: 'master',
+          imageDataHash: 'raw-pixels:before-retouch',
+          xmpDocId: 'xmp.did:stable-123',
+        },
+      ];
+      const shotId = deriveShotId(originalFiles)!;
+      const refs: Record<string, ShotIdentityRef> = {};
+      recordShotRef(refs, shotId, originalFiles);
+
+      expect(refs[shotId]).toEqual({
+        documentIds: ['xmp.did:stable-123'],
+        contentHashes: ['img:raw-pixels:before-retouch'],
+      });
+
+      const retouchedFiles: ShotIdentityFile[] = [
+        {
+          imageRole: 'master',
+          imageDataHash: 'raw-pixels:after-retouch',
+          xmpDocId: 'xmp.did:stable-123',
+        },
+      ];
+      expect(resolveShotId(retouchedFiles, refs)).toBe(shotId);
+    });
+
+    it('preserves ShotId when a master TIFF is added beside an existing web JPEG sharing originalDocumentId', () => {
+      const webOnly: ShotIdentityFile[] = [
+        {
+          imageRole: 'web',
+          imageDataHash: 'jpeg-scan:web-orig',
+          originalDocumentId: 'xmp.did:raw-lineage-1',
+        },
+      ];
+      const shotId = deriveShotId(webOnly)!;
+      const refs: Record<string, ShotIdentityRef> = {};
+      recordShotRef(refs, shotId, webOnly);
+
+      const withMaster: ShotIdentityFile[] = [
+        {
+          imageRole: 'master',
+          imageDataHash: 'raw-pixels:master-new',
+          originalDocumentId: 'xmp.did:raw-lineage-1',
+        },
+        ...webOnly,
+      ];
+      expect(resolveShotId(withMaster, refs)).toBe(shotId);
+
+      // Even if the web JPEG is later replaced, originalDocumentId still anchors the master.
+      const masterOnly: ShotIdentityFile[] = [
+        {
+          imageRole: 'master',
+          imageDataHash: 'raw-pixels:master-new',
+          originalDocumentId: 'xmp.did:raw-lineage-1',
+        },
+      ];
+      expect(resolveShotId(masterOnly, refs)).toBe(shotId);
+    });
+
+    it('merges tokens deterministically without duplicates and stores no paths', () => {
+      const refs: Record<string, ShotIdentityRef> = {};
+      recordShotRef(refs, 'sh_0123456789abcdef', [
+        { imageRole: 'web', imageDataHash: 'jpeg-scan:b', xmpDocId: 'doc:2' },
+        { imageRole: 'master', imageDataHash: 'raw-pixels:a', xmpDocId: 'doc:1' },
+      ]);
+      recordShotRef(refs, 'sh_0123456789abcdef', [
+        { imageRole: 'master', imageDataHash: 'raw-pixels:a', headTailHash: 'raw-sample:z' },
+      ]);
+
+      expect(refs.sh_0123456789abcdef).toEqual({
+        documentIds: ['doc:1', 'doc:2'],
+        contentHashes: ['img:jpeg-scan:b', 'img:raw-pixels:a', 'sample:raw-sample:z'],
+      });
+      expect(extractShotIdentityTokens([{ imageRole: 'raw', headTailHash: 'h1' }])).toEqual({
+        documentIds: [],
+        contentHashes: ['sample:h1'],
+        originalDocumentIds: [],
+      });
+    });
+
+    it('falls back to deriveShotId when no ref matches', () => {
+      const refs: Record<string, ShotIdentityRef> = {
+        sh_existing00000000: { documentIds: ['doc:other'] },
+      };
+      const file: ShotIdentityFile = { imageRole: 'web', imageDataHash: 'jpeg-scan:fresh' };
+      expect(resolveShotId([file], refs)).toBe(deriveShotId([file]));
+    });
+  });
+
+  describe('buildSlideId', () => {
+    it('is deterministic, distinct across fields, and avoids boundary collisions', () => {
+      const base = buildSlideId('work', 'INV-001', 'sh_aaa');
+      expect(base).toMatch(/^sl_[0-9a-f]{16}$/);
+      expect(buildSlideId('work', 'INV-001', 'sh_aaa')).toBe(base);
+      expect(buildSlideId('work', 'INV-001', 'sh_aaa', 0)).toBe(base);
+      expect(buildSlideId('work', 'INV-001', 'sh_aaa', 1)).not.toBe(base);
+      expect(buildSlideId('project-opener', 'INV-001', 'sh_aaa')).not.toBe(base);
+      expect(buildSlideId('work', 'INV-001', 'sh_bbb')).not.toBe(base);
+      expect(buildSlideId('work', 'a', 'bc')).not.toBe(buildSlideId('work', 'ab', 'c'));
+    });
+  });
+
+  describe('slugifyVersionId', () => {
+    it('folds Polish diacritics and punctuation into filename-safe lowercase slugs', () => {
+      expect(slugifyVersionId('Żółć 2026')).toBe('zolc-2026');
+      expect(slugifyVersionId('Wystawa — Łódź')).toBe('wystawa-lodz');
+      expect(slugifyVersionId('   ...   ')).toBe('portfolio');
+    });
+
+    it('appends numeric suffixes to avoid collisions', () => {
+      const existing = new Set(['example-gallery', 'example-gallery-2']);
+      expect(slugifyVersionId('Example Gallery', existing)).toBe('example-gallery-3');
+    });
+
+    it('truncates long names to 64 characters while preserving collision suffix', () => {
+      const long = 'a'.repeat(80);
+      const slug = slugifyVersionId(long);
+      expect(slug.length).toBeLessThanOrEqual(64);
+      expect(isValidVersionId(slug)).toBe(true);
+
+      const collided = slugifyVersionId(long, new Set([slug]));
+      expect(collided.length).toBeLessThanOrEqual(64);
+      expect(collided.endsWith('-2')).toBe(true);
+      expect(isValidVersionId(collided)).toBe(true);
+    });
+  });
+
+  describe('ID validators', () => {
+    it('validates WorkId and ShotId', () => {
+      expect(isValidWorkId('INV-2026-001')).toBe(true);
+      expect(isValidWorkId('')).toBe(false);
+      expect(isValidWorkId(' INV-1')).toBe(false);
+      expect(isValidWorkId('INV\n1')).toBe(false);
+      expect(isValidWorkId('a'.repeat(257))).toBe(false);
+
+      expect(isValidShotId('sh_0123456789abcdef')).toBe(true);
+      expect(isValidShotId('')).toBe(false);
+      expect(isValidShotId('bad\u0000id')).toBe(false);
+    });
+
+    it('validates SlideId', () => {
+      expect(isValidSlideId('sl_0123456789abcdef')).toBe(true);
+      expect(isValidSlideId('')).toBe(false);
+      expect(isValidSlideId('has space')).toBe(false);
+      expect(isValidSlideId('a/b')).toBe(false);
+      expect(isValidSlideId('a\\b')).toBe(false);
+      expect(isValidSlideId('bad\tid')).toBe(false);
+    });
+
+    it('validates VersionId and LayoutId slugs', () => {
+      expect(isValidVersionId('full-portfolio')).toBe(true);
+      expect(isValidVersionId('example_gallery-2026')).toBe(true);
+      expect(isValidVersionId('../escape')).toBe(false);
+      expect(isValidVersionId('Upper')).toBe(false);
+      expect(isValidVersionId('-leading-dash')).toBe(false);
+      expect(isValidVersionId('a b')).toBe(false);
+      expect(isValidVersionId('')).toBe(false);
+
+      expect(isValidLayoutId('opener')).toBe(true);
+      expect(isValidLayoutId('custom-pair_2')).toBe(true);
+      expect(isValidLayoutId('Bad/Layout')).toBe(false);
+    });
+  });
+});
