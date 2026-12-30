@@ -45,7 +45,6 @@ import type {
   LayoutRole,
   Master,
   PageFormat,
-  ProjectId,
   ShotId,
   ShotIdentityFile,
   ShotIdentityRef,
@@ -54,7 +53,6 @@ import type {
   VersionId,
   WorkId,
 } from '../../core/portfolio/types';
-import { loadShotPresentation } from '../../core/vault/presentation';
 import { VaultLinkError } from '../../core/vault/root-guard';
 import { readVaultId } from '../../core/vault/vault-id';
 import type {
@@ -62,7 +60,8 @@ import type {
   PortfolioCustomizeLayoutResult,
   PortfolioLayoutSummary,
 } from '../../shared/ipc';
-import type { FileRecord, ImageStack } from '../../shared/types';
+import type { ImageStack } from '../../shared/types';
+import { collectCatalogueInput } from './catalogue-input';
 import { measureOverflowConservative, runFitCheck } from './fit-check';
 import {
   PortfolioImageRegistry,
@@ -164,12 +163,6 @@ export interface PortfolioServiceOptions {
   showItemInFolder?: (filePath: string) => void;
   /** Optional hook for tests to supply pre-built snapshots instead of reading ArchiveService. */
   snapshotOverride?: (vaultRoot: string, master: Master) => Promise<Snapshot> | Snapshot;
-}
-
-const FRONT_MATTER_RE = /^---\r?\n[\s\S]*?\r?\n---\r?\n*/;
-
-function stripMarkdownFrontMatter(text: string): string {
-  return text.replace(FRONT_MATTER_RE, '').trim();
 }
 
 /**
@@ -283,16 +276,6 @@ function isMasterDestination(stacks: readonly ImageStack[]): Set<WorkId> {
   return flagged;
 }
 
-/** The only file names whose text may appear in a portfolio. Everything else stays private. */
-const DESCRIPTION_FILE_RE = /^(opis|description)\.(txt|md)$/i;
-
-/** Folder -> ids of the works or projects that live there. */
-function addOwner(owners: Map<string, Set<string>>, folder: string, id: string): void {
-  const ids = owners.get(folder);
-  if (ids) ids.add(id);
-  else owners.set(folder, new Set([id]));
-}
-
 /** Union of two anchor maps. Anchors are only ever added, so nothing recorded earlier is lost. */
 function mergeShotRefs(
   base: Readonly<Record<ShotId, ShotIdentityRef>> | undefined,
@@ -389,71 +372,13 @@ export class PortfolioService {
     return { builtInDir, builtIns, customEntries, customLoaded, summaries };
   }
 
-  /** Text of `opis`/`description` directly inside `folder`; subfolders are never read. */
-  private async readFolderDescription(
-    files: readonly FileRecord[],
-    folder: string,
-  ): Promise<string | null> {
-    const candidates = files
-      .filter(
-        (f) =>
-          f.parentDirNfc === folder && !f.isDataless && DESCRIPTION_FILE_RE.test(f.fileNameNfc),
-      )
-      .sort((a, b) => a.fileNameNfc.localeCompare(b.fileNameNfc));
-    for (const file of candidates) {
-      const snippet = await this.archiveService.readTextSnippet(file.fileId, 16_000);
-      if (!snippet?.content) continue;
-      const cleaned = stripMarkdownFrontMatter(snippet.content);
-      if (cleaned.length > 0) return cleaned;
-    }
-    return null;
-  }
-
   private async buildSnapshotForVault(vaultRoot: string, master: Master): Promise<Snapshot> {
     if (this.snapshotOverride) {
       return this.snapshotOverride(vaultRoot, master);
     }
 
-    const artworks = this.archiveService.listArtworks();
-    const events = this.archiveService.listEvents();
-    const stacks = this.archiveService.listStacks({});
-    const artistProfile = this.archiveService.getArtistProfile();
-    const userProfile = this.archiveService.getUserProfile();
-
-    const allFiles = stacks.flatMap((s) => s.files);
-    const presentation = loadShotPresentation(vaultRoot, allFiles, allFiles);
-
-    // A folder shared by several projects or works has no single owner, so its text is not used.
-    const eventFolders = new Map<string, Set<string>>();
-    for (const ev of events) {
-      if (ev.defaultFolderPath) addOwner(eventFolders, ev.defaultFolderPath, ev.eventId);
-    }
-    const projectDescriptions: Record<ProjectId, string | null> = {};
-    for (const [folder, ids] of eventFolders) {
-      if (ids.size !== 1) continue;
-      const desc = await this.readFolderDescription(allFiles, folder);
-      if (desc) projectDescriptions[[...ids][0]] = desc;
-    }
-
-    const workFolders = new Map<string, Set<string>>();
-    for (const art of artworks) {
-      if (art.folderPathNfc) addOwner(workFolders, art.folderPathNfc, art.artworkInvNo);
-    }
-    for (const stack of stacks) {
-      // An exhibition view shows other works without being their folder.
-      if (stack.assetRole !== 'work_stack' || isConflictCopy(stack)) continue;
-      for (const art of stack.metadata?.artworks ?? []) {
-        const invNo = art.invNo?.trim();
-        if (invNo) addOwner(workFolders, stack.logicalParentDirNfc, invNo);
-      }
-    }
-    const workDescriptions: Record<WorkId, string | null> = {};
-    for (const art of artworks) {
-      const folder = art.folderPathNfc;
-      if (!folder || workFolders.get(folder)?.size !== 1) continue;
-      const desc = await this.readFolderDescription(allFiles, folder);
-      if (desc) workDescriptions[art.artworkInvNo] = desc;
-    }
+    const input = await collectCatalogueInput(this.archiveService, vaultRoot);
+    const { stacks } = input;
 
     const cacheDir = this.resolveImageCacheDir(vaultRoot);
     this.imageRegistry.registerVaultImages({
@@ -466,24 +391,8 @@ export class PortfolioService {
     const flaggedWorkIds = isMasterDestination(stacks);
 
     return buildPortfolioSnapshot({
-      artworks,
-      events,
-      stacks,
-      files: allFiles,
-      artistProfile,
-      vaultProfile: {
-        displayName: userProfile.displayName,
-        artistProfile,
-      },
-      artist: {
-        name: artistProfile.artistName || userProfile.displayName || '',
-        contact: null,
-      },
-      workDescriptions,
-      projectDescriptions,
+      ...input,
       shotRefs: master.shotRefs,
-      orderByFileId: presentation.orderByFileId,
-      coverByShotKey: presentation.coverByShotKey,
       flaggedWorkIds,
       destination: 'portfolio',
     });
