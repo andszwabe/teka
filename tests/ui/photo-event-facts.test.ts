@@ -22,7 +22,7 @@ interface PhotoEventModule {
   withEventFacts: (
     meta: DualLayerMetadata,
     facts: object,
-    joined: { title: string; year: string },
+    joined: { title: string; year: string | null; eventId: string },
   ) => DualLayerMetadata;
   resolvePhotoEventMove: (input: {
     savedTitle: string;
@@ -232,6 +232,7 @@ describe('the permanent event id when a photo changes event (91 s5)', () => {
         withEventFacts(own, joinedEventFacts(fields, photoEventFacts(own)), {
           title: fields.title,
           year: fields.year,
+          eventId: loud,
         }),
       );
 

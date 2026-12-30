@@ -126,11 +126,13 @@ export function keepsOrLeavesEvent(savedTitle: string, title: string, pickedEven
 export function withEventFacts(
   metadata: DualLayerMetadata,
   facts: PhotoEventFacts,
-  joined?: { title: string; year: string },
+  joined?: { title: string; year: string | null; eventId: string },
 ): DualLayerMetadata {
   return {
     ...metadata,
-    ...(joined ? { eventTitle: joined.title, eventYear: joined.year || null } : {}),
+    ...(joined
+      ? { eventId: joined.eventId, eventTitle: joined.title, eventYear: joined.year || null }
+      : {}),
     eventKind: facts.eventKind,
     openingDate: facts.openingDate || null,
     closingDate: facts.closingDate || null,

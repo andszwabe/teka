@@ -359,17 +359,11 @@ export function detectLoadedDraftExternalChange(
 }
 
 export interface DetailsBatchDraft {
-  batchEvent: string;
-  batchVenue: string;
-  batchCurator: string;
   batchPhotographer: string;
   batchAssignArtworkId: string;
 }
 
 const EMPTY_BATCH_DRAFT: DetailsBatchDraft = {
-  batchEvent: '',
-  batchVenue: '',
-  batchCurator: '',
   batchPhotographer: '',
   batchAssignArtworkId: '',
 };
@@ -636,13 +630,7 @@ export function isSingleDraftDirty(
 }
 
 export function isBatchDraftDirty(fields: DetailsBatchDraft): boolean {
-  return Boolean(
-    fields.batchEvent.trim() ||
-      fields.batchVenue.trim() ||
-      fields.batchCurator.trim() ||
-      fields.batchPhotographer.trim() ||
-      fields.batchAssignArtworkId.trim(),
-  );
+  return Boolean(fields.batchPhotographer.trim() || fields.batchAssignArtworkId.trim());
 }
 
 export function buildSingleSaveCommandInput(
@@ -1055,24 +1043,15 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   const [openedBatch] = useState(
     () => drafts.batch.get(summary?.archiveHash ?? '') ?? EMPTY_BATCH_DRAFT,
   );
-  const [batchEvent, setBatchEvent] = useState(openedBatch.batchEvent);
-  const [batchVenue, setBatchVenue] = useState(openedBatch.batchVenue);
-  const [batchCurator, setBatchCurator] = useState(openedBatch.batchCurator);
   const [batchPhotographer, setBatchPhotographer] = useState(openedBatch.batchPhotographer);
   const [batchAssignArtworkId, setBatchAssignArtworkId] = useState(
     openedBatch.batchAssignArtworkId,
   );
   const applyBatchDraft = useCallback((d: DetailsBatchDraft) => {
-    setBatchEvent(d.batchEvent);
-    setBatchVenue(d.batchVenue);
-    setBatchCurator(d.batchCurator);
     setBatchPhotographer(d.batchPhotographer);
     setBatchAssignArtworkId(d.batchAssignArtworkId);
   }, []);
   const batchDraft: DetailsBatchDraft = {
-    batchEvent,
-    batchVenue,
-    batchCurator,
     batchPhotographer,
     batchAssignArtworkId,
   };
@@ -1644,7 +1623,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       );
     }
     let facts = ownFacts;
-    let joined: { title: string; year: string } | undefined;
+    let joined: { title: string; year: string | null; eventId: string } | undefined;
     let participants = eventParticipants;
     if (move.kind === 'join') {
       const fields = await window.teka.getEventFields(move.event.eventId);
@@ -1652,7 +1631,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         throw new Error('That event could not be read, so nothing was saved. Choose it again.');
       }
       facts = joinedEventFacts(fields, ownFacts);
-      joined = { title: fields.title, year: fields.year };
+      joined = { title: fields.title, year: fields.year, eventId: move.event.eventId };
       if (!participantsEdited) participants = move.event.participants ?? [];
     } else if (move.kind === 'leave') {
       facts = NO_EVENT_FACTS;
@@ -1699,6 +1678,11 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       },
     );
     const withFacts = withEventFacts(metadata, facts, joined);
+    // A photo that leaves an event, or starts a name no event has yet, keeps no id or year of the old one.
+    if (move.kind === 'leave' || move.kind === 'new') {
+      withFacts.eventId = null;
+      withFacts.eventYear = null;
+    }
     // Who took part belongs to the event too, so the old event's solo or group label does not move.
     if ((move.kind === 'join' || move.kind === 'leave') && !participantsEdited) {
       withFacts.showKind = participants.length > 0 ? deriveEventComposition(participants) : null;
@@ -1715,7 +1699,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     setExternalModifiedWhileDirty(false);
     setExternalConflictFiles(null);
     isDirtyRef.current = false;
-    const savedJson = JSON.stringify(currentSingleDraftSnapshot);
+    const savedJson = JSON.stringify({ ...currentSingleDraftSnapshot, pickedEventId: '' });
     const refreshed =
       detectLoadedDraftExternalChange(captureExternalFileBaseline(savedStack), latest).length > 0;
     if (refreshed && JSON.stringify(latestDraftFieldsRef.current?.draft) === savedJson) {
@@ -1772,6 +1756,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       if (res) {
         if (res.ok) {
           setRenameConfirmation(null);
+          setPickedEventId('');
           settleBaselineAfterSave(selectedStack);
           if (renames === 'apply') forgetTypedNames(selectedStack.shotKey);
           if (!historyCtx) await onRefresh?.();
@@ -1793,6 +1778,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         }
       } else {
         await onSaveStackMetadata(selectedStack.shotKey, draft);
+        setPickedEventId('');
         settleBaselineAfterSave(selectedStack);
         setSingleSaveState('saved');
         setStatusNote('Saved.');
@@ -1990,9 +1976,6 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         : null;
       const chosenCreators = resolveCreators(chosenWork);
       const patch: BatchMetadataPatch = {
-        ...(batchEvent.trim() ? { eventTitle: batchEvent.trim() } : {}),
-        ...(!batchHasEvent && batchVenue.trim() ? { venue: batchVenue.trim() } : {}),
-        ...(!batchHasEvent && batchCurator.trim() ? { curator: batchCurator.trim() } : {}),
         ...(batchPhotographer.trim() ? { photographer: batchPhotographer.trim() } : {}),
         ...(chosenWork
           ? {
@@ -2099,19 +2082,14 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     ];
   }, [events, archiveSuggestions.eventNames]);
 
-  // Edit together may set venue and curator only where there is no event to disagree with.
-  const batchHasEvent =
-    selectedStacks.some((stack) => Boolean(stack.metadata?.eventTitle?.trim())) ||
-    events.some(
-      (event) => normalizeTitleQuery(event.title) === normalizeTitleQuery(batchEvent.trim()),
-    );
-
   /** The venue the photo will have after this move; the credit line may name it. */
   const movedVenue = (move: PhotoEventMove): string =>
     move.kind === 'join' ? (move.event.venue ?? '') : move.kind === 'leave' ? '' : ownFacts.venue;
 
   const chooseEvent = (title: string, pickedId: string) => {
     const picked = pickedId === currentEvent?.eventId ? '' : pickedId;
+    // A new target event brings its own people; an earlier hand edit belonged to the old one.
+    if (title !== eventTitle || picked !== pickedEventId) setParticipantsEdited(false);
     setEventTitle(title);
     setPickedEventId(picked);
     if (creditTouched || !/\{(venue|gallery)\}/i.test(creditTemplate)) return;
@@ -2139,7 +2117,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       requiredEmpty={requiredEmpty}
       options={eventOptions}
       onChange={(val, meta) => {
-        chooseEvent(val, '');
+        if (!meta?.fromSuggestion) chooseEvent(val, '');
         setAutofilledFields((prev) =>
           meta?.fromSuggestion
             ? markAutofilled(prev, 'eventTitle')
@@ -2310,33 +2288,9 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
             </select>
           </label>
 
-          <label className="flex flex-col gap-1 text-[11px]">
-            <span style={{ color: 'var(--text-muted)' }}>Event</span>
-            <input value={batchEvent} onChange={(e) => setBatchEvent(e.target.value)} className={inputClass} />
-          </label>
-
-          {batchHasEvent ? (
-            <p data-testid="batch-event-facts-note" className="m-0 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-              Venue and curator are changed on the event.
-            </p>
-          ) : (
-            <>
-              <label className="flex flex-col gap-1 text-[11px]">
-                <span style={{ color: 'var(--text-muted)' }}>Venue / Gallery</span>
-                <input
-                  data-testid="batch-venue-input"
-                  value={batchVenue}
-                  onChange={(e) => setBatchVenue(e.target.value)}
-                  className={inputClass}
-                />
-              </label>
-
-              <label className="flex flex-col gap-1 text-[11px]">
-                <span style={{ color: 'var(--text-muted)' }}>Curator</span>
-                <input value={batchCurator} onChange={(e) => setBatchCurator(e.target.value)} className={inputClass} />
-              </label>
-            </>
-          )}
+          <p data-testid="batch-event-note" className="m-0 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+            Event, venue and curator are changed on the event.
+          </p>
 
           <label className="flex flex-col gap-1 text-[11px]">
             <span style={{ color: 'var(--text-muted)' }}>Photographer</span>

@@ -1002,9 +1002,6 @@ interface DetailsHistoryHelpersModule {
   buildInitialSingleDraft: (stack: ImageStack) => DetailsDraftSnapshot;
   isSingleDraftDirty: (baselineJson: string | null, current: DetailsDraftSnapshot) => boolean;
   isBatchDraftDirty: (fields: {
-    batchEvent: string;
-    batchVenue: string;
-    batchCurator: string;
     batchPhotographer: string;
     batchAssignArtworkId: string;
   }) => boolean;
@@ -1287,19 +1284,13 @@ describe('P4-H6 shortcut routing, dirty-draft guards, and UI/session lifecycle',
 
     expect(
       detailsHelpers.isBatchDraftDirty({
-        batchEvent: '',
-        batchVenue: '   ',
-        batchCurator: '\t',
         batchPhotographer: '',
         batchAssignArtworkId: ' ',
       }),
     ).toBe(false);
     expect(
       detailsHelpers.isBatchDraftDirty({
-        batchEvent: '',
-        batchVenue: 'Iolas Gallery',
-        batchCurator: '',
-        batchPhotographer: '',
+        batchPhotographer: 'Iolas Gallery',
         batchAssignArtworkId: '',
       }),
     ).toBe(true);
