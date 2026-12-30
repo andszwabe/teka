@@ -175,6 +175,7 @@ describe('P6 PortfolioService, IPC roundtrips, image safety, fit-check and atomi
       getPlatform: () => platform,
       assertVaultWritable: async () => undefined,
       getExifTool: () => undefined,
+      listStacks: () => [],
     } as unknown as ArchiveService;
 
     snapshot = createPortfolioFixtureSnapshot();

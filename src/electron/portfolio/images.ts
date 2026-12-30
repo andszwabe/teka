@@ -438,6 +438,18 @@ function hasRawTraversalMarkers(rawUrl: string): boolean {
   );
 }
 
+/** A stack's durable identity files, as used to resolve and anchor its `ShotId`. */
+export function buildStackIdentityFiles(stack: ImageStack): ShotIdentityFile[] {
+  const stackMeta = readStackMetadata(stack);
+  return stack.files.map((file) => ({
+    imageRole: file.imageRole,
+    imageDataHash: file.imageDataHash,
+    headTailHash: file.headTailHash,
+    xmpDocId: file.xmpDocId,
+    originalDocumentId: stackOriginalDocId(file, stackMeta),
+  }));
+}
+
 export interface RegisterVaultImagesParams {
   stacks: readonly ImageStack[];
   cacheDir: string;
@@ -523,14 +535,7 @@ export class PortfolioImageRegistry {
     for (const stack of params.stacks) {
       if (stack.assetRole === 'accompanying_text' || isConflictCopy(stack)) continue;
       const stackMeta = readStackMetadata(stack);
-      const identityFiles: ShotIdentityFile[] = stack.files.map((file) => ({
-        imageRole: file.imageRole,
-        imageDataHash: file.imageDataHash,
-        headTailHash: file.headTailHash,
-        xmpDocId: file.xmpDocId,
-        originalDocumentId: stackOriginalDocId(file, stackMeta),
-      }));
-      const shotId = resolveShotId(identityFiles, params.shotRefs);
+      const shotId = resolveShotId(buildStackIdentityFiles(stack), params.shotRefs);
 
       const displayable = stack.files.filter((file) => DISPLAY_IMAGE_ROLES.has(file.imageRole));
       if (displayable.length === 0) continue;

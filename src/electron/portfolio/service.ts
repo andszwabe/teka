@@ -4,12 +4,19 @@ import path from 'node:path';
 import { app, shell } from 'electron';
 import type { ArchiveService } from '../../core/archive-service';
 import { resolveArchiveCachePaths } from '../../core/db/paths';
+import { isConflictCopy } from '../../core/identity/conflict-copy';
 import {
   discoverCustomLayouts,
   loadBuiltInLayouts,
   resolveBuiltInLayoutsDir,
 } from '../../core/layouts/loader';
 import type { CustomLayoutEntry, LoadedLayout, RenderMode } from '../../core/layouts/types';
+import {
+  collectReferencedShotIdsFromMaster,
+  collectReferencedShotIdsFromVersion,
+  recordShotRefsForIds,
+  resolveShotIds,
+} from '../../core/portfolio/ids';
 import {
   PortfolioConflictError,
   PortfolioCorruptFileError,
@@ -21,7 +28,10 @@ import {
   createVersion,
   deleteVersion,
   duplicateVersion,
+  listVersionIds,
+  loadMaster,
   loadPortfolio,
+  loadVersion,
   saveMaster,
   saveVersion,
   type CorruptFileEntry,
@@ -36,6 +46,9 @@ import type {
   Master,
   PageFormat,
   ProjectId,
+  ShotId,
+  ShotIdentityFile,
+  ShotIdentityRef,
   Snapshot,
   Version,
   VersionId,
@@ -49,10 +62,11 @@ import type {
   PortfolioCustomizeLayoutResult,
   PortfolioLayoutSummary,
 } from '../../shared/ipc';
-import type { ImageStack } from '../../shared/types';
+import type { FileRecord, ImageStack } from '../../shared/types';
 import { measureOverflowConservative, runFitCheck } from './fit-check';
 import {
   PortfolioImageRegistry,
+  buildStackIdentityFiles,
   isPathStrictlyInside,
   type PortfolioMissingImageWarning,
 } from './images';
@@ -274,6 +288,34 @@ function isMasterDestination(stacks: readonly ImageStack[]): Set<WorkId> {
   return flagged;
 }
 
+/** The only file names whose text may appear in a portfolio. Everything else stays private. */
+const DESCRIPTION_FILE_RE = /^(opis|description)\.(txt|md)$/i;
+
+/** Folder -> ids of the works or projects that live there. */
+function addOwner(owners: Map<string, Set<string>>, folder: string, id: string): void {
+  const ids = owners.get(folder);
+  if (ids) ids.add(id);
+  else owners.set(folder, new Set([id]));
+}
+
+/** Union of two anchor maps. Anchors are only ever added, so nothing recorded earlier is lost. */
+function mergeShotRefs(
+  base: Readonly<Record<ShotId, ShotIdentityRef>> | undefined,
+  extra: Readonly<Record<ShotId, ShotIdentityRef>> | undefined,
+): Record<ShotId, ShotIdentityRef> | undefined {
+  if (!base && !extra) return undefined;
+  const out: Record<ShotId, ShotIdentityRef> = structuredClone(base ?? {});
+  for (const [shotId, ref] of Object.entries(extra ?? {})) {
+    const merged: ShotIdentityRef = { ...out[shotId], ...ref };
+    for (const key of ['documentIds', 'contentHashes', 'originalDocumentIds'] as const) {
+      const values = new Set([...(out[shotId]?.[key] ?? []), ...(ref[key] ?? [])]);
+      if (values.size > 0) merged[key] = [...values].sort();
+    }
+    out[shotId] = merged;
+  }
+  return out;
+}
+
 function cacheKeyForFit(
   snapshot: Snapshot,
   master: Master,
@@ -299,6 +341,11 @@ export class PortfolioService {
   private readonly showItemInFolderImpl: (filePath: string) => void;
   private readonly snapshotOverride?: (vaultRoot: string, master: Master) => Promise<Snapshot> | Snapshot;
   private readonly fitHintCache = new Map<string, FitCheckHint[]>();
+  /**
+   * Master revisions this service replaced only to add photo anchors. The window does not see
+   * those writes, so a save that still names the earlier revision is not a conflict.
+   */
+  private readonly anchorOnlyRevisions = new Map<string, string>();
 
   constructor(archiveService: ArchiveService, options: PortfolioServiceOptions = {}) {
     this.archiveService = archiveService;
@@ -347,12 +394,19 @@ export class PortfolioService {
     return { builtInDir, builtIns, customEntries, customLoaded, summaries };
   }
 
-  private async readAccompanyingDescription(textStacks: readonly ImageStack[]): Promise<string | null> {
-    const sorted = [...textStacks].sort((a, b) => a.baseName.localeCompare(b.baseName));
-    for (const stack of sorted) {
-      const firstFile = stack.files.find((f) => !f.isDataless);
-      if (!firstFile) continue;
-      const snippet = await this.archiveService.readTextSnippet(firstFile.fileId, 16_000);
+  /** Text of `opis`/`description` directly inside `folder`; subfolders are never read. */
+  private async readFolderDescription(
+    files: readonly FileRecord[],
+    folder: string,
+  ): Promise<string | null> {
+    const candidates = files
+      .filter(
+        (f) =>
+          f.parentDirNfc === folder && !f.isDataless && DESCRIPTION_FILE_RE.test(f.fileNameNfc),
+      )
+      .sort((a, b) => a.fileNameNfc.localeCompare(b.fileNameNfc));
+    for (const file of candidates) {
+      const snippet = await this.archiveService.readTextSnippet(file.fileId, 16_000);
       if (!snippet?.content) continue;
       const cleaned = stripMarkdownFrontMatter(snippet.content);
       if (cleaned.length > 0) return cleaned;
@@ -374,26 +428,36 @@ export class PortfolioService {
     const allFiles = stacks.flatMap((s) => s.files);
     const presentation = loadShotPresentation(vaultRoot, allFiles, allFiles);
 
-    const projectDescriptions: Record<ProjectId, string | null> = {};
+    // A folder shared by several projects or works has no single owner, so its text is not used.
+    const eventFolders = new Map<string, Set<string>>();
     for (const ev of events) {
-      const detail = this.archiveService.listEventDetail(ev.eventId);
-      if (detail && detail.texts.length > 0) {
-        const desc = await this.readAccompanyingDescription(detail.texts);
-        if (desc) projectDescriptions[ev.eventId] = desc;
-      }
+      if (ev.defaultFolderPath) addOwner(eventFolders, ev.defaultFolderPath, ev.eventId);
+    }
+    const projectDescriptions: Record<ProjectId, string | null> = {};
+    for (const [folder, ids] of eventFolders) {
+      if (ids.size !== 1) continue;
+      const desc = await this.readFolderDescription(allFiles, folder);
+      if (desc) projectDescriptions[[...ids][0]] = desc;
     }
 
+    const workFolders = new Map<string, Set<string>>();
+    for (const art of artworks) {
+      if (art.folderPathNfc) addOwner(workFolders, art.folderPathNfc, art.artworkInvNo);
+    }
+    for (const stack of stacks) {
+      // An exhibition view shows other works without being their folder.
+      if (stack.assetRole !== 'work_stack' || isConflictCopy(stack)) continue;
+      for (const art of stack.metadata?.artworks ?? []) {
+        const invNo = art.invNo?.trim();
+        if (invNo) addOwner(workFolders, stack.logicalParentDirNfc, invNo);
+      }
+    }
     const workDescriptions: Record<WorkId, string | null> = {};
     for (const art of artworks) {
-      const folder = art.thumbnailFile?.parentDirNfc;
-      if (!folder) continue;
-      const textStacks = stacks.filter(
-        (s) => s.assetRole === 'accompanying_text' && s.logicalParentDirNfc === folder,
-      );
-      if (textStacks.length > 0) {
-        const desc = await this.readAccompanyingDescription(textStacks);
-        if (desc) workDescriptions[art.artworkInvNo] = desc;
-      }
+      const folder = art.folderPathNfc;
+      if (!folder || workFolders.get(folder)?.size !== 1) continue;
+      const desc = await this.readFolderDescription(allFiles, folder);
+      if (desc) workDescriptions[art.artworkInvNo] = desc;
     }
 
     const cacheDir = this.resolveImageCacheDir(vaultRoot);
@@ -428,6 +492,83 @@ export class PortfolioService {
       flaggedWorkIds,
       destination: 'portfolio',
     });
+  }
+
+  /** Identity files of every photo in the vault, keyed by the `ShotId` it currently resolves to. */
+  private collectShotFiles(
+    shotRefs: Readonly<Record<ShotId, ShotIdentityRef>> | undefined,
+  ): Map<ShotId, ShotIdentityFile[]> {
+    const candidates = this.archiveService
+      .listStacks({})
+      .filter((s) => s.assetRole !== 'accompanying_text' && !isConflictCopy(s))
+      .map((s) => ({ key: s.shotKey, files: buildStackIdentityFiles(s) }));
+    const ids = resolveShotIds(candidates, shotRefs);
+    const byId = new Map<ShotId, ShotIdentityFile[]>();
+    for (const candidate of candidates) {
+      const shotId = ids.get(candidate.key);
+      if (!shotId) continue;
+      byId.set(shotId, [...(byId.get(shotId) ?? []), ...candidate.files]);
+    }
+    return byId;
+  }
+
+  /** Photos chosen in any readable saved version. */
+  private savedVersionShotIds(vaultRoot: string): ShotId[] {
+    return listVersionIds(vaultRoot).flatMap((id) => {
+      try {
+        const loaded = loadVersion(vaultRoot, id);
+        return loaded ? collectReferencedShotIdsFromVersion(loaded.data) : [];
+      } catch (err) {
+        // A damaged version is reported on load; it must not stop saving the others.
+        if (err instanceof PortfolioCorruptFileError) return [];
+        throw err;
+      }
+    });
+  }
+
+  /**
+   * Adds anchors to `master.shotRefs` for its own choices, every saved version's and `extraIds`.
+   * A choice whose photo is gone is kept as it is and never blocks the save.
+   */
+  private anchorChoices(vaultRoot: string, master: Master, extraIds: readonly ShotId[]): boolean {
+    const ids = [
+      ...collectReferencedShotIdsFromMaster(master),
+      ...this.savedVersionShotIds(vaultRoot),
+      ...extraIds,
+    ];
+    if (ids.length === 0) return false;
+    const refs = structuredClone(master.shotRefs ?? {});
+    const changed = recordShotRefsForIds(refs, ids, this.collectShotFiles(refs));
+    if (changed) master.shotRefs = refs;
+    return changed;
+  }
+
+  /** Writes missing anchors to the saved Master ahead of a version change. */
+  private anchorSavedMaster(vaultRoot: string, extraIds: readonly ShotId[] = []): void {
+    const current = loadMaster(vaultRoot, { createIfMissing: true });
+    if (!current || current.readOnly) return;
+    const master = structuredClone(current.data);
+    if (!this.anchorChoices(vaultRoot, master, extraIds)) return;
+    const saved = saveMaster(vaultRoot, master, { expectedRevision: current.revision });
+    this.anchorOnlyRevisions.set(current.revision, saved.revision);
+  }
+
+  private latestRevision(revision: string): string {
+    let latest = revision;
+    const seen = new Set<string>();
+    while (!seen.has(latest)) {
+      seen.add(latest);
+      const next = this.anchorOnlyRevisions.get(latest);
+      if (next === undefined) break;
+      latest = next;
+    }
+    return latest;
+  }
+
+  /** A Master sent by the window may predate anchors saved since it was loaded. */
+  private withSavedShotRefs(saved: Master, master: Master): Master {
+    const shotRefs = mergeShotRefs(saved.shotRefs, master.shotRefs);
+    return shotRefs ? { ...master, shotRefs } : master;
   }
 
   private async runSafe<T>(fn: () => Promise<T> | T): Promise<PortfolioReply<T>> {
@@ -494,7 +635,18 @@ export class PortfolioService {
       const vaultRoot = this.requireVaultRoot();
       await this.archiveService.assertVaultWritable();
       this.fitHintCache.clear();
-      return saveMaster(vaultRoot, master, options);
+      const current = loadMaster(vaultRoot);
+      const next = structuredClone(
+        current ? this.withSavedShotRefs(current.data, master) : master,
+      );
+      this.anchorChoices(vaultRoot, next, []);
+      const { expectedRevision } = options;
+      return saveMaster(vaultRoot, next, {
+        ...options,
+        ...(expectedRevision !== undefined
+          ? { expectedRevision: this.latestRevision(expectedRevision) }
+          : {}),
+      });
     });
   }
 
@@ -506,6 +658,7 @@ export class PortfolioService {
       const vaultRoot = this.requireVaultRoot();
       await this.archiveService.assertVaultWritable();
       this.fitHintCache.clear();
+      this.anchorSavedMaster(vaultRoot, collectReferencedShotIdsFromVersion(version));
       return saveVersion(vaultRoot, version, options);
     });
   }
@@ -514,6 +667,15 @@ export class PortfolioService {
     return this.runSafe(async () => {
       const vaultRoot = this.requireVaultRoot();
       await this.archiveService.assertVaultWritable();
+      this.anchorSavedMaster(
+        vaultRoot,
+        collectReferencedShotIdsFromVersion({
+          hiddenShots: input.hiddenShots ?? [],
+          intro: input.intro,
+          slides: input.slides ?? {},
+          shots: input.shots ?? {},
+        }),
+      );
       return createVersion(vaultRoot, input);
     });
   }
@@ -526,6 +688,8 @@ export class PortfolioService {
     return this.runSafe(async () => {
       const vaultRoot = this.requireVaultRoot();
       await this.archiveService.assertVaultWritable();
+      // The source is already saved, so its choices are anchored with all the others.
+      this.anchorSavedMaster(vaultRoot);
       return duplicateVersion(vaultRoot, sourceVersionId, newName, newId);
     });
   }
@@ -543,7 +707,9 @@ export class PortfolioService {
     return this.runSafe(async () => {
       const vaultRoot = this.requireVaultRoot();
       const state = this.loadStateSync(vaultRoot);
-      const master = input.masterOverride ?? state.master.data;
+      const master = input.masterOverride
+        ? this.withSavedShotRefs(state.master.data, input.masterOverride)
+        : state.master.data;
       const version =
         input.versionOverride ??
         (input.versionId
@@ -637,7 +803,9 @@ export class PortfolioService {
     try {
       const vaultRoot = this.requireVaultRoot();
       const state = this.loadStateSync(vaultRoot);
-      const master = input.masterOverride ?? state.master.data;
+      const master = input.masterOverride
+        ? this.withSavedShotRefs(state.master.data, input.masterOverride)
+        : state.master.data;
       const version =
         input.versionOverride ??
         state.versions.find((v) => v.data.id === input.versionId)?.data;
