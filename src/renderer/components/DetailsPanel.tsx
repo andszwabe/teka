@@ -1691,7 +1691,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   };
 
   /** Rebases the draft baseline after a save, on the refreshed stack when it rendered while the save was awaited. */
-  const settleBaselineAfterSave = (savedStack: ImageStack) => {
+  const settleBaselineAfterSave = (savedStack: ImageStack, saved: DualLayerMetadata) => {
     drafts.shots.delete(shotDraftKey(prevArchiveHashRef.current, savedStack.shotKey));
     const latest = latestSelectedStackRef.current;
     // Another shot is selected by now (or a rename re-keyed this one): its baseline was set when it loaded.
@@ -1699,12 +1699,20 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     setExternalModifiedWhileDirty(false);
     setExternalConflictFiles(null);
     isDirtyRef.current = false;
-    const savedJson = JSON.stringify({ ...currentSingleDraftSnapshot, pickedEventId: '' });
+    // The form state just synced from `saved`; the baseline must match it, not the pre-save snapshot.
+    const preSaveJson = JSON.stringify({ ...currentSingleDraftSnapshot, pickedEventId: '' });
+    const savedJson = JSON.stringify({
+      ...currentSingleDraftSnapshot,
+      pickedEventId: '',
+      eventParticipants: saved.eventParticipants ?? [],
+      showKind: saved.showKind ?? null,
+      participantsEdited: false,
+    });
     const refreshed =
       detectLoadedDraftExternalChange(captureExternalFileBaseline(savedStack), latest).length > 0;
     if (
       refreshed &&
-      JSON.stringify({ ...latestDraftFieldsRef.current?.draft, pickedEventId: '' }) === savedJson
+      JSON.stringify({ ...latestDraftFieldsRef.current?.draft, pickedEventId: '' }) === preSaveJson
     ) {
       hydrateSingleDraft(latest);
       return;
@@ -1764,7 +1772,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
           setEventParticipants(draft.eventParticipants ?? []);
           setShowKind(draft.showKind ?? null);
           setParticipantsEdited(false);
-          settleBaselineAfterSave(selectedStack);
+          settleBaselineAfterSave(selectedStack, draft);
           if (renames === 'apply') forgetTypedNames(selectedStack.shotKey);
           if (!historyCtx) await onRefresh?.();
           setSingleSaveState('saved');
@@ -1789,7 +1797,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         setEventParticipants(draft.eventParticipants ?? []);
         setShowKind(draft.showKind ?? null);
         setParticipantsEdited(false);
-        settleBaselineAfterSave(selectedStack);
+        settleBaselineAfterSave(selectedStack, draft);
         setSingleSaveState('saved');
         setStatusNote('Saved.');
       }
