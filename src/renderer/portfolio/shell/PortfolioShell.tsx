@@ -1,10 +1,11 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { hasOpenDialog } from '../../components/TopBar';
 import type { ModeRenderContext } from '../../modes';
 import { DefaultsSection } from '../master/DefaultsSection';
 import { IntroSection } from '../master/IntroSection';
 import { WorksList } from '../master/WorksList';
-import { READ_ONLY_MESSAGE, versionWorkCount } from './model';
+import { VersionWorkspace } from '../version/VersionWorkspace';
+import { READ_ONLY_MESSAGE } from './model';
 import { usePortfolio } from './usePortfolio';
 
 const MASTER_TAB = 'master';
@@ -34,6 +35,16 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
   const stored = typeof ctx.modeState.tab === 'string' ? ctx.modeState.tab : MASTER_TAB;
   const active = tabs.includes(stored) ? stored : MASTER_TAB;
   const selectTab = (tab: string) => ctx.setModeState((prev) => ({ ...prev, tab }));
+
+  /** The name being typed for a new version; null while the field is closed. */
+  const [newName, setNewName] = useState<string | null>(null);
+  const createNamed = async () => {
+    const name = newName?.trim();
+    if (!name) return;
+    setNewName(null);
+    const id = await portfolio.createVersion(name);
+    if (id) selectTab(`v:${id}`);
+  };
 
   const keysRef = useRef({ tabs, active, selectTab });
   keysRef.current = { tabs, active, selectTab };
@@ -76,6 +87,35 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
   const readOnly = data.master.readOnly;
   const empty = data.snapshot.works.length === 0;
   const notice = portfolio.notice ?? portfolio.loadError;
+  const notices = (readOnly ||
+    notice ||
+    data.corruptVersions.length > 0 ||
+    portfolio.removalUndo) && (
+    <div className="flex flex-col gap-1 text-[13px]" role="status">
+      {readOnly && <p data-testid="portfolio-read-only">{READ_ONLY_MESSAGE}</p>}
+      {notice && <p data-testid="portfolio-notice">{notice}</p>}
+      {data.corruptVersions.map((c) => (
+        <p key={c.id} data-testid="portfolio-damaged-version">
+          The version “{c.id}” is damaged and is not shown. TEKA did not change its file. Bring back
+          an earlier copy from your backup or sync history.
+        </p>
+      ))}
+      {portfolio.removalUndo && (
+        <p data-testid="portfolio-removed">
+          {portfolio.removalUndo.title} was removed from the portfolio.{' '}
+          <button
+            type="button"
+            data-testid="portfolio-undo-remove"
+            className={textButton}
+            disabled={portfolio.saving}
+            onClick={() => void portfolio.undoRemoval()}
+          >
+            Undo
+          </button>
+        </p>
+      )}
+    </div>
+  );
 
   return (
     <div
@@ -109,39 +149,65 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
             </button>
           ))}
         </div>
+        {newName === null ? (
+          <button
+            type="button"
+            data-testid="portfolio-new-version"
+            aria-label="New version"
+            title="New version"
+            className="mr-auto px-2 rounded-[5px] text-[16px] hover:bg-[var(--state-hover)]"
+            onClick={() => setNewName('')}
+          >
+            +
+          </button>
+        ) : (
+          <form
+            className="mr-auto flex items-center gap-2 text-[13px]"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void createNamed();
+            }}
+          >
+            <input
+              type="text"
+              autoFocus
+              aria-label="Name of the new version"
+              data-testid="portfolio-new-name"
+              placeholder="Example Gallery"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setNewName(null);
+              }}
+              className="bg-transparent border-b border-[var(--border-hairline)] outline-none focus:border-[var(--border-strong)]"
+            />
+            <button type="submit" data-testid="portfolio-new-create" className={textButton}>
+              Create
+            </button>
+            <button type="button" className={textButton} onClick={() => setNewName(null)}>
+              Cancel
+            </button>
+          </form>
+        )}
         <span className="text-[11px]" role="status" style={{ color: 'var(--text-muted)' }}>
           {portfolio.saving ? 'Saving…' : ''}
         </span>
       </div>
 
+      {version && !empty ? (
+        <>
+          {notices && <div className="px-4 pt-2">{notices}</div>}
+          <VersionWorkspace
+            key={version.data.id}
+            portfolio={portfolio}
+            record={version}
+            openVersion={(id) => selectTab(id ? `v:${id}` : MASTER_TAB)}
+          />
+        </>
+      ) : (
       <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">
         <div className="max-w-3xl flex flex-col gap-8">
-          {(readOnly || notice || data.corruptVersions.length > 0 || portfolio.removalUndo) && (
-            <div className="flex flex-col gap-1 text-[13px]" role="status">
-              {readOnly && <p data-testid="portfolio-read-only">{READ_ONLY_MESSAGE}</p>}
-              {notice && <p data-testid="portfolio-notice">{notice}</p>}
-              {data.corruptVersions.map((c) => (
-                <p key={c.id} data-testid="portfolio-damaged-version">
-                  The version “{c.id}” is damaged and is not shown. TEKA did not change its file.
-                  Bring back an earlier copy from your backup or sync history.
-                </p>
-              ))}
-              {portfolio.removalUndo && (
-                <p data-testid="portfolio-removed">
-                  {portfolio.removalUndo.title} was removed from the portfolio.{' '}
-                  <button
-                    type="button"
-                    data-testid="portfolio-undo-remove"
-                    className={textButton}
-                    disabled={portfolio.saving}
-                    onClick={() => void portfolio.undoRemoval()}
-                  >
-                    Undo
-                  </button>
-                </p>
-              )}
-            </div>
-          )}
+          {notices}
 
           {empty ? (
             <div data-testid="portfolio-empty" className="py-16 flex flex-col items-center gap-3 text-[13px]">
@@ -154,18 +220,6 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
               >
                 Go to Browse
               </button>
-            </div>
-          ) : version ? (
-            <div data-testid="portfolio-version" className="flex flex-col gap-1 text-[13px]">
-              <h2 className="text-[15px] font-medium">{version.data.name}</h2>
-              <p data-testid="portfolio-version-count">
-                Works in this version: {versionWorkCount(version.data, portfolio.order)}
-              </p>
-              <p style={{ color: 'var(--text-muted)' }}>
-                {version.readOnly
-                  ? READ_ONLY_MESSAGE
-                  : 'Preview and settings for a version are not available yet.'}
-              </p>
             </div>
           ) : (
             <>
@@ -189,6 +243,7 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
           )}
         </div>
       </div>
+      )}
     </div>
   );
 };

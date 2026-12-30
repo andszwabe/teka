@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PortfolioLoadResult, PortfolioMaster } from '../../../shared/ipc';
+import type {
+  PortfolioLoadResult,
+  PortfolioMaster,
+  PortfolioReply,
+  PortfolioVersion,
+} from '../../../shared/ipc';
 import type { ModeRenderContext } from '../../modes';
 import {
   CONFLICT_MESSAGE,
@@ -35,6 +40,16 @@ export interface PortfolioController {
   saveMaster: (change: (master: PortfolioMaster) => PortfolioMaster) => Promise<boolean>;
   reorder: (visible: string[]) => Promise<boolean>;
   createFullPortfolio: () => Promise<void>;
+  /** Goes up after every full read, so previews know to ask again. */
+  loadCount: number;
+  saveVersion: (
+    versionId: string,
+    change: (version: PortfolioVersion) => PortfolioVersion,
+  ) => Promise<boolean>;
+  /** Each returns the new version's id, or null when nothing was made. */
+  createVersion: (name: string) => Promise<string | null>;
+  duplicateVersion: (versionId: string) => Promise<string | null>;
+  deleteVersion: (versionId: string) => Promise<boolean>;
   removeWork: (workId: string, confirmed?: boolean) => Promise<void>;
   cancelRemoval: () => void;
   undoRemoval: () => Promise<void>;
@@ -82,6 +97,7 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
   const [notice, setNotice] = useState<string | null>(null);
   const [removalUndo, setRemovalUndo] = useState<RemovalUndo | null>(null);
   const [pendingRemoval, setPendingRemoval] = useState<PendingRemoval | null>(null);
+  const [loadCount, setLoadCount] = useState(0);
 
   const dataRef = useRef<PortfolioLoadResult | null>(null);
   const orderRef = useRef<string[]>([]);
@@ -111,6 +127,7 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
       orderRef.current = displayOrder(reply.data.master.data.order, fallback);
       setData(reply.data);
       setOrder(orderRef.current);
+      setLoadCount((n) => n + 1);
       setLoadError(null);
     } catch {
       setLoadError(GENERIC_ERROR);
@@ -165,6 +182,88 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
       ).finally(() => setSavingCount((n) => n - 1));
     },
     [enqueue, writeMaster],
+  );
+
+  const saveVersion = useCallback(
+    (versionId: string, change: (version: PortfolioVersion) => PortfolioVersion) => {
+      const generation = generationRef.current;
+      setSavingCount((n) => n + 1);
+      return enqueue(async () => {
+        const record = dataRef.current?.versions.find((v) => v.data.id === versionId);
+        if (generation !== generationRef.current || !record || record.readOnly) return false;
+        try {
+          const reply = await window.teka.portfolioSaveVersion(change(record.data), {
+            expectedRevision: record.revision,
+          });
+          if (!reply.ok) {
+            setNotice(failureMessage(reply));
+            if (reply.code === 'CONFLICT' || reply.code === 'NEWER_SCHEMA') {
+              generationRef.current += 1;
+              await readNow();
+            }
+            return false;
+          }
+          const current = dataRef.current!;
+          const next = {
+            ...current,
+            versions: current.versions.map((v) => (v.data.id === versionId ? reply.data : v)),
+          };
+          dataRef.current = next;
+          setData(next);
+          setNotice((shown) => (shown === CONFLICT_MESSAGE ? shown : null));
+          return true;
+        } catch {
+          setNotice(GENERIC_ERROR);
+          return false;
+        }
+      }).finally(() => setSavingCount((n) => n - 1));
+    },
+    [enqueue, readNow],
+  );
+
+  /** Adding and deleting versions: after any waiting saves, then read everything again. */
+  const changeVersions = useCallback(
+    <T,>(call: () => Promise<PortfolioReply<T>>): Promise<T | null> => {
+      setSavingCount((n) => n + 1);
+      return enqueue(async () => {
+        try {
+          const reply = await call();
+          setNotice(reply.ok ? null : failureMessage(reply));
+          await readNow();
+          return reply.ok ? reply.data : null;
+        } catch {
+          setNotice(GENERIC_ERROR);
+          return null;
+        }
+      }).finally(() => setSavingCount((n) => n - 1));
+    },
+    [enqueue, readNow],
+  );
+
+  const createVersion = useCallback(
+    async (name: string) => {
+      const made = await changeVersions(() => window.teka.portfolioCreateVersion({ name }));
+      return made?.data.id ?? null;
+    },
+    [changeVersions],
+  );
+
+  const duplicateVersion = useCallback(
+    async (versionId: string) => {
+      const made = await changeVersions(() => {
+        const source = dataRef.current?.versions.find((v) => v.data.id === versionId);
+        const name = `${source?.data.name ?? 'Version'} copy`;
+        return window.teka.portfolioDuplicateVersion(versionId, name);
+      });
+      return made?.data.id ?? null;
+    },
+    [changeVersions],
+  );
+
+  const deleteVersion = useCallback(
+    async (versionId: string) =>
+      (await changeVersions(() => window.teka.portfolioDeleteVersion(versionId))) !== null,
+    [changeVersions],
   );
 
   const reorder = useCallback(
@@ -280,6 +379,11 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
     saveMaster,
     reorder,
     createFullPortfolio,
+    loadCount,
+    saveVersion,
+    createVersion,
+    duplicateVersion,
+    deleteVersion,
     removeWork,
     cancelRemoval: () => setPendingRemoval(null),
     undoRemoval,
