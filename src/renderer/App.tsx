@@ -2220,8 +2220,10 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           if (openId && !(await window.teka.listEventDetail(openId))) {
             // Undoing the first save of a guessed event takes its permanent id away; Redo gives it back.
             const confirmed = confirmedEventIdsRef.current;
+            // A guessed event can have had several ids; the newest is the one Redo gives back.
             const other =
-              confirmed.get(openId) ?? [...confirmed].find(([, guessed]) => guessed === openId)?.[0];
+              confirmed.get(openId) ??
+              [...confirmed].reverse().find(([, guessed]) => guessed === openId)?.[0];
             const next = other && (await window.teka.listEventDetail(other)) ? other : null;
             commitNavigation(
               (prev) => ({ ...prev, selection: { ...prev.selection, eventId: next } }),
@@ -3090,6 +3092,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
                   ? () => commitNavigation((prev) => applyFocusShot(prev, null))
                   : undefined
               }
+              onShowLargePhoto={handleOpenLoupe}
               summary={summary}
               selectedStacks={inspectorStacks}
               allArtworks={artworks}

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ONLY_IN_DRIVE_NEXT_STEP } from '../../shared/plain-words';
 import type { ImageStack } from '../../shared/types';
 import { hasOpenDialog } from './TopBar';
@@ -20,11 +20,23 @@ export const LoupeOverlay: React.FC<LoupeOverlayProps> = ({
   const index = stacks.findIndex((s) => s.shotKey === activeShotKey);
   const stack = index >= 0 ? stacks[index] : null;
 
+  // The large photo takes the keyboard, so Enter cannot press a button hidden behind it. Closing
+  // gives the focus back. Read while rendering, before anything here can take it.
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [focusedBefore] = useState(() =>
+    typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null),
+  );
+  useEffect(() => {
+    rootRef.current?.focus();
+    return () => focusedBefore?.focus?.();
+  }, [focusedBefore]);
+
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       // The list of keyboard shortcuts can be open in front of the photo.
       if (hasOpenDialog()) return;
-      if (e.key === 'Escape' || e.key === ' ' || e.key.toLowerCase() === 'g') {
+      const isF = e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey;
+      if (e.key === 'Escape' || e.key === ' ' || e.key.toLowerCase() === 'g' || isF) {
         e.preventDefault();
         e.stopPropagation();
         onClose();
@@ -57,8 +69,10 @@ export const LoupeOverlay: React.FC<LoupeOverlayProps> = ({
 
   return (
     <div
+      ref={rootRef}
+      tabIndex={-1}
       data-testid="loupe-overlay"
-      className="fixed inset-0 z-50 flex flex-col"
+      className="fixed inset-0 z-50 flex flex-col outline-none"
       style={{ backgroundColor: 'var(--surface-app)' }}
     >
       {/* Top Loupe Bar */}

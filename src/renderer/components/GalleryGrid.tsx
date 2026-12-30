@@ -5,6 +5,7 @@ import { countWords } from '../../shared/plain-words';
 import type { ImageStack as ImageStackModel } from '../../shared/types';
 import { GridDensityControls } from './GridDensityControls';
 import { ImageStack } from './ImageStack';
+import { isLargePhotoKey } from '../lib/arrow-cards';
 import { shouldGalleryGridHandleKeyEvent } from '../lib/keyboard-focus';
 
 const MIN_CARD_WIDTH_PX = 64;
@@ -175,10 +176,11 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
     }
   }, [estimatedRowHeight, columns, containerWidth, groupByYear, virtualRows.length, rowVirtualizer]);
 
-  // Keyboard navigation (Arrow keys + Space for Loupe)
+  // Keyboard navigation (Arrow keys + Space or F for Loupe)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!shouldGalleryGridHandleKeyEvent(e)) {
+      const isLarge = isLargePhotoKey(e);
+      if (!isLarge && !shouldGalleryGridHandleKeyEvent(e)) {
         return;
       }
       if (flatOrderedStacks.length === 0) return;
@@ -188,7 +190,7 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
         : -1;
       const focusShot = onFocusStack ?? onSelectStack;
 
-      if (e.key === ' ') {
+      if (isLarge || e.key === ' ') {
         e.preventDefault();
         const active = idx >= 0 ? flatOrderedStacks[idx] : flatOrderedStacks[0];
         if (active) {

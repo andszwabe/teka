@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
-import { isInteractiveKeyboardTarget } from './keyboard-focus';
+import { isEditableFocusTarget, isInteractiveKeyboardTarget } from './keyboard-focus';
 
 /** Every card the arrow keys can reach carries this attribute, in the order it is shown. */
 export const ARROW_CARD_SELECTOR = '[data-arrow-card="true"]';
@@ -9,6 +9,19 @@ export const ARROW_CARD_FOCUS_CLASS =
   'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--text-primary)]';
 
 const COVERING_SELECTORS = ['[role="dialog"]', '[aria-modal="true"]', '[data-testid="loupe-overlay"]'];
+
+function isCovered(): boolean {
+  return COVERING_SELECTORS.some((selector) => document.querySelector(selector));
+}
+
+/** F shows the photo large, as Space does. It also works on a focused button, but never while typing. */
+export function isLargePhotoKey(event: KeyboardEvent): boolean {
+  if (event.key !== 'f' && event.key !== 'F') return false;
+  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
+    return false;
+  }
+  return !isEditableFocusTarget(event.target) && !isCovered();
+}
 
 export interface CardRect {
   left: number;
@@ -63,7 +76,7 @@ function isPlainButton(target: HTMLElement | null): boolean {
   return target?.tagName === 'BUTTON' && !target.getAttribute('role');
 }
 
-/** Arrow keys walk the cards of a page, Space enlarges a shot, Shift+arrow moves it. */
+/** Arrow keys walk the cards of a page, Space or F enlarges a shot, Shift+arrow moves it. */
 export function useArrowCards(options: ArrowCardsOptions): void {
   const latest = useRef(options);
   latest.current = options;
@@ -73,8 +86,9 @@ export function useArrowCards(options: ArrowCardsOptions): void {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
       const isArrow = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key);
-      if (!isArrow && event.key !== ' ') return;
-      if (COVERING_SELECTORS.some((selector) => document.querySelector(selector))) return;
+      const isLarge = isLargePhotoKey(event);
+      if (!isArrow && !isLarge && event.key !== ' ') return;
+      if (isCovered()) return;
 
       const { containerRef, focusedShotKey, onFocusShot, onOpenLoupe, onMoveShot } = latest.current;
       const cards = Array.from(
@@ -84,9 +98,8 @@ export function useArrowCards(options: ArrowCardsOptions): void {
       const target = event.target as HTMLElement | null;
       const onCard = target ? cards.indexOf(target) : -1;
       // A plain button has no use for the arrows, so they work right after a click in the sidebar.
-      if (onCard < 0 && isInteractiveKeyboardTarget(target) && !(isArrow && isPlainButton(target))) {
-        return;
-      }
+      const usable = isLarge || (isArrow && isPlainButton(target));
+      if (onCard < 0 && isInteractiveKeyboardTarget(target) && !usable) return;
       const current =
         onCard >= 0
           ? onCard
@@ -97,7 +110,7 @@ export function useArrowCards(options: ArrowCardsOptions): void {
       const currentKey = cards[current]?.getAttribute('data-shot-key') ?? null;
 
       if (!isArrow) {
-        // Space on a card without a shot is a click on it, which opens it.
+        // Space on a card without a shot is a click on it, which opens it; F does nothing there.
         if (!currentKey || !onOpenLoupe) return;
         event.preventDefault();
         onOpenLoupe(currentKey);

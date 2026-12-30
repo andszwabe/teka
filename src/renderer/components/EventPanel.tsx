@@ -14,7 +14,7 @@ import { DateField, INCOMPLETE_DATE_SAVE_MESSAGE } from './DateField';
 import { HistoryControls, MetadataHistoryContext } from './DetailsPanel';
 import { FieldLabel } from './FieldLabel';
 import { SaveButton, type SaveButtonState } from './SaveButton';
-import { useSaveShortcut } from './save-shortcut';
+import { isSaveShortcut, useSaveShortcut } from './save-shortcut';
 import { SmartCombobox, type ComboboxOption } from './SmartCombobox';
 import { EVENT_KIND_OPTIONS } from './import/StepContext';
 
@@ -200,6 +200,19 @@ export const EventPanel: React.FC<EventPanelProps> = ({
 
   useSaveShortcut('[data-testid="event-panel-save-btn"]');
 
+  // The form is off while saving, which drops the focus. After Ctrl+S it goes back to the field.
+  const refocusRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (busy) return;
+    const field = refocusRef.current;
+    refocusRef.current = null;
+    const active = document.activeElement;
+    // Somewhere else by now means the user moved there; that stays. A field with a list would open
+    // it again, so it is left alone, as the save shortcut does.
+    if (!field || (active && active !== document.body)) return;
+    if (field.getAttribute('role') !== 'combobox') field.focus();
+  }, [busy]);
+
   // The ref is written at once: Ctrl+S hands over a typed date or name and saves before the next render.
   const update = (patch: (prev: EventDraft) => Partial<EventDraft>): void => {
     const prev = formRef.current;
@@ -336,7 +349,13 @@ export const EventPanel: React.FC<EventPanelProps> = ({
         </div>
 
         {form && (
-          <fieldset disabled={busy} className="m-0 p-0 border-0 min-w-0 flex flex-col gap-3">
+          <fieldset
+            disabled={busy}
+            onKeyDown={(event) => {
+              if (isSaveShortcut(event)) refocusRef.current = event.target as HTMLElement;
+            }}
+            className="m-0 p-0 border-0 min-w-0 flex flex-col gap-3"
+          >
             {textField('title', 'Event name')}
             <label className="flex flex-col gap-0.5 text-[11px]">
               <FieldLabel label="Kind" />

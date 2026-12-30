@@ -140,6 +140,8 @@ interface DetailsPanelProps extends EventCorrectionActions {
   onRevealFolder?: (folderPathNfc: string) => void;
   /** Given when the photo was opened from an event's page; leads back to the event's own details. */
   onBackToEvent?: () => void;
+  /** Given where the photo on screen can be shown large, filling the window. */
+  onShowLargePhoto?: (shotKey: string) => void;
 }
 
 function formatBytes(bytes: number): string {
@@ -896,6 +898,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   onRefresh,
   onRevealFolder,
   onBackToEvent,
+  onShowLargePhoto,
   onEditEvent,
   onCorrectEvent,
   dateFormat,
@@ -1640,7 +1643,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     setArtworkRenameValue('');
   };
 
-  /** A rename gives the shot a new key, so unsaved edits are settled first, as they are for Edit event. */
+  /** A rename gives the shot a new key, so unsaved edits are settled first, as before an event is saved. */
   const refuseRenameForDraft = (): boolean => {
     if (!isDirty) return false;
     historyCtx?.onDismissDirtyNotice();
@@ -2194,11 +2197,27 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
           )}
           {/* Header */}
           <div className="border-b pb-3" style={{ borderColor: 'var(--border-hairline)' }}>
-            <div
-              className="text-[10px] uppercase tracking-[0.08em] mb-1"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              {formatAssetRoleLabel(selectedStack.assetRole, 'long')}
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <div
+                className="text-[10px] uppercase tracking-[0.08em] min-w-0"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {formatAssetRoleLabel(selectedStack.assetRole, 'long')}
+              </div>
+              {onShowLargePhoto && (
+                <button
+                  type="button"
+                  data-testid="details-show-large-photo"
+                  onClick={() => onShowLargePhoto(selectedStack.shotKey)}
+                  title="Show this photo filling the window (F or Space)"
+                  className="flex items-center gap-1 shrink-0 text-[11px] bg-transparent border-0 p-0 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline"
+                >
+                  <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true">
+                    <path d="M1 4.5V1h3.5M7.5 1H11v3.5M11 7.5V11H7.5M4.5 11H1V7.5" />
+                  </svg>
+                  Show large
+                </button>
+              )}
             </div>
             <h2 className="font-editorial text-[22px] font-normal leading-snug m-0 break-words">
               {selectedStack.displayTitle}

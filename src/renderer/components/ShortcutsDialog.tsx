@@ -26,6 +26,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       ['← → ↑ ↓', 'Go to another artwork, event or photo'],
       ['Enter', 'Open it'],
       ['Space', 'Show the photo large'],
+      ['F', 'Show the photo large'],
       ['Shift + ← → ↑ ↓', 'Move an image within its artwork'],
       ['Ctrl + E', 'Export'],
       ['Ctrl + =', 'Bigger pictures'],
@@ -37,7 +38,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     title: 'Large photo',
     keys: [
       ['← →', 'Previous or next photo'],
-      ['Esc or Space', 'Close'],
+      ['Esc, Space or F', 'Close'],
     ],
   },
   {
