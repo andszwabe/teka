@@ -36,7 +36,7 @@ const TOGGLES = [
   ['showCaption', 'Captions'],
 ] as const;
 
-const COLOURS = [
+export const COLOURS = [
   ['#FFFFFF', 'White'],
   ['#F7F6F3', 'Off-white'],
   ['#D9D9D9', 'Grey'],

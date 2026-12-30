@@ -414,6 +414,7 @@ describe('U2 version workspace', () => {
       code: 'IO_ERROR',
       message: '/secret/path',
     });
+    await click('portfolio-level-version');
     await click('portfolio-version-background-111111');
     expect(text('portfolio-preview-error')).toContain('TEKA could not');
     expect(text('portfolio-preview-error')).not.toContain('/secret');

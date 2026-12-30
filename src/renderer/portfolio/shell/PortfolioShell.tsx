@@ -35,6 +35,12 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
   const stored = typeof ctx.modeState.tab === 'string' ? ctx.modeState.tab : MASTER_TAB;
   const active = tabs.includes(stored) ? stored : MASTER_TAB;
   const selectTab = (tab: string) => ctx.setModeState((prev) => ({ ...prev, tab }));
+  const slideByVersion = (ctx.modeState.slides ?? {}) as Record<string, string | null>;
+  const rememberSlide = (versionId: string, slideId: string | null) =>
+    ctx.setModeState((prev) => ({
+      ...prev,
+      slides: { ...(prev.slides as object | undefined), [versionId]: slideId },
+    }));
 
   /** The name being typed for a new version; null while the field is closed. */
   const [newName, setNewName] = useState<string | null>(null);
@@ -202,6 +208,9 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
             portfolio={portfolio}
             record={version}
             openVersion={(id) => selectTab(id ? `v:${id}` : MASTER_TAB)}
+            openArtwork={ctx.openArtworkInBrowse}
+            rememberedSlideId={slideByVersion[version.data.id] ?? null}
+            rememberSlide={(slideId) => rememberSlide(version.data.id, slideId)}
           />
         </>
       ) : (
