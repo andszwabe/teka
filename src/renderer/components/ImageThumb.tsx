@@ -6,6 +6,8 @@ interface ImageThumbProps {
   alt: string;
   isCloudOnly?: boolean;
   compact?: boolean;
+  size?: 'default' | 'sm';
+  aspectClassName?: string;
   fallback?: React.ReactNode;
   emptyLabel?: string;
   overlay?: React.ReactNode;
@@ -18,6 +20,8 @@ export const ImageThumb: React.FC<ImageThumbProps> = ({
   alt,
   isCloudOnly = false,
   compact = false,
+  size = 'default',
+  aspectClassName = 'aspect-square',
   fallback,
   emptyLabel = 'No picture',
   overlay,
@@ -32,27 +36,48 @@ export const ImageThumb: React.FC<ImageThumbProps> = ({
 
   let content: React.ReactNode;
   if (isCloudOnly) {
-    content = (
-      <div
-        data-testid="image-thumb-cloud"
-        title={ONLY_IN_DRIVE_HELP}
-        className="flex flex-col items-center gap-1.5 px-2 text-center"
-        style={{ color: 'var(--text-muted)' }}
-      >
-        <svg
-          width={compact ? 22 : 28}
-          height={compact ? 22 : 28}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          aria-hidden="true"
+    content =
+      size === 'sm' ? (
+        <div
+          data-testid="image-thumb-cloud"
+          title={ONLY_IN_DRIVE_HELP}
+          aria-label={ONLY_IN_DRIVE_LABEL}
+          className="flex items-center justify-center"
+          style={{ color: 'var(--text-muted)' }}
         >
-          <path d="M6.5 19h11a4.5 4.5 0 0 0 .9-8.9A6 6 0 0 0 6.8 8.2 4 4 0 0 0 6.5 19Z" />
-        </svg>
-        <span className={compact ? 'text-[10px]' : 'text-[11px]'}>{ONLY_IN_DRIVE_LABEL}</span>
-      </div>
-    );
+          <svg
+            width={16}
+            height={16}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            aria-hidden="true"
+          >
+            <path d="M6.5 19h11a4.5 4.5 0 0 0 .9-8.9A6 6 0 0 0 6.8 8.2 4 4 0 0 0 6.5 19Z" />
+          </svg>
+        </div>
+      ) : (
+        <div
+          data-testid="image-thumb-cloud"
+          title={ONLY_IN_DRIVE_HELP}
+          className="flex flex-col items-center gap-1.5 px-2 text-center"
+          style={{ color: 'var(--text-muted)' }}
+        >
+          <svg
+            width={compact ? 22 : 28}
+            height={compact ? 22 : 28}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            aria-hidden="true"
+          >
+            <path d="M6.5 19h11a4.5 4.5 0 0 0 .9-8.9A6 6 0 0 0 6.8 8.2 4 4 0 0 0 6.5 19Z" />
+          </svg>
+          <span className={compact ? 'text-[10px]' : 'text-[11px]'}>{ONLY_IN_DRIVE_LABEL}</span>
+        </div>
+      );
   } else if (src && !imgFailed) {
     content = (
       <img
@@ -71,34 +96,58 @@ export const ImageThumb: React.FC<ImageThumbProps> = ({
   } else if (fallback !== undefined && fallback !== null) {
     content = fallback;
   } else {
-    content = (
-      <div
-        data-testid="image-thumb-missing"
-        className="flex flex-col items-center gap-1.5 px-2 text-center"
-        style={{ color: 'var(--text-muted)' }}
-      >
-        <svg
-          width={compact ? 18 : 24}
-          height={compact ? 18 : 24}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          className="opacity-45"
-          aria-hidden="true"
+    content =
+      size === 'sm' ? (
+        <div
+          data-testid="image-thumb-missing"
+          title={emptyLabel}
+          aria-label={emptyLabel}
+          className="flex items-center justify-center"
+          style={{ color: 'var(--text-muted)' }}
         >
-          <rect x="3" y="4" width="18" height="16" rx="2" />
-          <circle cx="9" cy="10" r="1.5" />
-          <path d="m21 16-5-5-4 4-2-2-7 7" />
-        </svg>
-        <span className={compact ? 'text-[10px]' : 'text-[11px]'}>{emptyLabel}</span>
-      </div>
-    );
+          <svg
+            width={14}
+            height={14}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            className="opacity-45"
+            aria-hidden="true"
+          >
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <circle cx="9" cy="10" r="1.5" />
+            <path d="m21 16-5-5-4 4-2-2-7 7" />
+          </svg>
+        </div>
+      ) : (
+        <div
+          data-testid="image-thumb-missing"
+          className="flex flex-col items-center gap-1.5 px-2 text-center"
+          style={{ color: 'var(--text-muted)' }}
+        >
+          <svg
+            width={compact ? 18 : 24}
+            height={compact ? 18 : 24}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            className="opacity-45"
+            aria-hidden="true"
+          >
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <circle cx="9" cy="10" r="1.5" />
+            <path d="m21 16-5-5-4 4-2-2-7 7" />
+          </svg>
+          <span className={compact ? 'text-[10px]' : 'text-[11px]'}>{emptyLabel}</span>
+        </div>
+      );
   }
 
   return (
     <div
-      className={`relative w-full aspect-square flex items-center justify-center overflow-visible ${className ?? ''}`}
+      className={`relative w-full ${aspectClassName} flex items-center justify-center overflow-visible ${className ?? ''}`}
     >
       {content}
       {overlay}

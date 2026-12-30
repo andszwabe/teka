@@ -353,6 +353,16 @@ describe('P6-2 drag-to-reorder artwork shots', () => {
     expect(shotsSection).toContain('data-stack-order="2"');
     expect(shotsSection.match(/data-testid="stack-drag-handle"/g)).toHaveLength(2);
     expect(shotsSection).toMatch(/<img[^>]*draggable="false"/);
+    expect(shotsSection).toContain('border-0');
+    expect(shotsSection).toContain('overflow-visible');
+    expect(shotsSection).toContain('max-w-full max-h-full object-contain');
+    expect(shotsSection).toContain('var(--thumb-radius)');
+    expect(shotsSection).toContain('var(--thumb-shadow)');
+    const dragHandleMatch = shotsSection.match(/<span\b[^>]*data-testid="stack-drag-handle"[^>]*>/i);
+    expect(dragHandleMatch).not.toBeNull();
+    expect(dragHandleMatch![0]).toContain('group-hover:opacity-100');
+    expect(dragHandleMatch![0]).toContain('group-focus:opacity-100');
+    expect(dragHandleMatch![0]).toContain('group-focus-within:opacity-100');
 
     // Event images section must NOT be draggable or show drag handles
     expect(eventSection).not.toBe('');

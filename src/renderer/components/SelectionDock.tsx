@@ -1,5 +1,6 @@
 import React from 'react';
 import type { ImageStack as ImageStackModel } from '../../shared/types';
+import { ImageThumb } from './ImageThumb';
 
 /** Left sidebar width in px; the dock lives to the right of it. */
 const SIDEBAR_WIDTH = 264;
@@ -37,7 +38,7 @@ export const SelectionDock: React.FC<SelectionDockProps> = ({
     <div
       data-testid="selection-dock"
       data-state={open ? 'expanded' : 'collapsed'}
-      className="fixed z-30 flex flex-col overflow-hidden border transition-all duration-200 ease-out"
+      className="fixed z-30 flex flex-col overflow-hidden rounded-[6px] border transition-all duration-200 ease-out"
       style={{
         // `position: fixed` with left/right/width/margin keeps the dock inside the central area — clear of the
         // sidebar — without needing a positioned ancestor that the view layering would have to change for.
@@ -70,8 +71,8 @@ export const SelectionDock: React.FC<SelectionDockProps> = ({
             e.stopPropagation();
             onToggleOpen();
           }}
-          className="px-2 py-0.5 text-[10px] uppercase tracking-[0.06em] border"
-          style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+          className="px-2 py-0.5 text-[11px] rounded-[5px] border-0 bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)]"
+          style={{ color: 'var(--text-secondary)' }}
           title={open ? 'Collapse to bar' : 'Expand list'}
         >
           {open ? 'Collapse' : 'Expand'}
@@ -83,60 +84,67 @@ export const SelectionDock: React.FC<SelectionDockProps> = ({
             e.stopPropagation();
             onClear();
           }}
-          className="px-2 py-0.5 text-[10px] uppercase tracking-[0.06em] border"
-          style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+          className="px-2 py-0.5 text-[11px] rounded-[5px] border-0 bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)]"
+          style={{ color: 'var(--text-secondary)' }}
         >
           Clear
         </button>
       </div>
 
       {open ? (
-        <div className="flex-1 overflow-y-auto" data-testid="selection-dock-list">
-          {stacks.map((stack, index) => (
-            <div
-              key={stack.shotKey}
-              className="group flex items-center gap-3 px-3 py-1.5 cursor-pointer"
-              style={{ borderBottom: '1px solid var(--border-hairline)' }}
-              onClick={() => onOpenStack(stack.shotKey)}
-            >
-              <span
-                className="w-5 shrink-0 text-[10px] tabular-nums"
-                style={{ color: 'var(--text-muted)' }}
+        <div className="flex-1 overflow-y-auto p-1.5 flex flex-col gap-0.5" data-testid="selection-dock-list">
+          {stacks.map((stack, index) => {
+            const isCloud = Boolean(
+              stack.previewFile?.isDataless || (!stack.previewFile && stack.hasCloudOnlyFiles),
+            );
+            const thumbUrl =
+              stack.previewFile && !isCloud
+                ? `thumb://asset/${encodeURIComponent(stack.previewFile.fileId)}?size=grid`
+                : null;
+            return (
+              <div
+                key={stack.shotKey}
+                className="group flex items-center gap-3 px-2.5 py-1.5 rounded-[5px] cursor-pointer transition-colors hover:bg-[var(--state-hover)]"
+                onClick={() => onOpenStack(stack.shotKey)}
               >
-                {index + 1}
-              </span>
-              <div className="h-9 w-9 shrink-0 overflow-hidden border" style={{ borderColor: 'var(--border-hairline)' }}>
-                {stack.previewFile ? (
-                  <img
-                    src={`thumb://asset/${encodeURIComponent(stack.previewFile.fileId)}?size=grid`}
-                    alt=""
-                    className="h-full w-full object-contain"
-                    draggable={false}
+                <span
+                  className="w-5 shrink-0 text-[10px] tabular-nums"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {index + 1}
+                </span>
+                <div className="h-9 w-9 shrink-0">
+                  <ImageThumb
+                    src={thumbUrl}
+                    alt={stack.displayTitle}
+                    isCloudOnly={isCloud}
+                    size="sm"
+                    emptyLabel="No picture"
                   />
-                ) : null}
+                </div>
+                <span className="min-w-0 flex-1 truncate text-[12px]" title={stack.displayTitle}>
+                  {stack.displayTitle}
+                </span>
+                <button
+                  type="button"
+                  data-testid="selection-dock-remove"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRemove(stack.shotKey);
+                  }}
+                  className="shrink-0 px-1 text-[13px] leading-none rounded-[4px] border-0 bg-transparent cursor-pointer opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 hover:bg-[var(--state-selected)]"
+                  style={{ color: 'var(--text-secondary)' }}
+                  title="Remove from selection"
+                >
+                  ×
+                </button>
               </div>
-              <span className="min-w-0 flex-1 truncate text-[12px]" title={stack.displayTitle}>
-                {stack.displayTitle}
-              </span>
-              <button
-                type="button"
-                data-testid="selection-dock-remove"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRemove(stack.shotKey);
-                }}
-                className="shrink-0 px-1 text-[13px] leading-none opacity-0 transition-opacity group-hover:opacity-100"
-                style={{ color: 'var(--text-secondary)' }}
-                title="Remove from selection"
-              >
-                ×
-              </button>
-            </div>
-          ))}
+            );
+          })}
         </div>
       ) : (
         <div
-          className="relative flex-1 cursor-pointer overflow-hidden px-3 py-2"
+          className="relative flex-1 cursor-pointer overflow-hidden px-3 py-1 transition-colors hover:bg-[var(--state-hover)]"
           onClick={onToggleOpen}
           role="button"
           tabIndex={0}
@@ -144,25 +152,32 @@ export const SelectionDock: React.FC<SelectionDockProps> = ({
             if (e.key === 'Enter' || e.key === ' ') onToggleOpen();
           }}
         >
-          <div className="flex h-full items-center gap-1.5">
-            {stacks.map((stack) => (
-              <div
-                key={stack.shotKey}
-                data-testid="selection-dock-thumb"
-                className="h-full shrink-0 overflow-hidden border"
-                style={{ borderColor: 'var(--border-hairline)' }}
-                title={stack.displayTitle}
-              >
-                {stack.previewFile ? (
-                  <img
-                    src={`thumb://asset/${encodeURIComponent(stack.previewFile.fileId)}?size=grid`}
-                    alt=""
-                    className="h-full w-full object-contain"
-                    draggable={false}
+          <div className="flex h-full items-center gap-2">
+            {stacks.map((stack) => {
+              const isCloud = Boolean(
+                stack.previewFile?.isDataless || (!stack.previewFile && stack.hasCloudOnlyFiles),
+              );
+              const thumbUrl =
+                stack.previewFile && !isCloud
+                  ? `thumb://asset/${encodeURIComponent(stack.previewFile.fileId)}?size=grid`
+                  : null;
+              return (
+                <div
+                  key={stack.shotKey}
+                  data-testid="selection-dock-thumb"
+                  className="h-8 w-8 shrink-0 overflow-visible"
+                  title={stack.displayTitle}
+                >
+                  <ImageThumb
+                    src={thumbUrl}
+                    alt={stack.displayTitle}
+                    isCloudOnly={isCloud}
+                    size="sm"
+                    emptyLabel="No picture"
                   />
-                ) : null}
-              </div>
-            ))}
+                </div>
+              );
+            })}
           </div>
           {/* Fade on the right: the row is cropped, never wrapped or stretched. */}
           <div

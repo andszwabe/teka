@@ -284,14 +284,12 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
       items: ImageStackModel[],
       emptyText?: string,
       reorderable = false,
+      labelMode: 'full' | 'kind' = 'full',
     ) => {
       if (items.length === 0 && !emptyText) return null;
       return (
         <section key={testId} data-testid={testId} className="flex flex-col gap-3">
-          <div
-            className="flex items-baseline justify-between border-b pb-1.5"
-            style={{ borderColor: 'var(--border-hairline)' }}
-          >
+          <div className="flex items-baseline justify-between">
             <h2 className="font-editorial text-[18px] font-normal m-0">{label}</h2>
             <div className="flex items-center gap-3">
               {reorderable && (
@@ -312,12 +310,8 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
             <div
               data-testid="artwork-reorder-error"
               role="alert"
-              className="text-[11px] px-2.5 py-1.5 border"
-              style={{
-                borderColor: 'var(--border-strong)',
-                backgroundColor: 'var(--surface-panel)',
-                color: 'var(--text-primary)',
-              }}
+              className="text-[12px]"
+              style={{ color: 'var(--alert-error)' }}
             >
               {reorderError}
             </div>
@@ -344,6 +338,7 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
                   selected={selectedSet.has(stack.shotKey)}
                   selectionMode={selectionMode}
                   compact={columns >= 6}
+                  labelMode={labelMode}
                   showStackIndicators={showStackIndicators}
                   onSelect={() => onSelectStack(stack.shotKey)}
                   onToggleSelect={
@@ -432,23 +427,16 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
     return (
       <main data-testid="artwork-detail-view" className="flex-1 flex flex-col min-w-0 min-h-0">
         <div
-          className="px-6 py-4 border-b flex items-center justify-between gap-4 shrink-0"
-          style={{
-            backgroundColor: 'var(--surface-app)',
-            borderColor: 'var(--border-hairline)',
-          }}
+          className="px-6 pt-5 pb-3 flex items-center justify-between gap-4 shrink-0"
+          style={{ backgroundColor: 'var(--surface-app)' }}
         >
           <div className="min-w-0 flex flex-col gap-1">
             <button
               type="button"
               data-testid="artwork-detail-back"
               onClick={() => onSelectArtwork(null)}
-              className="self-start text-[11px] px-2 py-0.5 border cursor-pointer mb-1"
-              style={{
-                borderColor: 'var(--border-hairline)',
-                color: 'var(--text-secondary)',
-                backgroundColor: 'var(--surface-panel)',
-              }}
+              className="self-start text-[11px] px-2 py-1 -ml-2 rounded-[5px] border-0 bg-transparent cursor-pointer mb-1 transition-colors hover:bg-[var(--state-hover)]"
+              style={{ color: 'var(--text-secondary)' }}
             >
               ← All Artworks
             </button>
@@ -476,6 +464,7 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
             orderedArtworkShots,
             'No images for this artwork',
             canReorderArtworkShots,
+            'kind',
           )}
 
           {/* (c) Event images visibly containing this artwork */}
@@ -488,11 +477,7 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
           {/* Appears in (Events) */}
           <section
             data-testid="artwork-appears-in"
-            className="border p-4 flex flex-col gap-2"
-            style={{
-              backgroundColor: 'var(--surface-panel)',
-              borderColor: 'var(--border-hairline)',
-            }}
+            className="flex flex-col gap-2 pt-2"
           >
             <div
               className="text-[10px] uppercase tracking-[0.08em]"
@@ -512,12 +497,8 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
                     type="button"
                     data-testid="artwork-event-link"
                     onClick={() => onOpenEvent(ev.eventId)}
-                    className="px-3 py-1.5 border text-left cursor-pointer flex items-center gap-2 transition-colors hover:bg-[var(--surface-subtle)]"
-                    style={{
-                      backgroundColor: 'var(--surface-app)',
-                      borderColor: 'var(--border-hairline)',
-                      color: 'var(--text-primary)',
-                    }}
+                    className="px-2 py-1 -ml-2 rounded-[5px] border-0 bg-transparent text-left cursor-pointer flex items-center gap-2 transition-colors hover:bg-[var(--state-hover)]"
+                    style={{ color: 'var(--text-primary)' }}
                   >
                     <span className="font-editorial text-[14px]">{ev.title}</span>
                     {(ev.year || ev.venue || ev.kind) && (

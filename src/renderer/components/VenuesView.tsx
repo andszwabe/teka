@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { countWords } from '../../shared/plain-words';
 import type { VenueSummary } from '../../shared/types';
+import { ImageThumb } from './ImageThumb';
 
 interface VenuesViewProps {
   venues: VenueSummary[];
@@ -165,8 +166,9 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
                       }}
                     >
                       {venue.events.map((ev) => {
+                        const isCloud = Boolean(ev.previewFile?.isDataless);
                         const thumbUrl =
-                          ev.previewFile && !ev.previewFile.isDataless
+                          ev.previewFile && !isCloud
                             ? `thumb://asset/${encodeURIComponent(ev.previewFile.fileId)}?size=grid`
                             : null;
                         return (
@@ -182,24 +184,14 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
                             }}
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
-                              <div
-                                className="w-9 h-9 shrink-0 border flex items-center justify-center overflow-hidden"
-                                style={{
-                                  borderColor: 'var(--border-hairline)',
-                                  backgroundColor: 'var(--surface-app)',
-                                }}
-                              >
-                                {thumbUrl ? (
-                                  <img
-                                    src={thumbUrl}
-                                    alt={ev.title}
-                                    className="w-full h-full object-contain"
-                                  />
-                                ) : (
-                                  <span className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
-                                    —
-                                  </span>
-                                )}
+                              <div data-testid="venue-event-thumbnail" className="w-9 h-9 shrink-0">
+                                <ImageThumb
+                                  src={thumbUrl}
+                                  alt={ev.title}
+                                  isCloudOnly={isCloud}
+                                  size="sm"
+                                  emptyLabel="No view"
+                                />
                               </div>
                               <div className="min-w-0">
                                 <div className="font-editorial text-[14px] truncate" style={{ color: 'var(--text-primary)' }}>

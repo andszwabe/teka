@@ -548,4 +548,69 @@ describe('S3-S14b-1: every image in a shot opens in its own window', () => {
     expect(attr(cardMatch![0], 'data-selected')).toBe('false');
     expect(attr(cardMatch![0], 'data-focused')).toBe('false');
   });
+
+  it('renders frameless tiles, plain Cover text, state-filled active title, and Drive/missing placeholders', () => {
+    const stack = makeThreeFileShot();
+    const html = renderPopout(stack, 0);
+
+    const tileMatch = html.match(/<div\b[^>]*data-testid="shot-stack-tile"[^>]*>/i);
+    expect(tileMatch).not.toBeNull();
+    const tileClass = attr(tileMatch![0], 'class') ?? '';
+    expect(tileClass).toContain('border-0');
+    expect(tileClass).toContain('overflow-visible');
+    expect(tileClass).toContain('bg-transparent');
+    expect(tileClass).not.toMatch(/\bborder\b(?!-0)/);
+
+    expect(html).toContain('max-w-full max-h-full object-contain');
+    expect(html).toContain('var(--thumb-radius)');
+    expect(html).toContain('var(--thumb-shadow)');
+
+    const coverBadgeMatch = html.match(/<span\b[^>]*data-testid="shot-stack-cover"[^>]*>Cover<\/span>/i);
+    expect(coverBadgeMatch).not.toBeNull();
+    expect(coverBadgeMatch![0]).not.toMatch(/\bborder\b/);
+
+    const activePillMatch = html.match(/<span\b[^>]*data-testid="card-title-pill"[^>]*data-active="true"[^>]*>/i);
+    expect(activePillMatch).not.toBeNull();
+    expect(activePillMatch![0]).toContain('background-color:var(--state-selected)');
+
+    const makeCoverMatch = html.match(/<button\b[^>]*data-testid="shot-stack-make-cover"[^>]*>/i);
+    expect(makeCoverMatch).not.toBeNull();
+    const makeCoverClass = attr(makeCoverMatch![0], 'class') ?? '';
+    expect(makeCoverClass).toContain('border-0');
+    expect(makeCoverClass).toContain('opacity-0');
+    expect(makeCoverClass).toContain('group-hover:opacity-100');
+    expect(makeCoverClass).toContain('group-focus-within:opacity-100');
+    expect(makeCoverClass).toContain('focus-visible:opacity-100');
+
+    const closeBtnMatch = html.match(/<button\b[^>]*data-testid="shot-stack-close"[^>]*>/i);
+    expect(closeBtnMatch).not.toBeNull();
+    expect(attr(closeBtnMatch![0], 'class') ?? '').toContain('border-0');
+
+    const cloudFile = makeFileRecord({
+      fileId: 'file-cloud',
+      fileNameNfc: '26_alpha_cloud.jpg',
+      extension: '.jpg',
+      imageRole: 'web',
+      isDataless: true,
+    });
+    const cloudHtml = renderPopout(makeShot([cloudFile], cloudFile), 0);
+    expect(cloudHtml).toContain('data-testid="image-thumb-cloud"');
+    expect(cloudHtml).not.toContain('thumb://asset/file-cloud');
+
+    const missingHtml = renderPopout(
+      makeShot(
+        [
+          makeFileRecord({
+            fileId: 'file-missing',
+            fileNameNfc: '26_alpha_missing.jpg',
+            extension: '.jpg',
+            imageRole: 'web',
+          }),
+        ],
+        null,
+      ),
+      0,
+    );
+    expect(missingHtml).toContain('thumb://asset/file-missing?size=loupe');
+  });
 });

@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { formatAssetRoleLabel, getAssetRoleBadgeLabel } from '../../shared/asset-roles';
 import { formatStackComposition } from '../../shared/media-format';
+import { ARTWORK_SHOT_VARIANTS } from '../../shared/shot-variants';
 import type { FileRecord, ImageStack as ImageStackModel } from '../../shared/types';
 import { ARROW_CARD_FOCUS_CLASS } from '../lib/arrow-cards';
 import { ImageCardCaption, ImageThumb } from './ImageThumb';
@@ -18,6 +19,7 @@ interface ImageStackProps {
   focused?: boolean;
   selectionMode?: boolean;
   compact?: boolean;
+  labelMode?: 'full' | 'kind';
   showStackIndicators?: boolean;
   textPreview?: string | null;
   onSelect: (e: React.MouseEvent) => void;
@@ -63,6 +65,23 @@ function cacheTextSnippet(key: string, value: string | null): void {
 /** One stack is one shot; the files inside it are images — never call them shots. */
 export function compositionCountLabel(imageCount: number): string {
   return `${imageCount} ${imageCount === 1 ? 'image' : 'images'}`;
+}
+
+export function formatShotKindLabel(
+  stack: Pick<ImageStackModel, 'metadata' | 'parsed' | 'assetRole'>,
+): string {
+  const raw = stack.metadata?.shotVariant?.trim() || stack.parsed.shotVariant?.trim() || '';
+  if (raw) {
+    const lower = raw.toLowerCase();
+    const known = ARTWORK_SHOT_VARIANTS.find(
+      (opt) => opt.value.toLowerCase() === lower || opt.label.toLowerCase() === lower,
+    );
+    const label = known ? known.label : raw;
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  }
+  if (stack.assetRole === 'exhibition_view') return 'Event View';
+  if (stack.assetRole === 'accompanying_text') return 'Text';
+  return 'Photo';
 }
 
 export function buildTextSnippetCacheKey(
@@ -133,6 +152,7 @@ export const ImageStack: React.FC<ImageStackProps> = ({
   focused = false,
   selectionMode = false,
   compact = false,
+  labelMode = 'full',
   showStackIndicators = false,
   textPreview,
   onSelect,
@@ -228,8 +248,23 @@ export const ImageStack: React.FC<ImageStackProps> = ({
   const compositionLabel = formatStackComposition(stack.files);
   const showFocusHighlight = focused && !selected && !selectionMode;
   const isTitleActive = selected || showFocusHighlight;
+  const isKindOnly = labelMode === 'kind';
   const metaLine =
     [stack.year, medium, stack.parsed.dimensionsRaw].filter(Boolean).join(' · ') || stack.baseName;
+  const captionTitle = isKindOnly ? formatShotKindLabel(stack) : stack.displayTitle;
+  const captionMetaLine = isKindOnly ? undefined : metaLine;
+  const captionMetaTitle = isKindOnly ? undefined : stack.baseName;
+  const captionSubLine = isKindOnly
+    ? stack.files.length > 1
+      ? compositionCountLabel(stack.files.length)
+      : undefined
+    : !compact
+      ? `${compositionCountLabel(stack.files.length)}${
+          stack.eventShotCount != null && stack.eventShotCount > 0
+            ? ` · ${stack.eventShotCount} ${stack.eventShotCount === 1 ? 'event' : 'events'}`
+            : ''
+        }`
+      : undefined;
   const hasPartialCloud = stack.hasCloudOnlyFiles && !isCloudPlaceholder;
   const notice =
     badgeLabel || hasPartialCloud ? (
@@ -313,7 +348,7 @@ export const ImageStack: React.FC<ImageStackProps> = ({
           data-testid="stack-drag-handle"
           title="Drag to reorder"
           aria-hidden="true"
-          className="absolute top-1.5 left-1.5 z-10 h-5 w-5 rounded-full flex items-center justify-center pointer-events-none transition-opacity opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+          className="absolute top-1.5 left-1.5 z-10 h-5 w-5 rounded-full flex items-center justify-center pointer-events-none transition-opacity opacity-0 group-hover:opacity-100 group-focus:opacity-100 group-focus-within:opacity-100"
           style={{
             backgroundColor: 'var(--surface-panel)',
             boxShadow: 'var(--thumb-shadow)',
@@ -433,6 +468,7 @@ export const ImageStack: React.FC<ImageStackProps> = ({
       role="button"
       tabIndex={0}
       data-testid="stack-card"
+      data-label-mode={labelMode}
       data-focused={focused ? 'true' : 'false'}
       data-selected={selected ? 'true' : 'false'}
       data-selection-mode={selectionMode ? 'true' : 'false'}
@@ -477,22 +513,14 @@ export const ImageStack: React.FC<ImageStackProps> = ({
       />
 
       <ImageCardCaption
-        title={stack.displayTitle}
+        title={captionTitle}
         serifTitle={false}
         compact={compact}
         active={isTitleActive}
         focusFill={false}
-        metaLine={metaLine}
-        metaTitle={stack.baseName}
-        subLine={
-          !compact
-            ? `${compositionCountLabel(stack.files.length)}${
-                stack.eventShotCount != null && stack.eventShotCount > 0
-                  ? ` · ${stack.eventShotCount} ${stack.eventShotCount === 1 ? 'event' : 'events'}`
-                  : ''
-              }`
-            : undefined
-        }
+        metaLine={captionMetaLine}
+        metaTitle={captionMetaTitle}
+        subLine={captionSubLine}
         subLineTestId="stack-composition"
         subLineTitle={compositionLabel ?? undefined}
         notice={notice}

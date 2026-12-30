@@ -2,9 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { formatAssetRoleLabel } from '../../shared/asset-roles';
 import { formatPixelDimensions } from '../../shared/media-format';
-import { ONLY_IN_DRIVE_HELP, ONLY_IN_DRIVE_LABEL } from '../../shared/plain-words';
 import { canServeAsShotCover } from '../../shared/shot-cover';
 import type { FileRecord, ImageStack } from '../../shared/types';
+import { ImageCardCaption, ImageThumb } from './ImageThumb';
 
 export interface ShotStackPopoutProps {
   stack: ImageStack;
@@ -285,21 +285,12 @@ function ShotStackTile({
       onDrop={(event) => {
         if (cover) onDropCoverSlot(event);
       }}
-      className="group relative flex flex-col min-h-0 text-left overflow-hidden border transition-opacity"
+      className="group relative flex flex-col min-h-0 rounded-[6px] text-center bg-transparent border-0 overflow-visible transition-opacity"
       style={{
-        backgroundColor: 'var(--surface-panel)',
-        borderColor: active
-          ? 'var(--text-primary)'
-          : coverSlotActive
-            ? 'var(--text-primary)'
-            : 'var(--border-hairline)',
-        boxShadow: active
-          ? 'inset 0 0 0 1px var(--text-primary)'
-          : coverSlotActive
-            ? 'inset 0 0 0 2px var(--text-primary)'
-            : 'none',
         opacity: dragging ? 0.45 : 1,
         cursor: cover ? 'default' : 'grab',
+        outline: coverSlotActive ? '2px solid var(--text-primary)' : undefined,
+        outlineOffset: coverSlotActive ? '2px' : undefined,
       }}
     >
       <button
@@ -312,69 +303,42 @@ function ShotStackTile({
             onMakeCover();
           }
         }}
-        className="relative flex flex-1 min-h-0 flex-col text-left"
+        className="relative flex flex-1 min-h-0 flex-col items-center text-center bg-transparent border-0 p-0 cursor-pointer rounded-[6px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--text-primary)] focus-visible:outline-offset-2"
       >
-        <div
-          className="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden"
-          style={{ backgroundColor: 'var(--surface-app)' }}
-        >
-          {previewUrl ? (
-            <img
-              src={previewUrl}
-              alt={file.fileNameNfc}
-              decoding="async"
-              draggable={false}
-              className="max-w-full max-h-full object-contain"
-            />
-          ) : (
-            <span
-              title={file.isDataless ? ONLY_IN_DRIVE_HELP : undefined}
-              className="text-[11px] uppercase tracking-[0.06em] px-2 text-center"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              {file.isDataless ? ONLY_IN_DRIVE_LABEL : 'No Preview'}
-            </span>
-          )}
-          {cover && (
-            <span
-              data-testid="shot-stack-cover"
-              className="absolute top-2 left-2 px-1.5 py-0.5 text-[10px] uppercase tracking-[0.06em] border"
-              style={{
-                backgroundColor: 'var(--surface-panel)',
-                borderColor: 'var(--text-primary)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              Cover
-            </span>
-          )}
-        </div>
-        <div className="px-2 py-1.5 flex flex-col gap-0.5 min-w-0 shrink-0">
-          <div
-            className="text-[12px] truncate"
-            style={{ color: 'var(--text-primary)' }}
-            title={file.fileNameNfc}
-          >
-            {file.fileNameNfc}
-          </div>
-          <div
-            className="text-[10px] truncate tabular-nums"
-            style={{ color: 'var(--text-secondary)' }}
-            title={[dimensions, roleLabel, extension].filter(Boolean).join(' · ')}
-          >
-            {[dimensions, `${roleLabel} · ${extension}`].filter(Boolean).join(' · ')}
-          </div>
-        </div>
+        <ImageThumb
+          src={previewUrl}
+          alt={file.fileNameNfc}
+          isCloudOnly={Boolean(file.isDataless)}
+          emptyLabel="No preview"
+          aspectClassName="flex-1 min-h-0"
+        />
+        <ImageCardCaption
+          title={file.fileNameNfc}
+          active={active}
+          metaLine={[dimensions, `${roleLabel} · ${extension}`].filter(Boolean).join(' · ')}
+          metaTitle={[dimensions, roleLabel, extension].filter(Boolean).join(' · ')}
+          subLine={
+            cover ? (
+              <span
+                data-testid="shot-stack-cover"
+                className="font-medium"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                Cover
+              </span>
+            ) : undefined
+          }
+        />
       </button>
       {promotable && (
         <button
           {...buildShotStackMakeCoverButtonProps(file, onMakeCover)}
           data-testid="shot-stack-make-cover"
-          className="absolute top-2 right-2 px-1.5 py-0.5 text-[10px] border opacity-0 pointer-events-auto focus-visible:opacity-100 group-hover:opacity-100"
+          className="absolute top-2 right-2 z-10 px-2 py-0.5 text-[11px] rounded-full border-0 opacity-0 pointer-events-auto cursor-pointer transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 hover:bg-[var(--state-hover)]"
           style={{
             backgroundColor: 'var(--surface-panel)',
-            borderColor: 'var(--border-hairline)',
-            color: 'var(--text-secondary)',
+            boxShadow: 'var(--thumb-shadow)',
+            color: 'var(--text-primary)',
           }}
         >
           Make cover
@@ -519,12 +483,8 @@ export const ShotStackPopout: React.FC<ShotStackPopoutProps> = ({
         <button
           {...buildShotStackCloseButtonProps(onClose)}
           data-testid="shot-stack-close"
-          className="h-7 px-3 text-[12px] border cursor-pointer shrink-0"
-          style={{
-            backgroundColor: 'var(--accent-bg)',
-            color: 'var(--accent-fg)',
-            borderColor: 'var(--accent-bg)',
-          }}
+          className="h-7 px-3 text-[12px] rounded-[5px] border-0 bg-transparent cursor-pointer shrink-0 transition-colors hover:bg-[var(--state-hover)]"
+          style={{ color: 'var(--text-primary)' }}
         >
           Close
         </button>
@@ -568,9 +528,9 @@ export const ShotStackPopout: React.FC<ShotStackPopoutProps> = ({
         </div>
       )}
 
-      <div className="flex-1 min-h-0 overflow-auto p-4">
+      <div className="flex-1 min-h-0 overflow-auto p-6">
         <div
-          className="grid gap-3 h-full"
+          className="grid gap-6 h-full"
           style={{
             gridTemplateColumns: `repeat(${Math.min(Math.max(files.length, 1), 3)}, minmax(0, 1fr))`,
             gridAutoRows: 'minmax(240px, 1fr)',

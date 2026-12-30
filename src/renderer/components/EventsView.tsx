@@ -160,8 +160,9 @@ export const EventsView: React.FC<EventsViewProps> = ({
     const { event, views, artworks, texts } = detail;
     const compLabel = formatCompositionLabel(event.composition);
     const dateRange = formatEventDateRange(event.openingDate, event.closingDate, dateFormat);
+    const headerThumbCloud = Boolean(event.previewFile?.isDataless);
     const headerThumb =
-      event.previewFile && !event.previewFile.isDataless
+      event.previewFile && !headerThumbCloud
         ? `thumb://asset/${encodeURIComponent(event.previewFile.fileId)}?size=grid`
         : null;
     const metaLine = [
@@ -183,25 +184,14 @@ export const EventsView: React.FC<EventsViewProps> = ({
           }}
         >
           <div className="min-w-0 flex items-center gap-4">
-            <div
-              data-testid="event-detail-thumbnail"
-              className="w-20 h-20 shrink-0 border flex items-center justify-center overflow-hidden"
-              style={{
-                borderColor: 'var(--border-hairline)',
-                backgroundColor: 'var(--surface-panel)',
-              }}
-            >
-              {headerThumb ? (
-                <img
-                  src={headerThumb}
-                  alt={event.title}
-                  className="w-full h-full object-contain"
-                />
-              ) : (
-                <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                  {event.previewFile?.isDataless ? 'Drive' : 'No view'}
-                </span>
-              )}
+            <div data-testid="event-detail-thumbnail" className="w-20 h-20 shrink-0">
+              <ImageThumb
+                src={headerThumb}
+                alt={event.title}
+                isCloudOnly={headerThumbCloud}
+                compact
+                emptyLabel="No view"
+              />
             </div>
             <div className="min-w-0 flex flex-col gap-1">
             <div className="flex items-center gap-2 mb-1">
