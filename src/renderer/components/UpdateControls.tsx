@@ -81,8 +81,9 @@ function describeStatus(state: UpdateState): string {
   }
 }
 
-const buttonClass = 'h-7 px-2.5 text-[11px] border cursor-pointer shrink-0 disabled:opacity-40';
-const buttonStyle = { borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' };
+const buttonClass =
+  'h-7 px-2.5 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer shrink-0 transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent';
+const buttonStyle = { color: 'var(--text-primary)' };
 
 interface UpdateControlsProps {
   checkOnStartup: boolean;
@@ -144,8 +145,7 @@ export const UpdateControls: React.FC<UpdateControlsProps> = ({
   return (
     <section
       data-testid="settings-updates-section"
-      className="flex flex-col gap-3 border-t pt-4"
-      style={{ borderColor: 'var(--border-hairline)' }}
+      className="flex flex-col gap-3 pt-2"
     >
       <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
         Updates
@@ -250,8 +250,8 @@ export const UpdateControls: React.FC<UpdateControlsProps> = ({
                 data-testid="update-restart-confirm"
                 disabled={importActive || installPending}
                 onClick={() => void install()}
-                className={buttonClass}
-                style={buttonStyle}
+                className="h-7 px-2.5 text-[11px] font-medium border-0 rounded-[5px] cursor-pointer shrink-0 transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default"
+                style={{ backgroundColor: 'var(--accent-bg)', color: 'var(--accent-fg)' }}
               >
                 Install and restart
               </button>

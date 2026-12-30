@@ -35,8 +35,8 @@ export const VaultLinkBanner: React.FC<VaultLinkBannerProps> = ({
       disabled={busy}
       title={title}
       onClick={onClick}
-      className="text-[11px] px-2 py-0.5 border cursor-pointer disabled:opacity-40"
-      style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
+      className="text-[11px] px-2 py-1 border-0 rounded-[5px] bg-transparent font-medium cursor-pointer transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent max-w-full truncate"
+      style={{ color: 'var(--text-primary)' }}
     >
       {label}
     </button>
@@ -56,7 +56,7 @@ export const VaultLinkBanner: React.FC<VaultLinkBannerProps> = ({
       className="px-4 py-2 text-[12px] border-b flex flex-wrap items-center justify-between gap-3 shrink-0"
       style={{
         color: 'var(--text-primary)',
-        borderColor: 'var(--border-strong)',
+        borderColor: 'var(--border-hairline)',
         backgroundColor: 'var(--surface-panel)',
       }}
     >

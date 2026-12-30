@@ -1038,7 +1038,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             aria-labelledby="rename-vault-title"
             aria-describedby="rename-vault-warning"
             data-testid="rename-vault-dialog"
-            className="w-full max-w-md border p-6 flex flex-col gap-4"
+            className="w-full max-w-md max-h-[86vh] overflow-y-auto border rounded-[8px] shadow-lg p-6 flex flex-col gap-4"
             style={{ backgroundColor: 'var(--surface-panel)', borderColor: 'var(--border-strong)' }}
           >
             <h2 id="rename-vault-title" className="font-editorial text-[20px] font-normal m-0">
@@ -1055,8 +1055,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             </p>
             <div
               data-testid="rename-vault-paths"
-              className="text-[11px] font-mono break-all p-2 border"
-              style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+              className="text-[11px] font-mono break-all"
+              style={{ color: 'var(--text-secondary)' }}
             >
               <div>{activeVaultPath}</div>
               <div style={{ color: 'var(--text-primary)' }}>
@@ -1064,14 +1064,14 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 <FolderName testId="settings-folder-preview" name={confirmFolderName} />
               </div>
             </div>
-            <div className="flex justify-end gap-2 pt-1">
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
               <button
                 type="button"
                 autoFocus
                 data-testid="rename-vault-cancel"
                 onClick={() => setConfirmFolderName(null)}
-                className="h-8 px-3 text-[12px] border cursor-pointer"
-                style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+                className="h-8 px-3 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                style={{ color: 'var(--text-secondary)' }}
               >
                 Cancel
               </button>
@@ -1082,11 +1082,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   setConfirmFolderName(null);
                   void save(true);
                 }}
-                className="h-8 px-4 text-[12px] font-medium border cursor-pointer"
+                className="h-8 px-4 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                 style={{
                   backgroundColor: 'var(--accent-bg)',
                   color: 'var(--accent-fg)',
-                  borderColor: 'var(--accent-bg)',
                 }}
               >
                 Rename Folder
@@ -1104,16 +1103,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         tabIndex={-1}
         onSubmit={(e) => void handleSave(e)}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl max-h-[86vh] border flex flex-col overflow-hidden outline-none shadow-lg"
+        className="w-full max-w-2xl max-h-[86vh] border rounded-[8px] flex flex-col overflow-hidden outline-none shadow-lg"
         style={{
           backgroundColor: 'var(--surface-panel)',
           borderColor: 'var(--border-strong)',
         }}
       >
-        <div
-          className="px-5 py-4 border-b flex items-center justify-between shrink-0"
-          style={{ borderColor: 'var(--border-hairline)' }}
-        >
+        <div className="px-5 pt-4 pb-3 flex items-center justify-between gap-3 shrink-0">
           <h2 id="settings-modal-title" className="font-editorial text-[20px] font-normal m-0">
             Settings
           </h2>
@@ -1121,8 +1117,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             type="button"
             data-testid="settings-modal-close"
             onClick={handleDismiss}
-            className="h-7 px-2.5 text-[12px] border cursor-pointer"
-            style={{ borderColor: 'var(--border-hairline)' }}
+            className="h-7 px-2.5 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer shrink-0 transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+            style={{ color: 'var(--text-secondary)' }}
           >
             Close
           </button>
@@ -1132,20 +1128,19 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           <div
             data-testid="settings-unsaved-notice"
             role="status"
-            className="px-5 py-2 border-b flex items-center gap-2 text-[12px] shrink-0"
+            className="mx-5 mb-2 px-3 py-2 rounded-[5px] flex flex-wrap items-center gap-2 text-[12px] shrink-0"
             style={{
-              borderColor: 'var(--border-hairline)',
-              backgroundColor: 'var(--surface-app)',
+              backgroundColor: 'var(--state-hover)',
               color: 'var(--text-primary)',
             }}
           >
-            <span className="flex-1">Unsaved changes</span>
+            <span className="flex-1 min-w-0">Unsaved changes</span>
             <button
               type="submit"
               data-testid="settings-unsaved-save"
               disabled={saveFeedback.status === 'saving'}
-              className="h-7 px-2.5 text-[11px] border cursor-pointer disabled:opacity-40"
-              style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
+              className="h-7 px-2.5 text-[11px] font-medium border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default"
+              style={{ color: 'var(--text-primary)' }}
             >
               Save
             </button>
@@ -1154,8 +1149,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               data-testid="settings-unsaved-discard"
               disabled={saveFeedback.status === 'saving'}
               onClick={handleDiscard}
-              className="h-7 px-2.5 text-[11px] border cursor-pointer disabled:opacity-40"
-              style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+              className="h-7 px-2.5 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-selected)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default"
+              style={{ color: 'var(--text-secondary)' }}
             >
               Discard
             </button>
@@ -1166,7 +1161,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           role="tablist"
           aria-label="Settings sections"
           data-testid="settings-tablist"
-          className="px-5 border-b flex items-center gap-4 shrink-0"
+          className="px-5 border-b flex items-center gap-4 overflow-x-auto shrink-0"
           style={{ borderColor: 'var(--border-hairline)' }}
         >
           {SETTINGS_TABS.map((tab) => {
@@ -1182,7 +1177,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 aria-controls={SETTINGS_TABPANEL_ID}
                 tabIndex={selected ? 0 : -1}
                 onClick={() => setActiveTab(tab.id)}
-                className="py-2 text-[12px] border-b-2 cursor-pointer transition-colors"
+                className="py-2 text-[12px] border-0 border-b-2 bg-transparent cursor-pointer whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                 style={{
                   borderColor: selected ? 'var(--accent-bg)' : 'transparent',
                   color: selected ? 'var(--text-primary)' : 'var(--text-secondary)',
@@ -1200,7 +1195,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           id={SETTINGS_TABPANEL_ID}
           data-testid={SETTINGS_TABPANEL_ID}
           aria-labelledby={`settings-tab-${activeTab}`}
-          className="flex-1 overflow-y-auto p-5 flex flex-col gap-5"
+          className="flex-1 overflow-y-auto p-5 flex flex-col gap-6"
         >
           <SettingsGroup tab="you" activeTab={activeTab}>
           <section data-testid="settings-profile-section" className="flex flex-col gap-3">
@@ -1279,7 +1274,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     value={PROFILE_ROLE_LABELS[userProfile.role]}
                     onFocus={(e) => e.currentTarget.select()}
                     title={SETTINGS_FIELD_TOOLTIPS.roleLocked}
-                    className={inputClass}
+                    className="w-full h-7 px-0 text-[12px] border-0 bg-transparent outline-none"
                     style={{ color: 'var(--text-secondary)' }}
                   />
                 </label>
@@ -1310,12 +1305,12 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                               ? SETTINGS_FIELD_TOOLTIPS.roleCurator
                               : SETTINGS_FIELD_TOOLTIPS.roleGallerist
                         }
-                        className="h-8 text-[12px] border cursor-pointer capitalize transition-colors"
+                        className={`h-8 text-[12px] border-0 rounded-[5px] cursor-pointer capitalize transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+                          active ? 'font-medium' : 'bg-transparent hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
+                        }`}
                         style={{
-                          backgroundColor: active ? 'var(--accent-bg)' : 'var(--surface-app)',
-                          color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
-                          borderColor: active ? 'var(--accent-bg)' : 'var(--border-hairline)',
-                          fontWeight: active ? 500 : 400,
+                          backgroundColor: active ? 'var(--state-selected)' : 'transparent',
+                          color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
                         }}
                       >
                         {PROFILE_ROLE_LABELS[r]}
@@ -1334,20 +1329,20 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
 
           <SettingsGroup tab="vault" activeTab={activeTab}>
           <section data-testid="settings-vaults-section" className="flex flex-col gap-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span
                 className="text-[10px] uppercase tracking-[0.08em]"
                 style={{ color: 'var(--text-muted)' }}
               >
                 Vaults
               </span>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap gap-1">
                 <button
                   type="button"
                   data-testid="settings-add-vault"
                   onClick={onAddVault}
-                  className="h-6 px-2 text-[11px] border cursor-pointer"
-                  style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' }}
+                  className="h-7 px-2 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                  style={{ color: 'var(--text-primary)' }}
                 >
                   Switch to another vault…
                 </button>
@@ -1356,8 +1351,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     type="button"
                     data-testid="settings-create-vault"
                     onClick={onCreateVault}
-                    className="h-6 px-2 text-[11px] border cursor-pointer"
-                    style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' }}
+                    className="h-7 px-2 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                    style={{ color: 'var(--text-primary)' }}
                   >
                     Create new…
                   </button>
@@ -1370,7 +1365,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 No vaults yet. Open one you already have, or create a new one.
               </div>
             ) : (
-              <div className="flex flex-col gap-2.5">
+              <div className="flex flex-col gap-4">
                 {vaultState.vaults.map((vault) => {
                   const isActive = vault.id === vaultState.activeVaultId;
                   const draft = vaultDrafts[vault.id] ?? {
@@ -1382,11 +1377,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     <div
                       key={vault.id}
                       data-testid="settings-vault-item"
-                      className="p-3 border flex flex-col gap-2"
-                      style={{
-                        backgroundColor: 'var(--surface-app)',
-                        borderColor: isActive ? 'var(--border-strong)' : 'var(--border-hairline)',
-                      }}
+                      className="flex flex-col gap-2"
                     >
                       <div className="grid grid-cols-1 gap-1.5">
                         <label className="flex flex-col gap-0.5 text-[10px]" title={SETTINGS_FIELD_TOOLTIPS.vaultLabel}>
@@ -1430,27 +1421,20 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                       </div>
 
                       {confirmingRemove ? (
-                        <div
-                          className="p-2 border flex flex-col gap-2 text-[11px]"
-                          style={{
-                            backgroundColor: 'var(--surface-panel)',
-                            borderColor: 'var(--border-strong)',
-                          }}
-                        >
+                        <div className="py-1 flex flex-col gap-2 text-[11px]">
                           <div style={{ color: 'var(--text-secondary)' }}>
                             Remove &ldquo;{vault.label}&rdquo; from TEKA? This only forgets the
                             vault — no files on disk are deleted or moved.
                           </div>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => {
                                 setConfirmRemoveVaultId(null);
                                 void onRemoveVault(vault.id);
                               }}
-                              className="h-6 px-2 text-[11px] border cursor-pointer"
+                              className="h-7 px-2 text-[11px] font-medium border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                               style={{
-                                borderColor: 'var(--alert-error)',
                                 color: 'var(--alert-error)',
                               }}
                             >
@@ -1459,9 +1443,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                             <button
                               type="button"
                               onClick={() => setConfirmRemoveVaultId(null)}
-                              className="h-6 px-2 text-[11px] border cursor-pointer"
+                              className="h-7 px-2 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                               style={{
-                                borderColor: 'var(--border-hairline)',
                                 color: 'var(--text-secondary)',
                               }}
                             >
@@ -1470,7 +1453,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                           </div>
                         </div>
                       ) : (
-                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                           {vault.missing ? (
                             <span className="flex items-center gap-2">
                               <span
@@ -1484,10 +1467,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                                 type="button"
                                 data-testid="settings-vault-locate"
                                 onClick={() => onLocateVault?.()}
-                                className="h-6 px-2 text-[11px] border cursor-pointer"
+                                className="h-7 px-2 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                                 style={{
-                                  backgroundColor: 'var(--surface-panel)',
-                                  borderColor: 'var(--border-hairline)',
                                   color: 'var(--text-primary)',
                                 }}
                               >
@@ -1505,10 +1486,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                             <button
                               type="button"
                               onClick={() => onSwitchVault(vault.id)}
-                              className="h-6 px-2 text-[11px] border cursor-pointer"
+                              className="h-7 px-2 -ml-2 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                               style={{
-                                backgroundColor: 'var(--surface-panel)',
-                                borderColor: 'var(--border-hairline)',
                                 color: 'var(--text-primary)',
                               }}
                             >
@@ -1518,9 +1497,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                           <button
                             type="button"
                             onClick={() => setConfirmRemoveVaultId(vault.id)}
-                            className="h-6 px-2 text-[11px] border cursor-pointer"
+                            className="h-7 px-2 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                             style={{
-                              borderColor: 'var(--border-hairline)',
                               color: 'var(--text-secondary)',
                             }}
                           >
@@ -1535,7 +1513,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             )}
           </section>
 
-          <section className="flex flex-col gap-3 border-t pt-4" style={{ borderColor: 'var(--border-hairline)' }}>
+          <section className="flex flex-col gap-3 pt-2">
             <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
               Titles
             </div>
@@ -1745,7 +1723,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           </SettingsGroup>
 
           <SettingsGroup tab="you" activeTab={activeTab}>
-          <section className="flex flex-col gap-3 border-t pt-4" style={{ borderColor: 'var(--border-hairline)' }}>
+          <section className="flex flex-col gap-3 pt-2">
             <div
               data-testid="settings-represented-galleries"
               title={SETTINGS_FIELD_TOOLTIPS.representedGalleries}
@@ -1781,8 +1759,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   disabled={!galleryDraft.trim()}
                   onClick={addRepresentedGallery}
                   title={SETTINGS_FIELD_TOOLTIPS.representedGalleries}
-                  className="h-8 px-2.5 text-[11px] border cursor-pointer shrink-0 disabled:opacity-40"
-                  style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' }}
+                  className="h-8 px-2.5 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer shrink-0 transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
+                  style={{ color: 'var(--text-secondary)' }}
                 >
                   Add
                 </button>
@@ -1790,16 +1768,14 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               {(profile.representedGalleries ?? []).length > 0 && (
                 <div
                   data-testid="settings-represented-galleries-list"
-                  className="flex flex-wrap gap-1.5"
+                  className="flex flex-wrap gap-x-3 gap-y-1"
                 >
                   {(profile.representedGalleries ?? []).map((gallery, idx) => (
                     <span
                       key={gallery}
                       data-testid="settings-represented-gallery-chip"
-                      className="inline-flex items-center gap-1.5 px-2 py-0.5 border text-[11px]"
+                      className="inline-flex items-center gap-1 text-[11px]"
                       style={{
-                        backgroundColor: 'var(--surface-app)',
-                        borderColor: 'var(--border-hairline)',
                         color: 'var(--text-primary)',
                       }}
                     >
@@ -1816,7 +1792,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                             ),
                           })
                         }
-                        className="cursor-pointer leading-none opacity-70 hover:opacity-100"
+                        className="cursor-pointer border-0 bg-transparent px-0.5 leading-none opacity-70 hover:opacity-100"
+                        style={{ color: 'var(--text-muted)' }}
                       >
                         ×
                       </button>
@@ -1952,7 +1929,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           </SettingsGroup>
 
           <SettingsGroup tab="advanced" activeTab={activeTab}>
-          <section className="flex flex-col gap-3 border-t pt-4" style={{ borderColor: 'var(--border-hairline)' }}>
+          <section className="flex flex-col gap-3 pt-2">
             <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
               Web JPEG
             </div>
@@ -1996,8 +1973,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           <SettingsGroup tab="import" activeTab={activeTab}>
           <section
             data-testid="settings-required-fields"
-            className="flex flex-col gap-2.5 border-t pt-4"
-            style={{ borderColor: 'var(--border-hairline)' }}
+            className="flex flex-col gap-2.5 pt-2"
           >
             <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
               Remind me when these are empty
@@ -2041,10 +2017,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           <SettingsGroup tab="advanced" activeTab={activeTab}>
           <section
             data-testid="settings-packs-section"
-            className="flex flex-col gap-3 border-t pt-4"
-            style={{ borderColor: 'var(--border-hairline)' }}
+            className="flex flex-col gap-3 pt-2"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span
                 className="text-[10px] uppercase tracking-[0.08em]"
                 style={{ color: 'var(--text-muted)' }}
@@ -2070,8 +2045,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     exportPacks: [...settings.exportPacks, nextPack],
                   });
                 }}
-                className="h-6 px-2 text-[11px] border cursor-pointer"
-                style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' }}
+                className="h-7 px-2 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                style={{ color: 'var(--text-primary)' }}
               >
                 + Add
               </button>
@@ -2083,7 +2058,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 Instagram, press or portfolio in one go.
               </div>
             ) : (
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-4">
                 {settings.exportPacks.map((pack, idx) => {
                   const updatePack = (patch: Partial<ExportPackDefinition>) => {
                     const next = settings.exportPacks.map((p, i) =>
@@ -2102,13 +2077,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   return (
                     <div
                       key={`${pack.slug}-${idx}`}
-                      className="p-3 border flex flex-col gap-2"
-                      style={{
-                        backgroundColor: 'var(--surface-app)',
-                        borderColor: 'var(--border-hairline)',
-                      }}
+                      className="flex flex-col gap-2"
                     >
-                      <div className="grid grid-cols-[1fr_1fr_auto] gap-1.5 items-end">
+                      <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-1.5 items-end">
                         <label
                           className="flex flex-col gap-0.5 text-[10px]"
                           title={SETTINGS_FIELD_TOOLTIPS.exportPackLabel}
@@ -2142,9 +2113,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                             })
                           }
                           aria-label={`Delete saved export ${pack.label}`}
-                          className="h-7 px-2 text-[11px] border cursor-pointer"
+                          className="h-7 px-2 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer justify-self-start sm:justify-self-auto transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                           style={{
-                            borderColor: 'var(--border-hairline)',
                             color: 'var(--text-secondary)',
                           }}
                         >
@@ -2152,20 +2122,22 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                         </button>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-1 text-[11px]">
                         {ALL_DESTINATIONS.map((dest) => {
                           const active = pack.destinations.includes(dest);
                           return (
                             <button
                               key={dest}
                               type="button"
+                              aria-pressed={active}
                               onClick={() => toggleDest(dest)}
                               title={`Include images marked for ${dest}.`}
-                              className="h-6 px-2 border capitalize cursor-pointer"
+                              className={`h-6 px-2 border-0 rounded-[5px] capitalize cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+                                active ? 'font-medium' : 'bg-transparent hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
+                              }`}
                               style={{
-                                backgroundColor: active ? 'var(--accent-bg)' : 'var(--surface-panel)',
-                                color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
-                                borderColor: active ? 'var(--accent-bg)' : 'var(--border-hairline)',
+                                backgroundColor: active ? 'var(--state-selected)' : 'transparent',
+                                color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
                               }}
                             >
                               {dest}
@@ -2174,7 +2146,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                         })}
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 text-[11px] pt-0.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-0.5">
                         <label
                           className="flex items-center gap-1.5 cursor-pointer"
                           title={SETTINGS_FIELD_TOOLTIPS.exportPackIncludeTexts}
@@ -2194,17 +2166,19 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                               <button
                                 key={fmt}
                                 type="button"
+                                aria-pressed={active}
                                 onClick={() => updatePack({ format: fmt })}
                                 title={
                                   fmt === 'folder'
                                     ? 'Export into an ordinary folder.'
                                     : 'Export as one ZIP file.'
                                 }
-                                className="h-6 px-2 border uppercase text-[10px] cursor-pointer"
+                                className={`h-6 px-2 border-0 rounded-[5px] uppercase text-[10px] cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+                                  active ? 'font-medium' : 'bg-transparent hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
+                                }`}
                                 style={{
-                                  backgroundColor: active ? 'var(--accent-bg)' : 'var(--surface-panel)',
-                                  color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
-                                  borderColor: active ? 'var(--accent-bg)' : 'var(--border-hairline)',
+                                  backgroundColor: active ? 'var(--state-selected)' : 'transparent',
+                                  color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
                                 }}
                               >
                                 {fmt}
@@ -2224,8 +2198,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           <SettingsGroup tab="import" activeTab={activeTab}>
           <section
             data-testid="settings-session-root-section"
-            className="flex flex-col gap-3 border-t pt-4"
-            style={{ borderColor: 'var(--border-hairline)' }}
+            className="flex flex-col gap-3 pt-2"
           >
             <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
               Imports folder
@@ -2248,7 +2221,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     value={`${activeVaultPath}/imports`}
                     onFocus={(e) => e.currentTarget.select()}
                     title={SETTINGS_FIELD_TOOLTIPS.sessionRootPath}
-                    className={`${inputClass} font-mono text-[11px]`}
+                    className="w-full h-7 px-0 font-mono text-[11px] border-0 bg-transparent outline-none"
                     style={{ color: 'var(--text-secondary)' }}
                   />
                 </div>
@@ -2272,13 +2245,12 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
 
           <section
             data-testid="settings-diagnostics-section"
-            className="flex flex-col gap-3 border-t pt-4"
-            style={{ borderColor: 'var(--border-hairline)' }}
+            className="flex flex-col gap-3 pt-2"
           >
             <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
               Check the vault
             </div>
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-[11px] m-0 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
                 Read the vault folder again. Nothing is renamed, moved or deleted.
               </p>
@@ -2287,8 +2259,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 data-testid="settings-rescan-btn"
                 disabled={!onRescan}
                 onClick={() => void onRescan?.()}
-                className="h-7 px-2.5 text-[11px] border cursor-pointer shrink-0 disabled:opacity-40"
-                style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' }}
+                className="h-7 px-2.5 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer shrink-0 transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
+                style={{ color: 'var(--text-primary)' }}
               >
                 Read again
               </button>
@@ -2301,8 +2273,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
 
           {prefsPath && (
             <section
-              className="flex flex-col gap-1 border-t pt-4 text-[11px]"
-              style={{ borderColor: 'var(--border-hairline)' }}
+              className="flex flex-col gap-1 pt-2 text-[11px]"
               title={SETTINGS_FIELD_TOOLTIPS.preferencesPath}
             >
               <span style={{ color: 'var(--text-muted)' }}>Where TEKA keeps these settings</span>
@@ -2313,7 +2284,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 value={prefsPath}
                 onFocus={(e) => e.currentTarget.select()}
                 title={SETTINGS_FIELD_TOOLTIPS.preferencesPath}
-                className={`${inputClass} font-mono text-[11px]`}
+                className="w-full h-7 px-0 font-mono text-[11px] border-0 bg-transparent outline-none"
                 style={{ color: 'var(--text-secondary)' }}
               />
             </section>

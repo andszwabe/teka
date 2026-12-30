@@ -71,7 +71,7 @@ export function StepRaws({
   }, [onConfirm, onSelect, selected]);
 
   const choiceClass =
-    'w-full text-left border p-3 flex gap-3 items-start cursor-pointer bg-[var(--surface-app)]';
+    'w-full text-left border-0 rounded-[6px] p-3 flex gap-3 items-start cursor-pointer transition-colors hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]';
 
   return (
     <div data-testid="import-raws-screen" className="flex flex-col gap-5 max-w-2xl">
@@ -104,17 +104,17 @@ export function StepRaws({
         onClick={() => onSelect('edit-first')}
         className={choiceClass}
         style={{
-          borderColor:
-            selected === 'edit-first' ? 'var(--accent-bg)' : 'var(--border-hairline)',
+          backgroundColor: selected === 'edit-first' ? 'var(--state-selected)' : 'transparent',
+          color: 'var(--text-primary)',
         }}
       >
         <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
           ({selected === 'edit-first' ? '•' : ' '})
         </span>
-        <span className="flex flex-col gap-1">
+        <span className="flex flex-col gap-1 min-w-0">
           <span className="text-[13px]">I need to edit them first</span>
           <span
-            className="text-[12px] whitespace-pre-line"
+            className="text-[12px] whitespace-pre-line break-all"
             style={{ color: 'var(--text-secondary)' }}
           >
             {`They are copied to  ${rawDir}  untouched. TEKA opens that folder, you export from your editor\ninto  ${editedDir} , and you press Resume when the export is done.`}
@@ -131,14 +131,14 @@ export function StepRaws({
         onClick={() => onSelect('pre-edited')}
         className={choiceClass}
         style={{
-          borderColor:
-            selected === 'pre-edited' ? 'var(--accent-bg)' : 'var(--border-hairline)',
+          backgroundColor: selected === 'pre-edited' ? 'var(--state-selected)' : 'transparent',
+          color: 'var(--text-primary)',
         }}
       >
         <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
           ({selected === 'pre-edited' ? '•' : ' '})
         </span>
-        <span className="flex flex-col gap-1">
+        <span className="flex flex-col gap-1 min-w-0">
           <span className="text-[13px]">They are already edited — these originals just came along</span>
           <span
             className="text-[12px] whitespace-pre-line"
@@ -152,11 +152,9 @@ export function StepRaws({
       {error && (
         <div
           data-testid="import-raws-error"
-          className="p-2.5 border text-[12px]"
+          className="text-[12px]"
           style={{
             color: 'var(--alert-error)',
-            borderColor: 'var(--alert-error)',
-            backgroundColor: 'var(--surface-panel)',
           }}
         >
           {error}
@@ -169,8 +167,8 @@ export function StepRaws({
           data-testid="import-back"
           disabled={busy}
           onClick={onBack}
-          className="h-9 px-4 text-[12px] border cursor-pointer disabled:opacity-40"
-          style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+          className="h-9 px-4 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
+          style={{ color: 'var(--text-secondary)' }}
         >
           Back
         </button>
@@ -179,11 +177,10 @@ export function StepRaws({
           data-testid="import-raws-confirm"
           disabled={busy || !selected}
           onClick={onConfirm}
-          className="h-9 px-5 text-[12px] font-medium border cursor-pointer disabled:opacity-40"
+          className="h-9 px-5 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default"
           style={{
             backgroundColor: 'var(--accent-bg)',
             color: 'var(--accent-fg)',
-            borderColor: 'var(--accent-bg)',
           }}
         >
           Next

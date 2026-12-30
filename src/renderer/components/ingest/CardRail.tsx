@@ -82,18 +82,15 @@ export const CardRail: React.FC<CardRailProps> = ({
           style={{ cursor: 'col-resize' }}
         />
         <div
-          className="px-3 py-2 border-b text-[11px] flex items-center justify-between shrink-0"
-          style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
+          className="px-3 py-2 text-[11px] flex items-center justify-between shrink-0"
+          style={{ color: 'var(--text-muted)' }}
         >
           <span className="uppercase tracking-[0.06em]">Shots</span>
           <span data-testid="ingest-rail-count" className="tabular-nums">
             {remainingCount}
           </span>
         </div>
-        <div
-          className="flex-1 overflow-y-auto flex flex-col divide-y"
-          style={{ borderColor: 'var(--border-hairline)' }}
-        >
+        <div className="flex-1 overflow-y-auto flex flex-col gap-0.5 pb-2">
           {order.map((idx, position) => {
             const card = cards[idx];
             if (!card) return null;
@@ -123,10 +120,9 @@ export const CardRail: React.FC<CardRailProps> = ({
                 {startsGroup && (
                   <div
                     data-testid="ingest-card-group"
-                    className="px-3 py-1 text-[10px] uppercase tracking-[0.08em] flex items-center justify-between"
+                    className="px-3 pt-2.5 pb-1 text-[10px] uppercase tracking-[0.08em] flex items-center justify-between"
                     style={{
                       color: 'var(--text-muted)',
-                      backgroundColor: 'var(--surface-app)',
                     }}
                   >
                     <span>{groupLabel}</span>
@@ -148,30 +144,28 @@ export const CardRail: React.FC<CardRailProps> = ({
                     onSelect(idx);
                   }
                 }}
-                className={`p-2.5 flex items-start gap-2.5 cursor-pointer outline-none border-b ${
+                className={`mx-1.5 px-2 py-2 rounded-[5px] flex items-start gap-2.5 cursor-pointer outline-none transition-colors hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-[var(--text-primary)] ${
                   isArchived ? 'opacity-60' : ''
                 }`}
                 style={{
-                  backgroundColor: isSelected ? 'var(--surface-panel)' : 'transparent',
-                  borderColor: 'var(--border-hairline)',
-                  boxShadow: isSelected ? 'inset 2px 0 0 var(--text-primary)' : 'none',
+                  backgroundColor: isSelected ? 'var(--state-selected)' : 'transparent',
                 }}
               >
                 <div
                   data-testid="ingest-card-thumb"
                   title={fullFileName}
-                  className="w-11 h-11 shrink-0 border flex items-center justify-center overflow-hidden"
-                  style={{
-                    backgroundColor: 'var(--surface-image)',
-                    borderColor: 'var(--border-hairline)',
-                  }}
+                  className="w-11 h-11 shrink-0 flex items-center justify-center"
                 >
                   {card.previewFsPath ? (
                     <img
                       src={`thumb://incoming?path=${encodeURIComponent(card.previewFsPath)}`}
                       alt={fullFileName}
                       title={fullFileName}
-                      className="w-full h-full object-contain"
+                      className="max-w-full max-h-full object-contain"
+                      style={{
+                        borderRadius: 'var(--thumb-radius)',
+                        boxShadow: 'var(--thumb-shadow)',
+                      }}
                     />
                   ) : (
                     <span
@@ -197,27 +191,21 @@ export const CardRail: React.FC<CardRailProps> = ({
                     {isArchived ? (
                       <span
                         data-testid="ingest-card-archived-badge"
-                        className="text-[9px] uppercase tracking-[0.06em] px-1 py-0 border shrink-0"
+                        className="text-[10px] shrink-0"
                         style={{
-                          borderColor: 'var(--border-hairline)',
                           color: 'var(--text-muted)',
-                          backgroundColor: 'var(--surface-subtle)',
                         }}
                       >
                         {IN_VAULT_LABEL}
                       </span>
                     ) : (
                       <span
-                        className="text-[9px] uppercase tracking-[0.06em] px-1 py-0 border shrink-0"
+                        className="text-[10px] shrink-0"
                         style={{
-                          borderColor:
-                            d?.classification === 'exclude'
-                              ? 'var(--border-hairline)'
-                              : 'var(--border-strong)',
                           color:
                             d?.classification === 'exclude'
                               ? 'var(--text-muted)'
-                              : 'var(--text-primary)',
+                              : 'var(--text-secondary)',
                         }}
                       >
                         {classificationBadgeLabel(d?.classification ?? 'artwork')}
@@ -234,32 +222,30 @@ export const CardRail: React.FC<CardRailProps> = ({
                   )}
                   {showMixedToggle && d && (
                     <div
-                      className="mt-1 inline-flex self-start"
+                      className="mt-1 inline-flex self-start gap-0.5"
                       data-testid="card-branch-toggle"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {(['exhibition', 'studio'] as CardCaptureBranch[]).map((cb, bIdx) => {
+                      {(['exhibition', 'studio'] as CardCaptureBranch[]).map((cb) => {
                         const active = d.cardBranch === cb;
                         return (
                           <button
                             key={cb}
                             type="button"
+                            aria-pressed={active}
                             disabled={isArchived}
                             onClick={() => {
                               if (isArchived) return;
                               onBranchChange(card.cardId, cb);
                             }}
-                            className={`h-5 px-1.5 text-[10px] border ${
+                            className={`h-5 px-1.5 text-[10px] border-0 rounded-[4px] transition-colors ${
                               isArchived ? 'cursor-default opacity-40' : 'cursor-pointer'
-                            } ${bIdx > 0 ? '-ml-px' : ''}`}
+                            } ${active ? 'font-medium' : 'bg-transparent hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'}`}
                             style={{
                               backgroundColor: active
-                                ? 'var(--accent-bg)'
-                                : 'var(--surface-panel)',
-                              color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
-                              borderColor: active
-                                ? 'var(--accent-bg)'
-                                : 'var(--border-hairline)',
+                                ? 'var(--state-selected)'
+                                : 'transparent',
+                              color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
                             }}
                           >
                             {cb === 'exhibition' ? 'Event' : 'Studio'}

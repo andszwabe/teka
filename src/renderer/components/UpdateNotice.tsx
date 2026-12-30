@@ -69,8 +69,7 @@ export const UpdateNotice: React.FC<UpdateNoticeProps> = ({ onOpenSettings, hidd
           type="button"
           data-testid="update-notice-action"
           onClick={notice.run}
-          className="max-w-full px-2 py-1 text-left text-[11px] border cursor-pointer bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--text-primary)] transition-colors"
-          style={{ borderColor: 'var(--border-hairline)' }}
+          className="max-w-full px-2 py-1 text-left text-[11px] border-0 rounded-[5px] cursor-pointer bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] transition-colors"
         >
           {notice.label}
         </button>

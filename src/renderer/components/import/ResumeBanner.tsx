@@ -66,11 +66,11 @@ export function ResumeBanner({ sessions, onResume, stageFilter, busy = false }: 
     <div
       data-testid="import-resume-banner"
       aria-busy={busy || undefined}
-      className="mb-5 border"
-      style={{ backgroundColor: 'var(--surface-app)', borderColor: 'var(--border-strong)' }}
+      className="mb-5 rounded-[6px] border-0"
+      style={{ backgroundColor: 'var(--surface-subtle)' }}
     >
-      <div className="px-4 py-2.5 flex items-center justify-between gap-3 text-[12px]">
-        <span className="truncate" style={{ color: 'var(--text-secondary)' }}>
+      <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-[12px]">
+        <span className="truncate min-w-0" style={{ color: 'var(--text-secondary)' }}>
           {first.stage === 'awaiting-edits'
             ? `"${first.name}" is waiting for your edited exports`
             : `Resume "${first.name}" — ${formatResumeProgress(first)}`}
@@ -80,11 +80,10 @@ export function ResumeBanner({ sessions, onResume, stageFilter, busy = false }: 
           data-testid="import-resume-button"
           onClick={() => onResume(first.id)}
           disabled={busy}
-          className={`h-7 px-3 text-[12px] border shrink-0 ${busy ? 'cursor-wait' : 'cursor-pointer'}`}
+          className={`h-7 px-3 text-[12px] font-medium border-0 rounded-[5px] shrink-0 transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${busy ? 'cursor-wait' : 'cursor-pointer'}`}
           style={{
             backgroundColor: 'var(--accent-bg)',
             color: 'var(--accent-fg)',
-            borderColor: 'var(--accent-bg)',
             opacity: busy ? 0.6 : 1,
           }}
         >
@@ -93,20 +92,19 @@ export function ResumeBanner({ sessions, onResume, stageFilter, busy = false }: 
       </div>
 
       {visible.length > 1 && (
-        <details className="border-t" style={{ borderColor: 'var(--border-hairline)' }}>
+        <details className="pb-1.5">
           <summary
-            className="px-4 py-2 text-[11px] cursor-pointer select-none"
+            className="px-4 py-1.5 text-[11px] cursor-pointer select-none"
             style={{ color: 'var(--text-secondary)' }}
           >
             All import sessions
           </summary>
-          <ul className="m-0 p-0 list-none">
+          <ul className="m-0 p-0 list-none flex flex-col gap-0.5">
             {visible.map((session) => (
               <li
                 key={session.id}
                 data-testid="import-resume-row"
-                className="px-4 py-2 border-t flex items-center justify-between gap-3 text-[11px]"
-                style={{ borderColor: 'var(--border-hairline)' }}
+                className="px-3 py-1.5 mx-1 rounded-[5px] flex items-center justify-between gap-3 text-[11px] transition-colors hover:bg-[var(--state-hover)]"
               >
                 <div className="flex flex-col min-w-0">
                   <span className="truncate" style={{ color: 'var(--text-primary)' }}>
@@ -122,10 +120,8 @@ export function ResumeBanner({ sessions, onResume, stageFilter, busy = false }: 
                   type="button"
                   onClick={() => onResume(session.id)}
                   disabled={busy}
-                  className={`h-6 px-2.5 text-[11px] border shrink-0 ${busy ? 'cursor-wait' : 'cursor-pointer'}`}
+                  className={`h-6 px-2.5 text-[11px] border-0 rounded-[5px] bg-transparent shrink-0 transition-colors hover:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${busy ? 'cursor-wait' : 'cursor-pointer'}`}
                   style={{
-                    backgroundColor: 'var(--surface-panel)',
-                    borderColor: 'var(--border-hairline)',
                     color: 'var(--text-primary)',
                     opacity: busy ? 0.6 : 1,
                   }}

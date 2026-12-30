@@ -264,10 +264,9 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
         style={{ backgroundColor: 'var(--surface-panel)' }}
       >
         <div
-          className="flex-1 min-h-0 border flex items-center justify-center overflow-hidden"
+          className="flex-1 min-h-0 flex items-center justify-center overflow-hidden"
           style={{
             backgroundColor: 'var(--surface-image)',
-            borderColor: 'var(--border-hairline)',
           }}
         >
           {activeCard.previewFsPath ? (
@@ -301,10 +300,8 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
 
           <span
             data-testid="ingest-stack-composition"
-            className="px-2 py-0.5 border text-[11px] tabular-nums shrink-0"
+            className="text-[11px] tabular-nums shrink-0"
             style={{
-              backgroundColor: 'var(--surface-app)',
-              borderColor: 'var(--border-hairline)',
               color: 'var(--text-secondary)',
             }}
           >
@@ -345,10 +342,8 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
         {isArchived && (
           <div
             data-testid="ingest-shot-archived-notice"
-            className="border px-3 py-2 text-[11px]"
+            className="py-1 text-[11px]"
             style={{
-              borderColor: 'var(--border-hairline)',
-              backgroundColor: 'var(--surface-app)',
               color: 'var(--text-muted)',
             }}
           >
@@ -875,10 +870,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
         )}
 
         {activeDraft.classification !== 'exclude' && (
-          <div
-            className="flex flex-col gap-3 pt-3 border-t"
-            style={{ borderColor: 'var(--border-hairline)' }}
-          >
+          <div className="flex flex-col gap-3 pt-2">
             <label className="flex flex-col gap-1 text-[11px]">
               <span style={{ color: 'var(--text-muted)' }}>Note</span>
               <input
@@ -974,9 +966,8 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                     <span
                       title={PHOTO_CREDIT_HELP_TEXT}
                       aria-label={PHOTO_CREDIT_HELP_TEXT}
-                      className="inline-flex items-center justify-center w-3.5 h-3.5 text-[9px] border cursor-help shrink-0"
+                      className="inline-flex items-center justify-center w-3.5 h-3.5 text-[10px] cursor-help shrink-0"
                       style={{
-                        borderColor: 'var(--border-hairline)',
                         color: 'var(--text-muted)',
                       }}
                     >
@@ -1197,10 +1188,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
         </fieldset>
 
         {/* Constituent Stack Files */}
-        <div
-          className="flex flex-col gap-1.5 pt-3 border-t"
-          style={{ borderColor: 'var(--border-hairline)' }}
-        >
+        <div className="flex flex-col gap-1.5 pt-2">
           <div className="flex items-center justify-between">
             <span
               className="text-[10px] uppercase tracking-[0.08em]"
@@ -1214,28 +1202,21 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
           </div>
           <div
             data-testid="ingest-card-files"
-            className="border flex flex-col divide-y"
-            style={{
-              borderColor: 'var(--border-hairline)',
-              backgroundColor: 'var(--surface-app)',
-            }}
+            className="flex flex-col gap-0.5"
           >
             {activeCard.files.map((file) => {
               const dimsLabel = formatPixelDimensions(file.pixelWidth, file.pixelHeight);
               return (
                 <div
                   key={file.rawFsPath}
-                  className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
-                  style={{ borderColor: 'var(--border-hairline)' }}
+                  className="py-1 flex items-center justify-between gap-2 text-[11px]"
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <span
-                      className="px-1.5 py-0 text-[10px] border shrink-0 tabular-nums"
+                      className={`text-[10px] shrink-0 tabular-nums ${
+                        file.imageRole === 'master' ? 'font-medium' : ''
+                      }`}
                       style={{
-                        borderColor:
-                          file.imageRole === 'master'
-                            ? 'var(--text-primary)'
-                            : 'var(--border-hairline)',
                         color:
                           file.imageRole === 'master'
                             ? 'var(--text-primary)'
@@ -1273,7 +1254,7 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
           style={{ backgroundColor: 'rgba(20, 20, 20, 0.5)' }}
         >
           <div
-            className="w-full max-w-md border p-5 flex flex-col gap-4 text-[12px]"
+            className="w-full max-w-md border rounded-[8px] shadow-lg p-5 flex flex-col gap-4 text-[12px]"
             style={{
               backgroundColor: 'var(--surface-panel)',
               borderColor: 'var(--border-strong)',
@@ -1283,13 +1264,13 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
               Other shots also use “{renameAsk.oldTitle}”. Rename it to “{renameAsk.newTitle}” for
               all of them, or make a new work for this shot?
             </p>
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
               <button
                 type="button"
                 data-testid="title-rename-make-new"
                 onClick={onMakeNewWork}
-                className="h-7 px-3 border cursor-pointer"
-                style={{ borderColor: 'var(--border-hairline)' }}
+                className="h-7 px-3 border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                style={{ color: 'var(--text-secondary)' }}
               >
                 Make a new work
               </button>
@@ -1298,11 +1279,10 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
                 data-testid="title-rename-all"
                 onClick={onRenameForAll}
                 autoFocus
-                className="h-7 px-3 border cursor-pointer"
+                className="h-7 px-3 font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                 style={{
                   backgroundColor: 'var(--accent-bg)',
                   color: 'var(--accent-fg)',
-                  borderColor: 'var(--accent-bg)',
                 }}
               >
                 Rename for all

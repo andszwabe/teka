@@ -62,10 +62,7 @@ export function StepSummary({
         </h3>
       </div>
 
-      <dl
-        className="m-0 p-4 border grid grid-cols-[140px_1fr] gap-x-4 gap-y-2 text-[12px]"
-        style={{ backgroundColor: 'var(--surface-app)', borderColor: 'var(--border-hairline)' }}
-      >
+      <dl className="m-0 grid grid-cols-[minmax(80px,130px)_minmax(0,1fr)] gap-x-4 gap-y-2 text-[12px]">
         <dt style={{ color: 'var(--text-muted)' }}>Import</dt>
         <dd className="m-0 truncate">{importName}</dd>
 
@@ -98,11 +95,9 @@ export function StepSummary({
 
       {error && (
         <div
-          className="p-2.5 border text-[12px]"
+          className="text-[12px]"
           style={{
             color: 'var(--alert-error)',
-            borderColor: 'var(--alert-error)',
-            backgroundColor: 'var(--surface-panel)',
           }}
         >
           {error}
@@ -121,8 +116,8 @@ export function StepSummary({
           data-testid="import-back"
           disabled={busy || copying}
           onClick={onBack}
-          className="h-9 px-4 text-[12px] border cursor-pointer disabled:opacity-40"
-          style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+          className="h-9 px-4 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
+          style={{ color: 'var(--text-secondary)' }}
         >
           Back
         </button>
@@ -131,11 +126,10 @@ export function StepSummary({
           data-testid="import-confirm"
           disabled={busy || copying}
           onClick={onConfirm}
-          className="h-9 px-5 text-[12px] font-medium border cursor-pointer disabled:opacity-40"
+          className="h-9 px-5 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default"
           style={{
             backgroundColor: 'var(--accent-bg)',
             color: 'var(--accent-fg)',
-            borderColor: 'var(--accent-bg)',
           }}
         >
           {confirmLabel}

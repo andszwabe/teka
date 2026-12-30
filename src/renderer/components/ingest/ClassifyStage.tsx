@@ -108,13 +108,13 @@ const ClassifyRail: React.FC<{
         style={{ cursor: 'col-resize' }}
       />
       <div
-        className="px-3 py-2 border-b text-[11px] flex items-center justify-between shrink-0"
-        style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
+        className="px-3 py-2 text-[11px] flex items-center justify-between shrink-0"
+        style={{ color: 'var(--text-muted)' }}
       >
         <span className="uppercase tracking-[0.06em]">Shots</span>
         <span className="tabular-nums">{cards.length}</span>
       </div>
-      <div className="flex-1 overflow-y-auto flex flex-col">
+      <div className="flex-1 overflow-y-auto flex flex-col gap-0.5 pb-2">
         {cards.map((card, idx) => {
           const draft = drafts[card.cardId];
           const isArchived = !canEditShot(draft);
@@ -136,11 +136,9 @@ const ClassifyRail: React.FC<{
               aria-selected={isSelected}
               title={fullFileName}
               onClick={() => onSelect(idx)}
-              className={`text-left px-3 py-2 flex items-start gap-2 cursor-pointer outline-none border-b${isArchived ? ' opacity-60' : ''}`}
+              className={`text-left mx-1.5 px-2.5 py-2 rounded-[5px] border-0 flex items-start gap-2 cursor-pointer outline-none transition-colors hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-[var(--text-primary)]${isArchived ? ' opacity-60' : ''}`}
               style={{
-                backgroundColor: isSelected ? 'var(--surface-panel)' : 'transparent',
-                borderColor: 'var(--border-hairline)',
-                boxShadow: isSelected ? 'inset 2px 0 0 var(--text-primary)' : 'none',
+                backgroundColor: isSelected ? 'var(--state-selected)' : 'transparent',
               }}
             >
               <span
@@ -169,11 +167,9 @@ const ClassifyRail: React.FC<{
                   {isArchived ? (
                     <span
                       data-testid="classify-card-archived-badge"
-                      className="text-[9px] uppercase tracking-[0.06em] px-1 py-0 border shrink-0"
+                      className="text-[10px] shrink-0"
                       style={{
-                        borderColor: 'var(--border-hairline)',
                         color: 'var(--text-muted)',
-                        backgroundColor: 'var(--surface-subtle)',
                       }}
                     >
                       {IN_VAULT_LABEL}
@@ -277,8 +273,8 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
 
         <div className="flex-1 min-w-0 flex flex-col min-h-0">
           <div
-            className="px-4 py-2 border-b flex items-center justify-between shrink-0 text-[11px]"
-            style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
+            className="px-4 py-2 flex items-center justify-between shrink-0 text-[11px]"
+            style={{ color: 'var(--text-muted)' }}
           >
             <span className="tabular-nums">
               {activeCardIdx + 1} of {cards.length}
@@ -326,8 +322,7 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
               {activeCard.files.length > 1 && (
                 <div
                   data-testid="classify-split-strip"
-                  className="px-4 py-1.5 flex items-center gap-2 text-[11px] border-b"
-                  style={{ borderColor: 'var(--border-hairline)' }}
+                  className="px-4 py-1.5 flex items-center gap-2 text-[11px]"
                 >
                   {splitOpen ? (
                     <>
@@ -342,9 +337,8 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
                             () => setSplitting(false),
                           );
                         }}
-                        className="h-6 px-2 text-[10px] border cursor-pointer disabled:opacity-40 disabled:cursor-default"
+                        className="h-6 px-2 text-[10px] font-medium border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
                         style={{
-                          borderColor: 'var(--border-hairline)',
                           color: 'var(--text-primary)',
                         }}
                       >
@@ -357,9 +351,8 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
                           setSplitSelection([]);
                           onCloseSplit();
                         }}
-                        className="h-6 px-2 text-[10px] border cursor-pointer"
+                        className="h-6 px-2 text-[10px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                         style={{
-                          borderColor: 'var(--border-hairline)',
                           color: 'var(--text-secondary)',
                         }}
                       >
@@ -375,9 +368,8 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
                       onClick={() => {
                         if (!isArchived) onToggleSplit();
                       }}
-                      className="h-6 px-2 text-[10px] border cursor-pointer disabled:opacity-40 disabled:cursor-default"
+                      className="h-6 px-2 -ml-2 text-[10px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
                       style={{
-                        borderColor: 'var(--border-hairline)',
                         color: 'var(--text-secondary)',
                       }}
                     >
@@ -388,13 +380,13 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
               )}
               {activeCard.files.map((file) => {
                 const fileDims = formatPixelDimensions(file.pixelWidth, file.pixelHeight);
+                const badges = fileBadges(file);
                 return (
                   <div
                     key={file.rawFsPath}
                     data-testid="classify-file-row"
                     data-role={file.imageRole}
-                    className="px-4 py-1.5 flex items-center gap-3 text-[11px] border-b"
-                    style={{ borderColor: 'var(--border-hairline)' }}
+                    className="px-4 py-1.5 flex items-center gap-3 text-[11px]"
                   >
                     {splitOpen && activeCard.files.length > 1 && (
                       <input
@@ -428,20 +420,14 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
                     >
                       {fileDims ?? '—'}
                     </span>
-                    <span className="flex items-center gap-1 shrink-0">
-                      {fileBadges(file).map((badge) => (
-                        <span
-                          key={badge}
-                          className="text-[9px] uppercase tracking-[0.05em] px-1 py-0 border"
-                          style={{
-                            borderColor: 'var(--border-hairline)',
-                            color: 'var(--text-secondary)',
-                          }}
-                        >
-                          {badge}
-                        </span>
-                      ))}
-                    </span>
+                    {badges.length > 0 && (
+                      <span
+                        className="text-[10px] shrink-0"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        {badges.join(' · ')}
+                      </span>
+                    )}
                   </div>
                 );
               })}
@@ -457,10 +443,8 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
           {isArchived && (
             <div
               data-testid="classify-shot-archived-notice"
-              className="border px-2.5 py-1.5 text-[11px]"
+              className="py-1 text-[11px]"
               style={{
-                borderColor: 'var(--border-hairline)',
-                backgroundColor: 'var(--surface-app)',
                 color: 'var(--text-muted)',
               }}
             >
@@ -502,8 +486,8 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
               type="button"
               data-testid="classify-shortcuts-btn"
               onClick={onShowShortcuts}
-              className="mt-auto self-start h-6 px-2 text-[10px] border cursor-pointer"
-              style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
+              className="mt-auto self-start h-6 px-2 -ml-2 text-[10px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+              style={{ color: 'var(--text-muted)' }}
             >
               ? keys
             </button>
@@ -515,8 +499,7 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
         <div
           data-testid="classify-bulk-notice"
           role="status"
-          className="px-4 py-1.5 border-t text-[11px] flex items-center gap-3 shrink-0"
-          style={{ borderColor: 'var(--border-hairline)' }}
+          className="px-4 py-1.5 text-[11px] flex items-center gap-3 shrink-0"
         >
           <span>
             {bulkCount === 1 ? '1 shot is now Artwork.' : `${bulkCount} shots are now Artwork.`}
@@ -526,8 +509,8 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
             data-testid="classify-bulk-undo"
             title="Undo (Ctrl+Z)"
             onClick={onUndoBulk}
-            className="h-6 px-2 border cursor-pointer"
-            style={{ borderColor: 'var(--border-hairline)' }}
+            className="h-6 px-2 border-0 rounded-[5px] bg-transparent font-medium cursor-pointer transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+            style={{ color: 'var(--text-primary)' }}
           >
             Undo
           </button>
@@ -535,7 +518,7 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
       )}
 
       <div
-        className="px-4 py-2 border-t flex items-center gap-2 shrink-0"
+        className="px-4 pt-2 pb-1 border-t flex flex-wrap items-center gap-1.5 shrink-0"
         style={{ borderColor: 'var(--border-hairline)' }}
       >
         <button
@@ -544,11 +527,12 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
           aria-pressed={classification === 'artwork'}
           disabled={!activeCard || isArchived}
           onClick={() => activeCard && !isArchived && onClassify(activeCard.cardId, 'artwork')}
-          className="h-8 px-3 text-[12px] border cursor-pointer disabled:opacity-40 disabled:cursor-default"
+          className={`h-8 px-3 text-[12px] border-0 rounded-[5px] cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent ${
+            classification === 'artwork' ? 'font-medium' : 'bg-transparent hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
+          }`}
           style={{
-            backgroundColor: classification === 'artwork' ? 'var(--accent-bg)' : 'var(--surface-app)',
-            color: classification === 'artwork' ? 'var(--accent-fg)' : 'var(--text-primary)',
-            borderColor: 'var(--border-hairline)',
+            backgroundColor: classification === 'artwork' ? 'var(--state-selected)' : 'transparent',
+            color: classification === 'artwork' ? 'var(--text-primary)' : 'var(--text-secondary)',
           }}
         >
           <span className="tabular-nums mr-1.5">1</span>Artwork
@@ -560,11 +544,12 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
             aria-pressed={classification === 'view'}
             disabled={!activeCard || isArchived}
             onClick={() => activeCard && !isArchived && onClassify(activeCard.cardId, 'view')}
-            className="h-8 px-3 text-[12px] border cursor-pointer disabled:opacity-40 disabled:cursor-default"
+            className={`h-8 px-3 text-[12px] border-0 rounded-[5px] cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent ${
+              classification === 'view' ? 'font-medium' : 'bg-transparent hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
+            }`}
             style={{
-              backgroundColor: classification === 'view' ? 'var(--accent-bg)' : 'var(--surface-app)',
-              color: classification === 'view' ? 'var(--accent-fg)' : 'var(--text-primary)',
-              borderColor: 'var(--border-hairline)',
+              backgroundColor: classification === 'view' ? 'var(--state-selected)' : 'transparent',
+              color: classification === 'view' ? 'var(--text-primary)' : 'var(--text-secondary)',
             }}
           >
             <span className="tabular-nums mr-1.5">2</span>View
@@ -576,11 +561,12 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
           aria-pressed={classification === 'other'}
           disabled={!activeCard || isArchived}
           onClick={() => activeCard && !isArchived && onClassify(activeCard.cardId, 'other')}
-          className="h-8 px-3 text-[12px] border cursor-pointer disabled:opacity-40 disabled:cursor-default"
+          className={`h-8 px-3 text-[12px] border-0 rounded-[5px] cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent ${
+            classification === 'other' ? 'font-medium' : 'bg-transparent hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
+          }`}
           style={{
-            backgroundColor: classification === 'other' ? 'var(--accent-bg)' : 'var(--surface-app)',
-            color: classification === 'other' ? 'var(--accent-fg)' : 'var(--text-primary)',
-            borderColor: 'var(--border-hairline)',
+            backgroundColor: classification === 'other' ? 'var(--state-selected)' : 'transparent',
+            color: classification === 'other' ? 'var(--text-primary)' : 'var(--text-secondary)',
           }}
         >
           <span className="tabular-nums mr-1.5">3</span>Other
@@ -592,11 +578,12 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
           disabled={!activeCard || isArchived}
           title={REJECT_HELP}
           onClick={() => activeCard && !isArchived && onClassify(activeCard.cardId, 'exclude')}
-          className="h-8 px-3 text-[12px] border cursor-pointer disabled:opacity-40 disabled:cursor-default"
+          className={`h-8 px-3 text-[12px] border-0 rounded-[5px] cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent ${
+            classification === 'exclude' ? 'font-medium' : 'bg-transparent hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
+          }`}
           style={{
-            backgroundColor: classification === 'exclude' ? 'var(--accent-bg)' : 'var(--surface-app)',
-            color: classification === 'exclude' ? 'var(--accent-fg)' : 'var(--text-primary)',
-            borderColor: 'var(--border-hairline)',
+            backgroundColor: classification === 'exclude' ? 'var(--state-selected)' : 'transparent',
+            color: classification === 'exclude' ? 'var(--text-primary)' : 'var(--text-secondary)',
           }}
         >
           <span className="tabular-nums mr-1.5">X</span>Reject
@@ -613,8 +600,8 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
               const next = candidates[(current + 1) % candidates.length];
               if (next) onPickMaster(activeCard.cardId, next.rawFsPath);
             }}
-            className="h-8 px-3 text-[12px] border cursor-pointer disabled:opacity-40 disabled:cursor-default"
-            style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+            className="h-8 px-3 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
+            style={{ color: 'var(--text-secondary)' }}
           >
             <span className="tabular-nums mr-1.5">M</span>Swap master
           </button>
@@ -625,8 +612,8 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
             type="button"
             data-testid="classify-all-remaining"
             onClick={onClassifyRemaining}
-            className="h-8 px-3 text-[12px] border cursor-pointer"
-            style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+            className="h-8 px-3 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+            style={{ color: 'var(--text-secondary)' }}
           >
             <span className="tabular-nums mr-1.5">A</span>All remaining are Artwork ({remaining})
           </button>
@@ -641,8 +628,8 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
 
       <div
         data-testid="classify-progress"
-        className="px-4 py-1.5 border-t text-[11px] tabular-nums shrink-0"
-        style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
+        className="px-4 pt-0.5 pb-2 text-[11px] tabular-nums shrink-0"
+        style={{ color: 'var(--text-muted)' }}
       >
         {classified} of {cards.length} shots classified · {rejected} rejected · {needLook}{' '}
         {needLook === 1 ? 'needs' : 'need'} a look

@@ -39,11 +39,10 @@ export const EmptyVault: React.FC<EmptyVaultProps> = ({
           type="button"
           data-testid="empty-vault-import"
           onClick={onImport}
-          className="h-9 px-4 text-[13px] font-medium border cursor-pointer"
+          className="h-9 px-4 text-[13px] font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
           style={{
             backgroundColor: 'var(--accent-bg)',
             color: 'var(--accent-fg)',
-            borderColor: 'var(--accent-bg)',
           }}
         >
           Import

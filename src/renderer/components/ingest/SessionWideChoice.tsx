@@ -46,8 +46,8 @@ export const SessionWideChoice: React.FC<SessionWideChoiceProps> = ({
             data-testid={`session-wide-undo-${field}`}
             title="Undo (Ctrl+Z)"
             onClick={onUndo}
-            className="h-5 px-1.5 border cursor-pointer"
-            style={{ borderColor: 'var(--border-hairline)' }}
+            className="h-5 px-1.5 border-0 rounded-[5px] bg-transparent font-medium cursor-pointer transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+            style={{ color: 'var(--text-primary)' }}
           >
             Undo
           </button>
@@ -61,17 +61,16 @@ export const SessionWideChoice: React.FC<SessionWideChoiceProps> = ({
       role="group"
       aria-label="Which shots to change"
       data-testid={`session-wide-${field}`}
-      className="border px-2 py-1.5 flex flex-col gap-1.5 text-[11px]"
-      style={{ borderColor: 'var(--border-hairline)', backgroundColor: 'var(--surface-app)' }}
+      className="pt-1 flex flex-col gap-1 text-[11px]"
     >
       <span style={{ color: 'var(--text-secondary)' }}>Changed for this shot only. Apply to:</span>
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1">
         <button
           type="button"
           data-testid="session-wide-this"
           onClick={() => onThisShot?.(field)}
-          className="h-6 px-2 border cursor-pointer"
-          style={{ borderColor: 'var(--border-hairline)' }}
+          className="h-6 px-2 -ml-2 border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+          style={{ color: 'var(--text-secondary)' }}
         >
           This shot
         </button>
@@ -80,8 +79,8 @@ export const SessionWideChoice: React.FC<SessionWideChoiceProps> = ({
           data-testid="session-wide-all"
           title="Change this field for all other shots in this import session"
           onClick={() => onAllOtherShots?.(field)}
-          className="h-6 px-2 border cursor-pointer"
-          style={{ borderColor: 'var(--border-strong)' }}
+          className="h-6 px-2 border-0 rounded-[5px] bg-transparent font-medium cursor-pointer transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+          style={{ color: 'var(--text-primary)' }}
         >
           All other shots ({offer.otherCount})
         </button>

@@ -233,8 +233,7 @@ export const EditedCopiesCleanupPrompt: React.FC<EditedCopiesCleanupPromptProps>
   return (
     <div
       data-testid="import-committed"
-      className="border p-4 flex flex-col gap-3"
-      style={{ borderColor: 'var(--border-hairline)' }}
+      className="py-2 flex flex-col gap-3"
     >
       <div className="flex flex-col gap-1.5">
         <h3
@@ -259,17 +258,16 @@ export const EditedCopiesCleanupPrompt: React.FC<EditedCopiesCleanupPromptProps>
           {copy.reassurance}
         </div>
       </div>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button
           type="button"
           data-testid="import-keep-copies"
           disabled={busy}
           onClick={onKeep}
-          className="h-8 px-4 text-[12px] font-medium border cursor-pointer disabled:opacity-40"
+          className="h-8 px-4 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default"
           style={{
             backgroundColor: 'var(--accent-bg)',
             color: 'var(--accent-fg)',
-            borderColor: 'var(--accent-bg)',
           }}
         >
           {copy.keepLabel}
@@ -279,8 +277,8 @@ export const EditedCopiesCleanupPrompt: React.FC<EditedCopiesCleanupPromptProps>
           data-testid="import-delete-copies"
           disabled={busy}
           onClick={onDelete}
-          className="h-8 px-4 text-[12px] border cursor-pointer disabled:opacity-40"
-          style={{ borderColor: 'var(--border-hairline)' }}
+          className="h-8 px-4 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
+          style={{ color: 'var(--text-secondary)' }}
         >
           {copy.deleteLabel}
         </button>
@@ -307,8 +305,7 @@ export const PartialCommitNotice: React.FC<PartialCommitNoticeProps> = ({
   return (
     <div
       data-testid="import-partial-committed"
-      className="border p-4 flex flex-col gap-3"
-      style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--surface-app)' }}
+      className="py-2 flex flex-col gap-3"
     >
       <div className="flex flex-col gap-1.5">
         <div data-testid="import-partial-heading" className="font-medium">
@@ -326,18 +323,17 @@ export const PartialCommitNotice: React.FC<PartialCommitNoticeProps> = ({
         </div>
       </div>
       {(onReturnToDescribe || onDone) && (
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {onReturnToDescribe && (
             <button
               type="button"
               data-testid="import-partial-fix-btn"
               disabled={busy}
               onClick={onReturnToDescribe}
-              className="h-8 px-4 text-[12px] font-medium border cursor-pointer disabled:opacity-40"
+              className="h-8 px-4 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default"
               style={{
                 backgroundColor: 'var(--accent-bg)',
                 color: 'var(--accent-fg)',
-                borderColor: 'var(--accent-bg)',
               }}
             >
               Fix remaining in Describe
@@ -349,8 +345,8 @@ export const PartialCommitNotice: React.FC<PartialCommitNoticeProps> = ({
               data-testid="import-partial-done-btn"
               disabled={busy}
               onClick={onDone}
-              className="h-8 px-4 text-[12px] border cursor-pointer disabled:opacity-40"
-              style={{ borderColor: 'var(--border-hairline)' }}
+              className="h-8 px-4 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
+              style={{ color: 'var(--text-secondary)' }}
             >
               Done for now
             </button>
@@ -416,11 +412,10 @@ export const ImportCommitButton: React.FC<ImportCommitButtonProps> = ({
     data-testid="import-commit"
     disabled={busy || !canCommitPlan(summary)}
     onClick={onCommit}
-    className="h-8 px-4 text-[12px] font-medium border cursor-pointer disabled:opacity-40"
+    className="h-8 px-4 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default"
     style={{
       backgroundColor: 'var(--accent-bg)',
       color: 'var(--accent-fg)',
-      borderColor: 'var(--accent-bg)',
     }}
   >
     {formatCommitButtonLabel(summary)}
@@ -503,10 +498,9 @@ export const ImportReviewContent: React.FC<ImportReviewContentProps> = ({
       {failedCards.length > 0 && (
         <div
           data-testid="import-failed-cards"
-          className="border p-3 flex flex-col gap-2"
+          className="border-l-2 pl-3 py-0.5 flex flex-col gap-2"
           style={{
             borderColor: 'var(--alert-error)',
-            backgroundColor: 'var(--surface-app)',
           }}
         >
           <div
@@ -540,8 +534,8 @@ export const ImportReviewContent: React.FC<ImportReviewContentProps> = ({
       {!commitResult && plan.summary.willWrite <= 0 && (
         <div
           data-testid="import-nothing-to-commit"
-          className="border p-3 text-[12px]"
-          style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+          className="py-1 text-[12px]"
+          style={{ color: 'var(--text-secondary)' }}
         >
           {failedCards.length > 0
             ? 'Nothing can be added yet — fix the shots listed above in Describe, then review again.'
@@ -552,8 +546,7 @@ export const ImportReviewContent: React.FC<ImportReviewContentProps> = ({
       {plan.summary.kept.length > 0 && (
         <details
           data-testid="import-kept"
-          className="border p-3"
-          style={{ borderColor: 'var(--border-hairline)' }}
+          className="py-1"
         >
           <summary className="cursor-pointer">
             {plan.summary.kept.length} images stay in the import (see below)
@@ -574,8 +567,7 @@ export const ImportReviewContent: React.FC<ImportReviewContentProps> = ({
       {plan.summary.outlierLines.length > 0 && (
         <details
           data-testid="import-outliers-review"
-          className="border p-3"
-          style={{ borderColor: 'var(--border-hairline)' }}
+          className="py-1"
         >
           <summary className="cursor-pointer">
             {plan.summary.outlierLines.length} files look unrelated to the rest (see why)
@@ -599,8 +591,7 @@ export const ImportReviewContent: React.FC<ImportReviewContentProps> = ({
       {fileChanges.length > 0 && (
         <details
           data-testid="import-file-changes"
-          className="border p-3"
-          style={{ borderColor: 'var(--border-hairline)' }}
+          className="py-1"
         >
           <summary className="cursor-pointer">
             {fileChanges.length} value{fileChanges.length === 1 ? '' : 's'} already in the files will
@@ -2100,8 +2091,8 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
   const resumeBanner = resumeNotice ? (
     <div
       data-testid="ingest-resume-notice"
-      className="px-6 py-2 text-[11px] border-b shrink-0"
-      style={{ color: 'var(--text-secondary)', borderColor: 'var(--border-hairline)' }}
+      className="px-6 py-1.5 text-[11px] shrink-0"
+      style={{ color: 'var(--text-secondary)' }}
     >
       {resumeNotice}
     </div>
@@ -2138,7 +2129,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
     >
       {/* Header */}
       <div
-        className="px-6 py-3 border-b flex items-center justify-between shrink-0"
+        className="px-6 py-3 border-b flex flex-wrap items-center justify-between gap-3 shrink-0"
         style={{ borderColor: 'var(--border-hairline)' }}
       >
         <div>
@@ -2148,7 +2139,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
             <span className="uppercase tracking-[0.06em]">{stepLabel}</span>
           </div>
         </div>
-        <div className="flex items-center gap-5">
+        <div className="flex flex-wrap items-center gap-4">
           <IngestSaveNotice state={saveNoticeState} />
           <button
             type="button"
@@ -2160,8 +2151,8 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
                 onClose();
               }
             }}
-            className="h-7 px-3 text-[12px] border cursor-pointer"
-            style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+            className="h-7 px-3 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+            style={{ color: 'var(--text-secondary)' }}
           >
             Back to Browse
           </button>
@@ -2171,8 +2162,8 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
       {error && (
         <div
           data-testid="ingest-error-banner"
-          className="px-6 py-2 text-[12px] border-b shrink-0"
-          style={{ color: 'var(--alert-error)', borderColor: 'var(--border-hairline)' }}
+          className="px-6 py-2 text-[12px] shrink-0"
+          style={{ color: 'var(--alert-error)' }}
         >
           {error}
         </div>
@@ -2181,8 +2172,8 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
       {sourceError && (
         <div
           data-testid="ingest-source-error"
-          className="px-6 py-2 text-[12px] border-b shrink-0"
-          style={{ color: 'var(--alert-error)', borderColor: 'var(--border-hairline)' }}
+          className="px-6 py-2 text-[12px] shrink-0"
+          style={{ color: 'var(--alert-error)' }}
         >
           {sourceError}
         </div>
@@ -2314,7 +2305,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
       {/* Footer Navigation */}
       {step !== 'prestage' && (
       <div
-        className="px-6 py-3 border-t flex items-center justify-between shrink-0"
+        className="px-6 py-3 border-t flex flex-wrap items-center justify-between gap-2 shrink-0"
         style={{ borderColor: 'var(--border-hairline)' }}
       >
         <button
@@ -2337,8 +2328,8 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
               }
             }
           }}
-          className="h-8 px-3 text-[12px] border cursor-pointer disabled:opacity-40"
-          style={{ borderColor: 'var(--border-hairline)' }}
+          className="h-8 px-3 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
+          style={{ color: 'var(--text-secondary)' }}
         >
           Back
         </button>
@@ -2354,11 +2345,10 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
               data-testid="ingest-classify-continue-btn"
               disabled={busy || !isClassifyComplete(cards, drafts)}
               onClick={() => void handleContinueFromClassify()}
-              className="h-8 px-4 text-[12px] font-medium border cursor-pointer disabled:opacity-40"
+              className="h-8 px-4 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default"
               style={{
                 backgroundColor: 'var(--accent-bg)',
                 color: 'var(--accent-fg)',
-                borderColor: 'var(--accent-bg)',
               }}
             >
               {isClassifyComplete(cards, drafts)
@@ -2372,11 +2362,10 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
               data-testid="ingest-review-summary-btn"
               disabled={busy}
               onClick={() => void handleBuildSummary()}
-              className="h-8 px-4 text-[12px] font-medium border cursor-pointer disabled:opacity-40"
+              className="h-8 px-4 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default"
               style={{
                 backgroundColor: 'var(--accent-bg)',
                 color: 'var(--accent-fg)',
-                borderColor: 'var(--accent-bg)',
               }}
             >
               Review

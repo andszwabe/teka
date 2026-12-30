@@ -19,22 +19,35 @@ export const VaultCopyDialog: React.FC<VaultCopyDialogProps> = ({
   onCancel,
 }) => {
   useModalEscape(true, onCancel);
-  const button = (testId: string, label: string, onClick: () => void, autoFocus = false) => (
+  const button = (
+    testId: string,
+    label: string,
+    onClick: () => void,
+    options: { autoFocus?: boolean; primary?: boolean } = {},
+  ) => (
     <button
       type="button"
       data-testid={testId}
       onClick={onClick}
-      autoFocus={autoFocus}
-      className="h-8 px-3 text-[12px] border cursor-pointer"
-      style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' }}
+      autoFocus={options.autoFocus}
+      className={
+        options.primary
+          ? 'h-8 px-3 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]'
+          : 'h-8 px-3 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]'
+      }
+      style={
+        options.primary
+          ? { backgroundColor: 'var(--accent-bg)', color: 'var(--accent-fg)' }
+          : { color: 'var(--text-secondary)' }
+      }
     >
       {label}
     </button>
   );
   const folder = (path: string) => (
     <div
-      className="text-[11px] font-mono break-all p-2 border"
-      style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
+      className="text-[11px] font-mono break-all"
+      style={{ color: 'var(--text-muted)' }}
     >
       {path}
     </div>
@@ -50,7 +63,7 @@ export const VaultCopyDialog: React.FC<VaultCopyDialogProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="vault-copy-title"
-        className="w-full max-w-lg border p-6 flex flex-col gap-4"
+        className="w-full max-w-lg max-h-[86vh] overflow-y-auto border rounded-[8px] shadow-lg p-6 flex flex-col gap-4"
         style={{ backgroundColor: 'var(--surface-panel)', borderColor: 'var(--border-strong)' }}
       >
         <h2 id="vault-copy-title" className="font-editorial text-[20px] font-normal m-0">
@@ -65,10 +78,12 @@ export const VaultCopyDialog: React.FC<VaultCopyDialogProps> = ({
           Use the copy instead, and TEKA stops tracking the other folder. Or keep both: the copy then becomes
           a vault of its own, with its own undo history. No photographs are changed either way.
         </p>
-        <div className="flex justify-end gap-2 pt-1">
-          {button('vault-copy-cancel', 'Cancel', onCancel, true)}
+        <div className="flex flex-wrap justify-end gap-2 pt-1">
+          {button('vault-copy-cancel', 'Cancel', onCancel, { autoFocus: true })}
           {button('vault-copy-separate', 'Keep both', () => onChoose('separate'))}
-          {button('vault-copy-use', 'Use this folder instead', () => onChoose('use-this'))}
+          {button('vault-copy-use', 'Use this folder instead', () => onChoose('use-this'), {
+            primary: true,
+          })}
         </div>
       </div>
     </div>

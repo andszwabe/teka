@@ -574,11 +574,11 @@ export const ZoomableImageViewer: React.FC<ZoomableImageViewerProps> = ({
             onPointerDown={(e) => e.stopPropagation()}
             onDoubleClick={(e) => e.stopPropagation()}
             onClick={(e) => handleShotArrowClick(e, onPrevShot, isPrevDisabled)}
-            className={`absolute left-3 top-1/2 -translate-y-1/2 z-10 h-9 w-9 flex items-center justify-center border text-[18px] leading-none transition-opacity ${arrowButtonClass(isPrevDisabled)}`}
+            className={`absolute left-3 top-1/2 -translate-y-1/2 z-10 h-9 w-9 flex items-center justify-center rounded-full border-0 text-[18px] leading-none transition-all hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${arrowButtonClass(isPrevDisabled)}`}
             style={{
               backgroundColor: 'var(--surface-panel)',
-              borderColor: 'var(--border-hairline)',
               color: 'var(--text-primary)',
+              boxShadow: 'var(--thumb-shadow)',
             }}
           >
             <span aria-hidden="true">‹</span>
@@ -592,11 +592,11 @@ export const ZoomableImageViewer: React.FC<ZoomableImageViewerProps> = ({
             onPointerDown={(e) => e.stopPropagation()}
             onDoubleClick={(e) => e.stopPropagation()}
             onClick={(e) => handleShotArrowClick(e, onNextShot, isNextDisabled)}
-            className={`absolute right-3 top-1/2 -translate-y-1/2 z-10 h-9 w-9 flex items-center justify-center border text-[18px] leading-none transition-opacity ${arrowButtonClass(isNextDisabled)}`}
+            className={`absolute right-3 top-1/2 -translate-y-1/2 z-10 h-9 w-9 flex items-center justify-center rounded-full border-0 text-[18px] leading-none transition-all hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${arrowButtonClass(isNextDisabled)}`}
             style={{
               backgroundColor: 'var(--surface-panel)',
-              borderColor: 'var(--border-hairline)',
               color: 'var(--text-primary)',
+              boxShadow: 'var(--thumb-shadow)',
             }}
           >
             <span aria-hidden="true">›</span>
@@ -608,11 +608,11 @@ export const ZoomableImageViewer: React.FC<ZoomableImageViewerProps> = ({
         data-testid="zoom-controls"
         onPointerDown={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
-        className="absolute bottom-3 right-3 flex items-center border text-[11px] tabular-nums"
+        className="absolute bottom-3 right-3 flex items-center gap-0.5 rounded-[6px] border-0 px-0.5 py-0.5 text-[11px] tabular-nums"
         style={{
           backgroundColor: 'var(--surface-panel)',
-          borderColor: 'var(--border-hairline)',
           color: 'var(--text-primary)',
+          boxShadow: 'var(--thumb-shadow)',
         }}
       >
         <button
@@ -621,8 +621,7 @@ export const ZoomableImageViewer: React.FC<ZoomableImageViewerProps> = ({
           aria-label="Zoom out"
           disabled={!isZoomed}
           onClick={() => stepZoom(1 / ZOOM_STEP_FACTOR)}
-          className="h-6 w-6 flex items-center justify-center border-r cursor-pointer disabled:opacity-40"
-          style={{ borderColor: 'var(--border-hairline)' }}
+          className="h-6 w-6 flex items-center justify-center border-0 rounded-[4px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
         >
           −
         </button>
@@ -631,8 +630,7 @@ export const ZoomableImageViewer: React.FC<ZoomableImageViewerProps> = ({
           data-testid="zoom-fit-toggle"
           aria-label={isZoomed ? 'Fit to frame' : 'Zoom to 100%'}
           onClick={toggleFit}
-          className="h-6 px-2 flex items-center justify-center border-r cursor-pointer"
-          style={{ borderColor: 'var(--border-hairline)' }}
+          className="h-6 px-2 flex items-center justify-center border-0 rounded-[4px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
         >
           {isZoomed ? 'Fit' : '100%'}
         </button>
@@ -642,7 +640,7 @@ export const ZoomableImageViewer: React.FC<ZoomableImageViewerProps> = ({
           aria-label="Zoom in"
           disabled={zoomState.scale >= MAX_ZOOM_SCALE}
           onClick={() => stepZoom(ZOOM_STEP_FACTOR)}
-          className="h-6 w-6 flex items-center justify-center cursor-pointer disabled:opacity-40"
+          className="h-6 w-6 flex items-center justify-center border-0 rounded-[4px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
         >
           +
         </button>

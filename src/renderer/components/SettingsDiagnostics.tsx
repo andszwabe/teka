@@ -78,8 +78,7 @@ export const PastImportRow: React.FC<{ entry: PastImport }> = ({ entry }) => {
   return (
     <details
       data-testid="past-import-row"
-      className="px-3 py-2.5"
-      style={{ borderColor: 'var(--border-hairline)' }}
+      className="px-2 py-2 -mx-2 rounded-[5px] transition-colors hover:bg-[var(--state-hover)]"
     >
       <summary className="cursor-pointer text-[12px]">
         <span className="font-mono tabular-nums text-[11px]" style={{ color: 'var(--text-muted)' }}>
@@ -150,11 +149,9 @@ export const SettingsDiagnostics: React.FC<{
       {error && (
         <div
           data-testid="past-imports-error"
-          className="p-2.5 border text-[12px]"
+          className="text-[12px]"
           style={{
             color: 'var(--alert-error)',
-            borderColor: 'var(--alert-error)',
-            backgroundColor: 'var(--surface-panel)',
           }}
         >
           {error}
@@ -171,7 +168,7 @@ export const SettingsDiagnostics: React.FC<{
         </div>
       )}
       {pastImports && pastImports.length > 0 && (
-        <div className="border divide-y" style={{ borderColor: 'var(--border-hairline)' }}>
+        <div className="flex flex-col gap-1">
           {pastImports.map((entry) => (
             <PastImportRow key={entry.id} entry={entry} />
           ))}

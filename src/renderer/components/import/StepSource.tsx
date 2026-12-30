@@ -213,10 +213,9 @@ export function StepSource({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className="flex flex-col gap-5 max-w-2xl p-4 border transition-colors"
+      className="flex flex-col gap-5 max-w-2xl p-2 rounded-[6px] transition-colors"
       style={{
-        borderColor: dragActive ? 'var(--accent-bg)' : 'var(--border-hairline)',
-        backgroundColor: dragActive ? 'var(--surface-panel)' : 'transparent',
+        backgroundColor: dragActive ? 'var(--state-hover)' : 'transparent',
       }}
     >
       <div>
@@ -236,16 +235,14 @@ export function StepSource({
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           data-testid="import-choose-folder"
           disabled={busy || loading}
           onClick={() => void pickSource(() => window.teka.pickIncomingFolder())}
-          className="h-9 px-4 text-[12px] font-medium border cursor-pointer disabled:opacity-50"
+          className="h-9 px-3 -ml-3 text-[12px] font-medium border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
           style={{
-            backgroundColor: 'var(--surface-panel)',
-            borderColor: 'var(--border-strong)',
             color: 'var(--text-primary)',
           }}
         >
@@ -256,10 +253,8 @@ export function StepSource({
           data-testid="import-choose-zip"
           disabled={busy || loading}
           onClick={() => void pickSource(() => window.teka.pickIncomingZip())}
-          className="h-9 px-4 text-[12px] font-medium border cursor-pointer disabled:opacity-50"
+          className="h-9 px-3 text-[12px] font-medium border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
           style={{
-            backgroundColor: 'var(--surface-panel)',
-            borderColor: 'var(--border-strong)',
             color: 'var(--text-primary)',
           }}
         >
@@ -269,7 +264,7 @@ export function StepSource({
           type="button"
           data-testid="import-paste-path-toggle"
           onClick={() => setShowPaste((value) => !value)}
-          className="text-[11px] underline underline-offset-4 cursor-pointer bg-transparent border-0 p-0"
+          className="px-2 text-[11px] underline underline-offset-4 cursor-pointer bg-transparent border-0"
           style={{ color: 'var(--text-secondary)' }}
         >
           Paste a path…
@@ -277,10 +272,10 @@ export function StepSource({
       </div>
 
       <div
-        className="px-3 py-2.5 border border-dashed text-[12px]"
+        className="px-3 py-3 border border-dashed rounded-[6px] text-[12px] transition-colors"
         style={{
-          borderColor: dragActive ? 'var(--accent-bg)' : 'var(--border-hairline)',
-          backgroundColor: 'var(--surface-app)',
+          borderColor: dragActive ? 'var(--text-primary)' : 'var(--border-strong)',
+          backgroundColor: 'transparent',
           color: dragActive ? 'var(--text-primary)' : 'var(--text-muted)',
         }}
       >
@@ -307,11 +302,9 @@ export function StepSource({
             data-testid="import-read-source"
             disabled={busy || loading || !path.trim()}
             onClick={() => void readSource(path)}
-            className="h-8 px-3 text-[12px] border cursor-pointer shrink-0 disabled:opacity-40"
+            className="h-8 px-3 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer shrink-0 transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
             style={{
-              backgroundColor: 'var(--surface-panel)',
-              borderColor: 'var(--border-hairline)',
-              color: 'var(--text-primary)',
+              color: 'var(--text-secondary)',
             }}
           >
             {loading ? 'Reading…' : 'Read'}
@@ -320,14 +313,7 @@ export function StepSource({
       )}
 
       {loading && (
-        <div
-          data-testid="import-source-reading"
-          className="p-3 border"
-          style={{
-            borderColor: 'var(--border-hairline)',
-            backgroundColor: 'var(--surface-panel)',
-          }}
-        >
+        <div data-testid="import-source-reading">
           <ProgressBar progress={formatProbeProgress(probeProgress)} />
         </div>
       )}
@@ -336,11 +322,9 @@ export function StepSource({
         <div
           data-testid="import-source-vault-notice"
           role="status"
-          className="p-3 border flex flex-col gap-2 text-[12px]"
+          className="flex flex-col gap-2 text-[12px]"
           style={{
             color: 'var(--text-primary)',
-            borderColor: 'var(--border-strong)',
-            backgroundColor: 'var(--surface-panel)',
           }}
         >
           <div>{vaultRefusal.message}</div>
@@ -351,11 +335,10 @@ export function StepSource({
                 data-testid="import-open-vault-instead"
                 disabled={busy || loading || openingVault}
                 onClick={() => void openVaultInstead()}
-                className="h-8 px-3 text-[12px] font-medium border cursor-pointer disabled:opacity-50"
+                className="h-8 px-3 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default"
                 style={{
                   backgroundColor: 'var(--accent-bg)',
                   color: 'var(--accent-fg)',
-                  borderColor: 'var(--accent-bg)',
                 }}
               >
                 {openingVault ? 'Opening…' : 'Open this vault instead'}
@@ -368,11 +351,9 @@ export function StepSource({
       {message && (
         <div
           data-testid="import-source-error"
-          className="p-2.5 border text-[12px]"
+          className="text-[12px]"
           style={{
             color: 'var(--alert-error)',
-            borderColor: 'var(--alert-error)',
-            backgroundColor: 'var(--surface-panel)',
           }}
         >
           {message}
@@ -380,10 +361,7 @@ export function StepSource({
       )}
 
       {probe && (
-        <div
-          className="p-4 border flex flex-col gap-2 text-[12px]"
-          style={{ backgroundColor: 'var(--surface-app)', borderColor: 'var(--border-hairline)' }}
-        >
+        <div className="flex flex-col gap-1.5 text-[12px]">
           <div data-testid="import-counts" className="tabular-nums font-medium">
             {formatCountsLine(probe.imageCount, probe.shotCount)}
           </div>
@@ -423,8 +401,8 @@ export function StepSource({
             data-testid="import-back"
             disabled={busy}
             onClick={() => onBack({ sourcePath: path.trim(), kind, probe })}
-            className="h-9 px-4 text-[12px] border cursor-pointer disabled:opacity-40"
-            style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+            className="h-9 px-4 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
+            style={{ color: 'var(--text-secondary)' }}
           >
             Back
           </button>
@@ -437,11 +415,10 @@ export function StepSource({
             if (!probe || !kind) return;
             onNext({ sourcePath: path.trim(), kind, probe });
           }}
-          className="h-9 px-5 text-[12px] font-medium border cursor-pointer disabled:opacity-40"
+          className="h-9 px-5 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default"
           style={{
             backgroundColor: 'var(--accent-bg)',
             color: 'var(--accent-fg)',
-            borderColor: 'var(--accent-bg)',
           }}
         >
           Next

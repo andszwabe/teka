@@ -129,13 +129,10 @@ export const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ onClose }) => 
         aria-modal="true"
         aria-labelledby="shortcuts-title"
         data-testid="shortcuts-dialog"
-        className="w-full max-w-3xl max-h-[86vh] border flex flex-col"
+        className="w-full max-w-3xl max-h-[86vh] border rounded-[8px] shadow-lg flex flex-col"
         style={{ backgroundColor: 'var(--surface-panel)', borderColor: 'var(--border-strong)' }}
       >
-        <div
-          className="px-5 py-4 border-b flex items-center justify-between shrink-0"
-          style={{ borderColor: 'var(--border-hairline)' }}
-        >
+        <div className="px-6 pt-5 pb-3 flex items-center justify-between gap-3 shrink-0">
           <h2 id="shortcuts-title" className="font-editorial text-[20px] font-normal m-0">
             Keyboard shortcuts
           </h2>
@@ -144,13 +141,13 @@ export const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ onClose }) => 
             autoFocus
             data-testid="shortcuts-close"
             onClick={onClose}
-            className="h-7 px-2.5 text-[12px] border cursor-pointer"
-            style={{ borderColor: 'var(--border-hairline)' }}
+            className="h-7 px-2.5 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer shrink-0 transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+            style={{ color: 'var(--text-secondary)' }}
           >
             Close
           </button>
         </div>
-        <div className="p-5 overflow-y-auto grid grid-cols-2 gap-x-8 gap-y-5 text-[12px]">
+        <div className="px-6 py-2 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5 text-[12px]">
           {SHORTCUT_GROUPS.map((group) => (
             <section key={group.title} className="flex flex-col gap-1.5">
               <h3
@@ -159,7 +156,7 @@ export const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ onClose }) => 
               >
                 {group.title}
               </h3>
-              <dl className="m-0 grid grid-cols-[130px_1fr] gap-x-3 gap-y-1">
+              <dl className="m-0 grid grid-cols-[minmax(90px,auto)_1fr] gap-x-3 gap-y-1">
                 {group.keys.map(([keys, what]) => (
                   <React.Fragment key={`${keys} ${what}`}>
                     <dt className="tabular-nums">{keys}</dt>
@@ -173,8 +170,8 @@ export const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ onClose }) => 
           ))}
         </div>
         <p
-          className="px-5 py-3 border-t text-[11px] m-0 shrink-0"
-          style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
+          className="px-6 pt-2 pb-5 text-[11px] m-0 shrink-0"
+          style={{ color: 'var(--text-muted)' }}
         >
           On a Mac you can press Cmd instead of Ctrl, except with Tab.
         </p>

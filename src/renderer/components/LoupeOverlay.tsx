@@ -73,32 +73,26 @@ export const LoupeOverlay: React.FC<LoupeOverlayProps> = ({
       tabIndex={-1}
       data-testid="loupe-overlay"
       className="fixed inset-0 z-50 flex flex-col outline-none"
-      style={{ backgroundColor: 'var(--surface-app)' }}
+      style={{ backgroundColor: '#141414', color: '#f2f2f2' }}
     >
       {/* Top Loupe Bar */}
-      <div
-        className="h-12 px-5 border-b flex items-center justify-between shrink-0"
-        style={{
-          backgroundColor: 'var(--surface-panel)',
-          borderColor: 'var(--border-hairline)',
-        }}
-      >
+      <div className="min-h-12 px-5 py-2 flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-baseline gap-3 min-w-0">
           <span className="font-editorial text-[19px] truncate">{stack.displayTitle}</span>
-          <span className="text-[12px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+          <span className="text-[12px] tabular-nums shrink-0" style={{ color: '#a6a6a6' }}>
             {index + 1} / {stacks.length}
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
+            aria-pressed={showGamutWarning}
             onClick={() => setShowGamutWarning((v) => !v)}
-            className="h-7 px-2.5 text-[12px] border cursor-pointer"
-            style={{
-              backgroundColor: showGamutWarning ? 'var(--accent-bg)' : 'var(--surface-app)',
-              color: showGamutWarning ? 'var(--accent-fg)' : 'var(--text-primary)',
-              borderColor: showGamutWarning ? 'var(--accent-bg)' : 'var(--border-hairline)',
-            }}
+            className={`h-7 px-2.5 text-[12px] border-0 rounded-[5px] cursor-pointer whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white disabled:opacity-35 disabled:cursor-default ${
+              showGamutWarning
+                ? 'bg-white/20 text-white font-medium'
+                : 'bg-transparent text-[#d4d4d4] hover:bg-white/10 hover:text-white'
+            }`}
           >
             Gamut Warning
           </button>
@@ -106,12 +100,7 @@ export const LoupeOverlay: React.FC<LoupeOverlayProps> = ({
             type="button"
             disabled={index <= 0}
             onClick={() => index > 0 && onChangeStack(stacks[index - 1].shotKey)}
-            className="h-7 px-2.5 text-[12px] border cursor-pointer disabled:opacity-40"
-            style={{
-              backgroundColor: 'var(--surface-app)',
-              borderColor: 'var(--border-hairline)',
-              color: 'var(--text-primary)',
-            }}
+            className="h-7 px-2.5 text-[12px] border-0 rounded-[5px] bg-transparent text-[#d4d4d4] hover:bg-white/10 hover:text-white cursor-pointer whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white disabled:opacity-35 disabled:cursor-default disabled:hover:bg-transparent"
           >
             Previous
           </button>
@@ -121,24 +110,14 @@ export const LoupeOverlay: React.FC<LoupeOverlayProps> = ({
             onClick={() =>
               index < stacks.length - 1 && onChangeStack(stacks[index + 1].shotKey)
             }
-            className="h-7 px-2.5 text-[12px] border cursor-pointer disabled:opacity-40"
-            style={{
-              backgroundColor: 'var(--surface-app)',
-              borderColor: 'var(--border-hairline)',
-              color: 'var(--text-primary)',
-            }}
+            className="h-7 px-2.5 text-[12px] border-0 rounded-[5px] bg-transparent text-[#d4d4d4] hover:bg-white/10 hover:text-white cursor-pointer whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white disabled:opacity-35 disabled:cursor-default disabled:hover:bg-transparent"
           >
             Next
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="h-7 px-3 text-[12px] border cursor-pointer"
-            style={{
-              backgroundColor: 'var(--accent-bg)',
-              color: 'var(--accent-fg)',
-              borderColor: 'var(--accent-bg)',
-            }}
+            className="h-7 px-3 text-[12px] border-0 rounded-[5px] bg-white/12 text-white font-medium hover:bg-white/20 cursor-pointer whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white"
           >
             Grid (G)
           </button>
@@ -148,8 +127,8 @@ export const LoupeOverlay: React.FC<LoupeOverlayProps> = ({
       {/* Main Loupe Canvas */}
       <div className="flex-1 flex items-center justify-center p-8 min-h-0">
         {isCloudOnly ? (
-          <div className="text-center" style={{ color: 'var(--text-secondary)' }}>
-            <div className="font-editorial text-[20px] mb-1">
+          <div className="text-center" style={{ color: '#a6a6a6' }}>
+            <div className="font-editorial text-[20px] mb-1" style={{ color: '#f2f2f2' }}>
               This photo is only in Google Drive.
             </div>
             <div className="text-[12px]">{ONLY_IN_DRIVE_NEXT_STEP}</div>
@@ -170,8 +149,10 @@ export const LoupeOverlay: React.FC<LoupeOverlayProps> = ({
             )}
           </div>
         ) : (
-          <div className="text-center" style={{ color: 'var(--text-secondary)' }}>
-            <div className="font-editorial text-[20px] mb-1">{stack.baseName}</div>
+          <div className="text-center" style={{ color: '#a6a6a6' }}>
+            <div className="font-editorial text-[20px] mb-1" style={{ color: '#f2f2f2' }}>
+              {stack.baseName}
+            </div>
             <div className="text-[12px]">No visual preview available for this file type.</div>
           </div>
         )}

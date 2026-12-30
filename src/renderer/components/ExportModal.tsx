@@ -233,10 +233,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             title={resolvedPath}
             aria-label="Where the export goes"
             data-testid={`export-dest-${exportKey}`}
-            className="flex-1 min-w-0 h-7 px-2 text-[11px] font-mono border outline-none truncate"
+            className="flex-1 min-w-0 h-7 px-0 text-[11px] font-mono border-0 bg-transparent outline-none truncate"
             style={{
-              backgroundColor: 'var(--surface-panel)',
-              borderColor: 'var(--border-hairline)',
               color: 'var(--text-secondary)',
             }}
           />
@@ -245,11 +243,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             disabled={busy}
             data-testid={`export-choose-${exportKey}`}
             onClick={() => void handleChooseOverride(exportKey, pickerMode, resolvedPath)}
-            className="h-7 px-2.5 text-[11px] border cursor-pointer shrink-0 disabled:opacity-40"
+            className="h-7 px-2.5 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer shrink-0 transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
             style={{
-              backgroundColor: 'var(--surface-panel)',
-              borderColor: 'var(--border-hairline)',
-              color: 'var(--text-primary)',
+              color: 'var(--text-secondary)',
             }}
           >
             Choose…
@@ -311,14 +307,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl max-h-[86vh] overflow-y-auto border p-6 flex flex-col gap-5"
+        className="w-full max-w-xl max-h-[86vh] overflow-y-auto border rounded-[8px] shadow-lg p-6 flex flex-col gap-6"
         style={{
           backgroundColor: 'var(--surface-panel)',
           borderColor: 'var(--border-strong)',
         }}
       >
-        <div className="flex items-baseline justify-between">
-          <div>
+        <div className="flex items-baseline justify-between gap-3">
+          <div className="min-w-0">
             <h2 className="font-editorial text-[22px] font-normal m-0">Export</h2>
             <div className="text-[11px] tabular-nums mt-0.5" style={{ color: 'var(--text-muted)' }}>
               {scopeLabel} · {countWords([scopeCount, 'shot'])}
@@ -327,8 +323,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="h-7 px-2.5 text-[12px] border cursor-pointer"
-            style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+            className="h-7 px-2.5 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer shrink-0 transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+            style={{ color: 'var(--text-secondary)' }}
           >
             Close
           </button>
@@ -377,24 +373,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         {/* JPEGs: what most people come here for */}
         <section
           data-testid="export-jpegs-section"
-          className="border-t pt-4 flex flex-col gap-2.5"
-          style={{ borderColor: 'var(--border-hairline)' }}
+          className="flex flex-col gap-4"
         >
-          <div
-            className="p-2.5 border flex flex-col gap-2"
-            style={{ backgroundColor: 'var(--surface-app)', borderColor: 'var(--border-hairline)' }}
-          >
-            <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-col gap-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[12px] font-medium">Folder of JPEGs</span>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void handleExport('folder')}
-                className="h-8 px-3 text-[12px] font-medium border cursor-pointer shrink-0 disabled:opacity-40"
+                className="h-8 px-3 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer shrink-0 transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default"
                 style={{
                   backgroundColor: 'var(--accent-bg)',
                   color: 'var(--accent-fg)',
-                  borderColor: 'var(--accent-bg)',
                 }}
               >
                 Export folder
@@ -403,20 +394,15 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             {renderDestinationRow('share_folder', 'folder', shareFolderDest)}
           </div>
 
-          <div
-            className="p-2.5 border flex flex-col gap-2"
-            style={{ backgroundColor: 'var(--surface-app)', borderColor: 'var(--border-hairline)' }}
-          >
-            <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-col gap-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[12px] font-medium">The same JPEGs in one ZIP file</span>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void handleExport('zip')}
-                className="h-8 px-3 text-[12px] border cursor-pointer shrink-0 disabled:opacity-40"
+                className="h-8 px-3 text-[12px] font-medium border-0 rounded-[5px] bg-transparent cursor-pointer shrink-0 transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
                 style={{
-                  backgroundColor: 'var(--surface-panel)',
-                  borderColor: 'var(--border-hairline)',
                   color: 'var(--text-primary)',
                 }}
               >
@@ -439,10 +425,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         {/* Saved exports */}
         <section
           data-testid="export-packs-section"
-          className="border-t pt-4 flex flex-col gap-2.5"
-          style={{ borderColor: 'var(--border-hairline)' }}
+          className="flex flex-col gap-3"
         >
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span
               className="text-[10px] uppercase tracking-[0.08em]"
               style={{ color: 'var(--text-muted)' }}
@@ -459,7 +444,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               No saved exports yet.
             </div>
           ) : (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-4">
               {packs.map((pack) => {
                 const preview = packPreviews[pack.slug];
                 const matchCount = preview?.matchedStacks ?? 0;
@@ -474,18 +459,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 return (
                   <div
                     key={pack.slug}
-                    className="p-2.5 border flex flex-col gap-2"
-                    style={{
-                      backgroundColor: 'var(--surface-app)',
-                      borderColor: 'var(--border-hairline)',
-                    }}
+                    className="flex flex-col gap-1"
                   >
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="min-w-0 flex flex-col gap-0.5">
-                        <div className="text-[12px] font-medium flex items-center gap-2">
+                        <div className="text-[12px] font-medium flex items-center gap-2 min-w-0">
                           <span className="truncate">{pack.label}</span>
                           <span
-                            className="text-[10px] font-mono"
+                            className="text-[10px] font-mono shrink-0"
                             style={{ color: 'var(--text-muted)' }}
                           >
                             {outLabel}
@@ -508,11 +489,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                         type="button"
                         disabled={busy || matchCount === 0}
                         onClick={() => void handleRunPack(pack)}
-                        className="h-8 px-3 text-[12px] font-medium border cursor-pointer shrink-0 disabled:opacity-40"
+                        className="h-8 px-3 text-[12px] font-medium border-0 rounded-[5px] bg-transparent cursor-pointer shrink-0 transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
                         style={{
-                          backgroundColor: 'var(--surface-panel)',
                           color: 'var(--text-primary)',
-                          borderColor: 'var(--border-hairline)',
                         }}
                       >
                         Export
@@ -527,41 +506,29 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         </section>
 
         {/* Spreadsheet */}
-        <section
-          className="border-t pt-4 flex flex-col gap-2.5"
-          style={{ borderColor: 'var(--border-hairline)' }}
-        >
-          <div
-            className="p-2.5 border flex flex-col gap-2"
-            style={{ backgroundColor: 'var(--surface-app)', borderColor: 'var(--border-hairline)' }}
-          >
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-[12px] font-medium">Spreadsheet (CSV), sizes in cm</span>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleExport('csv')}
-                className="h-8 px-3 text-[12px] border cursor-pointer shrink-0 disabled:opacity-40"
-                style={{
-                  backgroundColor: 'var(--surface-panel)',
-                  borderColor: 'var(--border-hairline)',
-                  color: 'var(--text-primary)',
-                }}
-              >
-                Export spreadsheet
-              </button>
-            </div>
-            {renderDestinationRow('csv', 'csv', csvDest)}
+        <section className="flex flex-col gap-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[12px] font-medium">Spreadsheet (CSV), sizes in cm</span>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleExport('csv')}
+              className="h-8 px-3 text-[12px] font-medium border-0 rounded-[5px] bg-transparent cursor-pointer shrink-0 transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
+              style={{
+                color: 'var(--text-primary)',
+              }}
+            >
+              Export spreadsheet
+            </button>
           </div>
+          {renderDestinationRow('csv', 'csv', csvDest)}
         </section>
 
         {status && (
           <div
             data-testid="export-status"
-            className="border p-3 text-[11px] break-all"
+            className="text-[11px] break-all"
             style={{
-              borderColor: 'var(--border-strong)',
-              backgroundColor: 'var(--surface-app)',
               color: 'var(--text-primary)',
             }}
           >

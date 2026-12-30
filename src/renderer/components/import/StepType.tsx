@@ -51,11 +51,9 @@ export function StepType({ selected, onSelect, onConfirm }: StepTypeProps) {
               data-testid={choice.testId}
               aria-pressed={active}
               onClick={() => onSelect(choice.branch)}
-              className="text-left p-5 border cursor-pointer flex flex-col gap-2 min-h-[120px]"
+              className="text-left p-5 border-0 rounded-[6px] cursor-pointer flex flex-col gap-2 min-h-[120px] transition-colors hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
               style={{
-                backgroundColor: active ? 'var(--surface-panel)' : 'var(--surface-app)',
-                borderColor: active ? 'var(--accent-bg)' : 'var(--border-hairline)',
-                borderWidth: active ? 2 : 1,
+                backgroundColor: active ? 'var(--state-selected)' : 'transparent',
                 color: 'var(--text-primary)',
               }}
             >
@@ -80,11 +78,10 @@ export function StepType({ selected, onSelect, onConfirm }: StepTypeProps) {
           data-testid="import-type-next"
           disabled={selected === null}
           onClick={onConfirm}
-          className="h-9 px-5 text-[12px] font-medium border cursor-pointer disabled:opacity-40"
+          className="h-9 px-5 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default"
           style={{
             backgroundColor: 'var(--accent-bg)',
             color: 'var(--accent-fg)',
-            borderColor: 'var(--accent-bg)',
           }}
         >
           Continue

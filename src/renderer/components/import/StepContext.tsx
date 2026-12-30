@@ -511,8 +511,8 @@ export function StepContext({
         keepDraft();
         onBack();
       }}
-      className="h-9 px-4 text-[12px] border cursor-pointer disabled:opacity-40"
-      style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+      className="h-9 px-4 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
+      style={{ color: 'var(--text-secondary)' }}
     >
       Back
     </button>
@@ -595,11 +595,9 @@ export function StepContext({
 
         {error && (
           <div
-            className="p-2.5 border text-[12px]"
+            className="text-[12px]"
             style={{
               color: 'var(--alert-error)',
-              borderColor: 'var(--alert-error)',
-              backgroundColor: 'var(--surface-panel)',
             }}
           >
             {error}
@@ -613,11 +611,10 @@ export function StepContext({
             data-testid="import-next"
             disabled={busy || !canAdvanceStudio(studioName) || !studioValidation.ok}
             onClick={submit}
-            className="h-9 px-5 text-[12px] font-medium border cursor-pointer disabled:opacity-40"
+            className="h-9 px-5 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default"
             style={{
               backgroundColor: 'var(--accent-bg)',
               color: 'var(--accent-fg)',
-              borderColor: 'var(--accent-bg)',
             }}
           >
             Next
@@ -736,11 +733,9 @@ export function StepContext({
               <span
                 data-testid="import-year-chip"
                 data-readonly="true"
-                className="h-8 px-2 inline-flex items-center border text-[12px] tabular-nums shrink-0"
+                className="text-[12px] tabular-nums shrink-0"
                 style={{
-                  borderColor: 'var(--border-hairline)',
                   color: 'var(--text-secondary)',
-                  backgroundColor: 'var(--surface-panel)',
                 }}
                 title="Derived from the opening date; change the date to change the year"
               >
@@ -844,25 +839,22 @@ export function StepContext({
                 <button
                   type="button"
                   onClick={commitHost}
-                  className="h-8 px-3 text-[12px] border cursor-pointer shrink-0"
+                  className="h-8 px-3 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer shrink-0 transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                   style={{
-                    backgroundColor: 'var(--surface-panel)',
-                    borderColor: 'var(--border-hairline)',
-                    color: 'var(--text-primary)',
+                    color: 'var(--text-secondary)',
                   }}
                 >
                   Add
                 </button>
               </div>
               {form.hostGalleries.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 mt-1">
+                <div className="flex flex-wrap gap-x-3 gap-y-1 mt-1">
                   {form.hostGalleries.map((host, index) => (
                     <span
                       key={`${host}-${index}`}
                       data-testid="import-host-chip"
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] border"
+                      className="inline-flex items-center gap-1 text-[11px]"
                       style={{
-                        borderColor: 'var(--border-hairline)',
                         color: 'var(--text-primary)',
                       }}
                     >
@@ -870,7 +862,7 @@ export function StepContext({
                       <button
                         type="button"
                         onClick={() => setForm((prev) => removeHostGallery(prev, index))}
-                        className="bg-transparent border-0 p-0 cursor-pointer text-[11px]"
+                        className="bg-transparent border-0 px-0.5 leading-none cursor-pointer text-[11px] opacity-70 hover:opacity-100"
                         style={{ color: 'var(--text-muted)' }}
                         aria-label={`Remove ${host}`}
                       >
@@ -1101,11 +1093,9 @@ export function StepContext({
 
       {error && (
         <div
-          className="p-2.5 border text-[12px]"
+          className="text-[12px]"
           style={{
             color: 'var(--alert-error)',
-            borderColor: 'var(--alert-error)',
-            backgroundColor: 'var(--surface-panel)',
           }}
         >
           {error}
@@ -1119,11 +1109,10 @@ export function StepContext({
           data-testid="import-next"
           disabled={busy || !canAdvanceEvent(form) || !eventValidation.ok}
           onClick={submit}
-          className="h-9 px-5 text-[12px] font-medium border cursor-pointer disabled:opacity-40"
+          className="h-9 px-5 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default"
           style={{
             backgroundColor: 'var(--accent-bg)',
             color: 'var(--accent-fg)',
-            borderColor: 'var(--accent-bg)',
           }}
         >
           Next

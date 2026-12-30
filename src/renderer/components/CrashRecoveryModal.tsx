@@ -47,7 +47,7 @@ export const CrashRecoveryModal: React.FC<CrashRecoveryModalProps> = ({
         aria-modal="true"
         aria-labelledby="crash-recovery-title"
         data-testid="crash-recovery-dialog"
-        className="w-full max-w-lg border p-6 flex flex-col gap-4"
+        className="w-full max-w-lg max-h-[86vh] overflow-y-auto border rounded-[8px] shadow-lg p-6 flex flex-col gap-4"
         style={{
           backgroundColor: 'var(--surface-panel)',
           borderColor: 'var(--alert-error)',
@@ -78,11 +78,7 @@ export const CrashRecoveryModal: React.FC<CrashRecoveryModalProps> = ({
           {transactions.map((tx, index) => (
             <div
               key={tx.txId}
-              className="p-3 border flex flex-wrap items-center justify-between gap-3"
-              style={{
-                backgroundColor: 'var(--surface-app)',
-                borderColor: 'var(--border-hairline)',
-              }}
+              className="py-2 flex flex-wrap items-center justify-between gap-3"
             >
               <div className="min-w-0">
                 <div className="text-[12px] tabular-nums">
@@ -94,14 +90,14 @@ export const CrashRecoveryModal: React.FC<CrashRecoveryModalProps> = ({
                   <div>Finish saving = resume; put everything back = roll back.</div>
                 </details>
               </div>
-              <div className="flex gap-2 shrink-0">
+              <div className="flex flex-wrap gap-2 shrink-0">
                 <button
                   type="button"
                   data-testid="crash-recovery-rollback"
                   disabled={busyId === tx.txId}
                   onClick={() => void handleAction(tx.txId, 'rollback')}
-                  className="h-8 px-3 text-[12px] border cursor-pointer disabled:opacity-50"
-                  style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
+                  className="h-8 px-3 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
+                  style={{ color: 'var(--text-secondary)' }}
                 >
                   Put everything back
                 </button>
@@ -111,11 +107,10 @@ export const CrashRecoveryModal: React.FC<CrashRecoveryModalProps> = ({
                   data-testid="crash-recovery-resume"
                   disabled={busyId === tx.txId}
                   onClick={() => void handleAction(tx.txId, 'resume')}
-                  className="h-8 px-3 text-[12px] font-medium border cursor-pointer disabled:opacity-50"
+                  className="h-8 px-3 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default"
                   style={{
                     backgroundColor: 'var(--accent-bg)',
                     color: 'var(--accent-fg)',
-                    borderColor: 'var(--accent-bg)',
                   }}
                 >
                   Finish saving (recommended)

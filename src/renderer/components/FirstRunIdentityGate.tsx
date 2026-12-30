@@ -288,18 +288,33 @@ export const FirstRunIdentityGate: React.FC<FirstRunIdentityGateProps> = ({
 
   return (
     <main data-testid="first-run-identity-gate" className="flex-1 flex items-start justify-center p-8 overflow-y-auto">
-      <form onSubmit={(e) => void handleSubmit(e)} className="my-auto max-w-xl w-full border p-8 flex flex-col gap-4" style={{ backgroundColor: 'var(--surface-panel)', borderColor: 'var(--border-hairline)' }}>
-        <h2 className="font-editorial text-[24px] font-normal m-0">Set Up Vault Identity</h2>
-        <p className="text-[12px] m-0 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-          Choose your role for <strong>{vaultLabel}</strong>. This profile is saved inside this vault and travels with it.
-        </p>
+      <form onSubmit={(e) => void handleSubmit(e)} className="my-auto max-w-xl w-full py-4 flex flex-col gap-6">
+        <div className="flex flex-col gap-2">
+          <h2 className="font-editorial text-[24px] font-normal m-0">Set Up Vault Identity</h2>
+          <p className="text-[12px] m-0 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+            Choose your role for <strong>{vaultLabel}</strong>. This profile is saved inside this vault and travels with it.
+          </p>
+        </div>
         <div className="flex flex-col gap-1.5 text-[11px]">
           <span style={{ color: 'var(--text-muted)' }}>Role</span>
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-3 gap-1">
             {ALLOWED_PROFILE_ROLES.map((r) => {
               const active = role === r;
               return (
-                <button key={r} type="button" data-testid={`first-run-role-${r}`} aria-pressed={active} onClick={() => setRole(r)} className="h-9 text-[12px] border cursor-pointer transition-colors" style={{ backgroundColor: active ? 'var(--accent-bg)' : 'var(--surface-app)', color: active ? 'var(--accent-fg)' : 'var(--text-secondary)', borderColor: active ? 'var(--accent-bg)' : 'var(--border-hairline)', fontWeight: active ? 500 : 400 }}>
+                <button
+                  key={r}
+                  type="button"
+                  data-testid={`first-run-role-${r}`}
+                  aria-pressed={active}
+                  onClick={() => setRole(r)}
+                  className={`h-9 text-[12px] border-0 rounded-[5px] cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+                    active ? 'font-medium' : 'bg-transparent hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                  style={{
+                    backgroundColor: active ? 'var(--state-selected)' : 'transparent',
+                    color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+                  }}
+                >
                   {PROFILE_ROLE_LABELS[r]}
                 </button>
               );
@@ -357,7 +372,7 @@ export const FirstRunIdentityGate: React.FC<FirstRunIdentityGateProps> = ({
             className={inputClass}
           />
         </label>
-        <section className="flex flex-col gap-3 border-t pt-4" style={{ borderColor: 'var(--border-hairline)' }}>
+        <section className="flex flex-col gap-3 pt-2">
           <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
             Filled in for you on new imports (optional)
           </div>
@@ -508,11 +523,9 @@ export const FirstRunIdentityGate: React.FC<FirstRunIdentityGateProps> = ({
                 data-testid="first-run-add-gallery"
                 disabled={!galleryDraft.trim()}
                 onClick={addGalleryDraft}
-                className="h-9 px-3 text-[12px] border cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-default"
+                className="h-9 px-3 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer shrink-0 transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
                 style={{
-                  backgroundColor: 'var(--surface-app)',
-                  borderColor: 'var(--border-hairline)',
-                  color: 'var(--text-primary)',
+                  color: 'var(--text-secondary)',
                 }}
               >
                 Add
@@ -521,16 +534,14 @@ export const FirstRunIdentityGate: React.FC<FirstRunIdentityGateProps> = ({
             {representedGalleries.length > 0 && (
               <div
                 data-testid="first-run-represented-galleries-list"
-                className="flex flex-wrap gap-1.5"
+                className="flex flex-wrap gap-x-3 gap-y-1"
               >
                 {representedGalleries.map((gallery, idx) => (
                   <span
                     key={gallery}
                     data-testid="first-run-represented-gallery-chip"
-                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] border"
+                    className="inline-flex items-center gap-1 text-[11px]"
                     style={{
-                      backgroundColor: 'var(--surface-app)',
-                      borderColor: 'var(--border-hairline)',
                       color: 'var(--text-primary)',
                     }}
                   >
@@ -542,7 +553,7 @@ export const FirstRunIdentityGate: React.FC<FirstRunIdentityGateProps> = ({
                       onClick={() =>
                         setRepresentedGalleries((prev) => prev.filter((_, i) => i !== idx))
                       }
-                      className="cursor-pointer leading-none px-0.5"
+                      className="cursor-pointer border-0 bg-transparent leading-none px-0.5 hover:opacity-100 opacity-70"
                       style={{ color: 'var(--text-muted)' }}
                     >
                       ×
@@ -556,8 +567,8 @@ export const FirstRunIdentityGate: React.FC<FirstRunIdentityGateProps> = ({
             </span>
           </div>
         </section>
-        {error && <p data-testid="first-run-error" className="text-[11px] m-0" style={{ color: '#b42318' }}>{error}</p>}
-        <button type="submit" disabled={submitting} data-testid="first-run-submit" className="h-9 px-4 text-[13px] font-medium border cursor-pointer mt-1" style={{ backgroundColor: 'var(--accent-bg)', color: 'var(--accent-fg)', borderColor: 'var(--accent-bg)' }}>
+        {error && <p data-testid="first-run-error" className="text-[11px] m-0" style={{ color: 'var(--alert-error)' }}>{error}</p>}
+        <button type="submit" disabled={submitting} data-testid="first-run-submit" className="h-9 px-4 text-[13px] font-medium border-0 rounded-[5px] cursor-pointer mt-1 transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default" style={{ backgroundColor: 'var(--accent-bg)', color: 'var(--accent-fg)' }}>
           Continue to Browse
         </button>
       </form>

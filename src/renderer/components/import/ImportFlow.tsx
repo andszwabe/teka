@@ -827,11 +827,9 @@ export function ImportFlow({
       {visibleError && (
         <div
           data-testid="import-error"
-          className="p-2.5 border text-[12px]"
+          className="text-[12px]"
           style={{
             color: 'var(--alert-error)',
-            borderColor: 'var(--alert-error)',
-            backgroundColor: 'var(--surface-panel)',
           }}
         >
           {visibleError}
@@ -965,8 +963,8 @@ export function ImportFlow({
                   type="button"
                   data-testid="import-back"
                   onClick={goBack}
-                  className="h-9 px-4 text-[12px] border cursor-pointer"
-                  style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
+                  className="h-9 px-4 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                  style={{ color: 'var(--text-secondary)' }}
                 >
                   Back
                 </button>
@@ -977,11 +975,10 @@ export function ImportFlow({
                 type="button"
                 data-testid="import-copy-retry"
                 onClick={() => void runCopy(session)}
-                className="h-9 px-5 text-[12px] font-medium border cursor-pointer"
+                className="h-9 px-5 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                 style={{
                   backgroundColor: 'var(--accent-bg)',
                   color: 'var(--accent-fg)',
-                  borderColor: 'var(--accent-bg)',
                 }}
               >
                 Try again
@@ -1006,15 +1003,14 @@ export function ImportFlow({
           >
             {awaitingNotification ?? 'Copy complete. TEKA is waiting for your edited files.'}
           </p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               data-testid="import-awaiting-open-folder"
               disabled={busy}
               onClick={() => void handleOpenRawFolder()}
-              className="h-9 px-4 text-[12px] border cursor-pointer disabled:opacity-40"
+              className="h-9 px-4 text-[12px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
               style={{
-                borderColor: 'var(--border-hairline)',
                 color: 'var(--text-secondary)',
               }}
             >
@@ -1026,13 +1022,12 @@ export function ImportFlow({
               disabled={busy}
               aria-busy={resuming || undefined}
               onClick={() => void handleResume(session.id)}
-              className={`h-9 px-5 text-[12px] font-medium border disabled:opacity-40 ${
+              className={`h-9 px-5 text-[12px] font-medium border-0 rounded-[5px] transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default ${
                 resuming ? 'cursor-wait' : 'cursor-pointer'
               }`}
               style={{
                 backgroundColor: 'var(--accent-bg)',
                 color: 'var(--accent-fg)',
-                borderColor: 'var(--accent-bg)',
               }}
             >
               {resuming ? 'Resuming…' : 'Resume'}

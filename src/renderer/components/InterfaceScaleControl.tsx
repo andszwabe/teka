@@ -42,8 +42,7 @@ export const InterfaceScaleControl: React.FC<InterfaceScaleControlProps> = ({
       <div
         role="group"
         aria-label="Interface scale"
-        className="flex items-stretch border w-fit"
-        style={{ borderColor: 'var(--border-hairline)' }}
+        className="flex flex-wrap items-center gap-0.5"
       >
         {INTERFACE_SCALE_STOPS.map((stop) => {
           const selected = stop === current;
@@ -59,11 +58,12 @@ export const InterfaceScaleControl: React.FC<InterfaceScaleControlProps> = ({
                 // refuses anything outside 0.8–1.4 if a caller tries.
                 onChange(normalizeInterfaceScale(stop));
               }}
-              className="h-7 px-2 text-[11px] leading-none tabular-nums border-r cursor-pointer last:border-r-0 transition-colors"
+              className={`h-7 px-2 text-[11px] leading-none tabular-nums border-0 rounded-[5px] cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+                selected ? 'font-medium' : 'bg-transparent hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
+              }`}
               style={{
-                backgroundColor: selected ? 'var(--accent-bg)' : 'var(--surface-app)',
-                color: selected ? 'var(--accent-fg)' : 'var(--text-secondary)',
-                borderColor: 'var(--border-hairline)',
+                backgroundColor: selected ? 'var(--state-selected)' : 'transparent',
+                color: selected ? 'var(--text-primary)' : 'var(--text-secondary)',
               }}
             >
               {formatInterfaceScale(stop)}
