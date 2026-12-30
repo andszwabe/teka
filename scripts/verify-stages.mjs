@@ -700,7 +700,7 @@ try {
     cdp,
     `(() => ({
       hasStageSwitcher: Boolean(document.querySelector('[data-testid="stage-switcher"]')),
-      hasImportButton: Boolean(document.querySelector('[data-testid="topbar-import-btn"]')),
+      hasImportButton: Boolean(document.querySelector('[data-testid="topbar-mode-ingest"]')),
       launchedInBrowse: Boolean(document.querySelector('[data-testid="artworks-browse-view"]')),
       browseTabs: Array.from(document.querySelectorAll('[role="tablist"][aria-label="Categories"] [role="tab"]'))
         .map(el => (el.textContent || '').trim()),
@@ -790,7 +790,7 @@ try {
   await evalJs(cdp, `document.querySelector('[data-testid="view-tab-artworks"]')?.click()`);
 
   // 2. Import flow: entry → context → source → summary → copy, then the classify pass
-  await evalJs(cdp, `document.querySelector('[data-testid="topbar-import-btn"]')?.click()`);
+  await evalJs(cdp, `document.querySelector('[data-testid="topbar-mode-ingest"]')?.click()`);
   await waitUntil(
     cdp,
     `Boolean(document.querySelector('[data-testid="ingest-stage"]') && document.querySelector('[data-testid="import-entry"]'))`,
@@ -1917,7 +1917,7 @@ try {
     `Boolean(${JSON.stringify(navBackEnabledBeforeSettingsAlt)} && document.querySelector('[data-testid="venues-browse-view"]'))`,
   );
 
-  await evalJs(cdp, `document.querySelector('[data-testid="topbar-import-btn"]')?.click()`);
+  await evalJs(cdp, `document.querySelector('[data-testid="topbar-mode-ingest"]')?.click()`);
   await waitUntil(
     cdp,
     `Boolean(document.querySelector('[data-testid="ingest-stage"]'))`,
