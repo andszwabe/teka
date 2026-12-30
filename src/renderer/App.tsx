@@ -1279,6 +1279,11 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           const normalized = normalizeNavigationLocation(status.present);
           navLocationRef.current = normalized;
           setNavLocation(normalized);
+          if (normalized.stage === 'browse' || normalized.stage === 'ingest') {
+            if (normalized.stage === 'ingest') setIngestMounted(true);
+            activeModeRef.current = normalized.stage;
+            setActiveMode(normalized.stage);
+          }
         }
       });
     },
