@@ -1702,7 +1702,10 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     const savedJson = JSON.stringify({ ...currentSingleDraftSnapshot, pickedEventId: '' });
     const refreshed =
       detectLoadedDraftExternalChange(captureExternalFileBaseline(savedStack), latest).length > 0;
-    if (refreshed && JSON.stringify(latestDraftFieldsRef.current?.draft) === savedJson) {
+    if (
+      refreshed &&
+      JSON.stringify({ ...latestDraftFieldsRef.current?.draft, pickedEventId: '' }) === savedJson
+    ) {
       hydrateSingleDraft(latest);
       return;
     }
@@ -1757,6 +1760,10 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         if (res.ok) {
           setRenameConfirmation(null);
           setPickedEventId('');
+          // What was saved (e.g. the joined event's own people) is the panel's truth from now on.
+          setEventParticipants(draft.eventParticipants ?? []);
+          setShowKind(draft.showKind ?? null);
+          setParticipantsEdited(false);
           settleBaselineAfterSave(selectedStack);
           if (renames === 'apply') forgetTypedNames(selectedStack.shotKey);
           if (!historyCtx) await onRefresh?.();
@@ -1779,6 +1786,9 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       } else {
         await onSaveStackMetadata(selectedStack.shotKey, draft);
         setPickedEventId('');
+        setEventParticipants(draft.eventParticipants ?? []);
+        setShowKind(draft.showKind ?? null);
+        setParticipantsEdited(false);
         settleBaselineAfterSave(selectedStack);
         setSingleSaveState('saved');
         setStatusNote('Saved.');
