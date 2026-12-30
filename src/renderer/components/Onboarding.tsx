@@ -23,7 +23,7 @@ const STEPS: readonly OnboardingStep[] = ['greeting', 'name', 'birth-date', 'rol
 export const ONBOARDING_QUESTIONS: Readonly<Record<OnboardingStep, string>> = {
   greeting:
     'Welcome to TEKA. It keeps the photographs of artworks in order, in plain folders that stay yours.',
-  name: 'How do they call you?',
+  name: "What's your name?",
   'birth-date': 'What is your real date of birth?',
   role: 'What do you do?',
   folder: 'Where should your vault be kept?',
