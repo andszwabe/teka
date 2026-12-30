@@ -86,6 +86,7 @@ import type {
 import type { DateFormatPreference } from '../../shared/date-format';
 import { LARGE_UNDO_FILE_OPS } from '../../shared/history';
 import { DraftStore } from '../lib/draft-store';
+import { commitFocusedField } from '../lib/keyboard-focus';
 import { EventFacts } from './EventFacts';
 import {
   findPhotoEvent,
@@ -252,6 +253,8 @@ export interface MetadataHistoryUiContext {
     targetTxId: string,
     reason: MetadataRetirementReason,
   ) => Promise<MetadataHistoryResult<{ retirementId: string; targetTxId: string }> | null>;
+  /** Registers a callback that flushes the active panel's pending edits before Wordmark Home resets. */
+  registerPendingSaveFlusher?: (flusher: (() => Promise<boolean>) | null) => void;
 }
 
 export const MetadataHistoryContext = React.createContext<MetadataHistoryUiContext | null>(null);
@@ -1754,8 +1757,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     draft: DualLayerMetadata,
     propagate: boolean,
     renames: 'preview' | 'apply' = 'preview',
-  ) => {
-    if (!selectedStack) return;
+  ): Promise<boolean> => {
+    if (!selectedStack) return false;
     setSaving(true);
     setSingleSaveState('saving');
     setStatusNote(null);
@@ -1785,15 +1788,19 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
               ? `Saved in ${res.data.updatedFiles} ${res.data.updatedFiles === 1 ? 'file' : 'files'}.`
               : 'Saved.',
           );
+          return true;
         } else if (res.code === 'RENAME_CONFIRMATION_REQUIRED' && res.renamePreview) {
           setSingleSaveState('idle');
           setRenameConfirmation({ draft, propagate, preview: res.renamePreview });
+          return false;
         } else if (res.code === 'RENAME_CONFLICT') {
           setSingleSaveState('error');
           setStatusNote([res.message, res.nextSteps].filter(Boolean).join('\n'));
+          return false;
         } else {
           setSingleSaveState('error');
           setStatusNote(null);
+          return false;
         }
       } else {
         await onSaveStackMetadata(selectedStack.shotKey, draft);
@@ -1804,10 +1811,12 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         settleBaselineAfterSave(selectedStack, draft);
         setSingleSaveState('saved');
         setStatusNote('Saved.');
+        return true;
       }
     } catch (err) {
       setSingleSaveState('error');
       setStatusNote(err instanceof Error ? err.message : 'Save failed');
+      return false;
     } finally {
       setSaving(false);
     }
@@ -1824,8 +1833,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     setRenameConfirmation(null);
   };
 
-  const executeSaveSingle = async () => {
-    if (!selectedStack) return;
+  const executeSaveSingle = async (): Promise<boolean> => {
+    if (!selectedStack) return false;
     let draft: DualLayerMetadata;
     setSaving(true);
     try {
@@ -1833,7 +1842,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     } catch (err) {
       setSingleSaveState('error');
       setStatusNote(err instanceof Error ? err.message : 'Save failed');
-      return;
+      return false;
     } finally {
       setSaving(false);
     }
@@ -1846,10 +1855,10 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       const others = preview.referencingFiles.filter((r) => !currentFileIds.has(r.fileId));
       if (others.length > 0) {
         setPropagationPreview({ preview: { ...preview, referencingFiles: others }, draft });
-        return;
+        return false;
       }
     }
-    await commitSingleSave(draft, Boolean(existingInvNo));
+    return commitSingleSave(draft, Boolean(existingInvNo));
   };
 
   const handleGenerateJpeg = async () => {
@@ -1933,10 +1942,9 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     }
   };
 
-  const handleSaveSingle = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedStack) return;
-    if (!titleValidation.ok) return;
+  const saveSingle = async (): Promise<boolean> => {
+    if (!selectedStack) return false;
+    if (!titleValidation.ok) return false;
     const conflicted: string[] = [];
     const pushUnique = (name: string) => {
       if (!conflicted.includes(name)) conflicted.push(name);
@@ -1969,9 +1977,14 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     }
     if (conflicted.length > 0) {
       setExternalConflictFiles(conflicted);
-      return;
+      return false;
     }
-    await executeSaveSingle();
+    return executeSaveSingle();
+  };
+
+  const handleSaveSingle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveSingle();
   };
 
   const handleCopyCaption = async () => {
@@ -1987,8 +2000,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
     );
   };
 
-  const handleBatchApply = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const saveBatch = async (): Promise<boolean> => {
     setSaving(true);
     setBatchSaveState('saving');
     setStatusNote(null);
@@ -2036,14 +2048,38 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
           setStatusNote,
         },
       );
-      setBatchSaveState(res === null || res.ok ? 'saved' : 'error');
+      const ok = res === null || res.ok;
+      setBatchSaveState(ok ? 'saved' : 'error');
+      return ok;
     } catch (err) {
       setBatchSaveState('error');
       setStatusNote(err instanceof Error ? err.message : 'Batch edit failed');
+      return false;
     } finally {
       setSaving(false);
     }
   };
+
+  const handleBatchApply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveBatch();
+  };
+
+  const flushPendingRef = useRef<() => Promise<boolean>>(async () => true);
+  flushPendingRef.current = async () => {
+    commitFocusedField();
+    if (isMulti) {
+      return isDirtyRef.current ? saveBatch() : true;
+    }
+    if (!selectedStack || !isDirtyRef.current) return true;
+    return saveSingle();
+  };
+  useEffect(() => {
+    const register = historyCtx?.registerPendingSaveFlusher;
+    if (!register) return;
+    register(() => flushPendingRef.current());
+    return () => register(null);
+  }, [historyCtx?.registerPendingSaveFlusher]);
 
   const mediumOptions = useMemo(
     () =>

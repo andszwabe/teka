@@ -576,36 +576,44 @@ describe('S11a grid zoom and toolbar actions', () => {
     });
   });
 
-  describe('toolbar actions', () => {
-    it('shows Import immediately left of Export and keeps Import active in the Import stage', () => {
+  describe('toolbar actions and centred modes', () => {
+    it('renders Import and Browse in centred <nav aria-label="Modes"> with aria-current="page" and keeps Export in right actions', () => {
       const browseHtml = renderToStaticMarkup(
         React.createElement(topBarMod.TopBar, makeTopBarProps({ stage: 'browse' })),
       );
-      const importIdx = browseHtml.indexOf('data-testid="topbar-import-btn"');
-      const exportIdx = browseHtml.indexOf('data-testid="topbar-export-btn"');
-      expect(importIdx).toBeGreaterThan(-1);
-      expect(exportIdx).toBeGreaterThan(importIdx);
-      expect(browseHtml.match(/data-testid="topbar-import-btn"[^>]*>([\s\S]*?)<\/button>/)?.[1]).toContain(
-        'Import…',
-      );
+      expect(browseHtml).toContain('<nav aria-label="Modes"');
+      const importTag =
+        browseHtml.match(/<button[^>]*data-testid="topbar-mode-ingest"[^>]*>/)?.[0] ?? '';
+      const browseTag =
+        browseHtml.match(/<button[^>]*data-testid="topbar-mode-browse"[^>]*>/)?.[0] ?? '';
+      expect(importTag).toContain('data-stage="ingest"');
+      expect(importTag).not.toContain('aria-current="page"');
+      expect(browseTag).toContain('data-stage="browse"');
+      expect(browseTag).toContain('aria-current="page"');
+      expect(browseHtml).toContain('data-testid="topbar-export-btn"');
+      expect(browseHtml).not.toContain('data-testid="topbar-import-btn"');
 
       const ingestHtml = renderToStaticMarkup(
         React.createElement(topBarMod.TopBar, makeTopBarProps({ stage: 'ingest' })),
       );
       const ingestImportTag =
-        ingestHtml.match(/<button[^>]*data-testid="topbar-import-btn"[^>]*>/)?.[0] ?? '';
-      expect(ingestImportTag).toContain('var(--state-selected)');
-      expect(ingestImportTag).toContain('aria-pressed="true"');
+        ingestHtml.match(/<button[^>]*data-testid="topbar-mode-ingest"[^>]*>/)?.[0] ?? '';
+      const ingestBrowseTag =
+        ingestHtml.match(/<button[^>]*data-testid="topbar-mode-browse"[^>]*>/)?.[0] ?? '';
+      expect(ingestImportTag).toContain('aria-current="page"');
       expect(ingestImportTag).toContain('data-stage="ingest"');
+      expect(ingestBrowseTag).not.toContain('aria-current="page"');
     });
 
-    it('has no stage switcher and keeps the Import button', () => {
+    it('uses the plain-text mode switcher instead of the legacy stage switcher or Import button', () => {
       const html = renderToStaticMarkup(
         React.createElement(topBarMod.TopBar, makeTopBarProps({ stage: 'browse' })),
       );
       expect(html).not.toContain('data-testid="stage-switcher"');
       expect(html).not.toContain('data-testid="stage-tab-');
-      expect(html).toContain('data-testid="topbar-import-btn"');
+      expect(html).not.toContain('data-testid="topbar-import-btn"');
+      expect(html).toContain('data-testid="topbar-mode-ingest"');
+      expect(html).toContain('data-testid="topbar-mode-browse"');
     });
 
     it('removes Open Vault from the top bar while the empty state keeps it', () => {

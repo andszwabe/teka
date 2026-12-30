@@ -313,7 +313,7 @@ describe('FIX-3: First-run identity gate enforcement & Settings lock wiring', ()
     expect(appMod.resolveSettingsIdentityLocked(needsFirstRun)).toBe(false);
     expect(appMod.resolveSettingsIdentityLocked(completed)).toBe(true);
 
-    for (const key of ['1', '2', '3']) {
+    for (const key of ['b', 'i', 'p', '1', '2', '3']) {
       expect(
         appMod.resolveStageShortcutAction({
           key,
@@ -340,7 +340,7 @@ describe('FIX-3: First-run identity gate enforcement & Settings lock wiring', ()
 
     expect(
       appMod.resolveStageShortcutAction({
-        key: '1',
+        key: 'b',
         metaKey: false,
         ctrlKey: true,
         altKey: false,
@@ -351,18 +351,7 @@ describe('FIX-3: First-run identity gate enforcement & Settings lock wiring', ()
     ).toBe('browse');
     expect(
       appMod.resolveStageShortcutAction({
-        key: '2',
-        metaKey: false,
-        ctrlKey: true,
-        altKey: false,
-        shiftKey: false,
-        needsFirstRunIdentity: false,
-        modalOpen: false,
-      }),
-    ).toBeNull();
-    expect(
-      appMod.resolveStageShortcutAction({
-        key: '3',
+        key: 'i',
         metaKey: true,
         ctrlKey: false,
         altKey: false,
@@ -371,6 +360,30 @@ describe('FIX-3: First-run identity gate enforcement & Settings lock wiring', ()
         modalOpen: false,
       }),
     ).toBe('ingest');
+    expect(
+      appMod.resolveStageShortcutAction({
+        key: 'p',
+        metaKey: false,
+        ctrlKey: true,
+        altKey: false,
+        shiftKey: false,
+        needsFirstRunIdentity: false,
+        modalOpen: false,
+      }),
+    ).toBeNull();
+    for (const key of ['1', '2', '3']) {
+      expect(
+        appMod.resolveStageShortcutAction({
+          key,
+          metaKey: false,
+          ctrlKey: true,
+          altKey: false,
+          shiftKey: false,
+          needsFirstRunIdentity: false,
+          modalOpen: false,
+        }),
+      ).toBeNull();
+    }
   });
 
   it('renders FirstRunIdentityGate with inert TopBar and hides LeftSidebar, Ingest, and Settings while needsFirstRunIdentity is true', () => {
@@ -516,7 +529,7 @@ describe('FIX-3: First-run identity gate enforcement & Settings lock wiring', ()
       stage: 'browse',
     });
     const wordmarkMatch = completedHtml.match(
-      /<span\b[^>]*data-testid="topbar-wordmark"[^>]*>([\s\S]*?)<\/span>/i,
+      /<button\b[^>]*data-testid="topbar-wordmark"[^>]*>([\s\S]*?)<\/button>/i,
     );
     expect(wordmarkMatch).not.toBeNull();
     expect(wordmarkMatch![1].trim()).toBe('Studio Label');

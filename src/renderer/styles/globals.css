@@ -2,6 +2,7 @@
 @import './tokens.css';
 @import './onboarding.css';
 @import './category-tabs.css';
+@import './topbar.css';
 
 * {
   box-sizing: border-box;
@@ -96,13 +97,6 @@ select option {
 }
 
 /* Mockup v6 alignment (plan 93 s4 / plan 94 done-when) */
-[data-testid='topbar-wordmark'] {
-  font-size: 18px;
-  font-weight: 400;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-}
-
 [data-testid='browse-filter-bar'] {
   min-height: 36px;
 }

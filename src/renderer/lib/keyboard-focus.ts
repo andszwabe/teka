@@ -62,6 +62,44 @@ export function isEditableFocusTarget(el: unknown): el is BlurtableElementLike {
 }
 
 /**
+ * Returns true if the element represents a rich-text editor (contentEditable or marked with
+ * `data-rich-text-editor="true"`), where formatting keys such as Ctrl/Cmd+B should be ignored.
+ * Plain `<input>` and `<textarea>` elements return false unless explicitly marked.
+ */
+export function isRichTextEditorElement(el: unknown): boolean {
+  if (!el || typeof el !== 'object') return false;
+  const candidate = el as KeyboardTargetLike;
+  if (candidate.isContentEditable === true) return true;
+  if (typeof candidate.getAttribute === 'function') {
+    const ce = candidate.getAttribute('contenteditable');
+    if (ce === 'true' || ce === '') return true;
+    if (candidate.getAttribute('data-rich-text-editor') === 'true') return true;
+  }
+  if (typeof candidate.closest === 'function') {
+    if (
+      candidate.closest(
+        '[contenteditable="true"], [contenteditable=""], [data-rich-text-editor="true"]',
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns true if the event target or document.activeElement is inside a rich-text editor.
+ */
+export function isRichTextEditorTarget(
+  eventTarget: unknown,
+  doc?: EscapeDocumentLike | null,
+): boolean {
+  if (isRichTextEditorElement(eventTarget)) return true;
+  if (doc && isRichTextEditorElement(doc.activeElement)) return true;
+  return false;
+}
+
+/**
  * Resolves the active editable element from the keyboard event target or document.activeElement.
  */
 export function resolveActiveEditableElement(

@@ -16,10 +16,21 @@ import type {
 import { ONLY_IN_DRIVE_LABEL } from '../../shared/plain-words';
 import { formatArtworkTypeLabel } from '../../shared/vocabularies';
 import { resolveActiveEditableElement } from '../lib/keyboard-focus';
+import { BROWSE_MODE, IMPORT_MODE, getRegisteredModes, type ModeDefinition, type ModeId } from '../modes';
 
 export interface TopBarProps {
   stage: AppStage;
   onStageChange: (stage: AppStage) => void;
+  /** Active mode id from the mode registry; defaults to `stage`. */
+  activeMode?: ModeId;
+  /** Registered modes to render in the centred mode switcher; defaults to the global registry. */
+  modes?: readonly ModeDefinition[];
+  /** Called when a user selects a mode in the top bar. Falls back to `onStageChange` for built-in stages. */
+  onModeChange?: (modeId: ModeId) => void;
+  /** Called when the wordmark is clicked (Home reset). Falls back to switching to Browse. */
+  onHome?: () => void;
+  /** Optional vault label shown next to the wordmark and truncated first below 900px. */
+  vaultName?: string;
   viewMode: ViewMode;
   displayName?: string;
   summary: ArchiveSummary | null;
@@ -340,6 +351,11 @@ const clearFilterBtnClass =
 export const TopBar: React.FC<TopBarProps> = ({
   stage,
   onStageChange,
+  activeMode,
+  modes,
+  onModeChange,
+  onHome,
+  vaultName,
   viewMode,
   displayName,
   summary,
@@ -383,18 +399,45 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleJointEffort,
   shortcutsDisabled = false,
 }) => {
+  const resolvedModes = modes ?? getRegisteredModes();
+  const resolvedMode: ModeId = activeMode ?? stage;
+  const effectiveStage: AppStage =
+    resolvedMode === BROWSE_MODE.id || resolvedMode === IMPORT_MODE.id
+      ? (resolvedMode as AppStage)
+      : stage;
+  const isBrowseMode = resolvedMode === BROWSE_MODE.id;
+  const wordmarkLabel = displayName?.trim() || 'TEKA';
+  const trimmedVaultName = vaultName?.trim() || '';
+
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const stageRef = useRef(stage);
-  stageRef.current = stage;
+  const stageRef = useRef<AppStage>(effectiveStage);
+  stageRef.current = effectiveStage;
+  const activeModeRef = useRef<ModeId>(resolvedMode);
+  activeModeRef.current = resolvedMode;
   const onStageChangeRef = useRef(onStageChange);
   onStageChangeRef.current = onStageChange;
+  const onModeChangeRef = useRef(onModeChange);
+  onModeChangeRef.current = onModeChange;
   const shortcutsDisabledRef = useRef(shortcutsDisabled);
   shortcutsDisabledRef.current = shortcutsDisabled;
+
+  const handleModeSelect = (nextMode: ModeId) => {
+    if (onModeChange) {
+      onModeChange(nextMode);
+      return;
+    }
+    if (nextMode === BROWSE_MODE.id || nextMode === IMPORT_MODE.id) {
+      onStageChange(nextMode as AppStage);
+    }
+  };
 
   useEffect(() => {
     return attachSearchShortcutListener(window, {
       getStage: () => stageRef.current,
-      onStageChange: (nextStage) => onStageChangeRef.current(nextStage),
+      onStageChange: (nextStage) => {
+        if (onModeChangeRef.current) onModeChangeRef.current(nextStage);
+        else onStageChangeRef.current(nextStage);
+      },
       focusSearch: () => {
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
@@ -413,7 +456,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       const shortcut = resolveAppShortcut(event, {
-        stage: stageRef.current,
+        stage: (activeModeRef.current === BROWSE_MODE.id ? BROWSE_MODE.id : IMPORT_MODE.id) as AppStage,
         editableFocus: Boolean(resolveActiveEditableElement(event.target, document)),
         shortcutsDisabled: shortcutsDisabledRef.current,
         dialogOpen: hasOpenDialog(),
@@ -427,8 +470,6 @@ export const TopBar: React.FC<TopBarProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const importActive = stage === 'ingest';
-
   return (
     <header
       data-shortcuts-disabled={shortcutsDisabled ? 'true' : undefined}
@@ -438,19 +479,30 @@ export const TopBar: React.FC<TopBarProps> = ({
         borderColor: 'var(--border-hairline)',
       }}
     >
-      {/* Primary Row: Wordmark, History, Search, Utility Actions.
-          Wraps instead of clipping when the Interface scale shrinks the CSS viewport (140% on a
-          1280-wide window); `min-h-12` keeps the usual 48px bar when everything fits. */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-1.5 min-h-12">
-        <div className="flex items-center gap-2.5 flex-1 min-w-0">
-          {/* Wordmark */}
-          <div className="flex items-baseline shrink-0">
-            <span
+      {/* Primary Row: 1fr auto 1fr grid — wordmark/vault left, centred modes, actions right. */}
+      <div data-testid="topbar-primary-row" className="teka-topbar-primary">
+        <div className="teka-topbar-left">
+          {/* Wordmark (Home) & Vault Name */}
+          <div className="teka-topbar-brand">
+            <button
+              type="button"
               data-testid="topbar-wordmark"
-              className="font-editorial text-[20px] tracking-[0.06em] font-medium leading-none"
+              aria-label={wordmarkLabel === 'TEKA' ? 'TEKA — Home' : `${wordmarkLabel} — Home`}
+              title="Home (Browse Artworks)"
+              onClick={() => (onHome ? onHome() : handleModeSelect('browse'))}
+              className="teka-topbar-wordmark font-editorial border-0"
             >
-              {displayName?.trim() || 'TEKA'}
-            </span>
+              {wordmarkLabel}
+            </button>
+            {trimmedVaultName && trimmedVaultName !== wordmarkLabel && (
+              <span
+                data-testid="topbar-vault-name"
+                title={trimmedVaultName}
+                className="teka-topbar-vault-name"
+              >
+                {trimmedVaultName}
+              </span>
+            )}
           </div>
 
           {/* Navigation History (Back · Forward) */}
@@ -484,9 +536,9 @@ export const TopBar: React.FC<TopBarProps> = ({
             </button>
           </div>
 
-          {/* Global Search (Browse stage) */}
-          {stage === 'browse' && (
-            <div className="relative flex-1 max-w-md min-w-[140px]">
+          {/* Global Search (Browse mode) */}
+          {isBrowseMode && (
+            <div className="relative flex-1 max-w-[240px] min-w-[90px]">
               <input
                 ref={searchInputRef}
                 data-testid="topbar-search-input"
@@ -523,12 +575,33 @@ export const TopBar: React.FC<TopBarProps> = ({
               )}
             </div>
           )}
-
-          {updateNotice}
         </div>
 
+        {/* Centred Mode Switcher */}
+        <nav aria-label="Modes" data-testid="topbar-modes" className="teka-topbar-modes">
+          {resolvedModes.map((mode) => {
+            const active = resolvedMode === mode.id;
+            return (
+              <button
+                key={mode.id}
+                type="button"
+                data-testid={`topbar-mode-${mode.id}`}
+                data-stage={mode.id}
+                aria-current={active ? 'page' : undefined}
+                title={`${mode.label} (Ctrl+${mode.shortcut.toUpperCase()})`}
+                onClick={() => handleModeSelect(mode.id)}
+                className="teka-topbar-mode-btn border-0"
+              >
+                {mode.label}
+              </button>
+            );
+          })}
+        </nav>
+
         {/* Utility Actions */}
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="teka-topbar-right">
+          {updateNotice}
+
           {summary?.watch?.degraded && (
             // Watching stopped: the OS could not watch this many paths. Files changed outside the app will not appear
             // until a rescan, and saying nothing would make the archive look up to date when it is not (A-P2-6).
@@ -550,7 +623,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             </button>
           )}
 
-          {stage === 'browse' &&
+          {isBrowseMode &&
             ((summary?.needsDetailsCount ?? 0) > 0 || needsDetailsOnly) && (
               <button
                 type="button"
@@ -568,28 +641,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               </button>
             )}
 
-          <button
-            type="button"
-            data-testid="topbar-import-btn"
-            data-stage="ingest"
-            aria-pressed={importActive}
-            title="Import images (Ctrl+3)"
-            onClick={() => onStageChange('ingest')}
-            className={`h-7 px-2.5 text-[12px] leading-none font-medium border-0 rounded-[5px] cursor-pointer whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
-              importActive
-                ? 'bg-[var(--state-selected)] text-[var(--text-primary)]'
-                : 'bg-transparent text-[var(--text-primary)] hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)]'
-            }`}
-            style={
-              importActive
-                ? { backgroundColor: 'var(--state-selected)', color: 'var(--text-primary)' }
-                : undefined
-            }
-          >
-            Import…
-          </button>
-
-          {stage === 'browse' && (
+          {isBrowseMode && (
             <button
               type="button"
               data-testid="topbar-export-btn"
@@ -662,8 +714,8 @@ export const TopBar: React.FC<TopBarProps> = ({
       {/* Category Folder Tabs (Browse only) */}
       {categoryTabs}
 
-      {/* Mode-specific Inline Filter Bar (Browse stage only) */}
-      {stage === 'browse' && (
+      {/* Mode-specific Inline Filter Bar (Browse mode only) */}
+      {isBrowseMode && (
         <div
           data-testid="browse-filter-bar"
           className="flex flex-wrap items-center gap-1.5 px-4 py-1.5"

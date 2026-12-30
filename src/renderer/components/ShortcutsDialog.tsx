@@ -1,23 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { getRegisteredModes, type ModeDefinition } from '../modes';
 
 export interface ShortcutGroup {
   title: string;
   keys: ReadonlyArray<readonly [keys: string, what: string]>;
 }
 
-/** Every keyboard shortcut TEKA has. A shortcut that is added, changed or removed is changed here too. */
-export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
-  {
-    title: 'Everywhere',
-    keys: [
-      ['?', 'Show these shortcuts'],
-      ['Ctrl + I', 'Import'],
-      ['Ctrl + K', 'Search'],
-      ['Ctrl + ,', 'Settings'],
-      ['Alt + ← →', 'Back and forward'],
-      ['Esc', 'Leave a field, or close a window'],
-    ],
-  },
+const OTHER_SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   {
     title: 'Browse',
     keys: [
@@ -92,13 +81,48 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   },
 ];
 
-export interface ShortcutsDialogProps {
-  onClose: () => void;
+function buildModeShortcutKeys(
+  modes: readonly ModeDefinition[],
+): ReadonlyArray<readonly [keys: string, what: string]> {
+  const ordered = [...modes].sort((a, b) => {
+    const rank = (id: string) => (id === 'browse' ? 0 : id === 'ingest' ? 1 : 2);
+    return rank(a.id) - rank(b.id);
+  });
+  return ordered.map((mode) => [`Ctrl + ${mode.shortcut.toUpperCase()}`, mode.label] as const);
 }
 
-export const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ onClose }) => {
+/** Builds the shortcut reference groups from the currently registered modes. */
+export function getShortcutGroups(
+  modes: readonly ModeDefinition[] = getRegisteredModes(),
+): readonly ShortcutGroup[] {
+  return [
+    {
+      title: 'Everywhere',
+      keys: [
+        ['?', 'Show these shortcuts'],
+        ...buildModeShortcutKeys(modes),
+        ['Ctrl + K', 'Search'],
+        ['Ctrl + ,', 'Settings'],
+        ['Alt + ← →', 'Back and forward'],
+        ['Esc', 'Leave a field, or close a window'],
+      ],
+    },
+    ...OTHER_SHORTCUT_GROUPS,
+  ];
+}
+
+/** Every keyboard shortcut TEKA has. A shortcut that is added, changed or removed is changed here too. */
+export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = getShortcutGroups();
+
+export interface ShortcutsDialogProps {
+  onClose: () => void;
+  modes?: readonly ModeDefinition[];
+}
+
+export const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ onClose, modes }) => {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const groups = getShortcutGroups(modes);
 
   // Read while rendering: by the time an effect runs, Close already has the focus.
   const [focusedBefore] = useState(() => document.activeElement as HTMLElement | null);
@@ -149,7 +173,7 @@ export const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ onClose }) => 
           </button>
         </div>
         <div className="px-6 py-2 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5 text-[12px]">
-          {SHORTCUT_GROUPS.map((group) => (
+          {groups.map((group) => (
             <section key={group.title} className="flex flex-col gap-1.5">
               <h3
                 className="text-[10px] uppercase tracking-[0.08em] font-normal m-0"

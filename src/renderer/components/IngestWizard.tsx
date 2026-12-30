@@ -700,6 +700,8 @@ interface IngestWizardProps {
   onOpenVault?: (vaultPath: string) => Promise<void> | void;
   /** Opens the list of keyboard shortcuts. */
   onShowShortcuts?: () => void;
+  /** False while hidden behind another mode so shortcuts and focus actions pause without losing state. */
+  active?: boolean;
 }
 
 export const IngestWizard: React.FC<IngestWizardProps> = ({
@@ -712,6 +714,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
   onPendingResumeConsumed,
   onOpenVault,
   onShowShortcuts,
+  active = true,
 }) => {
   const reqFieldSet = useMemo(
     () => new Set(normalizeRequiredFields(requiredFields)),
@@ -1328,14 +1331,22 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
     [selectCard],
   );
 
+  const prevActiveRef = useRef(active);
+  useEffect(() => {
+    if (prevActiveRef.current && !active) {
+      flushNow();
+    }
+    prevActiveRef.current = active;
+  }, [active, flushNow]);
+
   // Ctrl+Enter on the pass's primary button (S5A-4). The import flow above wires its own steps.
-  useAdvanceShortcut(renameAsk ? null : ingestAdvanceSelector(step));
+  useAdvanceShortcut(active && !renameAsk ? ingestAdvanceSelector(step) : null);
 
   // Keyboard shortcuts: ↑/↓ and J/K/←/→ navigate on both passes. 1/2/3/X decide on the classify
   // pass only — describe edits metadata and never classification. M swaps the archived master there
   // and A classifies all remaining shots. A new key also goes into `ShortcutsDialog`.
   useEffect(() => {
-    if ((step !== 'classify' && step !== 'describe') || cards.length === 0 || renameAsk) return;
+    if (!active || (step !== 'classify' && step !== 'describe') || cards.length === 0 || renameAsk) return;
     const onKey = (e: KeyboardEvent) => {
       if (hasOpenDialog()) return;
       const cycle = shotCycleDelta(e);
@@ -1395,6 +1406,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [
+    active,
     step,
     cards,
     activeCardIdx,
@@ -1410,7 +1422,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
 
   // Ctrl+Z / Ctrl+Shift+Z for the shots, and Ctrl+Shift+A for "All other shots", also while typing.
   useEffect(() => {
-    if ((step !== 'classify' && step !== 'describe') || busy || renameAsk) return;
+    if (!active || (step !== 'classify' && step !== 'describe') || busy || renameAsk) return;
     const onInput = () => {
       undoInFieldRef.current = false;
     };
@@ -1434,7 +1446,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
       window.removeEventListener('input', onInput, true);
       window.removeEventListener('keydown', onKey, true);
     };
-  }, [step, busy, renameAsk, runDraftStep]);
+  }, [active, step, busy, renameAsk, runDraftStep]);
 
   /**
    * The import flow's hand-off (I7's missing half): the session already exists and the copy already
@@ -2189,6 +2201,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
             onInitialResumeHandled={onPendingResumeConsumed}
             onOpenVault={onOpenVault}
             requiredFields={requiredFields}
+            active={active}
           />
         </div>
       )}
@@ -2242,6 +2255,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
             activeCardIdx={activeCardIdx}
             activeCard={activeCard}
             activeDraft={activeDraft}
+            active={active}
             batchDefaults={batchDefaults}
             allCandidates={allCandidates}
             archiveSuggestions={archiveSuggestions}

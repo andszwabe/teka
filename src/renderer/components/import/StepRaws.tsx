@@ -13,6 +13,7 @@ export interface StepRawsProps {
   onBack: () => void;
   busy: boolean;
   error: string | null;
+  active?: boolean;
 }
 
 function extensionLabels(rawsByExtension: Record<string, number>): string[] {
@@ -43,8 +44,10 @@ export function StepRaws({
   onBack,
   busy,
   error,
+  active = true,
 }: StepRawsProps) {
   useEffect(() => {
+    if (!active) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (
@@ -68,7 +71,7 @@ export function StepRaws({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onConfirm, onSelect, selected]);
+  }, [active, onConfirm, onSelect, selected]);
 
   const choiceClass =
     'w-full text-left border-0 rounded-[6px] p-3 flex gap-3 items-start cursor-pointer transition-colors hover:bg-[var(--state-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]';

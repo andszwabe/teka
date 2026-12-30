@@ -323,9 +323,11 @@ describe('FIX-5: TopBar Clear clears jointEffortOnly artwork filter', () => {
     expect(wordmarkWrap).not.toContain('border-r');
 
     for (const testId of [
+      'topbar-wordmark',
+      'topbar-mode-ingest',
+      'topbar-mode-browse',
       'nav-back-btn',
       'nav-forward-btn',
-      'topbar-import-btn',
       'topbar-export-btn',
       'topbar-settings-btn',
       'topbar-theme-btn',

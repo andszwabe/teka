@@ -314,7 +314,7 @@ describe('Global shortcuts modal & first-run guard', () => {
     });
   });
 
-  describe('attachStageShortcutListener (Cmd/Ctrl+1/2/3)', () => {
+  describe('attachStageShortcutListener (Cmd/Ctrl+B/I/P)', () => {
     it('registers a capture-phase keydown listener and unregisters it on detach', () => {
       const fakeWin = createFakeStageWindow();
       const detach = appMod.attachStageShortcutListener(fakeWin.win, {
@@ -343,7 +343,7 @@ describe('Global shortcuts modal & first-run guard', () => {
       expect(fakeWin.listeners).toHaveLength(0);
     });
 
-    it('dispatches Ctrl+1 and Cmd+3, leaves Ctrl+2 unused, and ignores modified/unrelated keys', () => {
+    it('dispatches Ctrl+B and Cmd+I, leaves Ctrl+P and Ctrl+1/2/3 unused, and ignores modified/unrelated keys', () => {
       const fakeWin = createFakeStageWindow();
       const onSelectStage = vi.fn<(stage: AppStage) => void>();
       const detach = appMod.attachStageShortcutListener(fakeWin.win, {
@@ -353,27 +353,30 @@ describe('Global shortcuts modal & first-run guard', () => {
         doc: { querySelector: () => null },
       });
 
-      const ctrl1 = createKeyboardEvent({ key: '1', ctrlKey: true });
-      const ctrl2 = createKeyboardEvent({ key: '2', ctrlKey: true });
-      const cmd3 = createKeyboardEvent({ key: '3', metaKey: true });
+      const ctrlB = createKeyboardEvent({ key: 'b', ctrlKey: true });
+      const ctrlP = createKeyboardEvent({ key: 'p', ctrlKey: true });
+      const cmdI = createKeyboardEvent({ key: 'i', metaKey: true });
 
-      fakeWin.dispatchKeydown(ctrl1);
-      fakeWin.dispatchKeydown(ctrl2);
-      fakeWin.dispatchKeydown(cmd3);
+      fakeWin.dispatchKeydown(ctrlB);
+      fakeWin.dispatchKeydown(ctrlP);
+      fakeWin.dispatchKeydown(cmdI);
 
-      expect(ctrl1.preventDefault).toHaveBeenCalledTimes(1);
-      expect(ctrl2.preventDefault).not.toHaveBeenCalled();
-      expect(cmd3.preventDefault).toHaveBeenCalledTimes(1);
+      expect(ctrlB.preventDefault).toHaveBeenCalledTimes(1);
+      expect(ctrlP.preventDefault).not.toHaveBeenCalled();
+      expect(cmdI.preventDefault).toHaveBeenCalledTimes(1);
       expect(onSelectStage.mock.calls).toEqual([['browse'], ['ingest']]);
 
       onSelectStage.mockClear();
       const ignoredCombos = [
-        createKeyboardEvent({ key: '1', ctrlKey: true, altKey: true }),
-        createKeyboardEvent({ key: '2', metaKey: true, shiftKey: true }),
+        createKeyboardEvent({ key: 'b', ctrlKey: true, altKey: true }),
+        createKeyboardEvent({ key: 'i', metaKey: true, shiftKey: true }),
+        createKeyboardEvent({ key: '1', ctrlKey: true }),
+        createKeyboardEvent({ key: '2', ctrlKey: true }),
+        createKeyboardEvent({ key: '3', metaKey: true }),
         createKeyboardEvent({ key: '4', ctrlKey: true }),
         createKeyboardEvent({ key: 'k', metaKey: true }),
         createKeyboardEvent({ key: 'a', ctrlKey: true }),
-        createKeyboardEvent({ key: '1' }),
+        createKeyboardEvent({ key: 'b' }),
       ];
 
       for (const evt of ignoredCombos) {
@@ -385,7 +388,7 @@ describe('Global shortcuts modal & first-run guard', () => {
       detach();
     });
 
-    it('blocks Cmd/Ctrl+1/2/3 when modalOpen, DOM dialog, or needsFirstRunIdentity is active, then re-enables and detaches cleanly', () => {
+    it('blocks Cmd/Ctrl+B/I/P when modalOpen, DOM dialog, or needsFirstRunIdentity is active, then re-enables and detaches cleanly', () => {
       const fakeWin = createFakeStageWindow();
       const onSelectStage = vi.fn<(stage: AppStage) => void>();
       let modalOpen = true;
@@ -408,9 +411,9 @@ describe('Global shortcuts modal & first-run guard', () => {
 
       // 1. Blocked by getModalOpen() === true
       for (const evt of [
-        createKeyboardEvent({ key: '1', ctrlKey: true }),
-        createKeyboardEvent({ key: '2', metaKey: true }),
-        createKeyboardEvent({ key: '3', ctrlKey: true }),
+        createKeyboardEvent({ key: 'b', ctrlKey: true }),
+        createKeyboardEvent({ key: 'p', metaKey: true }),
+        createKeyboardEvent({ key: 'i', ctrlKey: true }),
       ]) {
         fakeWin.dispatchKeydown(evt);
         expect(evt.preventDefault).not.toHaveBeenCalled();
@@ -421,9 +424,9 @@ describe('Global shortcuts modal & first-run guard', () => {
       modalOpen = false;
       dialogOpen = true;
       for (const evt of [
-        createKeyboardEvent({ key: '1', metaKey: true }),
-        createKeyboardEvent({ key: '2', ctrlKey: true }),
-        createKeyboardEvent({ key: '3', metaKey: true }),
+        createKeyboardEvent({ key: 'b', metaKey: true }),
+        createKeyboardEvent({ key: 'p', ctrlKey: true }),
+        createKeyboardEvent({ key: 'i', metaKey: true }),
       ]) {
         fakeWin.dispatchKeydown(evt);
         expect(evt.preventDefault).not.toHaveBeenCalled();
@@ -434,9 +437,9 @@ describe('Global shortcuts modal & first-run guard', () => {
       dialogOpen = false;
       needsFirstRunIdentity = true;
       for (const evt of [
-        createKeyboardEvent({ key: '1', ctrlKey: true }),
-        createKeyboardEvent({ key: '2', metaKey: true }),
-        createKeyboardEvent({ key: '3', ctrlKey: true }),
+        createKeyboardEvent({ key: 'b', ctrlKey: true }),
+        createKeyboardEvent({ key: 'p', metaKey: true }),
+        createKeyboardEvent({ key: 'i', ctrlKey: true }),
       ]) {
         fakeWin.dispatchKeydown(evt);
         expect(evt.preventDefault).not.toHaveBeenCalled();
@@ -445,7 +448,7 @@ describe('Global shortcuts modal & first-run guard', () => {
 
       // 4. Re-enables once all blockers clear
       needsFirstRunIdentity = false;
-      const resumed = createKeyboardEvent({ key: '3', ctrlKey: true });
+      const resumed = createKeyboardEvent({ key: 'i', ctrlKey: true });
       fakeWin.dispatchKeydown(resumed);
       expect(resumed.preventDefault).toHaveBeenCalledTimes(1);
       expect(onSelectStage).toHaveBeenCalledWith('ingest');
@@ -453,7 +456,7 @@ describe('Global shortcuts modal & first-run guard', () => {
       // 5. Stops firing after detach()
       detach();
       onSelectStage.mockClear();
-      const afterDetach = createKeyboardEvent({ key: '1', metaKey: true });
+      const afterDetach = createKeyboardEvent({ key: 'b', metaKey: true });
       fakeWin.dispatchKeydown(afterDetach);
       expect(afterDetach.preventDefault).not.toHaveBeenCalled();
       expect(onSelectStage).not.toHaveBeenCalled();

@@ -143,7 +143,7 @@ describe('UpdateNotice', () => {
     expect(appSource).toMatch(/<TopBar[\s\S]*?updateNotice=\{/);
     const search = topBarSource.indexOf('data-testid="topbar-search-input"');
     const notice = topBarSource.indexOf('{updateNotice}');
-    const actions = topBarSource.indexOf('data-testid="topbar-import-btn"');
+    const actions = topBarSource.indexOf('data-testid="topbar-export-btn"');
     expect(search).toBeGreaterThan(-1);
     expect(notice).toBeGreaterThan(search);
     expect(actions).toBeGreaterThan(notice);

@@ -148,6 +148,7 @@ export interface DescribeStageProps {
   onSessionWideThisShot?: (field: SessionWideField) => void;
   onSessionWideAllShots?: (field: SessionWideField) => void;
   onSessionWideUndo?: () => void;
+  active?: boolean;
 }
 
 const sizeText = (parts: ReadonlyArray<number | string | null>): string =>
@@ -214,8 +215,9 @@ export const DescribeStage: React.FC<DescribeStageProps> = ({
   onSessionWideThisShot,
   onSessionWideAllShots,
   onSessionWideUndo,
+  active = true,
 }) => {
-  useModalEscape(Boolean(renameAsk), onRenameCancel);
+  useModalEscape(active && Boolean(renameAsk), onRenameCancel);
   const isArchived = !canEditShot(activeDraft);
   const originalFileName = cardPrimaryFileName(activeCard).trim();
   const previewFile = activeCard.previewFsPath

@@ -47,6 +47,8 @@ export interface ImportFlowProps {
   onInitialResumeHandled?: () => void;
   /** Opens a refused source folder as a vault; the app owns Browse state after the switch. */
   onOpenVault?: (vaultPath: string) => Promise<void> | void;
+  /** False while hidden behind another mode so global shortcuts pause without losing state. */
+  active?: boolean;
 }
 
 export type Screen = 'type' | 'context' | 'source' | 'raws' | 'summary' | 'copy' | 'awaiting-edits';
@@ -152,6 +154,7 @@ export function ImportFlow({
   onInitialResumeHandled,
   onOpenVault,
   requiredFields,
+  active = true,
 }: ImportFlowProps) {
   const [screen, setScreen] = useState<Screen>('type');
   const [branch, setBranch] = useState<ImportBranchName | null>(null);
@@ -179,7 +182,7 @@ export function ImportFlow({
 
   const visibleError = useMemo(() => (screen === 'type' ? error : null), [error, screen]);
   // Ctrl+Enter on whichever primary button this step shows (S5A-4); disabled means nothing.
-  useAdvanceShortcut(importAdvanceSelector(screen));
+  useAdvanceShortcut(active ? importAdvanceSelector(screen) : null);
   // The import-session core writes `<vault>/imports/<name>`; the wizard passes that same root to every
   // verb, so a session created here is always the one the next step reads back.
   const effectiveImportsRoot = useMemo(
@@ -767,6 +770,7 @@ export function ImportFlow({
   }, [initialResumeId, handleResume, onInitialResumeHandled]);
 
   useEffect(() => {
+    if (!active) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (
@@ -812,7 +816,7 @@ export function ImportFlow({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handleTypeConfirm, resuming, screen]);
+  }, [active, handleTypeConfirm, resuming, screen]);
 
   if (!vault.trim()) {
     return (
@@ -911,6 +915,7 @@ export function ImportFlow({
           onBack={goBack}
           busy={busy}
           error={error}
+          active={active}
         />
       )}
 

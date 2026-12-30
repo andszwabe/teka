@@ -82,9 +82,13 @@ import { EventsView } from './components/EventsView';
 import {
   CATEGORY_TABPANEL_ID,
   CategoryFolderTabs,
+  PRIMARY_TABS,
   categoryTabShortcutTarget,
   getCategoryTabDomId,
   isPrimaryCategoryTab,
+  resolveCategoryTabShortcut,
+  type CategoryTabShortcutModifiers,
+  type PrimaryCategoryTab,
 } from './components/CategoryFolderTabs';
 import { SelectionDock } from './components/SelectionDock';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
@@ -106,6 +110,7 @@ import { DraftStore } from './lib/draft-store';
 import {
   attachEscapeBlurListener,
   commitFocusedField,
+  isRichTextEditorTarget,
   resolveActiveEditableElement,
   type EscapeDocumentLike,
 } from './lib/keyboard-focus';
@@ -113,6 +118,15 @@ import { useModalEscape } from './lib/modal-escape';
 import { TopBar, hasOpenDialog } from './components/TopBar';
 import { VenuesView } from './components/VenuesView';
 import { UpdateNotice } from './components/UpdateNotice';
+import {
+  ModeContext,
+  modeRegistry,
+  resolveModeShortcutAction,
+  type ModeContextValue,
+  type ModeDefinition,
+  type ModeId,
+  type ViewState,
+} from './modes';
 
 const VAULT_SWITCH_HISTORY_NOTICE = 'History cleared for this vault switch.';
 
@@ -683,14 +697,14 @@ export interface StageShortcutInput {
   shiftKey: boolean;
   needsFirstRunIdentity: boolean;
   modalOpen: boolean;
+  richTextFocus?: boolean;
 }
 
-export function resolveStageShortcutAction(input: StageShortcutInput): AppStage | null {
-  if (!(input.metaKey || input.ctrlKey) || input.altKey || input.shiftKey) return null;
-  if (input.needsFirstRunIdentity || input.modalOpen) return null;
-  if (input.key === '1') return 'browse';
-  if (input.key === '3' || input.key.toLowerCase() === 'i') return 'ingest';
-  return null;
+export function resolveStageShortcutAction(
+  input: StageShortcutInput,
+  modes: readonly ModeDefinition[] = modeRegistry.list(),
+): ModeId | null {
+  return resolveModeShortcutAction(input, modes);
 }
 
 export interface StageShortcutKeyboardEventLike {
@@ -699,6 +713,7 @@ export interface StageShortcutKeyboardEventLike {
   ctrlKey: boolean;
   altKey: boolean;
   shiftKey: boolean;
+  target?: unknown;
   preventDefault: () => void;
 }
 
@@ -718,8 +733,9 @@ export interface StageShortcutWindowLike {
 export interface StageShortcutListenerOptions {
   getNeedsFirstRunIdentity: () => boolean;
   getModalOpen: () => boolean;
-  onSelectStage: (stage: AppStage) => void;
-  doc?: Pick<Document, 'querySelector'> | null;
+  onSelectStage: (stage: ModeId) => void;
+  getModes?: () => readonly ModeDefinition[];
+  doc?: (Pick<Document, 'querySelector'> & Partial<EscapeDocumentLike>) | null;
 }
 
 export function attachStageShortcutListener(
@@ -728,21 +744,74 @@ export function attachStageShortcutListener(
 ): () => void {
   if (!win) return () => {};
   const handleStageShortcut = (e: StageShortcutKeyboardEventLike) => {
-    const targetStage = resolveStageShortcutAction({
-      key: e.key,
-      metaKey: e.metaKey,
-      ctrlKey: e.ctrlKey,
-      altKey: e.altKey,
-      shiftKey: e.shiftKey,
-      needsFirstRunIdentity: options.getNeedsFirstRunIdentity(),
-      modalOpen: options.getModalOpen() || hasOpenDialog(options.doc),
-    });
-    if (!targetStage) return;
+    const activeDoc =
+      options.doc !== undefined
+        ? options.doc
+        : typeof document !== 'undefined'
+          ? document
+          : null;
+    const targetMode = resolveStageShortcutAction(
+      {
+        key: e.key,
+        metaKey: e.metaKey,
+        ctrlKey: e.ctrlKey,
+        altKey: e.altKey,
+        shiftKey: e.shiftKey,
+        needsFirstRunIdentity: options.getNeedsFirstRunIdentity(),
+        modalOpen: options.getModalOpen() || hasOpenDialog(activeDoc),
+        richTextFocus: isRichTextEditorTarget(e.target, activeDoc),
+      },
+      options.getModes ? options.getModes() : modeRegistry.list(),
+    );
+    if (!targetMode) return;
     e.preventDefault();
-    options.onSelectStage(targetStage);
+    options.onSelectStage(targetMode);
   };
   win.addEventListener('keydown', handleStageShortcut, true);
   return () => win.removeEventListener('keydown', handleStageShortcut, true);
+}
+
+/**
+ * Resolves browser-style category tab shortcuts across modes:
+ * - In Browse: `Ctrl/Cmd+Tab`, `Ctrl/Cmd+Shift+Tab`, and `Ctrl/Cmd+1..4` cycle/select categories.
+ * - In Import: only `Ctrl/Cmd+1..4` switch to Browse and open that category (`Ctrl+Tab` stays shot cycling).
+ * - In other modes (e.g. Portfolio in U1): returns null so each mode owns its own tab shortcuts.
+ * - `Alt+1..9` is reserved and always ignored here.
+ */
+export function resolveGlobalCategoryTabShortcut(input: {
+  activeMode: ModeId;
+  viewMode: NavigationViewMode;
+  key: string;
+  modifiers: CategoryTabShortcutModifiers;
+  modalOpen: boolean;
+}): { mode: 'browse'; viewMode: PrimaryCategoryTab } | null {
+  if (input.modalOpen) return null;
+  if (input.activeMode === 'browse') {
+    const target = categoryTabShortcutTarget(input.viewMode, input.key, input.modifiers);
+    return target ? { mode: 'browse', viewMode: target } : null;
+  }
+  if (input.activeMode === 'ingest') {
+    const action = resolveCategoryTabShortcut(input.key, input.modifiers);
+    if (action?.kind !== 'select') return null;
+    const target = PRIMARY_TABS[action.index]?.id;
+    return target ? { mode: 'browse', viewMode: target } : null;
+  }
+  return null;
+}
+
+/** Resets scroll position on the Browse container and any scrolled descendant panes. */
+export function scrollBrowseContentToTop(root: Element | null): void {
+  if (!root) return;
+  if (typeof (root as { scrollTop?: number }).scrollTop === 'number') {
+    (root as { scrollTop: number }).scrollTop = 0;
+  }
+  const candidates = root.querySelectorAll('div');
+  for (const el of Array.from(candidates)) {
+    const scrollable = el as unknown as { scrollTop?: number };
+    if (typeof scrollable.scrollTop === 'number' && scrollable.scrollTop !== 0) {
+      scrollable.scrollTop = 0;
+    }
+  }
 }
 
 export interface GridZoomShortcutInput {
@@ -1069,6 +1138,43 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   const confirmedEventIdsRef = useRef(new Map<string, string>());
   const photoPanelShownRef = useRef(true);
   const historyEpochRef = useRef(0);
+  const [registeredModes, setRegisteredModes] = useState<readonly ModeDefinition[]>(() =>
+    modeRegistry.list(),
+  );
+  useEffect(() => {
+    setRegisteredModes(modeRegistry.list());
+    return modeRegistry.subscribe(() => {
+      setRegisteredModes(modeRegistry.list());
+    });
+  }, []);
+
+  const [activeMode, setActiveMode] = useState<ModeId>(() => initialState?.stage ?? 'browse');
+  const activeModeRef = useRef<ModeId>(activeMode);
+  activeModeRef.current = activeMode;
+  const [ingestMounted, setIngestMounted] = useState<boolean>(
+    () => (initialState?.stage ?? 'browse') === 'ingest',
+  );
+  const [modeStateById, setModeStateById] = useState<Record<ModeId, Record<string, unknown>>>({});
+  const browseLocationRef = useRef<NavigationLocation>({
+    ...navLocation,
+    stage: 'browse',
+  });
+  const pendingSaveFlusherRef = useRef<(() => Promise<boolean>) | null>(null);
+  const registerPendingSaveFlusher = useCallback(
+    (flusher: (() => Promise<boolean>) | null) => {
+      pendingSaveFlusherRef.current = flusher;
+    },
+    [],
+  );
+  const homeInFlightRef = useRef(false);
+  const browseContentRef = useRef<HTMLDivElement | null>(null);
+  const [scrollToTopSeq, setScrollToTopSeq] = useState(0);
+  useEffect(() => {
+    if (scrollToTopSeq > 0) {
+      scrollBrowseContentToTop(browseContentRef.current);
+    }
+  }, [scrollToTopSeq]);
+
   const stageRef = useRef<NavigationStage>(stage);
   stageRef.current = stage;
   const viewModeRef = useRef<NavigationViewMode>(viewMode);
@@ -1120,6 +1226,12 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       const updated = normalizeNavigationLocation(updater(prev));
       const next = keepFocus ? updated : clearFocusOnRecordChange(prev, updated);
       navLocationRef.current = next;
+      if (next.stage === 'browse' && activeModeRef.current === 'browse') {
+        browseLocationRef.current = {
+          ...next,
+          stage: 'browse',
+        };
+      }
       setNavLocation(next);
       if (!summaryRef.current || typeof window.teka.navigationCommit !== 'function') return;
       const epoch = ++navEpochRef.current;
@@ -1176,25 +1288,87 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   const handleNavigateBack = useCallback(() => stepNavigation('back'), [stepNavigation]);
   const handleNavigateForward = useCallback(() => stepNavigation('forward'), [stepNavigation]);
 
-  const handleStageChange = useCallback(
-    (nextStage: AppStage) => {
+  const handleModeChange = useCallback(
+    (nextMode: ModeId) => {
       if (!canSwitchStage(needsFirstRunIdentityRef.current)) return;
-      if (nextStage === 'ingest' && !vaultLinkedRef.current) {
-        setHistoryNotice('Import is available again when the vault folder is back.');
+      const modeDef = modeRegistry.get(nextMode);
+      if (!modeDef) return;
+      if (modeDef.requiresLinkedVault && !vaultLinkedRef.current) {
+        setHistoryNotice(
+          modeDef.unlinkedMessage ?? 'This view is available again when the vault folder is back.',
+        );
         return;
       }
+      if (nextMode === activeModeRef.current) return;
       commitFocusedField();
-      commitNavigation((prev) => ({
-        ...prev,
-        stage: nextStage,
-        selection: {
-          ...prev.selection,
-          loupeShotKey: null,
-        },
-      }));
+      if (activeModeRef.current === 'browse') {
+        browseLocationRef.current = {
+          ...navLocationRef.current,
+          stage: 'browse',
+          selection: {
+            ...navLocationRef.current.selection,
+            loupeShotKey: null,
+          },
+        };
+      }
+      if (nextMode === 'ingest') {
+        setIngestMounted(true);
+        activeModeRef.current = 'ingest';
+        setActiveMode('ingest');
+        commitNavigation((prev) => ({
+          ...prev,
+          stage: 'ingest',
+          selection: {
+            ...prev.selection,
+            loupeShotKey: null,
+          },
+        }));
+        return;
+      }
+      if (nextMode === 'browse') {
+        const restored: NavigationLocation = {
+          ...browseLocationRef.current,
+          stage: 'browse',
+        };
+        activeModeRef.current = 'browse';
+        setActiveMode('browse');
+        commitNavigation(() => restored, undefined, true);
+        return;
+      }
+      activeModeRef.current = nextMode;
+      setActiveMode(nextMode);
     },
     [commitNavigation],
   );
+
+  const handleStageChange = useCallback(
+    (nextStage: AppStage) => {
+      handleModeChange(nextStage);
+    },
+    [handleModeChange],
+  );
+
+  const handleHome = useCallback(async (): Promise<boolean> => {
+    if (needsFirstRunIdentityRef.current || homeInFlightRef.current) return false;
+    homeInFlightRef.current = true;
+    try {
+      commitFocusedField();
+      if (activeModeRef.current === 'browse' && pendingSaveFlusherRef.current) {
+        const savedOk = await pendingSaveFlusherRef.current();
+        if (!savedOk) return false;
+      }
+      const homeLocation = createDefaultNavigationLocation();
+      browseLocationRef.current = homeLocation;
+      updateSelectedShotKeys([]);
+      activeModeRef.current = 'browse';
+      setActiveMode('browse');
+      commitNavigation(() => homeLocation);
+      setScrollToTopSeq((n) => n + 1);
+      return true;
+    } finally {
+      homeInFlightRef.current = false;
+    }
+  }, [commitNavigation, updateSelectedShotKeys]);
 
   const handleOpenLoupe = useCallback(
     (shotKey: string) => {
@@ -1590,6 +1764,11 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         setArtworkDetail(null);
         setEventDetail(null);
         updateSelectedShotKeys([]);
+        setIngestMounted(false);
+        setModeStateById({});
+        activeModeRef.current = 'browse';
+        setActiveMode('browse');
+        browseLocationRef.current = initial;
       }
       navLocationRef.current = initial;
       setNavLocation(initial);
@@ -1783,6 +1962,11 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           const initial = createDefaultNavigationLocation();
           navLocationRef.current = initial;
           setNavLocation(initial);
+          browseLocationRef.current = initial;
+          setIngestMounted(false);
+          setModeStateById({});
+          activeModeRef.current = 'browse';
+          setActiveMode('browse');
           setNavStatus({ canBack: false, canForward: false });
           setHistoryNotice(null);
         }
@@ -1978,30 +2162,65 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
 
   useEffect(() => {
     const handleCategoryTabShortcut = (e: KeyboardEvent) => {
-      if (stageRef.current !== 'browse') return;
-      if (modalOpenRef.current || hasOpenDialog()) return;
-      const target = categoryTabShortcutTarget(viewModeRef.current, e.key, {
-        altKey: e.altKey,
-        ctrlKey: e.ctrlKey,
-        metaKey: e.metaKey,
-        shiftKey: e.shiftKey,
+      const target = resolveGlobalCategoryTabShortcut({
+        activeMode: activeModeRef.current,
+        viewMode: viewModeRef.current,
+        key: e.key,
+        modifiers: {
+          altKey: e.altKey,
+          ctrlKey: e.ctrlKey,
+          metaKey: e.metaKey,
+          shiftKey: e.shiftKey,
+        },
+        modalOpen: modalOpenRef.current || hasOpenDialog(),
       });
       if (!target) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      handleViewModeChangeRef.current(target);
+      if (activeModeRef.current === 'ingest') {
+        if (!canSwitchStage(needsFirstRunIdentityRef.current)) return;
+        commitFocusedField();
+        activeModeRef.current = 'browse';
+        setActiveMode('browse');
+        commitNavigation((prev) => {
+          const next: NavigationLocation = {
+            ...prev,
+            stage: 'browse',
+            viewMode: target.viewMode,
+            selection: {
+              ...prev.selection,
+              folderPathNfc: null,
+              artworkInvNo: null,
+              eventId: null,
+              venueKey: null,
+              personKey: null,
+              loupeShotKey: null,
+            },
+            filters: {
+              ...prev.filters,
+              needsDetailsOnly: false,
+              person: {},
+            },
+          };
+          browseLocationRef.current = next;
+          return next;
+        });
+        return;
+      }
+      handleViewModeChangeRef.current(target.viewMode);
     };
     window.addEventListener('keydown', handleCategoryTabShortcut, true);
     return () => window.removeEventListener('keydown', handleCategoryTabShortcut, true);
-  }, []);
+  }, [commitNavigation]);
 
   useEffect(() => {
     return attachStageShortcutListener(window, {
       getNeedsFirstRunIdentity: () => needsFirstRunIdentityRef.current,
       getModalOpen: () => modalOpenRef.current,
-      onSelectStage: handleStageChange,
+      onSelectStage: handleModeChange,
+      getModes: () => modeRegistry.list(),
     });
-  }, [handleStageChange]);
+  }, [handleModeChange]);
 
   useEffect(() => {
     return attachGridZoomShortcutListener(window, {
@@ -2023,8 +2242,8 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   }
 
   useEffect(() => {
-    externalChangeQueueRef.current?.setStage(stage);
-  }, [stage]);
+    externalChangeQueueRef.current?.setStage(activeMode === 'browse' ? 'browse' : 'ingest');
+  }, [activeMode]);
 
   useEffect(() => {
     if (typeof window.teka.onArchiveExternalChange !== 'function') return;
@@ -2423,6 +2642,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       onUndoMetadataSave: handleUndoMetadataSave,
       onRedoMetadataSave: handleRedoMetadataSave,
       onRetireMetadataHistoryCommand: handleRetireMetadataHistoryCommand,
+      registerPendingSaveFlusher,
     }),
     [
       vaultLinked,
@@ -2441,6 +2661,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       handleUndoMetadataSave,
       handleRedoMetadataSave,
       handleRetireMetadataHistoryCommand,
+      registerPendingSaveFlusher,
     ],
   );
 
@@ -2558,8 +2779,11 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   }, [pendingArtistReplacePath]);
 
   const openArtworkFromAnywhere = (invNo: string) => {
+    activeModeRef.current = 'browse';
+    setActiveMode('browse');
     commitNavigation((prev) => ({
       ...prev,
+      stage: 'browse',
       viewMode: 'artworks',
       selection: {
         ...prev.selection,
@@ -2688,9 +2912,23 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   handleViewModeChangeRef.current = handleViewModeChange;
 
   const categoryTabPanelActive =
-    !needsFirstRunIdentity && stage === 'browse' && isPrimaryCategoryTab(viewMode);
+    !needsFirstRunIdentity && activeMode === 'browse' && isPrimaryCategoryTab(viewMode);
+  const activeModeDef = registeredModes.find((m) => m.id === activeMode);
+  const currentViewState: ViewState = {
+    activeMode,
+    browseLocation: activeMode === 'browse' ? navLocation : browseLocationRef.current,
+    modeState: modeStateById,
+  };
+  const modeContextValue: ModeContextValue = {
+    activeMode,
+    modes: registeredModes,
+    viewState: currentViewState,
+    setMode: handleModeChange,
+    goHome: handleHome,
+  };
 
   return (
+    <ModeContext.Provider value={modeContextValue}>
     <MetadataHistoryContext.Provider value={metadataHistoryContextValue}>
       <div className="h-screen w-screen flex flex-col overflow-hidden">
       <div
@@ -2704,14 +2942,19 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         aria-hidden={needsFirstRunIdentity || undefined}
       >
       <TopBar
-        stage={stage}
+        stage={activeMode === 'ingest' ? 'ingest' : 'browse'}
+        activeMode={activeMode}
+        modes={registeredModes}
+        onModeChange={handleModeChange}
+        onHome={() => void handleHome()}
+        vaultName={activeVault?.label}
         updateNotice={
-          stage === 'browse' && !needsFirstRunIdentity ? (
+          activeMode === 'browse' && !needsFirstRunIdentity ? (
             <UpdateNotice onOpenSettings={handleOpenSettings} />
           ) : undefined
         }
         categoryTabs={
-          stage === 'browse' && !needsFirstRunIdentity ? (
+          activeMode === 'browse' && !needsFirstRunIdentity ? (
             <CategoryFolderTabs viewMode={viewMode} onViewModeChange={handleViewModeChange} />
           ) : undefined
         }
@@ -2841,7 +3084,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         </div>
       )}
 
-      {!needsFirstRunIdentity && stage === 'browse' && resumableImports.length > 0 && (
+      {!needsFirstRunIdentity && activeMode === 'browse' && resumableImports.length > 0 && (
         <div className="px-4 pt-2">
           <ResumeBanner
             sessions={resumableImports}
@@ -2893,6 +3136,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       )}
 
       <div
+        ref={browseContentRef}
         className="flex-1 flex min-h-0 min-w-0"
         role={categoryTabPanelActive ? 'tabpanel' : undefined}
         id={categoryTabPanelActive ? CATEGORY_TABPANEL_ID : undefined}
@@ -2915,7 +3159,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           />
         ) : (
           <>
-        {stage === 'browse' && (
+        {activeMode === 'browse' && (
           <>
             <LeftSidebar
               summary={summary}
@@ -3217,34 +3461,60 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           </>
         )}
 
-        {stage === 'ingest' && (
-          <IngestWizard
-            defaultArchiveRoot={activeVaultRawPath}
-            archiveArtworks={artworks}
-            requiredFields={appSettings?.requiredFields}
-            onClose={() => handleStageChange('browse')}
-            onShowShortcuts={() => setShowShortcuts(true)}
-            onCompleted={async (targetRoot) => {
-              await openVaultAtPath(targetRoot, false, {
-                announceHistoryCleared:
-                  openedPathRef.current !== null &&
-                  targetRoot.normalize('NFC') !== openedPathRef.current,
-              });
-              handleStageChange('browse');
-            }}
-            pendingResumeId={pendingImportResumeId}
-            onPendingResumeConsumed={() => setPendingImportResumeId(null)}
-            onOpenVault={async (vaultPath) => {
-              await openChosenFolder(vaultPath);
-              handleStageChange('browse');
-            }}
+        {ingestMounted && (
+          <div
+            data-testid="ingest-mode-pane"
+            hidden={activeMode !== 'ingest'}
+            className={activeMode === 'ingest' ? 'flex-1 flex min-h-0 min-w-0' : 'hidden'}
+          >
+            <IngestWizard
+              active={activeMode === 'ingest'}
+              defaultArchiveRoot={activeVaultRawPath}
+              archiveArtworks={artworks}
+              requiredFields={appSettings?.requiredFields}
+              onClose={() => handleModeChange('browse')}
+              onShowShortcuts={() => setShowShortcuts(true)}
+              onCompleted={async (targetRoot) => {
+                setIngestMounted(false);
+                await openVaultAtPath(targetRoot, false, {
+                  announceHistoryCleared:
+                    openedPathRef.current !== null &&
+                    targetRoot.normalize('NFC') !== openedPathRef.current,
+                });
+                handleModeChange('browse');
+              }}
+              pendingResumeId={pendingImportResumeId}
+              onPendingResumeConsumed={() => setPendingImportResumeId(null)}
+              onOpenVault={async (vaultPath) => {
+                setIngestMounted(false);
+                await openChosenFolder(vaultPath);
+                handleModeChange('browse');
+              }}
+            />
+          </div>
+        )}
+
+        {activeMode !== 'browse' && activeMode !== 'ingest' && activeModeDef?.component && (
+          <activeModeDef.component
+            summary={summary}
+            activeVaultRawPath={activeVaultRawPath}
+            vaultLinked={vaultLinked}
+            setMode={handleModeChange}
+            openArtworkInBrowse={openArtworkFromAnywhere}
+            modeState={modeStateById[activeMode] ?? {}}
+            setModeState={(updater) =>
+              setModeStateById((prev) => ({
+                ...prev,
+                [activeMode]: updater(prev[activeMode] ?? {}),
+              }))
+            }
           />
         )}
           </>
         )}
       </div>
 
-      {!needsFirstRunIdentity && loupeShotKey && stage === 'browse' && (
+      {!needsFirstRunIdentity && loupeShotKey && activeMode === 'browse' && (
         <LoupeOverlay
           stacks={knownStacks}
           activeShotKey={loupeShotKey}
@@ -3407,7 +3677,9 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
 
       {vaultCopyDialog}
       {newVaultDialog}
-      {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
+      {showShortcuts && (
+        <ShortcutsDialog modes={registeredModes} onClose={() => setShowShortcuts(false)} />
+      )}
 
       <CrashRecoveryModal
         transactions={offeredRecovery}
@@ -3422,5 +3694,6 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       />
       </div>
     </MetadataHistoryContext.Provider>
+    </ModeContext.Provider>
   );
 };

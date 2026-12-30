@@ -10,6 +10,7 @@ import {
 } from '../../shared/event-fields';
 import { personNames } from '../../shared/person-names';
 import type { DraftStore } from '../lib/draft-store';
+import { commitFocusedField } from '../lib/keyboard-focus';
 import { DateField, INCOMPLETE_DATE_SAVE_MESSAGE } from './DateField';
 import { HistoryControls, MetadataHistoryContext } from './DetailsPanel';
 import { FieldLabel } from './FieldLabel';
@@ -234,9 +235,15 @@ export const EventPanel: React.FC<EventPanelProps> = ({
     historyCtx?.onDismissDirtyNotice();
   };
 
-  const save = async (): Promise<void> => {
+  const save = async (): Promise<boolean> => {
     const typed = formRef.current;
-    if (!typed || eventDraftProblem(typed) || busy || historyBusy) return;
+    if (!typed || !isEventDraftDirty(typed)) return true;
+    const draftProblem = eventDraftProblem(typed);
+    if (draftProblem) {
+      setLocalNotice(draftProblem);
+      return false;
+    }
+    if (busy || historyBusy) return false;
     setBusy(true);
     setSaveState('saving');
     setFailure(null);
@@ -246,7 +253,7 @@ export const EventPanel: React.FC<EventPanelProps> = ({
       setBusy(false);
       setSaveState('error');
       setFailure(reply);
-      return;
+      return false;
     }
     // Saved: nothing typed is waiting any more, even if the panel has gone meanwhile.
     drafts.delete(draftKey);
@@ -258,7 +265,20 @@ export const EventPanel: React.FC<EventPanelProps> = ({
     setOverlap(false);
     setBusy(false);
     setSaveState('saved');
+    return true;
   };
+
+  const flushPendingRef = useRef<() => Promise<boolean>>(async () => true);
+  flushPendingRef.current = async () => {
+    commitFocusedField();
+    return save();
+  };
+  useEffect(() => {
+    const register = historyCtx?.registerPendingSaveFlusher;
+    if (!register) return;
+    register(() => flushPendingRef.current());
+    return () => register(null);
+  }, [historyCtx?.registerPendingSaveFlusher]);
 
   const textField = (key: 'title' | 'year' | 'venue' | 'city' | 'country', label: string) => {
     const invalid =

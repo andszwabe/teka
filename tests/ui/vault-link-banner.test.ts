@@ -167,7 +167,7 @@ describe('the banner for a vault folder that went away', () => {
 
   it('blocks import and export, and offers them again when the folder is back', async () => {
     const teka = await startApp(GONE);
-    await click('topbar-import-btn');
+    await click('topbar-mode-ingest');
     expect(find('vault-switch-history-notice')!.textContent).toContain('Import is available again');
     expect(find('vault-link-banner')).not.toBeNull();
     await teka.emit(OK);
