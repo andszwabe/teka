@@ -304,6 +304,51 @@ describe('U4 Export PDF flow and Customise Layout UI', () => {
     await settle();
   }
 
+  it('waits for an edit made just before export, so the PDF is made from it', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    env.teka.portfolioSaveVersion.mockImplementationOnce(async (next, options) => {
+      await held;
+      return { ok: true, data: saveVersion(vaultRoot, next, options) };
+    });
+    let backgroundAtExport: unknown;
+    env.teka.portfolioExportPdf.mockImplementationOnce(async () => {
+      backgroundAtExport = env.version().settings.background;
+      return { ok: false, code: 'EXPORT_FAILED', message: 'not under test' };
+    });
+
+    await mount('v:full-portfolio');
+    await click('portfolio-version-background-111111');
+    await click('portfolio-export-pdf');
+    expect(env.teka.portfolioExportPdf).not.toHaveBeenCalled();
+
+    await act(async () => release());
+    await settle();
+    expect(env.teka.portfolioExportPdf).toHaveBeenCalledWith({ versionId: 'full-portfolio' });
+    expect(backgroundAtExport).toBe('#111111');
+  });
+
+  it('makes no PDF when a pending edit is not saved, and exports when asked again', async () => {
+    let fail!: () => void;
+    const held = new Promise<void>((resolve) => (fail = resolve));
+    env.teka.portfolioSaveVersion.mockImplementationOnce(async () => {
+      await held;
+      throw new Error('disk is gone');
+    });
+
+    await mount('v:full-portfolio');
+    await click('portfolio-version-background-111111');
+    await click('portfolio-export-pdf');
+    await act(async () => fail());
+    await settle();
+
+    expect(env.teka.portfolioExportPdf).not.toHaveBeenCalled();
+    expect(text('portfolio-export-error')).toContain('did not create the PDF');
+
+    await click('portfolio-export-retry');
+    expect(env.teka.portfolioExportPdf).toHaveBeenCalledTimes(1);
+  });
+
   it('shows progress, keeps tabs responsive, handles Show file and errors, and scopes status per version', async () => {
     let resolveExport!: (reply: PortfolioReply<unknown>) => void;
     env.teka.portfolioExportPdf.mockImplementationOnce(

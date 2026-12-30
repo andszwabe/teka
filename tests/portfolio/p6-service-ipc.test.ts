@@ -79,6 +79,7 @@ import {
   type PortfolioElectronRenderer,
 } from '../../src/electron/portfolio';
 import '../../src/electron/preload';
+import { VaultLinkError } from '../../src/core/vault/root-guard';
 import type { FileRecord } from '../../src/shared/types';
 import {
   PORTFOLIO_FIXTURE_CANARY_VALUES,
@@ -484,25 +485,15 @@ describe('P6 PortfolioService, IPC roundtrips, image safety, fit-check and atomi
 
   it('preserves previous PDF on failed export and blocks unsafe export paths', async () => {
     const state = createPortfolioFixtureState();
-    const exportPath = resolvePortfolioExportPath(vaultRoot, 'full-portfolio', {
-      exportName: 'Gallery / 2025: Final',
-    });
-    expect(exportPath).toContain(path.join('_exports', 'portfolio', 'gallery-2025-final'));
-    expect(exportPath.endsWith('.pdf')).toBe(true);
-
-    // Must refuse writing inside vault outside _exports/.
-    expect(() =>
-      resolvePortfolioExportPath(vaultRoot, 'full-portfolio', {
-        outputPath: path.join(vaultRoot, '2025', 'original.pdf'),
-      }),
-    ).toThrow(/_exports/);
-    expect(() =>
-      resolvePortfolioExportPath(vaultRoot, 'full-portfolio', {
-        outputPath: path.join(vaultRoot, '.teka', 'portfolios', 'oops.pdf'),
-      }),
-    ).toThrow(/_exports/);
+    const exportPath = resolvePortfolioExportPath(vaultRoot, 'full-portfolio');
+    expect(exportPath).toBe(
+      path.join(vaultRoot, '_exports', 'portfolio', 'full-portfolio', 'full-portfolio.pdf'),
+    );
+    // A version id is the only name accepted, so nothing can steer the PDF out of its folder.
+    expect(() => resolvePortfolioExportPath(vaultRoot, '../../2025')).toThrow(/nothing was saved/);
 
     const previousBytes = Buffer.from('%PDF-1.7\nprevious-export-sentinel\n%%EOF\n', 'ascii');
+    fs.mkdirSync(path.dirname(exportPath), { recursive: true });
     await writePdfAtomic(exportPath, previousBytes);
 
     const failingRenderer: PortfolioElectronRenderer = {
@@ -521,7 +512,6 @@ describe('P6 PortfolioService, IPC roundtrips, image safety, fit-check and atomi
       version: state.versions[0],
       imageRegistry,
       rendererFactory: () => failingRenderer,
-      outputPath: exportPath,
     });
     expect(failed.ok).toBe(false);
     if (!failed.ok) {
@@ -538,6 +528,122 @@ describe('P6 PortfolioService, IPC roundtrips, image safety, fit-check and atomi
       /not a valid PDF/,
     );
     expect(fs.readFileSync(exportPath).equals(previousBytes)).toBe(true);
+  });
+
+  describe('safe export over IPC', () => {
+    let assertWritable: () => Promise<void>;
+    let onRender: () => void;
+
+    beforeEach(() => {
+      assertWritable = async () => undefined;
+      onRender = () => undefined;
+      const platform = createDefaultPlatformAdapter({
+        cacheBaseDirOverride: cacheDir,
+        configBaseDirOverride: dataDir,
+      });
+      registerPortfolioIpcHandlers(
+        new PortfolioService(
+          {
+            getOpenVaultRoot: () => vaultRoot,
+            getPlatform: () => platform,
+            assertVaultWritable: () => assertWritable(),
+            getExifTool: () => undefined,
+            listStacks: () => [],
+          } as unknown as ArchiveService,
+          {
+            imageRegistry,
+            snapshotOverride: () => snapshot,
+            rendererFactory: () => ({
+              measureOverflow: async () => [],
+              renderPdf: async () => {
+                onRender();
+                return Buffer.from('%PDF-1.7\nfake\n%%EOF\n', 'ascii');
+              },
+              getBlockedRequests: () => [],
+              dispose: async () => undefined,
+            }),
+          },
+        ),
+      );
+    });
+
+    const pdfPath = (id: string) => path.join(vaultRoot, '_exports', 'portfolio', id, `${id}.pdf`);
+
+    it('names each PDF by version id, so two same-named versions make two files', async () => {
+      await window.teka.portfolioLoad();
+      const ids: string[] = [];
+      for (let n = 0; n < 2; n += 1) {
+        const made = await window.teka.portfolioCreateVersion({ name: 'Example Gallery' });
+        if (!made.ok) throw new Error(made.message);
+        ids.push(made.data.data.id);
+      }
+      for (const versionId of ids) {
+        const reply = await window.teka.portfolioExportPdf({ versionId });
+        expect(reply.ok && reply.data.outputPath).toBe(pdfPath(versionId));
+      }
+      expect(new Set(ids).size).toBe(2);
+      expect(ids.every((id) => fs.existsSync(pdfPath(id)))).toBe(true);
+    });
+
+    it('ignores any destination or name sent with the request', async () => {
+      await window.teka.portfolioLoad();
+      const outside = path.join(tmpRoot, 'elsewhere', 'chosen.pdf');
+      const reply = await window.teka.portfolioExportPdf({
+        versionId: 'full-portfolio',
+        outputPath: outside,
+        exportName: 'Chosen name',
+      } as { versionId: string });
+      expect(reply.ok && reply.data.outputPath).toBe(pdfPath('full-portfolio'));
+      expect(fs.existsSync(outside)).toBe(false);
+    });
+
+    it('refuses a vault the guard will not write, also when it changes while rendering', async () => {
+      await window.teka.portfolioLoad();
+      assertWritable = async () => {
+        throw new VaultLinkError('unlinked');
+      };
+      const before = await window.teka.portfolioExportPdf({ versionId: 'full-portfolio' });
+      expect(!before.ok && before.code).toBe('VAULT_NOT_AVAILABLE');
+
+      assertWritable = async () => undefined;
+      onRender = () => {
+        assertWritable = async () => {
+          throw new VaultLinkError('unlinked');
+        };
+      };
+      const during = await window.teka.portfolioExportPdf({ versionId: 'full-portfolio' });
+      expect(!during.ok && during.code).toBe('VAULT_NOT_AVAILABLE');
+      expect(fs.existsSync(path.join(vaultRoot, '_exports'))).toBe(false);
+    });
+
+    it.skipIf(process.getuid?.() === 0)('refuses a read-only vault folder', async () => {
+      await window.teka.portfolioLoad();
+      fs.chmodSync(vaultRoot, 0o555);
+      try {
+        const reply = await window.teka.portfolioExportPdf({ versionId: 'full-portfolio' });
+        expect(!reply.ok && reply.code).toBe('INVALID_PATH');
+        expect(!reply.ok && reply.message).toContain('cannot save into your vault folder');
+        expect(fs.existsSync(path.join(vaultRoot, '_exports'))).toBe(false);
+      } finally {
+        fs.chmodSync(vaultRoot, 0o755);
+      }
+    });
+
+    it.each(['_exports', path.join('_exports', 'portfolio')])(
+      'refuses a linked %s folder and writes nothing through it',
+      async (linked) => {
+        await window.teka.portfolioLoad();
+        const target = path.join(tmpRoot, 'elsewhere');
+        fs.mkdirSync(target);
+        fs.mkdirSync(path.dirname(path.join(vaultRoot, linked)), { recursive: true });
+        fs.symlinkSync(target, path.join(vaultRoot, linked));
+
+        const reply = await window.teka.portfolioExportPdf({ versionId: 'full-portfolio' });
+        expect(!reply.ok && reply.code).toBe('INVALID_PATH');
+        expect(!reply.ok && reply.message).toContain('is a link to another place');
+        expect(fs.readdirSync(target)).toEqual([]);
+      },
+    );
   });
 
   it('builds landscape printToPDF options without flipping orientation', () => {

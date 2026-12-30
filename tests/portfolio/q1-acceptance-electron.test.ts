@@ -471,9 +471,11 @@ app.whenReady().then(async () => {
       version: v1A,
       builtInDir: payload.layoutsDir,
       imageRegistry: registry,
-      exportName: 'full-portfolio',
     });
     if (!resV1.ok) throw new Error('V1 export failed: ' + JSON.stringify(resV1));
+    // The repeat replaces the same file, so the first result is set aside to compare them.
+    const firstV1Path = resV1.outputPath + '.first.pdf';
+    fs.copyFileSync(resV1.outputPath, firstV1Path);
 
     const resV1Repeat = await exportPortfolioDeckToPdf({
       vaultRoot: payload.vaultRoot,
@@ -482,7 +484,6 @@ app.whenReady().then(async () => {
       version: v1A,
       builtInDir: payload.layoutsDir,
       imageRegistry: registry,
-      exportName: 'full-portfolio-repeat',
     });
     if (!resV1Repeat.ok) throw new Error('V1 repeat export failed: ' + JSON.stringify(resV1Repeat));
 
@@ -493,7 +494,6 @@ app.whenReady().then(async () => {
       version: v2A,
       builtInDir: payload.layoutsDir,
       imageRegistry: registry,
-      exportName: 'gallery-dark',
     });
     if (!resV2.ok) throw new Error('V2 export failed: ' + JSON.stringify(resV2));
 
@@ -597,7 +597,7 @@ app.whenReady().then(async () => {
     fs.writeFileSync(
       resultPath,
       JSON.stringify({
-        pdfV1Path: resV1.outputPath,
+        pdfV1Path: firstV1Path,
         pdfV1RepeatPath: resV1Repeat.outputPath,
         pdfV2Path: resV2.outputPath,
         pageCountV1: resV1.pageCount,

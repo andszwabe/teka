@@ -289,7 +289,6 @@ describe('U4 custom Layouts IPC, validation, fallback, and app-update survival',
     // PDF export also succeeds without crashing and preserves the enriched fallback warning.
     const exported = await window.teka.portfolioExportPdf({
       versionId: version.id,
-      exportName: 'Fallback Test',
     });
     expect(exported.ok).toBe(true);
     if (!exported.ok) return;

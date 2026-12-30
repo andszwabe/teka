@@ -126,8 +126,10 @@ export function registerPortfolioIpcHandlers(
       if (!isPlainObject(input)) {
         throw new Error('Invalid IPC argument: export input must be an object');
       }
-      requireNonEmptyString(input.versionId, 'input.versionId');
-      return portfolioService.exportPdf(input);
+      // Only the version id crosses over: the window never chooses where or what is written.
+      return portfolioService.exportPdf({
+        versionId: requireNonEmptyString(input.versionId, 'input.versionId'),
+      });
     },
   );
 

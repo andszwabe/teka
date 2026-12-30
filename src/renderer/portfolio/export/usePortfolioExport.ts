@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import type { PortfolioController } from '../shell/usePortfolio';
 import { exportFailureMessage, showFileFailureMessage } from './model';
 
 export type VersionExportState =
@@ -19,6 +20,8 @@ export type VersionExportState =
     };
 
 const IDLE_STATE: VersionExportState = { status: 'idle' };
+const UNSAVED_MESSAGE =
+  'A change could not be saved, so TEKA did not create the PDF. Check the change, then export again.';
 
 export interface PortfolioExportController {
   stateFor: (versionId: string) => VersionExportState;
@@ -31,7 +34,9 @@ export interface PortfolioExportController {
  * Tracks non-blocking PDF export state per version so switching tabs never leaks one
  * version's export banner onto another and older completions cannot overwrite newer runs.
  */
-export function usePortfolioExport(): PortfolioExportController {
+export function usePortfolioExport(
+  exportPdf: PortfolioController['exportPdf'],
+): PortfolioExportController {
   const [states, setStates] = useState<Record<string, VersionExportState>>({});
   const statesRef = useRef<Record<string, VersionExportState>>({});
   const requestIdsRef = useRef<Record<string, number>>({});
@@ -52,12 +57,11 @@ export function usePortfolioExport(): PortfolioExportController {
       updateState(versionId, { status: 'exporting', versionName });
 
       try {
-        const reply = await window.teka.portfolioExportPdf({
-          versionId,
-          exportName: versionName,
-        });
+        const reply = await exportPdf(versionId);
         if (requestIdsRef.current[versionId] !== reqId) return;
-        if (reply.ok) {
+        if (!reply) {
+          updateState(versionId, { status: 'error', versionName, message: UNSAVED_MESSAGE });
+        } else if (reply.ok) {
           const warnings = [
             ...new Set([
               ...reply.data.warnings.map((w) => w.message),
@@ -90,7 +94,7 @@ export function usePortfolioExport(): PortfolioExportController {
         inFlightRef.current.delete(versionId);
       }
     },
-    [updateState],
+    [exportPdf, updateState],
   );
 
   const showFile = useCallback(

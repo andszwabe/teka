@@ -144,11 +144,6 @@ export interface PortfolioPreviewResult {
 
 export interface PortfolioExportPdfInput {
   versionId: VersionId;
-  exportName?: string;
-  outputPath?: string;
-  masterOverride?: Master;
-  versionOverride?: Version;
-  fitHints?: FitCheckHint[];
 }
 
 export interface PortfolioExportPdfResult {
@@ -802,13 +797,10 @@ export class PortfolioService {
   async exportPdf(input: PortfolioExportPdfInput): Promise<PortfolioReply<PortfolioExportPdfResult>> {
     try {
       const vaultRoot = this.requireVaultRoot();
+      await this.archiveService.assertVaultWritable();
       const state = this.loadStateSync(vaultRoot);
-      const master = input.masterOverride
-        ? this.withSavedShotRefs(state.master.data, input.masterOverride)
-        : state.master.data;
-      const version =
-        input.versionOverride ??
-        state.versions.find((v) => v.data.id === input.versionId)?.data;
+      const master = state.master.data;
+      const version = state.versions.find((v) => v.data.id === input.versionId)?.data;
 
       if (!version) {
         return {
@@ -832,9 +824,7 @@ export class PortfolioService {
         imageRegistry: this.imageRegistry,
         rendererFactory:
           this.rendererFactory ?? (() => createElectronPortfolioRenderer(this.imageRegistry)),
-        exportName: input.exportName,
-        outputPath: input.outputPath,
-        initialFitHints: input.fitHints,
+        assertVaultWritable: () => this.archiveService.assertVaultWritable(),
       });
 
       if (!exported.ok) {

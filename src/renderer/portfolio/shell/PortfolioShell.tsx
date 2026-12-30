@@ -34,7 +34,7 @@ export function resolvePortfolioTabShortcut(
 
 export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
   const portfolio = usePortfolio(ctx);
-  const pdfExport = usePortfolioExport();
+  const pdfExport = usePortfolioExport(portfolio.exportPdf);
   const [layoutsOpen, setLayoutsOpen] = useState(false);
   const { data } = portfolio;
 

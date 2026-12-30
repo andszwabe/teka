@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BrowserWindow, session, type PrintToPDFOptions, type Session } from 'electron';
 import type { LoadedLayout } from '../../core/layouts/types';
-import { slugifyVersionId } from '../../core/portfolio/ids';
+import { isValidVersionId } from '../../core/portfolio/ids';
 import type {
   Deck,
   DeckWarning,
@@ -16,6 +16,7 @@ import type {
   Version,
   VersionId,
 } from '../../core/portfolio/types';
+import { ensureDirInVault, VaultLinkError } from '../../core/vault/root-guard';
 import {
   FIT_CHECK_GEOMETRY_SCRIPT,
   evaluateDeckGeometry,
@@ -25,7 +26,6 @@ import {
 } from './fit-check';
 import {
   PORTFOLIO_SCHEME,
-  isPathStrictlyInside,
   type PortfolioImageRegistry,
   type PortfolioMissingImageWarning,
 } from './images';
@@ -61,59 +61,72 @@ export function buildPrintToPdfOptions(format: PageFormat): PrintToPDFOptions {
   };
 }
 
-export interface ResolveExportPathOptions {
-  exportName?: string;
-  outputPath?: string;
+/** The export folder cannot be used safely; nothing was written. The message is shown as it is. */
+export class PortfolioExportRefusedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PortfolioExportRefusedError';
+  }
+}
+
+/** `<vault>/_exports/portfolio/<version id>/<version id>.pdf`: the only place a portfolio PDF goes. */
+export function resolvePortfolioExportPath(vaultRoot: string, versionId: VersionId): string {
+  if (!isValidVersionId(versionId)) {
+    throw new PortfolioExportRefusedError(
+      'TEKA could not name the PDF for this version, so nothing was saved. Duplicate the version and export the copy.',
+    );
+  }
+  return path.join(
+    path.resolve(vaultRoot),
+    '_exports',
+    'portfolio',
+    versionId,
+    `${versionId}.pdf`,
+  );
 }
 
 /**
- * Resolves and validates the PDF export destination inside `<vault>/_exports/portfolio/<slug>/<slug>.pdf`.
- * Rejects traversal, null bytes, non-`.pdf` files, and any explicit path inside the vault outside `_exports/`.
+ * Refuses a vault that cannot be written, and a link or stray file standing where an export
+ * folder belongs, so a PDF can never land outside the vault. Folders not there yet are fine.
  */
-export function resolvePortfolioExportPath(
-  vaultRoot: string,
-  versionId: VersionId,
-  options: ResolveExportPathOptions = {},
-): string {
-  const resolvedVault = path.resolve(vaultRoot);
-  const exportsRoot = path.join(resolvedVault, '_exports');
-  const portfolioExportsRoot = path.join(exportsRoot, 'portfolio');
-
-  if (options.outputPath !== undefined) {
-    const raw = options.outputPath;
-    if (typeof raw !== 'string' || raw.trim().length === 0 || raw.includes('\0')) {
-      throw new Error('The chosen PDF destination path is not valid.');
-    }
-    const candidate = path.resolve(raw);
-    if (path.extname(candidate).toLowerCase() !== '.pdf') {
-      throw new Error('Portfolio exports must be saved as a .pdf file.');
-    }
-    const insideVault =
-      candidate === resolvedVault || isPathStrictlyInside(resolvedVault, candidate);
-    if (insideVault && !isPathStrictlyInside(exportsRoot, candidate)) {
-      throw new Error(
-        'To protect your originals and vault data, portfolio PDFs inside a vault must be saved under _exports/.',
+export function assertPortfolioExportFolderSafe(vaultRoot: string, outputPath: string): void {
+  const root = path.resolve(vaultRoot);
+  const assertCanWrite = (dir: string): void => {
+    try {
+      fs.accessSync(dir, fs.constants.W_OK);
+    } catch {
+      throw new PortfolioExportRefusedError(
+        'TEKA cannot save into your vault folder, so the PDF was not created. Check that the folder is available and allows changes, then try again.',
       );
     }
-    return candidate;
-  }
+  };
 
-  const rawName = options.exportName?.trim() || versionId;
-  if (rawName.includes('\0')) {
-    throw new Error('The export name is not valid.');
+  assertCanWrite(root);
+  let current = root;
+  for (const part of path.relative(root, path.dirname(outputPath)).split(path.sep)) {
+    current = path.join(current, part);
+    const stat = fs.lstatSync(current, { throwIfNoEntry: false });
+    if (!stat) return;
+    const shown = path.relative(root, current);
+    if (stat.isSymbolicLink()) {
+      throw new PortfolioExportRefusedError(
+        `“${shown}” in your vault is a link to another place, so TEKA did not save the PDF. Replace it with an ordinary folder, then try again.`,
+      );
+    }
+    if (!stat.isDirectory()) {
+      throw new PortfolioExportRefusedError(
+        `“${shown}” in your vault is a file where a folder belongs, so TEKA did not save the PDF. Move that file, then try again.`,
+      );
+    }
+    assertCanWrite(current);
   }
-  const slug = slugifyVersionId(rawName);
-  const target = path.join(portfolioExportsRoot, slug, `${slug}.pdf`);
-  if (!isPathStrictlyInside(portfolioExportsRoot, target)) {
-    throw new Error('The export path escapes the portfolio exports folder.');
-  }
-  return target;
 }
 
 /**
  * Writes PDF bytes to a hidden temporary file in the destination folder, fsyncs, and
  * atomically renames into place. On any error, deletes the temp file and leaves any
- * existing file at `outputPath` untouched.
+ * existing file at `outputPath` untouched. The folder must already exist: creating it here
+ * could bring back a vault the user has just moved away.
  */
 export async function writePdfAtomic(outputPath: string, pdfBytes: Buffer): Promise<void> {
   if (!Buffer.isBuffer(pdfBytes) || pdfBytes.byteLength < PDF_MAGIC.byteLength) {
@@ -125,7 +138,6 @@ export async function writePdfAtomic(outputPath: string, pdfBytes: Buffer): Prom
 
   const resolvedPath = path.resolve(outputPath);
   const dir = path.dirname(resolvedPath);
-  await fs.promises.mkdir(dir, { recursive: true });
   const tmpPath = path.join(
     dir,
     `.${path.basename(resolvedPath)}.${process.pid}.${crypto.randomUUID()}.tmp`,
@@ -366,8 +378,8 @@ export interface ExportPortfolioDeckToPdfParams {
   builtInDir?: string;
   imageRegistry: PortfolioImageRegistry;
   rendererFactory?: () => PortfolioElectronRenderer;
-  exportName?: string;
-  outputPath?: string;
+  /** Throws unless the open vault may be written; asked again just before the PDF is saved. */
+  assertVaultWritable?: () => Promise<void>;
   initialFitHints?: readonly FitCheckHint[];
 }
 
@@ -394,7 +406,7 @@ export type ExportPortfolioDeckToPdfResult =
 
 /**
  * Full end-to-end PDF export pipeline:
- *   1. Validates export destination inside `_exports/portfolio/<slug>/<slug>.pdf`.
+ *   1. Checks that `_exports/portfolio/<id>/<id>.pdf` can be written inside the vault.
  *   2. Prepares metadata-free cached web images (2400px max edge).
  *   3. Runs hidden Chromium fit-check (up to 2 passes) with all network requests blocked.
  *   4. Prints via `webContents.printToPDF` with exact A4 landscape or 16:9 size.
@@ -403,20 +415,21 @@ export type ExportPortfolioDeckToPdfResult =
 export async function exportPortfolioDeckToPdf(
   params: ExportPortfolioDeckToPdfParams,
 ): Promise<ExportPortfolioDeckToPdfResult> {
+  const refused = (err: PortfolioExportRefusedError): ExportPortfolioDeckToPdfResult => ({
+    ok: false,
+    code: 'INVALID_PATH',
+    message: err.message,
+    previousExportPreserved: false,
+    blockedRequests: [],
+  });
+
   let outputPath: string;
   try {
-    outputPath = resolvePortfolioExportPath(params.vaultRoot, params.version.id, {
-      exportName: params.exportName,
-      outputPath: params.outputPath,
-    });
+    outputPath = resolvePortfolioExportPath(params.vaultRoot, params.version.id);
+    assertPortfolioExportFolderSafe(params.vaultRoot, outputPath);
   } catch (err) {
-    return {
-      ok: false,
-      code: 'INVALID_PATH',
-      message: err instanceof Error ? err.message : 'The PDF destination path is not valid.',
-      previousExportPreserved: false,
-      blockedRequests: [],
-    };
+    if (err instanceof PortfolioExportRefusedError) return refused(err);
+    throw err;
   }
 
   const hadPrevious = fs.existsSync(outputPath);
@@ -443,6 +456,10 @@ export async function exportPortfolioDeckToPdf(
     });
 
     const pdfBytes = await renderer.renderPdf(fitResult.rendered.html, fitResult.deck.format);
+    // Rendering takes a while; the vault may have changed under it.
+    await params.assertVaultWritable?.();
+    assertPortfolioExportFolderSafe(params.vaultRoot, outputPath);
+    ensureDirInVault(params.vaultRoot, path.dirname(outputPath));
     await writePdfAtomic(outputPath, pdfBytes);
 
     return {
@@ -457,6 +474,8 @@ export async function exportPortfolioDeckToPdf(
       blockedRequests: renderer.getBlockedRequests(),
     };
   } catch (err) {
+    if (err instanceof VaultLinkError) throw err;
+    if (err instanceof PortfolioExportRefusedError) return refused(err);
     const detail = err instanceof Error ? err.message : String(err);
     return {
       ok: false,

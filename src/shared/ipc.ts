@@ -445,11 +445,6 @@ export interface PortfolioPreviewResult {
 
 export interface PortfolioExportPdfInput {
   versionId: string;
-  exportName?: string;
-  outputPath?: string;
-  masterOverride?: PortfolioMaster;
-  versionOverride?: PortfolioVersion;
-  fitHints?: PortfolioFitCheckHint[];
 }
 
 export interface PortfolioExportPdfResult {

@@ -220,7 +220,6 @@ app.whenReady().then(async () => {
       version: payload.version16x9,
       builtInDir: payload.layoutsDir,
       imageRegistry: registry,
-      exportName: 'fixture-16x9',
     });
     if (!res16.ok) throw new Error('16:9 export failed: ' + JSON.stringify(res16));
 
@@ -231,7 +230,6 @@ app.whenReady().then(async () => {
       version: payload.versionA4,
       builtInDir: payload.layoutsDir,
       imageRegistry: registry,
-      exportName: 'fixture-a4',
     });
     if (!resA4.ok) throw new Error('A4 export failed: ' + JSON.stringify(resA4));
 
@@ -266,15 +264,15 @@ app.whenReady().then(async () => {
     // Verify failed export preserves prior PDF bytes.
     const sentinelPath = path.join(payload.vaultRoot, '_exports', 'portfolio', 'preserve-test', 'preserve-test.pdf');
     const sentinel = Buffer.from('%PDF-1.7\\nsentinel-preserve\\n%%EOF\\n', 'ascii');
+    fs.mkdirSync(path.dirname(sentinelPath), { recursive: true });
     await writePdfAtomic(sentinelPath, sentinel);
     const failedRes = await exportPortfolioDeckToPdf({
       vaultRoot: payload.vaultRoot,
       snapshot: payload.snapshot,
       master: payload.master,
-      version: payload.version16x9,
+      version: { ...payload.version16x9, id: 'preserve-test' },
       builtInDir: payload.layoutsDir,
       imageRegistry: registry,
-      outputPath: sentinelPath,
       rendererFactory: () => ({
         measureOverflow: async () => [],
         renderPdf: async () => { throw new Error('boom'); },

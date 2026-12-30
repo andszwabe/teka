@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   PortfolioCustomizeLayoutInput,
+  PortfolioExportPdfResult,
   PortfolioLoadResult,
   PortfolioMaster,
   PortfolioReply,
@@ -58,6 +59,8 @@ export interface PortfolioController {
   removeWork: (workId: string, confirmed?: boolean) => Promise<void>;
   cancelRemoval: () => void;
   undoRemoval: () => Promise<void>;
+  /** Waits for every change still being saved. Null, and no PDF, when one of them was not saved. */
+  exportPdf: (versionId: string) => Promise<PortfolioReply<PortfolioExportPdfResult> | null>;
 }
 
 const GENERIC_ERROR = failureMessage({ code: 'IO_ERROR' });
@@ -110,6 +113,11 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
   /** Bumped on a conflict so changes made against the old copy are dropped. */
   const generationRef = useRef(0);
   const removingRef = useRef(false);
+  /** Settles when a removal or its undo, which also save outside the queue, is over. */
+  const removalRef = useRef<Promise<void>>(Promise.resolve());
+  /** Changes that were not saved, and how many of them an export has already stopped for. */
+  const failedSavesRef = useRef(0);
+  const reportedFailuresRef = useRef(0);
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
 
@@ -156,6 +164,7 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
           expectedRevision: current.master.revision,
         });
         if (!reply.ok) {
+          failedSavesRef.current += 1;
           setNotice(failureMessage(reply));
           if (reply.code === 'CONFLICT' || reply.code === 'NEWER_SCHEMA') {
             generationRef.current += 1;
@@ -171,6 +180,7 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
         setNotice((shown) => (shown === CONFLICT_MESSAGE ? shown : null));
         return true;
       } catch {
+        failedSavesRef.current += 1;
         setNotice(GENERIC_ERROR);
         return false;
       }
@@ -201,6 +211,7 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
             expectedRevision: record.revision,
           });
           if (!reply.ok) {
+            failedSavesRef.current += 1;
             setNotice(failureMessage(reply));
             if (reply.code === 'CONFLICT' || reply.code === 'NEWER_SCHEMA') {
               generationRef.current += 1;
@@ -218,6 +229,7 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
           setNotice((shown) => (shown === CONFLICT_MESSAGE ? shown : null));
           return true;
         } catch {
+          failedSavesRef.current += 1;
           setNotice(GENERIC_ERROR);
           return false;
         }
@@ -356,6 +368,8 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
       const save = ctxRef.current.saveMetadata;
       if (!save || removingRef.current || dataRef.current?.master.readOnly) return;
       removingRef.current = true;
+      let finished = () => {};
+      removalRef.current = new Promise<void>((resolve) => (finished = resolve));
       setSavingCount((n) => n + 1);
       try {
         const plan = planRemoval(await window.teka.listStacks({}), workId);
@@ -377,15 +391,18 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
           dataRef.current?.snapshot.works.find((w) => w.id === workId)?.title || 'The work';
         const res = await save({ items: plan.items, label: 'Remove from portfolio' });
         if (!res.ok) {
+          failedSavesRef.current += 1;
           setNotice(res.message);
           return;
         }
         setRemovalUndo({ txId: res.data.txId, workId, title, order: before });
         await reload();
       } catch {
+        failedSavesRef.current += 1;
         setNotice(GENERIC_ERROR);
         await reload();
       } finally {
+        finished();
         removingRef.current = false;
         setSavingCount((n) => n - 1);
       }
@@ -397,6 +414,8 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
     const undo = ctxRef.current.undoMetadataSave;
     if (!undo || !removalUndo || removingRef.current) return;
     removingRef.current = true;
+    let finished = () => {};
+    removalRef.current = new Promise<void>((resolve) => (finished = resolve));
     setSavingCount((n) => n + 1);
     try {
       const status = await window.teka.getMetadataHistoryStatus();
@@ -409,6 +428,7 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
       }
       const res = await undo();
       if (!res?.ok) {
+        failedSavesRef.current += 1;
         setNotice(res?.message ?? 'TEKA could not undo just now. Nothing was changed. Try again.');
         return;
       }
@@ -417,12 +437,29 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
       const restored = displayOrder(removalUndo.order, orderRef.current);
       if (restored.join('\n') !== orderRef.current.join('\n')) await reorder(restored);
     } catch {
+      failedSavesRef.current += 1;
       setNotice(GENERIC_ERROR);
     } finally {
+      finished();
       removingRef.current = false;
       setSavingCount((n) => n - 1);
     }
   }, [removalUndo, reload, reorder]);
+
+  const exportPdf = useCallback(
+    async (versionId: string) => {
+      // A removal adds its own saves to the queue, so it is waited for before taking a place in it.
+      await removalRef.current;
+      return enqueue(async () => {
+        if (failedSavesRef.current > reportedFailuresRef.current) {
+          reportedFailuresRef.current = failedSavesRef.current;
+          return null;
+        }
+        return window.teka.portfolioExportPdf({ versionId });
+      });
+    },
+    [enqueue],
+  );
 
   return {
     data,
@@ -447,5 +484,6 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
     removeWork,
     cancelRemoval: () => setPendingRemoval(null),
     undoRemoval,
+    exportPdf,
   };
 }
