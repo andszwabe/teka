@@ -203,6 +203,7 @@ describe('Q1 integrated acceptance, determinism, and visual polish', () => {
       getPlatform: () => platform,
       assertVaultWritable: async () => undefined,
       getExifTool: () => undefined,
+      listStacks: () => [],
     } as unknown as ArchiveService;
     const service = new PortfolioService(fakeArchiveService, {
       imageRegistry: new PortfolioImageRegistry(),
