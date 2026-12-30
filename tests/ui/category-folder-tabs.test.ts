@@ -285,7 +285,7 @@ describe('CategoryFolderTabs (plan 93 slice 2)', () => {
     expect(onViewModeChange).toHaveBeenLastCalledWith('people');
   });
 
-  it('wires tabpanel role in App for Browse primary views only (omitted in Folders and Describe)', () => {
+  it('wires tabpanel role in App for Browse primary views only (omitted in Folders and Import)', () => {
     const baseState = {
       summary: makeSummary(),
       vaultState: makeVaultState(),
@@ -313,12 +313,12 @@ describe('CategoryFolderTabs (plan 93 slice 2)', () => {
     expect(foldersHtml).toContain('data-testid="view-tab-artworks"');
     expect(foldersHtml).not.toContain(`id="${tabsMod.CATEGORY_TABPANEL_ID}"`);
 
-    const describeHtml = renderToStaticMarkup(
+    const ingestHtml = renderToStaticMarkup(
       React.createElement(appMod.App, {
-        initialState: { ...baseState, stage: 'describe', viewMode: 'artworks' },
+        initialState: { ...baseState, stage: 'ingest', viewMode: 'artworks' },
       }),
     );
-    expect(describeHtml).not.toContain('data-testid="view-tab-artworks"');
-    expect(describeHtml).not.toContain(`id="${tabsMod.CATEGORY_TABPANEL_ID}"`);
+    expect(ingestHtml).not.toContain('data-testid="view-tab-artworks"');
+    expect(ingestHtml).not.toContain(`id="${tabsMod.CATEGORY_TABPANEL_ID}"`);
   });
 });

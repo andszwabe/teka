@@ -230,7 +230,7 @@ describe('navigation IPC preload -> ipcMain -> ArchiveService wiring', () => {
 
     await window.teka.navigationCommit(makeLocation({ selection: { artworkInvNo: 'TK-26-IPC1' } }));
     await window.teka.navigationCommit(
-      makeLocation({ stage: 'describe', selection: { artworkInvNo: 'TK-26-IPC1' } }),
+      makeLocation({ stage: 'ingest', selection: { artworkInvNo: 'TK-26-IPC1' } }),
     );
     expect((await window.teka.navigationStatus()).canBack).toBe(true);
 
@@ -280,9 +280,9 @@ describe('navigation IPC preload -> ipcMain -> ArchiveService wiring', () => {
     const inv2 = artworks.find((a) => a.artworkInvNo === 'TK-26-NV2')!.artworkInvNo;
 
     const loc1 = makeLocation({ selection: { artworkInvNo: inv1 } });
-    const loc2 = makeLocation({ stage: 'describe', selection: { artworkInvNo: inv2 } });
+    const loc2 = makeLocation({ stage: 'ingest', selection: { artworkInvNo: inv2 } });
     const locSearch = makeLocation({
-      stage: 'describe',
+      stage: 'ingest',
       selection: { artworkInvNo: inv2 },
       filters: { search: 'Nav Two' },
     });

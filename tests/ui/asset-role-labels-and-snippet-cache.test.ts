@@ -90,24 +90,6 @@ interface ImageStackModule {
   ) => Promise<string | null>;
 }
 
-interface DescribeStageModule {
-  DescribeStage: React.FC<{
-    summary: ArchiveSummary | null;
-    stacks: ImageStack[];
-    selectedShotKeys: string[];
-    onSelectShotKey: (shotKey: string) => void;
-    allArtworks: ArtworkSummary[];
-    hasActiveBrowseFilters: boolean;
-    onClearBrowseFilters: () => void;
-    onSaveStackMetadata: (shotKey: string, metadata: DualLayerMetadata) => Promise<void>;
-    onBatchSaveMetadata: (shotKeys: string[], patch: BatchMetadataPatch) => Promise<void>;
-    onRescan: () => Promise<void>;
-    onRefresh: () => Promise<void>;
-    onRevealFolder: (folderPathNfc: string) => void;
-    onOpenArchive: () => void;
-  }>;
-}
-
 interface AppModule {
   resetVaultRenderCaches: (clearSnippetCache?: () => void) => void;
   performArchiveRescan: (
@@ -223,7 +205,6 @@ describe('REL-1: canonical asset-role labels and text snippet cache invalidation
   let detailsPanelMod: DetailsPanelModule;
   let topBarMod: TopBarModule;
   let imageStackMod: ImageStackModule;
-  let describeStageMod: DescribeStageModule;
   let appMod: AppModule;
 
   beforeAll(async () => {
@@ -242,9 +223,6 @@ describe('REL-1: canonical asset-role labels and text snippet cache invalidation
     imageStackMod = (await server.ssrLoadModule(
       '/src/renderer/components/ImageStack.tsx',
     )) as unknown as ImageStackModule;
-    describeStageMod = (await server.ssrLoadModule(
-      '/src/renderer/components/DescribeStage.tsx',
-    )) as unknown as DescribeStageModule;
     appMod = (await server.ssrLoadModule('/src/renderer/App.tsx')) as unknown as AppModule;
   });
 
@@ -298,7 +276,7 @@ describe('REL-1: canonical asset-role labels and text snippet cache invalidation
     });
   });
 
-  describe('all four UI consumers render canonical labels', () => {
+  describe('all three UI consumers render canonical labels', () => {
     it('DetailsPanel renders the canonical long label for every AssetRole', () => {
       const summary = makeSummary();
       for (const role of ASSET_ROLE_ORDER) {
@@ -382,32 +360,6 @@ describe('REL-1: canonical asset-role labels and text snippet cache invalidation
       );
       expect(pdfHtml).toContain(`>${formatAssetRoleLabel('accompanying_text', 'long')}<`);
       expect(pdfHtml).not.toContain('>Document<');
-    });
-
-    it('DescribeStage renders canonical Accompanying Text label for previewless text documents', () => {
-      const stack = makeStackForRole('accompanying_text', {
-        previewFile: null,
-        extension: '.pdf',
-      });
-      const html = renderToStaticMarkup(
-        React.createElement(describeStageMod.DescribeStage, {
-          summary: makeSummary(),
-          stacks: [stack],
-          selectedShotKeys: [stack.shotKey],
-          onSelectShotKey: () => {},
-          allArtworks: [],
-          hasActiveBrowseFilters: false,
-          onClearBrowseFilters: () => {},
-          onSaveStackMetadata: async () => {},
-          onBatchSaveMetadata: async () => {},
-          onRescan: async () => {},
-          onRefresh: async () => {},
-          onRevealFolder: () => {},
-          onOpenArchive: () => {},
-        }),
-      );
-      expect(html).toContain(`>${formatAssetRoleLabel('accompanying_text', 'long')}<`);
-      expect(html).not.toContain('Accompanying Text Document');
     });
   });
 

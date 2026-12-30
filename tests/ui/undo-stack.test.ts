@@ -1142,7 +1142,6 @@ describe('P4-H6 shortcut routing, dirty-draft guards, and UI/session lifecycle',
         ...base,
         metaKey: false,
         ctrlKey: true,
-        stage: 'describe',
       }),
     ).toEqual({ action: 'undo' });
 
@@ -1556,7 +1555,7 @@ describe('P4-H6 shortcut routing, dirty-draft guards, and UI/session lifecycle',
 
       svc1.navigationCommit(makeNavLocation({ artworkInvNo: 'TK-26-RS01' }));
       const navStatus = svc1.navigationCommit(
-        makeNavLocation({ stage: 'describe', artworkInvNo: 'TK-26-RS01', shotKeys: [shotKey] }),
+        makeNavLocation({ stage: 'ingest', artworkInvNo: 'TK-26-RS01', shotKeys: [shotKey] }),
       );
       expect(navStatus.canBack).toBe(true);
     } finally {

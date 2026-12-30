@@ -359,7 +359,7 @@ describe('FIX-3: First-run identity gate enforcement & Settings lock wiring', ()
         needsFirstRunIdentity: false,
         modalOpen: false,
       }),
-    ).toBe('describe');
+    ).toBeNull();
     expect(
       appMod.resolveStageShortcutAction({
         key: '3',
@@ -373,7 +373,7 @@ describe('FIX-3: First-run identity gate enforcement & Settings lock wiring', ()
     ).toBe('ingest');
   });
 
-  it('renders FirstRunIdentityGate with inert TopBar and hides LeftSidebar, Describe, Ingest, and Settings while needsFirstRunIdentity is true', () => {
+  it('renders FirstRunIdentityGate with inert TopBar and hides LeftSidebar, Ingest, and Settings while needsFirstRunIdentity is true', () => {
     const needsFirstRunStatus: VaultIdentityStatus = {
       vaultRoot: '/vaults/empty-vault',
       hasVaultProfile: false,
@@ -400,7 +400,7 @@ describe('FIX-3: First-run identity gate enforcement & Settings lock wiring', ()
     expect(topbarShellMatch![0]).toMatch(/\binert(?:=""|\b)/i);
     expect(getAttr(topbarShellMatch![0], 'aria-hidden')).toBe('true');
 
-    for (const bypassedStage of ['describe', 'ingest'] as const) {
+    for (const bypassedStage of ['browse', 'ingest'] as const) {
       const bypassedHtml = renderApp({
         summary: makeSummary(),
         vaultState: makeVaultState(),
@@ -412,7 +412,6 @@ describe('FIX-3: First-run identity gate enforcement & Settings lock wiring', ()
       });
 
       expect(bypassedHtml).toContain('data-testid="first-run-identity-gate"');
-      expect(bypassedHtml).not.toContain('data-testid="describe-stage"');
       expect(bypassedHtml).not.toContain('data-testid="ingest-stage"');
       expect(bypassedHtml).not.toContain('data-testid="view-tab-artworks"');
       expect(bypassedHtml).not.toContain('data-testid="settings-modal"');

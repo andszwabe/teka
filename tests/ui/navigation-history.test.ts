@@ -212,7 +212,7 @@ describe('NavigationHistory stack semantics', () => {
   });
 
   const pushCases: Array<[string, LocationPatch]> = [
-    ['stage change', { stage: 'describe' }],
+    ['stage change', { stage: 'ingest' }],
     ['viewMode change', { viewMode: 'events' }],
     ['selection change', { selection: { artworkInvNo: 'AOS-2' } }],
     ['discrete filter change', { filters: { year: '2021' } }],
@@ -322,7 +322,7 @@ describe('NavigationHistory coalescing', () => {
 
     const coalesced = makeLocation({ filters: { search: 'ruiny' } });
     nav.commit(coalesced, { coalesceKey: 'search' });
-    const discrete = makeLocation({ stage: 'describe' });
+    const discrete = makeLocation({ stage: 'ingest' });
     nav.commit(discrete);
 
     expect(nav.status().present).toEqual(discrete);
@@ -680,7 +680,7 @@ describe('ArchiveService navigation session wiring and refusals', () => {
       },
     });
     const locEventVenuePersonFolder = makeLocation({
-      stage: 'describe',
+      stage: 'ingest',
       viewMode: 'events',
       selection: {
         folderPathNfc,
@@ -691,7 +691,7 @@ describe('ArchiveService navigation session wiring and refusals', () => {
       },
     });
     const locLoupeOpen = makeLocation({
-      stage: 'describe',
+      stage: 'ingest',
       viewMode: 'events',
       selection: {
         folderPathNfc,
@@ -703,7 +703,7 @@ describe('ArchiveService navigation session wiring and refusals', () => {
       },
     });
     const locLoupeClosed = makeLocation({
-      stage: 'describe',
+      stage: 'ingest',
       viewMode: 'events',
       selection: {
         folderPathNfc,
@@ -720,7 +720,7 @@ describe('ArchiveService navigation session wiring and refusals', () => {
 
     // Coalesced search commit stays pending until flush
     const pendingSearch = makeLocation({
-      stage: 'describe',
+      stage: 'ingest',
       viewMode: 'events',
       selection: {
         folderPathNfc,
@@ -779,7 +779,7 @@ describe('ArchiveService navigation session wiring and refusals', () => {
     const folder1 = path.dirname(filePaths[0]);
 
     const loc1 = makeLocation({
-      stage: 'describe',
+      stage: 'ingest',
       viewMode: 'artworks',
       selection: {
         artworkInvNo: art1.artworkInvNo,
@@ -806,7 +806,7 @@ describe('ArchiveService navigation session wiring and refusals', () => {
 
     const backStatus = svc.navigationBack();
     expect(backStatus.present).toEqual({
-      stage: 'describe',
+      stage: 'ingest',
       viewMode: 'artworks',
       selection: {
         folderPathNfc: null,
@@ -850,7 +850,7 @@ describe('ArchiveService navigation session wiring and refusals', () => {
     // Build past + present + future on Vault A
     svc.navigationCommit(makeLocation({ selection: { artworkInvNo: 'TK-26-SW1' } }));
     svc.navigationCommit(
-      makeLocation({ stage: 'describe', selection: { artworkInvNo: 'TK-26-SW1', shotKeys: [shotA] } }),
+      makeLocation({ stage: 'ingest', selection: { artworkInvNo: 'TK-26-SW1', shotKeys: [shotA] } }),
     );
     svc.navigationBack();
     expect(svc.navigationStatus().canForward).toBe(true);
@@ -901,7 +901,7 @@ describe('ArchiveService navigation session wiring and refusals', () => {
     ).toBe(true);
     expect((await svc.getMetadataHistoryStatus()).canUndo).toBe(true);
     svc.navigationCommit(makeLocation({ selection: { artworkInvNo: 'TK-26-SW1' } }));
-    svc.navigationCommit(makeLocation({ stage: 'describe', selection: { artworkInvNo: 'TK-26-SW1' } }));
+    svc.navigationCommit(makeLocation({ stage: 'ingest', selection: { artworkInvNo: 'TK-26-SW1' } }));
     expect(svc.navigationStatus().canBack).toBe(true);
 
     const addedC = await svc.addVault({ path: vaultC, label: 'Vault C' });
@@ -926,7 +926,7 @@ describe('ArchiveService navigation session wiring and refusals', () => {
       ).ok,
     ).toBe(true);
     svc.navigationCommit(makeLocation({ selection: { artworkInvNo: 'TK-26-SW3' } }));
-    svc.navigationCommit(makeLocation({ stage: 'describe', selection: { artworkInvNo: 'TK-26-SW3' } }));
+    svc.navigationCommit(makeLocation({ stage: 'ingest', selection: { artworkInvNo: 'TK-26-SW3' } }));
 
     const removedC = await svc.removeVault(addedC.vault.id);
     expect(removedC.state.activeVaultId).toBe(addedA.vault.id);
@@ -970,7 +970,7 @@ describe('ArchiveService navigation session wiring and refusals', () => {
     ).toBe(true);
 
     svc1.navigationCommit(makeLocation({ selection: { artworkInvNo: 'TK-26-RS1' } }));
-    svc1.navigationCommit(makeLocation({ stage: 'describe', selection: { artworkInvNo: 'TK-26-RS1' } }));
+    svc1.navigationCommit(makeLocation({ stage: 'ingest', selection: { artworkInvNo: 'TK-26-RS1' } }));
     expect(svc1.navigationStatus().canBack).toBe(true);
     const sessionIdBefore = svc1.getHistorySessionState().historySessionId!;
     await svc1.closeArchive();
@@ -1040,7 +1040,7 @@ describe('ArchiveService navigation session wiring and refusals', () => {
     expect(health.message).toBe(HISTORY_CORRUPT_SAVE_MESSAGE);
 
     const loc1 = makeLocation({ selection: { artworkInvNo: 'TK-26-CR1' } });
-    const loc2 = makeLocation({ stage: 'describe', selection: { artworkInvNo: 'TK-26-CR1' } });
+    const loc2 = makeLocation({ stage: 'ingest', selection: { artworkInvNo: 'TK-26-CR1' } });
     expect(svc.navigationCommit(loc1).present).toEqual(loc1);
     expect(svc.navigationCommit(loc2).canBack).toBe(true);
     expect(svc.navigationBack().present).toEqual(loc1);
@@ -1071,7 +1071,7 @@ describe('ArchiveService navigation session wiring and refusals', () => {
     ).toBe(true);
 
     svc.navigationCommit(makeLocation({ selection: { artworkInvNo: 'TK-26-IF1' } }));
-    svc.navigationCommit(makeLocation({ stage: 'describe', selection: { artworkInvNo: 'TK-26-IF1' } }));
+    svc.navigationCommit(makeLocation({ stage: 'ingest', selection: { artworkInvNo: 'TK-26-IF1' } }));
     const navBefore = svc.navigationStatus();
     const sessionBefore = svc.getHistorySessionState().historySessionId;
 
@@ -1126,7 +1126,7 @@ describe('ArchiveService navigation session wiring and refusals', () => {
     await svc.switchVault(addedA.vault.id);
 
     svc.navigationCommit(makeLocation({ selection: { artworkInvNo: 'TK-26-PR1' } }));
-    svc.navigationCommit(makeLocation({ stage: 'describe', selection: { artworkInvNo: 'TK-26-PR1' } }));
+    svc.navigationCommit(makeLocation({ stage: 'ingest', selection: { artworkInvNo: 'TK-26-PR1' } }));
     const navBefore = svc.navigationStatus();
     const sessionBefore = svc.getHistorySessionState().historySessionId;
 
@@ -1178,7 +1178,7 @@ describe('ArchiveService navigation session wiring and refusals', () => {
     await svc.switchVault(addedA.vault.id);
 
     svc.navigationCommit(makeLocation({ selection: { artworkInvNo: 'TK-26-MS1' } }));
-    svc.navigationCommit(makeLocation({ stage: 'describe', selection: { artworkInvNo: 'TK-26-MS1' } }));
+    svc.navigationCommit(makeLocation({ stage: 'ingest', selection: { artworkInvNo: 'TK-26-MS1' } }));
     const navBefore = svc.navigationStatus();
     const sessionBefore = svc.getHistorySessionState().historySessionId;
 
@@ -1231,7 +1231,7 @@ describe('ArchiveService navigation session wiring and refusals', () => {
 
     svc.navigationCommit(makeLocation({ selection: { artworkInvNo: 'TK-26-VA1' } }));
     svc.navigationCommit(
-      makeLocation({ stage: 'describe', selection: { artworkInvNo: 'TK-26-VA1', shotKeys: [shotA] } }),
+      makeLocation({ stage: 'ingest', selection: { artworkInvNo: 'TK-26-VA1', shotKeys: [shotA] } }),
     );
     expect(svc.navigationStatus().canBack).toBe(true);
 

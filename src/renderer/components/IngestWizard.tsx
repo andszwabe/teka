@@ -2152,6 +2152,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
           <IngestSaveNotice state={saveNoticeState} />
           <button
             type="button"
+            data-testid="ingest-back-to-browse-btn"
             onClick={() => {
               if (commitResult) {
                 void finishCommitted();

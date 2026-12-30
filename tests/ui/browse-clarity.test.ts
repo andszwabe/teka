@@ -633,7 +633,7 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
       expect(switched.selection.personKey).toBeNull();
     }
 
-    for (const stage of ['describe', 'ingest'] as const) {
+    for (const stage of ['ingest'] as const) {
       const switched = normalizeNavigationLocation({ ...inPeople, stage });
       expect(switched.filters.person).toEqual({});
       expect(switched.selection.personKey).toBeNull();

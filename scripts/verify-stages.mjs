@@ -657,10 +657,9 @@ try {
   const stageInfo = await evalJs(
     cdp,
     `(() => ({
-      stages: Array.from(document.querySelectorAll('[data-testid="stage-switcher"] [role="tab"]'))
-        .map(el => (el.textContent || '').trim()),
+      hasStageSwitcher: Boolean(document.querySelector('[data-testid="stage-switcher"]')),
       hasImportButton: Boolean(document.querySelector('[data-testid="topbar-import-btn"]')),
-      launchStage: (document.querySelector('[data-testid="stage-switcher"] [aria-selected="true"]')?.textContent || '').trim(),
+      launchedInBrowse: Boolean(document.querySelector('[data-testid="artworks-browse-view"]')),
       browseTabs: Array.from(document.querySelectorAll('[role="tablist"][aria-label="Categories"] [role="tab"]'))
         .map(el => (el.textContent || '').trim()),
       hasProjectsTab: Boolean(document.querySelector('[data-testid="view-tab-projects"]')),
@@ -1592,43 +1591,36 @@ try {
   }
   const legacyVocabGone = !fs.existsSync(path.join(tekaDir, 'vocabulary.json'));
 
-  // 4. Switch to Describe stage and verify real works list + master preview + inspector
-  await evalJs(cdp, `document.querySelector('[data-testid="stage-tab-describe"]')?.click()`);
+  // 4. Edit inside Browse: opening an artwork shows its first photo's fields, opening an event shows its fields
+  await evalJs(cdp, `document.querySelector('[data-testid="view-tab-artworks"]')?.click()`);
+  await waitUntil(
+    cdp,
+    `Array.from(document.querySelectorAll('[data-testid="artwork-card"]'))
+      .some((c) => (c.textContent || '').includes('Ciche ogrody'))`,
+    15000,
+    'Committed artwork card in Browse',
+  );
+  await evalJs(
+    cdp,
+    `Array.from(document.querySelectorAll('[data-testid="artwork-card"]'))
+      .find((c) => (c.textContent || '').includes('Ciche ogrody'))?.click()`,
+  );
   await waitUntil(
     cdp,
     `(() => {
-      const stage = document.querySelector('[data-testid="describe-stage"]');
-      const rows = document.querySelectorAll('[data-testid="describe-work-row"]');
-      const form = document.querySelector('[data-testid="describe-inspector"] form');
-      const chip = document.querySelector('[data-testid="describe-needs-metadata-chip"]');
-      const img = document.querySelector('[data-testid="describe-preview-pane"] img');
-      return Boolean(stage && rows.length >= 3 && form && chip && img && img.complete && img.naturalWidth > 0);
+      const view = document.querySelector('[data-testid="artwork-detail-view"]');
+      const form = document.querySelector('[data-testid="details-panel"] form');
+      const title = document.querySelector('[data-testid="details-title-input"]')?.value || '';
+      return Boolean(view && form && title.includes('Ciche ogrody'));
     })()`,
     15000,
-    'Describe stage render',
+    'Artwork opens ready to edit',
   );
-
-  const describeStageInspector = await evalJs(
-    cdp,
-    `Boolean(document.querySelector('[data-testid="describe-inspector"] form') && document.querySelector('[data-testid="describe-needs-metadata-chip"]'))`,
-  );
+  const artworkPanelReady = true;
 
   // The committed work keeps its two medium chips and the depth typed during ingest.
-  const describeRowCount = await evalJs(
-    cdp,
-    `document.querySelectorAll('[data-testid="describe-work-row"]').length`,
-  );
-  for (let i = 0; i < describeRowCount; i += 1) {
-    await evalJs(cdp, `document.querySelectorAll('[data-testid="describe-work-row"]')[${i}]?.click()`);
-    await new Promise((r) => setTimeout(r, 200));
-    const rowTitle = await evalJs(
-      cdp,
-      `document.querySelector('[data-testid="details-title-input"]')?.value || ''`,
-    );
-    if (rowTitle.includes('Ciche ogrody')) break;
-  }
   await new Promise((r) => setTimeout(r, 250));
-  const describeMediumDepth = await evalJs(
+  const artworkMediumDepth = await evalJs(
     cdp,
     `(() => {
       const chips = Array.from(document.querySelectorAll('[data-testid="details-medium-chip"]')).map((el) =>
@@ -1647,22 +1639,62 @@ try {
   );
   await new Promise((r) => setTimeout(r, 250));
 
-  const describeShot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+  const artworkEditShot = await cdp.send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(
-    path.join(artifactsDir, 'stage-describe.png'),
-    Buffer.from(describeShot.data, 'base64'),
+    path.join(artifactsDir, 'stage-artwork-edit.png'),
+    Buffer.from(artworkEditShot.data, 'base64'),
+  );
+
+  await evalJs(cdp, `document.querySelector('[data-testid="view-tab-events"]')?.click()`);
+  await waitUntil(
+    cdp,
+    `document.querySelectorAll('[data-testid="event-row"]').length >= 1 ||
+      Boolean(document.querySelector('[data-testid="event-detail-view"]'))`,
+    10000,
+    'Events view for event editing',
+  );
+  await evalJs(cdp, `document.querySelector('[data-testid="event-row"]')?.click()`);
+  await waitUntil(
+    cdp,
+    `Boolean(
+      document.querySelector('[data-testid="event-detail-view"]') &&
+      document.querySelector('[data-testid="event-panel"] [data-testid="event-panel-save-btn"]')
+    )`,
+    10000,
+    'Event opens with its fields in the panel',
+  );
+  const eventPanelReady = true;
+  await new Promise((r) => setTimeout(r, 250));
+  const eventEditShot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(
+    path.join(artifactsDir, 'stage-event-edit.png'),
+    Buffer.from(eventEditShot.data, 'base64'),
+  );
+  await evalJs(cdp, `document.querySelector('[data-testid="nav-back-btn"]')?.click()`);
+  await waitUntil(
+    cdp,
+    `Boolean(document.querySelector('[data-testid="events-browse-view"]'))`,
+    5000,
+    'Back to the events list after editing',
   );
 
   // 5. Navigation history walk (Back/Forward, Alt+Left/Right, Loupe, Search coalescing, Modal/Input guards, Stage switch, Vault switch)
   const journalPath = path.join(fixtureArchive, '.teka', 'journal', 'metadata-journal.jsonl');
   const journalBytesBeforeNav = fs.existsSync(journalPath) ? fs.statSync(journalPath).size : 0;
 
-  await evalJs(cdp, `document.querySelector('[data-testid="stage-tab-browse"]')?.click()`);
+  await evalJs(cdp, `document.querySelector('[data-testid="view-tab-artworks"]')?.click()`);
+  // The artworks tab may return to the artwork opened above; step back to the grid if so.
+  for (let i = 0; i < 4; i += 1) {
+    await new Promise((r) => setTimeout(r, 200));
+    const atGrid = await evalJs(cdp, `Boolean(document.querySelector('[data-testid="artworks-browse-view"]'))`);
+    if (atGrid) break;
+    await evalJs(cdp, `document.querySelector('[data-testid="nav-back-btn"]')?.click()`);
+  }
   await waitUntil(
     cdp,
     `document.querySelectorAll('[data-testid="artwork-card"]').length >= 2`,
     10000,
-    'Browse artworks after Describe',
+    'Browse artworks after editing',
   );
 
   await evalJs(cdp, `document.querySelector('[data-testid="artwork-card"]')?.click()`);
@@ -1755,30 +1787,6 @@ try {
     'Back to artworks browse grid',
   );
   const backToArtworksGrid = await evalJs(
-    cdp,
-    `Boolean(document.querySelector('[data-testid="artworks-browse-view"]'))`,
-  );
-
-  await evalJs(cdp, `document.querySelector('[data-testid="nav-back-btn"]')?.click()`);
-  await waitUntil(
-    cdp,
-    `Boolean(document.querySelector('[data-testid="describe-stage"]'))`,
-    5000,
-    'Back to Describe stage',
-  );
-  const backToDescribeStage = await evalJs(
-    cdp,
-    `Boolean(document.querySelector('[data-testid="describe-stage"]'))`,
-  );
-
-  await evalJs(cdp, `document.querySelector('[data-testid="nav-forward-btn"]')?.click()`);
-  await waitUntil(
-    cdp,
-    `Boolean(document.querySelector('[data-testid="artworks-browse-view"]'))`,
-    5000,
-    'Forward to Browse stage',
-  );
-  const forwardToBrowseStage = await evalJs(
     cdp,
     `Boolean(document.querySelector('[data-testid="artworks-browse-view"]'))`,
   );
@@ -1887,7 +1895,7 @@ try {
     cdp,
     `Boolean(document.querySelector('[data-testid="ingest-stage"]'))`,
   );
-  await evalJs(cdp, `document.querySelector('[data-testid="stage-tab-browse"]')?.click()`);
+  await evalJs(cdp, `document.querySelector('[data-testid="ingest-back-to-browse-btn"]')?.click()`);
   await waitUntil(
     cdp,
     `Boolean(document.querySelector('[data-testid="venues-browse-view"]'))`,
@@ -1944,8 +1952,6 @@ try {
     loupeAltForwardReopened,
     loupeEscapeReplacedNotPushed,
     backToArtworksGrid,
-    backToDescribeStage,
-    forwardToBrowseStage,
     altIgnoredInEditableSearch,
     ...searchBackCheck,
     forwardClearedOnNewView,
@@ -2780,9 +2786,9 @@ try {
   activeCdp = null;
 
   const report = {
-    stages: stageInfo.stages,
+    hasStageSwitcher: stageInfo.hasStageSwitcher,
     hasImportButton: stageInfo.hasImportButton,
-    launchStage: stageInfo.launchStage,
+    launchedInBrowse: stageInfo.launchedInBrowse,
     browseTabs: stageInfo.browseTabs,
     hasProjectsTab: stageInfo.hasProjectsTab,
     hasProjectsText: stageInfo.hasProjectsText,
@@ -2832,13 +2838,14 @@ try {
     chipBlurCommit,
     mediumPairCheck,
     depthFieldCheck,
-    describeMediumDepth,
+    artworkMediumDepth,
     vaultStateCheck: { ...vaultStateCheck, legacyVocabGone },
     switchingCardUpdatesFields,
     titleSuggestionsAppear,
     viewKindHasInstall: viewKindCheck.hasInstall,
     worksVisibleCreated,
-    describeStageInspector,
+    artworkPanelReady,
+    eventPanelReady,
     navWalkCheck,
     historyWalkCheck,
     browseClarityCheck,
@@ -2846,9 +2853,9 @@ try {
   };
 
   const ok =
-    JSON.stringify(report.stages) === JSON.stringify(['Browse', 'Describe']) &&
+    report.hasStageSwitcher === false &&
     report.hasImportButton === true &&
-    report.launchStage === 'Browse' &&
+    report.launchedInBrowse === true &&
     JSON.stringify(report.browseTabs) ===
       JSON.stringify(['Artworks', 'Events', 'Venues', 'People']) &&
     report.hasProjectsTab === false &&
@@ -2945,12 +2952,12 @@ try {
     report.depthFieldCheck.visible === true &&
     report.depthFieldCheck.optional === true &&
     report.depthFieldCheck.placeholder === 'optional' &&
-    report.describeMediumDepth.hasCanvas === true &&
-    report.describeMediumDepth.hasCharcoal === true &&
+    report.artworkMediumDepth.hasCanvas === true &&
+    report.artworkMediumDepth.hasCharcoal === true &&
     // Depth is proven persisted on the card path (depthFieldCheck); here we only require the field to exist and be
-    // marked optional in Describe, because this harness does not commit an ingest plan before opening the panel.
-    report.describeMediumDepth.depthVisible === true &&
-    report.describeMediumDepth.depthOptional === true &&
+    // marked optional in the Browse details panel.
+    report.artworkMediumDepth.depthVisible === true &&
+    report.artworkMediumDepth.depthOptional === true &&
     // The session commit learns the confirmed vocabulary into `<vault>/.teka/vault.json`
     // (medium parts, support, view kind, photographer, schemaVersion 1) exactly as the retired
     // ArchiveService path did, and `.teka/` holds only `journal/`, `profile.json`, and `vault.json`.
@@ -2961,7 +2968,8 @@ try {
     report.vaultStateCheck.hasSupport === true &&
     report.vaultStateCheck.hasViewKind === true &&
     report.vaultStateCheck.hasPhotographer === true &&
-    report.describeStageInspector === true &&
+    report.artworkPanelReady === true &&
+    report.eventPanelReady === true &&
     report.navInitialCheck.backDisabled === true &&
     report.navInitialCheck.forwardDisabled === true &&
     report.navInitialCheck.noticeAbsent === true &&
@@ -2970,8 +2978,6 @@ try {
     report.navWalkCheck.loupeAltForwardReopened === true &&
     report.navWalkCheck.loupeEscapeReplacedNotPushed === true &&
     report.navWalkCheck.backToArtworksGrid === true &&
-    report.navWalkCheck.backToDescribeStage === true &&
-    report.navWalkCheck.forwardToBrowseStage === true &&
     report.navWalkCheck.altIgnoredInEditableSearch === true &&
     report.navWalkCheck.searchCoalescedRestored === true &&
     report.navWalkCheck.forwardEnabledAfterSearchBack === true &&

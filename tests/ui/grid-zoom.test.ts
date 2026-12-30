@@ -599,13 +599,13 @@ describe('S11a grid zoom and toolbar actions', () => {
       expect(ingestImportTag).toContain('data-stage="ingest"');
     });
 
-    it('keeps Browse and Describe in the stage switcher and removes the Import tab', () => {
+    it('has no stage switcher and keeps the Import button', () => {
       const html = renderToStaticMarkup(
         React.createElement(topBarMod.TopBar, makeTopBarProps({ stage: 'browse' })),
       );
-      expect(html).toContain('data-testid="stage-tab-browse"');
-      expect(html).toContain('data-testid="stage-tab-describe"');
-      expect(html).not.toContain('data-testid="stage-tab-ingest"');
+      expect(html).not.toContain('data-testid="stage-switcher"');
+      expect(html).not.toContain('data-testid="stage-tab-');
+      expect(html).toContain('data-testid="topbar-import-btn"');
     });
 
     it('removes Open Vault from the top bar while the empty state keeps it', () => {

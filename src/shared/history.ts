@@ -19,7 +19,7 @@ import type { LockPatch } from '../core/metadata/field-locks';
  * without the desktop shell.
  */
 
-export type NavigationStage = 'browse' | 'describe' | 'ingest';
+export type NavigationStage = 'browse' | 'ingest';
 
 export type NavigationViewMode = 'folders' | 'artworks' | 'events' | 'venues' | 'people';
 

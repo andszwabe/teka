@@ -2745,28 +2745,23 @@ describe('SettingsDrawer surface & defaults', () => {
 
     // The app runs in StrictMode, which mounts every panel twice in development.
     it.each([false, true])(
-      'keeps details text across Browse, Describe and Import (StrictMode: %s)',
+      'keeps details text across Browse and Import (StrictMode: %s)',
       async (strict) => {
         const app = await mountWithShot(strict);
         try {
           expect(app.find('details-title-input')!.value).toBe('Original');
           await app.type('details-title-input', 'Edited in Browse');
 
-          await app.pressStageShortcut('2');
-          expect(app.find('describe-inspector')).not.toBeNull();
-          expect(app.find('details-title-input')!.value).toBe('Edited in Browse');
-          await app.type('details-title-input', 'Edited in Describe');
-
           await app.pressStageShortcut('3');
           expect(app.find('details-title-input')).toBeNull();
           // Nothing shows the draft now, and closing still asks and says where it is.
           expect(await app.closeWindowAsks()).toBe(true);
           expect(app.find('vault-switch-history-notice')!.textContent).toContain(
-            'Unsaved changes: “Edited in Describe”.',
+            'Unsaved changes: “Edited in Browse”.',
           );
 
           await app.pressStageShortcut('1');
-          expect(app.find('details-title-input')!.value).toBe('Edited in Describe');
+          expect(app.find('details-title-input')!.value).toBe('Edited in Browse');
           expect(app.find('external-dirty-notice')).toBeNull();
         } finally {
           await app.unmount();
@@ -2779,18 +2774,14 @@ describe('SettingsDrawer surface & defaults', () => {
       const app = await mountWithShot(false, { saveMetadataCommand });
       try {
         await app.type('details-opening-date', '12.3');
-        for (const [key, panel] of [
-          ['2', 'describe-inspector'],
-          ['1', 'details-panel'],
-        ]) {
-          await app.pressStageShortcut(key);
-          expect(app.find(panel)).not.toBeNull();
-          expect(app.find('details-opening-date')!.value).toBe('12.3');
-          expect(app.find('details-opening-date')!.getAttribute('aria-invalid')).toBe('true');
-          expect(app.find('details-opening-date-error')!.textContent).toBe(
-            "This date isn't complete yet.",
-          );
-        }
+        await app.pressStageShortcut('3');
+        expect(app.find('details-opening-date')).toBeNull();
+        await app.pressStageShortcut('1');
+        expect(app.find('details-opening-date')!.value).toBe('12.3');
+        expect(app.find('details-opening-date')!.getAttribute('aria-invalid')).toBe('true');
+        expect(app.find('details-opening-date-error')!.textContent).toBe(
+          "This date isn't complete yet.",
+        );
         expect(app.find('details-invalid-date-notice')).not.toBeNull();
         app.submitOnClick('details-save-btn');
         await app.click('details-save-btn');

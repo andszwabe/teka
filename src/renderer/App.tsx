@@ -58,7 +58,6 @@ import { ResumeBanner } from './components/import/ResumeBanner';
 import { awaitingEditsStageFilter } from '../shared/import-resume-filter';
 import { ArtworksView } from './components/ArtworksView';
 import { CrashRecoveryModal } from './components/CrashRecoveryModal';
-import { DescribeStage } from './components/DescribeStage';
 import {
   DIRTY_DRAFT_UNDO_MESSAGE,
   DetailsPanel,
@@ -147,7 +146,7 @@ export function createExternalChangeQueue(
 ): ExternalChangeQueue {
   let currentStage: AppStage = initialStage;
   let pending = false;
-  const isRescanEligible = (s: AppStage): boolean => s === 'browse' || s === 'describe';
+  const isRescanEligible = (s: AppStage): boolean => s === 'browse';
 
   return {
     notify() {
@@ -689,7 +688,6 @@ export function resolveStageShortcutAction(input: StageShortcutInput): AppStage 
   if (!(input.metaKey || input.ctrlKey) || input.altKey || input.shiftKey) return null;
   if (input.needsFirstRunIdentity || input.modalOpen) return null;
   if (input.key === '1') return 'browse';
-  if (input.key === '2') return 'describe';
   if (input.key === '3') return 'ingest';
   return null;
 }
@@ -3193,75 +3191,6 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
             />
             )}
           </>
-        )}
-
-        {stage === 'describe' && (
-          <DescribeStage
-            summary={summary}
-            stacks={stacks}
-            selectedShotKeys={focusedShotKey ? [focusedShotKey] : []}
-            onSelectShotKey={handleFocusShot}
-            allArtworks={artworks}
-            requiredFields={appSettings?.requiredFields}
-            secondLanguage={vaultIdentityStatus?.secondLanguage}
-            hasActiveBrowseFilters={Boolean(
-              search.trim() ||
-                year ||
-                assetRole !== 'all' ||
-                missingJpegOnly ||
-                needsDetailsOnly ||
-                cloudOnly ||
-                (viewMode === 'folders' && selectedFolderNfc) ||
-                selectedArtworkInvNo ||
-                selectedEventId ||
-                Object.values(artworkFilter).some((v) => v != null && v !== '') ||
-                Object.values(eventFilter).some((v) => v != null && v !== ''),
-            )}
-            onClearBrowseFilters={() => {
-              commitNavigation((prev) => ({
-                ...prev,
-                selection: {
-                  ...prev.selection,
-                  folderPathNfc: null,
-                  artworkInvNo: null,
-                  eventId: null,
-                },
-                filters: {
-                  ...prev.filters,
-                  search: '',
-                  year: null,
-                  assetRole: 'all',
-                  missingJpegOnly: false,
-                  needsDetailsOnly: false,
-                  cloudOnly: false,
-                  artwork: {},
-                  event: {},
-                },
-              }));
-            }}
-            onSaveStackMetadata={handleSaveStackMetadata}
-            onBatchSaveMetadata={handleBatchSaveMetadata}
-            onRescan={handleRescan}
-            onRefresh={async () => {
-              await refreshArchiveViews();
-              await refreshStacks();
-            }}
-            onRevealFolder={(folderPathNfc) => {
-              commitNavigation((prev) => ({
-                ...prev,
-                stage: 'browse',
-                viewMode: 'folders',
-                selection: {
-                  ...prev.selection,
-                  folderPathNfc,
-                  artworkInvNo: null,
-                  eventId: null,
-                  loupeShotKey: null,
-                },
-              }));
-            }}
-            onOpenArchive={() => void handlePickAndAddVault()}
-          />
         )}
 
         {stage === 'ingest' && (

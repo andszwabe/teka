@@ -37,7 +37,7 @@ describe('archive external-change queue during ingest (D-13)', () => {
     await server?.close();
   });
 
-  it('rescans immediately when in browse or describe', () => {
+  it('rescans immediately when in browse', () => {
     const onRescan = vi.fn();
     const queue = appMod.createExternalChangeQueue('browse', onRescan);
 
@@ -45,7 +45,7 @@ describe('archive external-change queue during ingest (D-13)', () => {
     expect(onRescan).toHaveBeenCalledTimes(1);
     expect(queue.hasPending()).toBe(false);
 
-    queue.setStage('describe');
+    queue.setStage('browse');
     queue.notify();
     expect(onRescan).toHaveBeenCalledTimes(2);
     expect(queue.hasPending()).toBe(false);
@@ -66,11 +66,11 @@ describe('archive external-change queue during ingest (D-13)', () => {
     expect(queue.hasPending()).toBe(false);
 
     // Changing stage again without new notifications does not replay twice.
-    queue.setStage('describe');
+    queue.setStage('browse');
     expect(onRescan).toHaveBeenCalledTimes(1);
   });
 
-  it('replays a queued notification when transitioning from ingest to describe', () => {
+  it('replays a queued notification when transitioning from ingest back to browse', () => {
     const onRescan = vi.fn();
     const queue = appMod.createExternalChangeQueue('browse', onRescan);
 
@@ -79,7 +79,7 @@ describe('archive external-change queue during ingest (D-13)', () => {
     expect(onRescan).not.toHaveBeenCalled();
     expect(queue.hasPending()).toBe(true);
 
-    queue.setStage('describe');
+    queue.setStage('browse');
     expect(onRescan).toHaveBeenCalledTimes(1);
     expect(queue.hasPending()).toBe(false);
   });

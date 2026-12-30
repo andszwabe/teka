@@ -99,7 +99,7 @@ function requireNonEmptyString(val: unknown, label: string): string {
   return val;
 }
 
-const VALID_NAVIGATION_STAGES = new Set<NavigationStage>(['browse', 'describe', 'ingest']);
+const VALID_NAVIGATION_STAGES = new Set<NavigationStage>(['browse', 'ingest']);
 const VALID_NAVIGATION_VIEW_MODES = new Set<NavigationViewMode>([
   'folders',
   'artworks',

@@ -220,7 +220,7 @@ describe('P7 joint-effort filter: App navigation helpers', () => {
 
   it('toggleJointEffortFilter toggles jointEffortOnly, routes to browse/artworks, clears artworkInvNo on activation, and preserves year/medium', () => {
     const initial = makeLocation({
-      stage: 'describe',
+      stage: 'ingest',
       viewMode: 'people',
       selection: {
         artworkInvNo: 'AO-001',

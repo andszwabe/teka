@@ -343,7 +343,7 @@ describe('Global shortcuts modal & first-run guard', () => {
       expect(fakeWin.listeners).toHaveLength(0);
     });
 
-    it('dispatches Ctrl+1, Ctrl+2, and Cmd+3 when unblocked and ignores modified/unrelated keys', () => {
+    it('dispatches Ctrl+1 and Cmd+3, leaves Ctrl+2 unused, and ignores modified/unrelated keys', () => {
       const fakeWin = createFakeStageWindow();
       const onSelectStage = vi.fn<(stage: AppStage) => void>();
       const detach = appMod.attachStageShortcutListener(fakeWin.win, {
@@ -362,9 +362,9 @@ describe('Global shortcuts modal & first-run guard', () => {
       fakeWin.dispatchKeydown(cmd3);
 
       expect(ctrl1.preventDefault).toHaveBeenCalledTimes(1);
-      expect(ctrl2.preventDefault).toHaveBeenCalledTimes(1);
+      expect(ctrl2.preventDefault).not.toHaveBeenCalled();
       expect(cmd3.preventDefault).toHaveBeenCalledTimes(1);
-      expect(onSelectStage.mock.calls).toEqual([['browse'], ['describe'], ['ingest']]);
+      expect(onSelectStage.mock.calls).toEqual([['browse'], ['ingest']]);
 
       onSelectStage.mockClear();
       const ignoredCombos = [
@@ -445,10 +445,10 @@ describe('Global shortcuts modal & first-run guard', () => {
 
       // 4. Re-enables once all blockers clear
       needsFirstRunIdentity = false;
-      const resumed = createKeyboardEvent({ key: '2', ctrlKey: true });
+      const resumed = createKeyboardEvent({ key: '3', ctrlKey: true });
       fakeWin.dispatchKeydown(resumed);
       expect(resumed.preventDefault).toHaveBeenCalledTimes(1);
-      expect(onSelectStage).toHaveBeenCalledWith('describe');
+      expect(onSelectStage).toHaveBeenCalledWith('ingest');
 
       // 5. Stops firing after detach()
       detach();
@@ -543,7 +543,7 @@ describe('Global shortcuts modal & first-run guard', () => {
 
     it('registers keydown listener, triggers browse switch only when needed, schedules focus, and unregisters on detach', () => {
       const fakeWin = createFakeSearchWindow();
-      let stage: AppStage = 'describe';
+      let stage: AppStage = 'ingest';
       const onStageChange = vi.fn((nextStage: AppStage) => {
         stage = nextStage;
       });
@@ -564,7 +564,7 @@ describe('Global shortcuts modal & first-run guard', () => {
       expect(fakeWin.win.addEventListener).toHaveBeenCalledWith('keydown', expect.any(Function));
       expect(fakeWin.listeners).toHaveLength(1);
 
-      // Cmd+K from 'describe' switches to 'browse' and schedules focus
+      // Cmd+K from 'ingest' switches to 'browse' and schedules focus
       const cmdK = createKeyboardEvent({ key: 'k', metaKey: true });
       fakeWin.dispatchKeydown(cmdK);
       expect(cmdK.preventDefault).toHaveBeenCalledTimes(1);

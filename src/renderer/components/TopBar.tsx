@@ -17,11 +17,6 @@ import { ONLY_IN_DRIVE_LABEL } from '../../shared/plain-words';
 import { formatArtworkTypeLabel } from '../../shared/vocabularies';
 import { resolveActiveEditableElement } from '../lib/keyboard-focus';
 
-const STAGES: Array<{ id: AppStage; label: string; shortcut: string }> = [
-  { id: 'browse', label: 'Browse', shortcut: '1' },
-  { id: 'describe', label: 'Describe', shortcut: '2' },
-];
-
 export interface TopBarProps {
   stage: AppStage;
   onStageChange: (stage: AppStage) => void;
@@ -443,7 +438,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         borderColor: 'var(--border-hairline)',
       }}
     >
-      {/* Primary Row: Wordmark, Stage Switcher, Search, Utility Actions.
+      {/* Primary Row: Wordmark, History, Search, Utility Actions.
           Wraps instead of clipping when the Interface scale shrinks the CSS viewport (140% on a
           1280-wide window); `min-h-12` keeps the usual 48px bar when everything fits. */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-1.5 min-h-12">
@@ -487,42 +482,6 @@ export const TopBar: React.FC<TopBarProps> = ({
             >
               →
             </button>
-          </div>
-
-          {/* Segmented Stage Switcher (Browse · Describe · Import) */}
-          <div
-            role="tablist"
-            aria-label="Workspace stages"
-            data-testid="stage-switcher"
-            className="flex items-center gap-0.5 shrink-0"
-          >
-            {STAGES.map((tab) => {
-              const active = stage === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  data-testid={`stage-tab-${tab.id}`}
-                  data-stage={tab.id}
-                  title={`${tab.label} (Ctrl+${tab.shortcut})`}
-                  onClick={() => onStageChange(tab.id)}
-                  className={`h-7 px-2.5 text-[12px] leading-none border-0 rounded-[5px] cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
-                    active
-                      ? 'bg-[var(--state-selected)] text-[var(--text-primary)] font-medium'
-                      : 'bg-transparent text-[var(--text-secondary)] font-normal hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
-                  }`}
-                  style={
-                    active
-                      ? { backgroundColor: 'var(--state-selected)', color: 'var(--text-primary)' }
-                      : undefined
-                  }
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
           </div>
 
           {/* Global Search (Browse stage) */}

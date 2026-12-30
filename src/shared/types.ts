@@ -48,7 +48,7 @@ export type ViewMode = 'artworks' | 'events' | 'venues' | 'people' | 'folders';
 
 export type PersonRole = 'artist' | 'curator' | 'text_author';
 
-export type AppStage = 'browse' | 'describe' | 'ingest';
+export type AppStage = 'browse' | 'ingest';
 
 export type ThumbnailVariant = 'grid' | 'loupe';
 

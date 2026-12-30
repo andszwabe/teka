@@ -325,8 +325,6 @@ describe('FIX-5: TopBar Clear clears jointEffortOnly artwork filter', () => {
     for (const testId of [
       'nav-back-btn',
       'nav-forward-btn',
-      'stage-tab-browse',
-      'stage-tab-describe',
       'topbar-import-btn',
       'topbar-export-btn',
       'topbar-settings-btn',
@@ -339,9 +337,6 @@ describe('FIX-5: TopBar Clear clears jointEffortOnly artwork filter', () => {
       expect(tag!).not.toContain('background-color:transparent');
     }
 
-    const activeStageTag =
-      restingHtml.match(/<button[^>]*data-testid="stage-tab-browse"[^>]*>/)?.[0] ?? '';
-    expect(activeStageTag).toContain('var(--state-selected)');
     expect(restingHtml.match(/<button[^>]*data-testid="topbar-settings-btn"[^>]*>/)?.[0]).toContain(
       'aria-pressed="false"',
     );

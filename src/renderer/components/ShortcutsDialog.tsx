@@ -12,7 +12,6 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     keys: [
       ['?', 'Show these shortcuts'],
       ['Ctrl + 1', 'Browse'],
-      ['Ctrl + 2', 'Describe'],
       ['Ctrl + 3', 'Import'],
       ['Ctrl + K', 'Search'],
       ['Ctrl + ,', 'Settings'],
@@ -48,7 +47,6 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       ['Enter', 'Save, or add what you typed to a list'],
       ['Ctrl + Z', 'Undo the last save'],
       ['Ctrl + Shift + Z', 'Redo it'],
-      ['↑ ↓ or J K', 'Previous or next shot in Describe'],
     ],
   },
   {
