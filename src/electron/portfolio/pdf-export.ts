@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BrowserWindow, session, type PrintToPDFOptions, type Session } from 'electron';
+import type { RenderFont } from '../../core/fonts/font-store';
 import type { LoadedLayout } from '../../core/layouts/types';
 import { isValidVersionId } from '../../core/portfolio/ids';
 import type {
@@ -376,6 +377,7 @@ export interface ExportPortfolioDeckToPdfParams {
   builtInLayouts?: Readonly<Record<LayoutRole, LoadedLayout>>;
   customLayouts?: readonly LoadedLayout[];
   builtInDir?: string;
+  addedFonts?: readonly RenderFont[];
   imageRegistry: PortfolioImageRegistry;
   rendererFactory?: () => PortfolioElectronRenderer;
   /** Throws unless the open vault may be written; asked again just before the PDF is saved. */
@@ -445,6 +447,7 @@ export async function exportPortfolioDeckToPdf(
       builtInLayouts: params.builtInLayouts,
       customLayouts: params.customLayouts,
       builtInDir: params.builtInDir,
+      addedFonts: params.addedFonts,
       mode: 'export',
       fontMode: 'inline',
       initialFitHints: params.initialFitHints,

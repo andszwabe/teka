@@ -97,6 +97,7 @@ import type { VaultLanguages } from './title-languages';
 import type { VaultLinkStatus } from './vault-link';
 import type { ArtistInfo, ArtistInfoDocument } from './artist-info';
 import type { IntroLink, IntroLinkSelection } from './portfolio-intro';
+import type { AddedFont, AddFontsResult } from './portfolio-themes';
 
 /* -------------------------------------------------------------------------- */
 /* Portfolio IPC wire types (self-contained so tsconfig.web.json compiles)    */
@@ -418,6 +419,8 @@ export interface PortfolioLoadResult {
   versions: PortfolioLoadedRecord<PortfolioVersion>[];
   corruptVersions: PortfolioCorruptFileEntry[];
   layouts: PortfolioLayoutSummary[];
+  /** Fonts added on this computer, including ones whose file has gone. */
+  addedFonts?: AddedFont[];
   snapshot: PortfolioSnapshot;
   /** Every photo in the vault, including cloud-only ones the snapshot cannot show. */
   knownShotIds: string[];
@@ -886,6 +889,11 @@ export interface TekaApi {
     input: PortfolioCustomizeLayoutInput,
   ): Promise<PortfolioReply<PortfolioCustomizeLayoutResult>>;
   portfolioShowLayoutFolder(layoutId: string): Promise<PortfolioReply<{ shown: boolean }>>;
+  portfolioListComputerFonts(): Promise<PortfolioReply<string[]>>;
+  portfolioAddComputerFont(family: string): Promise<PortfolioReply<AddFontsResult>>;
+  /** Asks for font files; `data` is null when the person cancels. */
+  portfolioAddFontFiles(): Promise<PortfolioReply<AddFontsResult | null>>;
+  portfolioRemoveFont(fontId: string): Promise<PortfolioReply<{ removed: boolean }>>;
   websiteExportKit(): Promise<WebsiteReply<WebsiteExportKitResult>>;
   websiteShowExportedFolder(): Promise<WebsiteReply<{ shown: boolean }>>;
 }

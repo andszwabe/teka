@@ -64,6 +64,26 @@ describe('portfolio theme picker', () => {
     expect(html).toContain('Use Master');
   });
 
+  it('lists added fonts apart from TEKA fonts and flags a missing one', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(ThemePicker, {
+        master: { titleFont: 'added-example-grotesk', bodyFont: 'added-gone-serif' },
+        readOnly: false,
+        onChange: () => undefined,
+        addedFonts: [
+          { id: 'added-example-grotesk', name: 'Example Grotesk', generic: 'sans-serif', italic: false, missing: false },
+          { id: 'added-gone-serif', name: 'Gone Serif', generic: 'serif', italic: false, missing: true },
+        ],
+      } as React.ComponentProps<Picker>),
+    );
+    expect(html).toContain('<optgroup label="TEKA fonts">');
+    expect(html).toContain('<option value="added-example-grotesk" selected="">Example Grotesk</option>');
+    expect(html).not.toContain('<option value="added-gone-serif"');
+    expect(html).toContain('Its file is missing');
+    expect(html).toContain('“Gone Serif” is not on this computer');
+    expect(html).toContain('Add font');
+  });
+
   it('drops own fonts when a theme is picked', () => {
     const next = withThemeChoice(
       { settings: { titleFont: 'work-sans', showTitle: false } },

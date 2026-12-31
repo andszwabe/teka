@@ -297,6 +297,8 @@ export const VersionWorkspace: React.FC<Props> = ({
               readOnly={readOnly}
               change={change}
               onManageLayouts={onManageLayouts}
+              addedFonts={data.addedFonts}
+              onFontsChanged={() => void portfolio.reload()}
             />
             <VersionWorks
               works={works}

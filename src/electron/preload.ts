@@ -407,6 +407,11 @@ const api: TekaApi = {
     ipcRenderer.invoke('teka:portfolioCustomizeLayout', input),
   portfolioShowLayoutFolder: (layoutId: string) =>
     ipcRenderer.invoke('teka:portfolioShowLayoutFolder', layoutId),
+  portfolioListComputerFonts: () => ipcRenderer.invoke('teka:portfolioListComputerFonts'),
+  portfolioAddComputerFont: (family: string) =>
+    ipcRenderer.invoke('teka:portfolioAddComputerFont', family),
+  portfolioAddFontFiles: () => ipcRenderer.invoke('teka:portfolioAddFontFiles'),
+  portfolioRemoveFont: (fontId: string) => ipcRenderer.invoke('teka:portfolioRemoveFont', fontId),
   websiteExportKit: () => ipcRenderer.invoke('teka:websiteExportKit'),
   websiteShowExportedFolder: () => ipcRenderer.invoke('teka:websiteShowExportedFolder'),
 };

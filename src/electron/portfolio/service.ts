@@ -4,6 +4,9 @@ import path from 'node:path';
 import { app, shell } from 'electron';
 import type { ArchiveService } from '../../core/archive-service';
 import { resolveArchiveCachePaths } from '../../core/db/paths';
+import { FontStore } from '../../core/fonts/font-store';
+import { listComputerFonts, type ComputerFont } from '../../core/fonts/system-fonts';
+import type { AddFontsResult } from '../../shared/portfolio-themes';
 import { isConflictCopy } from '../../core/identity/conflict-copy';
 import { runWithRasterFallback } from '../../core/imaging/decode';
 import {
@@ -183,6 +186,8 @@ export interface PortfolioServiceOptions {
   showItemInFolder?: (filePath: string) => void;
   /** Optional hook for tests to supply pre-built snapshots instead of reading ArchiveService. */
   snapshotOverride?: (vaultRoot: string, master: Master) => Promise<Snapshot> | Snapshot;
+  /** Lets tests stand in for this computer's installed fonts. */
+  computerFonts?: () => Promise<ComputerFont[]>;
 }
 
 /**
@@ -362,6 +367,7 @@ export class PortfolioService {
   private readonly rendererFactory?: () => PortfolioElectronRenderer;
   private readonly showItemInFolderImpl: (filePath: string) => void;
   private readonly snapshotOverride?: (vaultRoot: string, master: Master) => Promise<Snapshot> | Snapshot;
+  private readonly computerFonts: () => Promise<ComputerFont[]>;
   private readonly fitHintCache = new Map<string, FitCheckHint[]>();
   private readonly pdqMemo = new Map<string, string | null>();
   /**
@@ -378,6 +384,46 @@ export class PortfolioService {
     this.showItemInFolderImpl =
       options.showItemInFolder ?? ((filePath: string) => shell.showItemInFolder(filePath));
     this.snapshotOverride = options.snapshotOverride;
+    this.computerFonts = options.computerFonts ?? (() => listComputerFonts());
+  }
+
+  /** Fonts added on this computer. No vault is needed for any of these. */
+  private fontStore(): FontStore {
+    return new FontStore(this.archiveService.getPlatform().getDataBaseDir());
+  }
+
+  async listComputerFonts(): Promise<PortfolioReply<string[]>> {
+    return this.runSafe(async () => (await this.computerFonts()).map((font) => font.family));
+  }
+
+  /** Copies every file of an installed font, found again here so the window never names a path. */
+  async addComputerFont(family: string): Promise<PortfolioReply<AddFontsResult>> {
+    return this.runSafe(async () => {
+      const font = (await this.computerFonts()).find((f) => f.family === family);
+      if (!font) {
+        return {
+          added: [],
+          already: [],
+          problems: ['TEKA could not find that font on this computer any more. Choose it from a file instead.'],
+        };
+      }
+      this.fitHintCache.clear();
+      return this.fontStore().addFiles(font.files, 'computer');
+    });
+  }
+
+  async addFontFiles(filePaths: readonly string[]): Promise<PortfolioReply<AddFontsResult>> {
+    return this.runSafe(() => {
+      this.fitHintCache.clear();
+      return this.fontStore().addFiles(filePaths, 'file');
+    });
+  }
+
+  async removeFont(id: string): Promise<PortfolioReply<{ removed: boolean }>> {
+    return this.runSafe(() => {
+      this.fitHintCache.clear();
+      return { removed: this.fontStore().remove(id) };
+    });
   }
 
   getImageRegistry(): PortfolioImageRegistry {
@@ -689,6 +735,7 @@ export class PortfolioService {
         versions: state.versions,
         corruptVersions: state.corruptVersions,
         layouts: summaries,
+        addedFonts: this.fontStore().list(),
         ...catalogue,
       };
     });
@@ -794,12 +841,16 @@ export class PortfolioService {
       const mode: RenderMode = input.mode ?? 'export';
       const { builtInDir, builtIns, customEntries, customLoaded } = this.loadLayouts(vaultRoot);
       const snapshot = await this.buildSnapshotForVault(vaultRoot, master);
+      const addedFonts = this.fontStore().usable();
 
       const cacheKey = cacheKeyForFit(
         snapshot,
         master,
         version,
-        customLoaded.map((l) => l.id),
+        [
+          ...customLoaded.map((l) => l.id),
+          ...addedFonts.flatMap((font) => font.faces.map((face) => face.sha256)),
+        ],
         mode,
       );
       const initialHints =
@@ -820,6 +871,7 @@ export class PortfolioService {
           builtInLayouts: builtIns,
           customLayouts: customLoaded,
           builtInDir,
+          addedFonts,
           mode,
           fontMode: 'inline',
           initialFitHints: initialHints,
@@ -893,6 +945,7 @@ export class PortfolioService {
         builtInLayouts: builtIns,
         customLayouts: customLoaded,
         builtInDir,
+        addedFonts: this.fontStore().usable(),
         imageRegistry: this.imageRegistry,
         rendererFactory:
           this.rendererFactory ?? (() => createElectronPortfolioRenderer(this.imageRegistry)),

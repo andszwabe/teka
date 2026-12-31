@@ -86,6 +86,7 @@ import {
   createPortfolioFixtureSnapshot,
   createPortfolioFixtureState,
 } from '../fixtures/portfolio';
+import { syntheticTtf } from '../fixtures/fonts/synthetic';
 
 function makeStubFile(overrides: Partial<FileRecord> & { fileId: string; rawFsPath: string }): FileRecord {
   const fileName = path.basename(overrides.rawFsPath);
@@ -192,6 +193,80 @@ describe('P6 PortfolioService, IPC roundtrips, image safety, fit-check and atomi
 
   afterEach(() => {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
+  });
+
+  it('adds a font from a file and from the computer, and uses it in preview and PDF', async () => {
+    const source = path.join(tmpRoot, 'Example.ttf');
+    fs.writeFileSync(source, syntheticTtf());
+    let pickedFiles: string[] = [];
+    Object.assign(electronMock.dialog, {
+      showOpenDialog: async () => ({ canceled: pickedFiles.length === 0, filePaths: pickedFiles }),
+    });
+    Object.assign(electronMock.BrowserWindow, { fromWebContents: () => null });
+
+    expect(await window.teka.portfolioAddFontFiles()).toEqual({ ok: true, data: null });
+    pickedFiles = [source];
+    const added = await window.teka.portfolioAddFontFiles();
+    expect(added.ok && added.data?.added).toEqual(['Example Grotesk']);
+
+    const loaded = await window.teka.portfolioLoad();
+    if (!loaded.ok) throw new Error(loaded.message);
+    expect(loaded.data.addedFonts).toMatchObject([{ id: 'added-example-grotesk', missing: false }]);
+    expect(fs.existsSync(path.join(dataDir, 'fonts', 'index.json'))).toBe(true);
+    expect(fs.readdirSync(vaultRoot, { recursive: true }).join()).not.toMatch(/\.ttf|fonts/);
+
+    const state = createPortfolioFixtureState();
+    state.master.settings = { ...state.master.settings, titleFont: 'added-example-grotesk' };
+    const preview = await window.teka.portfolioPreview({
+      masterOverride: state.master,
+      versionOverride: state.versions[0],
+    });
+    if (!preview.ok) throw new Error(preview.message);
+    expect(preview.data.html).toContain("font-family: 'teka-added-example-grotesk'");
+
+    let printed = '';
+    const withFakePrinter = new PortfolioService(
+      {
+        getOpenVaultRoot: () => vaultRoot,
+        getPlatform: () => createDefaultPlatformAdapter({ configBaseDirOverride: dataDir, cacheBaseDirOverride: cacheDir }),
+        assertVaultWritable: async () => undefined,
+        getExifTool: () => undefined,
+        listStacks: () => [],
+      } as unknown as ArchiveService,
+      {
+        imageRegistry,
+        snapshotOverride: () => snapshot,
+        computerFonts: async () => [{ family: 'Installed Serif', files: [path.join(tmpRoot, 'i.ttf')] }],
+        rendererFactory: () => ({
+          measureOverflow: async () => [],
+          renderPdf: async (html: string) => {
+            printed = html;
+            return Buffer.from('%PDF-1.7\n%%EOF\n');
+          },
+          getBlockedRequests: () => [],
+          dispose: async () => undefined,
+        }),
+      },
+    );
+    fs.writeFileSync(path.join(tmpRoot, 'i.ttf'), syntheticTtf({ family: 'Installed Serif' }));
+    expect(await withFakePrinter.listComputerFonts()).toEqual({ ok: true, data: ['Installed Serif'] });
+    const installed = await withFakePrinter.addComputerFont('Installed Serif');
+    expect(installed.ok && installed.data.added).toEqual(['Installed Serif']);
+
+    const master = loaded.data.master.data;
+    const saved = await withFakePrinter.saveMaster({
+      ...master,
+      settings: { ...master.settings, bodyFont: 'added-installed-serif' },
+    });
+    expect(saved.ok ? '' : `${saved.code}: ${saved.message}`).toBe('');
+    const exported = await withFakePrinter.exportPdf({ versionId: 'full-portfolio' });
+    expect(exported).toMatchObject({ ok: true, data: { warnings: expect.any(Array) } });
+    expect([...printed.matchAll(/font-family: '([^']+)'/g)].map((m) => m[1])).toContain(
+      'teka-added-installed-serif',
+    );
+
+    const removed = await window.teka.portfolioRemoveFont('added-example-grotesk');
+    expect(removed).toEqual({ ok: true, data: { removed: true } });
   });
 
   it('auto-creates Master + Full portfolio and roundtrips saves through preload IPC', async () => {

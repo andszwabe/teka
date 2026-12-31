@@ -1,6 +1,9 @@
 import {
   FALLBACK_FONT_ID,
   findPortfolioFont,
+  PORTFOLIO_FONTS,
+  type BundledFontId,
+  type PortfolioFont,
   type PortfolioFontId,
 } from '../../shared/portfolio-themes';
 import type { Deck, DeckSlide, DeckWarning, LayoutRole, PageFormat } from '../portfolio/types';
@@ -10,7 +13,12 @@ import {
   normalizeHexColor,
   resolveBodyFontSizePx,
 } from './contrast';
-import { getBundledFontFaceCss, isBundledFontAvailable, loadBuiltInLayouts } from './loader';
+import {
+  getAddedFontFaceCss,
+  getBundledFontFaceCss,
+  isBundledFontAvailable,
+  loadBuiltInLayouts,
+} from './loader';
 import {
   auditRenderedHtml,
   escapeHtmlText,
@@ -30,20 +38,21 @@ import { buildTemplateContext, validateLayout } from './validate';
 const PORTFOLIO_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; img-src data: file: thumb: teka-portfolio: 'self'; font-src data: 'self'; script-src 'none'; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none';";
 
-function fontStack(id: PortfolioFontId): string {
-  const font = findPortfolioFont(id)!;
-  return `'${font.name}', ${font.generic}`;
+/** An added font may lack some letters (Polish ones, say), so Inter stands behind it. */
+function fontStack(font: PortfolioFont): string {
+  if (font.family === undefined) return `'${font.name}', ${font.generic}`;
+  return `'${font.family}', 'Inter', ${font.generic}`;
 }
 
 /** Empty for Inter throughout, so portfolios without a Theme render exactly as before. */
-function buildTitleCss(title: PortfolioFontId, body: PortfolioFontId): string {
-  const italic = findPortfolioFont(title)!.italic;
-  if (title === body && italic) return '';
+function buildTitleCss(title: PortfolioFont, body: PortfolioFont): string {
+  const italic = title.italic;
+  if (title.id === body.id && italic) return '';
   const upright = italic ? '' : '\n  font-style: normal;';
   return `.teka-deck .teka-slide :is(h1, h2, h3) {\n  font-family: ${fontStack(title)};${upright}\n}`;
 }
 
-function buildBaseCss(format: PageFormat, mode: 'export' | 'sheet', bodyFont: PortfolioFontId): string {
+function buildBaseCss(format: PageFormat, mode: 'export' | 'sheet', bodyFont: PortfolioFont): string {
   const isA4 = format === 'a4-landscape';
   const widthCss = isA4 ? '1122px' : '1280px';
   const heightCss = isA4 ? '793px' : '720px';
@@ -357,18 +366,41 @@ export function renderDeck(deck: Deck, options: RenderDeckOptions = {}): Rendere
     }
   }
 
-  const usable = (id: PortfolioFontId): PortfolioFontId => {
-    if (id === FALLBACK_FONT_ID || isBundledFontAvailable(id, options.builtInDir)) return id;
-    warnings.push({
-      kind: 'theme-fallback',
-      message: `The ${findPortfolioFont(id)!.name} font is missing from TEKA, so Inter was used instead. Reinstalling TEKA should bring it back.`,
-    });
-    return FALLBACK_FONT_ID;
+  const addedCss = new Map<string, string>();
+  const usable = (id: PortfolioFontId): PortfolioFont => {
+    const inter = findPortfolioFont(FALLBACK_FONT_ID)!;
+    if (id === FALLBACK_FONT_ID) return inter;
+    const added = options.addedFonts?.find((font) => font.id === id);
+    if (added) {
+      const css = getAddedFontFaceCss(added);
+      if (css !== null) {
+        addedCss.set(added.id, css);
+        return added;
+      }
+    }
+    const bundled = PORTFOLIO_FONTS.find((font) => font.id === id);
+    if (bundled && isBundledFontAvailable(bundled.id, options.builtInDir)) {
+      return bundled;
+    }
+    const message = bundled
+      ? `The ${bundled.name} font is missing from TEKA, so Inter was used instead. Reinstalling TEKA should bring it back.`
+      : 'An added font is not on this computer, so Inter was used instead. Add the font again to use it.';
+    if (!warnings.some((w) => w.message === message)) {
+      warnings.push({ kind: 'theme-fallback', message });
+    }
+    return inter;
   };
   const titleFont = usable(deck.fonts?.title ?? FALLBACK_FONT_ID);
   const bodyFont = usable(deck.fonts?.body ?? FALLBACK_FONT_ID);
+  const bundledIds = [bodyFont, titleFont].map((font) =>
+    font.family === undefined ? (font.id as BundledFontId) : FALLBACK_FONT_ID,
+  );
   const fontCss =
-    fontMode === 'inline' ? getBundledFontFaceCss(options.builtInDir, [bodyFont, titleFont]) : '';
+    fontMode === 'inline'
+      ? [getBundledFontFaceCss(options.builtInDir, bundledIds), ...addedCss.values()].join('\n\n')
+      : '';
+  // Show an added font's own letters only: no computer-made bold or slant.
+  const synthesisCss = addedCss.size > 0 ? '.teka-deck {\n  font-synthesis: none;\n}' : '';
   const baseCss = buildBaseCss(deck.format, mode, bodyFont);
 
   const sortedLayoutIds = Array.from(usedLayouts.keys()).sort((a, b) =>
@@ -382,7 +414,7 @@ export function renderDeck(deck: Deck, options: RenderDeckOptions = {}): Rendere
     return `@scope (.teka-slide[data-layout="${id}"]) {\n${layout.style.trim()}\n}`;
   });
 
-  const combinedCss = [fontCss, baseCss, ...layoutCssBlocks, buildTitleCss(titleFont, bodyFont)].filter(Boolean).join('\n\n');
+  const combinedCss = [fontCss, baseCss, ...layoutCssBlocks, buildTitleCss(titleFont, bodyFont), synthesisCss].filter(Boolean).join('\n\n');
   const title = escapeHtmlText(deck.versionName || 'Portfolio');
   const slidesHtml = renderedSlides.map((s) => s.html).join('\n');
 

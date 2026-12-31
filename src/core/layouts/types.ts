@@ -11,6 +11,7 @@ import type {
   PageFormat,
   TextTier,
 } from '../portfolio/types';
+import type { RenderFont } from '../fonts/font-store';
 
 export type {
   Deck,
@@ -66,6 +67,8 @@ export interface RenderSlideOptions {
   builtInLayouts?: Readonly<Record<LayoutRole, LoadedLayout>>;
   customLayouts?: readonly LoadedLayout[];
   builtInDir?: string;
+  /** This computer's added fonts, for decks that use one. */
+  addedFonts?: readonly RenderFont[];
   /** Optional fit-check body font size drop step (each step lowers body text by 2px, min 12px). */
   fontSizeStep?: number;
   /** Force computed auto foreground colour even if `slide.theme.foreground` is supplied. */

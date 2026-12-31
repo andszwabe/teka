@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { BrowserWindow, dialog, ipcMain } from 'electron';
 import type {
   CreateVersionInput,
   SaveOptions,
@@ -140,6 +140,31 @@ export function registerPortfolioIpcHandlers(
   );
 
   handleSafe('teka:portfolioListLayouts', async () => portfolioService.listLayouts());
+
+  handleSafe('teka:portfolioListComputerFonts', async () => portfolioService.listComputerFonts());
+
+  handleSafe('teka:portfolioAddComputerFont', async (_e, family: string) =>
+    portfolioService.addComputerFont(requireNonEmptyString(family, 'family')),
+  );
+
+  // The window never names a file: the person picks it in the system's own dialog.
+  handleSafe('teka:portfolioAddFontFiles', async (event) => {
+    const options: Electron.OpenDialogOptions = {
+      title: 'Choose a font file',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Font files', extensions: ['ttf', 'otf', 'woff2'] }],
+    };
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const picked = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options);
+    if (picked.canceled || picked.filePaths.length === 0) return { ok: true, data: null };
+    return portfolioService.addFontFiles(picked.filePaths);
+  });
+
+  handleSafe('teka:portfolioRemoveFont', async (_e, fontId: string) =>
+    portfolioService.removeFont(requireNonEmptyString(fontId, 'fontId')),
+  );
 
   handleSafe(
     'teka:portfolioCustomizeLayout',

@@ -5,28 +5,47 @@
  * Every font here is bundled and open licensed (SIL OFL 1.1) with Latin and Latin-Ext coverage.
  */
 
-export type PortfolioFontId = 'inter' | 'newsreader' | 'source-serif-4' | 'work-sans';
+export type BundledFontId = 'inter' | 'newsreader' | 'source-serif-4' | 'work-sans';
+export const ADDED_FONT_PREFIX = 'added-';
+/** A font added on this computer. Portfolios store only this id, never the file. */
+export type AddedFontId = `added-${string}`;
+export type PortfolioFontId = BundledFontId | AddedFontId;
 export type PortfolioThemeId = 'classic' | 'gallery' | 'catalogue' | 'studio';
 
 export interface PortfolioFont {
   id: PortfolioFontId;
-  /** Plain name shown to people and used as the CSS family. */
+  /** Plain name shown to people; bundled fonts also use it as the CSS family. */
   name: string;
+  /** CSS family when it differs from `name` (added fonts). */
+  family?: string;
   generic: 'serif' | 'sans-serif';
-  /** Without a bundled italic, titles are set upright rather than slanted by the computer. */
+  /** Without a real italic, titles are set upright rather than slanted by the computer. */
   italic: boolean;
+}
+
+export interface AddedFont extends PortfolioFont {
+  id: AddedFontId;
+  /** A file TEKA copied is no longer there. */
+  missing: boolean;
+}
+
+export interface AddFontsResult {
+  added: string[];
+  already: string[];
+  /** One plain sentence for each file that was not added. */
+  problems: string[];
 }
 
 export interface PortfolioTheme {
   id: PortfolioThemeId;
   name: string;
-  titleFont: PortfolioFontId;
-  bodyFont: PortfolioFontId;
+  titleFont: BundledFontId;
+  bodyFont: BundledFontId;
   /** Used only while no background colour has been chosen. */
   background: string;
 }
 
-export const PORTFOLIO_FONTS: readonly PortfolioFont[] = [
+export const PORTFOLIO_FONTS: readonly (PortfolioFont & { id: BundledFontId })[] = [
   { id: 'inter', name: 'Inter', generic: 'sans-serif', italic: true },
   { id: 'newsreader', name: 'Newsreader', generic: 'serif', italic: true },
   { id: 'source-serif-4', name: 'Source Serif 4', generic: 'serif', italic: false },
@@ -44,10 +63,17 @@ export const PORTFOLIO_THEMES: readonly PortfolioTheme[] = [
 export const FALLBACK_THEME_ID: PortfolioThemeId = 'classic';
 /** What a new portfolio starts with. */
 export const NEW_PORTFOLIO_THEME_ID: PortfolioThemeId = 'gallery';
-export const FALLBACK_FONT_ID: PortfolioFontId = 'inter';
+export const FALLBACK_FONT_ID: BundledFontId = 'inter';
 
-export function findPortfolioFont(id: string | undefined): PortfolioFont | undefined {
-  return PORTFOLIO_FONTS.find((font) => font.id === id);
+/** A bundled font, or one of the given added fonts whose files are in place. */
+export function findPortfolioFont(
+  id: string | undefined,
+  added: readonly PortfolioFont[] = [],
+): PortfolioFont | undefined {
+  return (
+    PORTFOLIO_FONTS.find((font) => font.id === id) ??
+    added.find((font) => font.id === id && !(font as AddedFont).missing)
+  );
 }
 
 export function findPortfolioTheme(id: string | undefined): PortfolioTheme | undefined {
@@ -71,11 +97,12 @@ export interface ResolvedThemeChoice {
 /**
  * The one place a portfolio's look is decided. A version's own Theme replaces Master's Theme and
  * Master's font choices; a version's own font replaces either. Unknown names fall back to the
- * Theme's font, and an unknown Theme to Classic.
+ * Theme's font, and an unknown Theme to Classic. `added` holds this computer's added fonts.
  */
 export function resolveThemeChoice(
   master: ThemeChoiceSettings = {},
   version: ThemeChoiceSettings = {},
+  added: readonly PortfolioFont[] = [],
 ): ResolvedThemeChoice {
   const problems: string[] = [];
   const themeId = version.theme ?? master.theme ?? FALLBACK_THEME_ID;
@@ -88,12 +115,25 @@ export function resolveThemeChoice(
   const font = (key: 'titleFont' | 'bodyFont'): PortfolioFontId => {
     const chosen = version[key] ?? (version.theme === undefined ? master[key] : undefined);
     if (chosen === undefined) return theme[key];
-    const found = findPortfolioFont(chosen);
+    const found = findPortfolioFont(chosen, added);
     if (found) return found.id;
     const used = findPortfolioFont(theme[key])!;
-    problems.push(
-      `The chosen ${key === 'titleFont' ? 'title' : 'body'} font is not available, so TEKA used ${used.name}.`,
-    );
+    const role = key === 'titleFont' ? 'title' : 'body';
+    if (chosen.startsWith(ADDED_FONT_PREFIX)) {
+      const name =
+        added.find((f) => f.id === chosen)?.name ??
+        // Only the id travels with a portfolio, so the name is read back from it.
+        chosen
+          .slice(ADDED_FONT_PREFIX.length)
+          .split('-')
+          .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+          .join(' ');
+      problems.push(
+        `The ${role} font “${name}” is not on this computer, so TEKA used ${used.name}. Add the font again to use it.`,
+      );
+    } else {
+      problems.push(`The chosen ${role} font is not available, so TEKA used ${used.name}.`);
+    }
     return used.id;
   };
 

@@ -1,7 +1,7 @@
 import React from 'react';
 import type { PortfolioLayoutRole, PortfolioMaster, PortfolioVersion } from '../../../shared/ipc';
 import type { PortfolioLayoutSummary } from '../../../shared/ipc';
-import { resolveThemeChoice } from '../../../shared/portfolio-themes';
+import { resolveThemeChoice, type AddedFont } from '../../../shared/portfolio-themes';
 import { InheritedSetting } from '../InheritedSetting';
 import { roleAssignmentStatus } from '../layouts/model';
 import { ThemePicker } from '../ThemePicker';
@@ -62,6 +62,8 @@ interface Props {
   readOnly: boolean;
   change: (edit: (version: PortfolioVersion) => PortfolioVersion) => void;
   onManageLayouts?: () => void;
+  addedFonts?: readonly AddedFont[];
+  onFontsChanged?: () => void;
 }
 
 export const VersionSettings: React.FC<Props> = ({
@@ -71,6 +73,8 @@ export const VersionSettings: React.FC<Props> = ({
   readOnly,
   change,
   onManageLayouts,
+  addedFonts,
+  onFontsChanged,
 }) => {
   const set = (key: PlainSettingKey, value: unknown) => change((v) => withSetting(v, key, value));
   const shown = <K extends PlainSettingKey>(key: K) =>
@@ -105,6 +109,8 @@ export const VersionSettings: React.FC<Props> = ({
         version={version.settings}
         readOnly={readOnly}
         onChange={(patch) => change((v) => withThemeChoice(v, patch))}
+        addedFonts={addedFonts}
+        onFontsChanged={onFontsChanged}
       />
       {inherited(
         'background',

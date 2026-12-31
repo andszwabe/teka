@@ -7,6 +7,7 @@ import type {
   RenderedDeck,
   RenderedSlide,
 } from '../../core/layouts/types';
+import type { RenderFont } from '../../core/fonts/font-store';
 import { composeDeck } from '../../core/portfolio/compose';
 import { PAGINATE_THRESHOLDS } from '../../core/portfolio/paginate';
 import { measureTextLength } from '../../core/portfolio/text';
@@ -1077,6 +1078,7 @@ export interface RunFitCheckParams {
   builtInLayouts?: Readonly<Record<LayoutRole, LoadedLayout>>;
   customLayouts?: readonly LoadedLayout[];
   builtInDir?: string;
+  addedFonts?: readonly RenderFont[];
   mode: RenderMode;
   fontMode: FontMode;
   initialFitHints?: readonly FitCheckHint[];
@@ -1118,6 +1120,7 @@ export async function runFitCheck(params: RunFitCheckParams): Promise<FitCheckRe
       snapshot: params.snapshot,
       master: params.master,
       version: params.version,
+      addedFonts: params.addedFonts,
       ...(fitHints.length > 0 ? { fitHints } : {}),
       ...(layoutManifests ? { layouts: layoutManifests } : {}),
     });
@@ -1129,6 +1132,7 @@ export async function runFitCheck(params: RunFitCheckParams): Promise<FitCheckRe
       builtInLayouts: params.builtInLayouts,
       customLayouts: params.customLayouts,
       builtInDir: params.builtInDir,
+      addedFonts: params.addedFonts,
       fontSizeSteps,
     });
     return {

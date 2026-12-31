@@ -3,8 +3,9 @@ import path from 'node:path';
 import {
   FALLBACK_FONT_ID,
   findPortfolioFont,
-  type PortfolioFontId,
+  type BundledFontId,
 } from '../../shared/portfolio-themes';
+import type { RenderFont } from '../fonts/font-store';
 import { isValidLayoutId } from '../portfolio/ids';
 import type { LayoutId, LayoutManifest, LayoutRole } from '../portfolio/types';
 import { ensureDirInVault } from '../vault/root-guard';
@@ -26,7 +27,7 @@ const UNICODE_RANGE_LATIN =
   'U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD';
 
 function fontSpecs(
-  id: PortfolioFontId,
+  id: BundledFontId,
   faces: ReadonlyArray<readonly [FontFileSpec['weight'], FontFileSpec['style']]>,
 ): FontFileSpec[] {
   return faces.flatMap(([weight, style]) => [
@@ -35,7 +36,7 @@ function fontSpecs(
   ]);
 }
 
-const FONT_SPECS: Readonly<Record<PortfolioFontId, readonly FontFileSpec[]>> = {
+const FONT_SPECS: Readonly<Record<BundledFontId,readonly FontFileSpec[]>> = {
   inter: fontSpecs('inter', [[400, 'normal'], [400, 'italic'], [500, 'normal'], [600, 'normal']]),
   newsreader: fontSpecs('newsreader', [[400, 'normal'], [400, 'italic'], [500, 'normal']]),
   'source-serif-4': fontSpecs('source-serif-4', [[400, 'normal'], [600, 'normal']]),
@@ -275,12 +276,12 @@ function resolveFontsDir(builtInDir?: string): string {
 }
 
 /** Whether every file of a bundled font is in place. */
-export function isBundledFontAvailable(id: PortfolioFontId, builtInDir?: string): boolean {
+export function isBundledFontAvailable(id: BundledFontId,builtInDir?: string): boolean {
   const fontsDir = resolveFontsDir(builtInDir);
   return FONT_SPECS[id].every((spec) => fs.existsSync(path.join(fontsDir, spec.file)));
 }
 
-function fontFaceCss(fontsDir: string, id: PortfolioFontId): string {
+function fontFaceCss(fontsDir: string, id: BundledFontId): string {
   const key = `${fontsDir}\0${id}`;
   const cached = cachedFontCss.get(key);
   if (cached !== undefined) return cached;
@@ -312,8 +313,44 @@ function fontFaceCss(fontsDir: string, id: PortfolioFontId): string {
  */
 export function getBundledFontFaceCss(
   builtInDir?: string,
-  fontIds: readonly PortfolioFontId[] = [FALLBACK_FONT_ID],
+  fontIds: readonly BundledFontId[] = [FALLBACK_FONT_ID],
 ): string {
   const fontsDir = resolveFontsDir(builtInDir);
   return [...new Set(fontIds)].map((id) => fontFaceCss(fontsDir, id)).join('\n\n');
+}
+
+const FONT_TYPES = {
+  ttf: ['font/ttf', 'truetype'],
+  otf: ['font/otf', 'opentype'],
+  woff2: ['font/woff2', 'woff2'],
+} as const;
+
+/**
+ * Inline `@font-face` rules for a font added on this computer. The whole file is embedded, so every
+ * letter it has stays available. Null when a file cannot be read.
+ */
+export function getAddedFontFaceCss(font: RenderFont): string | null {
+  const rules: string[] = [];
+  for (const face of font.faces) {
+    const [mime, format] = FONT_TYPES[face.format];
+    let base64: string;
+    try {
+      base64 = fs.readFileSync(face.path).toString('base64');
+    } catch {
+      return null;
+    }
+    const weight = face.weightMax === undefined ? `${face.weight}` : `${face.weight} ${face.weightMax}`;
+    rules.push(
+      [
+        '@font-face {',
+        `  font-family: '${font.family}';`,
+        `  font-style: ${face.italic ? 'italic' : 'normal'};`,
+        `  font-weight: ${weight};`,
+        '  font-display: block;',
+        `  src: url('data:${mime};base64,${base64}') format('${format}');`,
+        '}',
+      ].join('\n'),
+    );
+  }
+  return rules.join('\n\n');
 }

@@ -106,6 +106,8 @@ export const DefaultsSection: React.FC<{ portfolio: PortfolioController }> = ({ 
           master={settings}
           readOnly={readOnly}
           onChange={(patch) => void portfolio.saveMaster((m) => withThemeChoice(m, patch))}
+          addedFonts={data.addedFonts}
+          onFontsChanged={() => void portfolio.reload()}
         />
       </div>
       {SELECTS.map((item) =>

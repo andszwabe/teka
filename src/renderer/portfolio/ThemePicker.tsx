@@ -4,8 +4,10 @@ import {
   PORTFOLIO_FONTS,
   PORTFOLIO_THEMES,
   resolveThemeChoice,
+  type AddedFont,
   type ThemeChoiceSettings,
 } from '../../shared/portfolio-themes';
+import { AddedFonts } from './AddedFonts';
 
 interface Props {
   master: ThemeChoiceSettings;
@@ -14,6 +16,8 @@ interface Props {
   readOnly: boolean;
   /** `undefined` removes a choice so that it is inherited again. */
   onChange: (patch: ThemeChoiceSettings) => void;
+  addedFonts?: readonly AddedFont[];
+  onFontsChanged?: () => void;
 }
 
 const stack = (id: string): string => {
@@ -27,9 +31,22 @@ const FONT_ROLES = [
 ] as const;
 
 /** Theme cards and the two font choices, for Master and for a version. */
-export const ThemePicker: React.FC<Props> = ({ master, version, readOnly, onChange }) => {
+export const ThemePicker: React.FC<Props> = ({
+  master,
+  version,
+  readOnly,
+  onChange,
+  addedFonts = [],
+  onFontsChanged = () => undefined,
+}) => {
   const own = version ?? master;
-  const current = resolveThemeChoice(master, version);
+  const current = resolveThemeChoice(master, version, addedFonts);
+  const usable = addedFonts.filter((font) => !font.missing);
+  const option = (font: { id: string; name: string }) => (
+    <option key={font.id} value={font.id}>
+      {font.name}
+    </option>
+  );
   const id = version ? 'portfolio-version' : 'portfolio';
   const hasOwn = [version?.theme, version?.titleFont, version?.bodyFont].some((v) => v !== undefined);
 
@@ -91,8 +108,9 @@ export const ThemePicker: React.FC<Props> = ({ master, version, readOnly, onChan
         const inherited = resolveThemeChoice(
           version ? master : { ...master, [key]: undefined },
           version ? { ...version, [key]: undefined } : undefined,
+          addedFonts,
         )[key];
-        const chosen = findPortfolioFont(own[key])?.id ?? '';
+        const chosen = findPortfolioFont(own[key], addedFonts)?.id ?? '';
         return (
           <label key={key} className="flex items-center gap-3 text-[13px] min-h-[28px]">
             <span className="w-44 shrink-0" style={{ color: 'var(--text-secondary)' }}>
@@ -106,16 +124,24 @@ export const ThemePicker: React.FC<Props> = ({ master, version, readOnly, onChan
               value={chosen}
               onChange={(e) => onChange({ [key]: e.target.value || undefined })}
             >
-              <option value="">{`From theme (${findPortfolioFont(inherited)!.name})`}</option>
-              {PORTFOLIO_FONTS.map((font) => (
-                <option key={font.id} value={font.id}>
-                  {font.name}
-                </option>
-              ))}
+              <option value="">{`From theme (${findPortfolioFont(inherited, addedFonts)!.name})`}</option>
+              {usable.length === 0 ? (
+                PORTFOLIO_FONTS.map(option)
+              ) : (
+                <>
+                  <optgroup label="TEKA fonts">{PORTFOLIO_FONTS.map(option)}</optgroup>
+                  <optgroup label="Added fonts">{usable.map(option)}</optgroup>
+                </>
+              )}
             </select>
           </label>
         );
       })}
+      <AddedFonts
+        fonts={addedFonts}
+        inUse={[current.titleFont, current.bodyFont]}
+        onChanged={onFontsChanged}
+      />
       {current.problems.map((problem) => (
         <p key={problem} role="alert" className="text-[11px]" style={{ color: 'var(--alert-error)' }}>
           {problem}

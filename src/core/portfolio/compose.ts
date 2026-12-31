@@ -1,4 +1,4 @@
-import { resolveThemeChoice } from '../../shared/portfolio-themes';
+import { resolveThemeChoice, type PortfolioFont } from '../../shared/portfolio-themes';
 import { buildSlideId } from './ids';
 import {
   maxTextTier,
@@ -113,6 +113,8 @@ export interface ComposeDeckInput {
   version: Version;
   fitHints?: readonly FitCheckHint[];
   layouts?: ReadonlyMap<LayoutId, LayoutManifest> | Readonly<Record<LayoutId, LayoutManifest>>;
+  /** This computer's added fonts; a choice naming any other added font falls back. */
+  addedFonts?: readonly PortfolioFont[];
 }
 
 const YEAR_RE = /\b(\d{4})\b/;
@@ -2428,7 +2430,7 @@ export function composeDeck(input: ComposeDeckInput): Deck {
     });
   }
 
-  const look = resolveThemeChoice(master.settings, version.settings);
+  const look = resolveThemeChoice(master.settings, version.settings, input.addedFonts);
   for (const message of look.problems) ctx.warnings.push({ kind: 'theme-fallback', message });
 
   return {
