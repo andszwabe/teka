@@ -11,9 +11,10 @@ rechecking 20 000 files on every click.
 > coalescing and mutation-epoch self-write suppression for `ArchiveService` mutations. However, navigation / view changes
 > do not run a per-view fingerprint check pass. Filesystem watcher events (`notifyExternalChange`) mark `'archive'`
 > dirty and read only the reported paths. The whole vault is read on open, on manual rescan, on the first report after
-> watching begins, when a report names no paths or more than 200, when an indexed file is gone from its path, while a
-> folder cannot be read, and after any scan error. No sweep on window focus exists yet, so a change the watcher never
-> reports stays unseen until one of these. In the renderer, external-change notifications that arrive during the
+> watching begins, when a report names no paths, when more than 200 paths are waiting, when these and the incomplete
+> files exceed 2,000, when an indexed file is gone from its path or may have moved to a reported one, while a folder
+> cannot be read, and after any scan error. After a path-scoped update, one full scan follows after 30 s without
+> reports, or after 5 min at the latest; it is put off while a save runs. No sweep on window focus exists yet. In the renderer, external-change notifications that arrive during the
 > `import` stage are queued and replayed on return.
 
 ---
