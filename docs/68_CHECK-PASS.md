@@ -9,8 +9,11 @@ rechecking 20 000 files on every click.
 
 > **Implementation status:** *partially implemented.* `CheckPass` (`src/core/checkpass/index.ts`) provides dirty-mark
 > coalescing and mutation-epoch self-write suppression for `ArchiveService` mutations. However, navigation / view changes
-> do not run a per-view fingerprint check pass, and filesystem watcher events (`notifyExternalChange`) mark `'archive'`
-> dirty and trigger a full `rescanArchive()`. In the renderer, external-change notifications that arrive during the
+> do not run a per-view fingerprint check pass. Filesystem watcher events (`notifyExternalChange`) mark `'archive'`
+> dirty and read only the reported paths. The whole vault is read on open, on manual rescan, on the first report after
+> watching begins, when a report names no paths or more than 200, when an indexed file is gone from its path, while a
+> folder cannot be read, and after any scan error. No sweep on window focus exists yet, so a change the watcher never
+> reports stays unseen until one of these. In the renderer, external-change notifications that arrive during the
 > `import` stage are queued and replayed on return.
 
 ---

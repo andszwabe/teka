@@ -332,7 +332,14 @@ import {
   isReadOnlyMasterExtension,
   isWritableMetadataExtension,
 } from './scanner/classify';
-import { scanArchiveDirectory, ScanRefusedError } from './scanner/scanner';
+import {
+  assembleScanRecords,
+  carryIndexedRecord,
+  isInScope,
+  scanArchiveDirectory,
+  scanChangedPaths,
+  ScanRefusedError,
+} from './scanner/scanner';
 import { buildImageStacks, shotNeedsWebImage } from './scanner/stacker';
 import { buildStackIndex } from './stack-index';
 import {
@@ -428,6 +435,21 @@ function makeVaultId(folderPath: string): string {
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+/** What a scan compares with, to skip reading what has not changed. */
+function asScanHint(file: FileRecord) {
+  return {
+    stDev: file.stDev,
+    stIno: file.stIno,
+    stSize: file.stSize,
+    stMtimeMs: file.stMtimeMs,
+    headTailHash: file.headTailHash,
+    imageDataHash: file.imageDataHash,
+    pixelWidth: file.pixelWidth ?? null,
+    pixelHeight: file.pixelHeight ?? null,
+    metadataJson: file.metadataJson,
+  };
 }
 
 function vaultFolderExists(existingPath: string): CreateVaultError {
@@ -819,6 +841,18 @@ export class ArchiveService {
   private scanSequence = 0;
   private lastCommittedScanSequence = 0;
   /**
+   * The paths the watcher reported, each with the number of its last report. An entry stays until a scan that
+   * started after that report commits, so a drain that was dropped loses nothing.
+   */
+  private readonly changedSinceScan = new Map<string, number>();
+  /** Numbers the reports, and the reasons for a full scan. */
+  private changeNumber = 0;
+  /** The number of the latest reason why reading the reported paths is not enough; 0 when there is none. */
+  private fullScanDue = 0;
+  private fullScansInFlight = 0;
+  /** Above this many reported paths, events may well have been lost too. */
+  private static readonly MAX_SCOPED_PATHS = 200;
+  /**
    * P4 §2.1: the active metadata-history session and its in-memory sequence cursor. Both are
    * derived from `ops.sqlite`'s `journal_entries` on activation.
    * H4's command path writes records with {@link historyNextSequence}.
@@ -843,7 +877,7 @@ export class ArchiveService {
     if (!this.db) return;
     try {
       if (marks.some((m) => m.kind === 'archive')) {
-        await this.rescanArchive();
+        await this.rescanArchive({ changedPathsOnly: true });
         return;
       }
       this.refreshInMemoryStacks();
@@ -2794,6 +2828,8 @@ export class ArchiveService {
   }
 
   private startWatching(root: string): void {
+    // Nothing that changed before the watch began is ever reported.
+    this.requireFullScan();
     this.watcher.start(root, (changedPaths) => this.notifyExternalChange(root, changedPaths));
   }
 
@@ -2840,6 +2876,8 @@ export class ArchiveService {
     this.eventShotCounts = null;
     this.lastIndexedAt = 0;
     this.recentSelfWrites.clear();
+    this.changedSinceScan.clear();
+    this.fullScanDue = 0;
     this.historySessionId = null;
     this.historyNextSequence = 1;
     if (this.navigationStore) {
@@ -3398,8 +3436,19 @@ export class ArchiveService {
    * Reads the vault again and updates the index. When the vault folder, or a folder in it, cannot be read
    * it throws and the index stays as it was: missing is not empty. A folder TEKA is not allowed to open is
    * left out instead: the rest is updated, no row is dropped, and `scanProblem` says so.
+   *
+   * `changedPathsOnly` reads only what the watcher reported, and reads everything whenever that could give a
+   * different result.
    */
-  async rescanArchive(): Promise<ArchiveSummary> {
+  async rescanArchive(options: { changedPathsOnly?: boolean } = {}): Promise<ArchiveSummary> {
+    if (options.changedPathsOnly) {
+      const summary = await this.scanChangedIntoIndex().catch((err: unknown) => {
+        console.warn('[TEKA] Reading only the changed files failed; reading the whole vault:', err);
+        return null;
+      });
+      if (summary) return summary;
+    }
+    this.fullScansInFlight += 1;
     try {
       const unreadableFolders: string[] = [];
       const summary = await this.scanIntoIndex(unreadableFolders);
@@ -3408,13 +3457,28 @@ export class ArchiveService {
       );
       return summary;
     } catch (err) {
+      this.requireFullScan();
       if (err instanceof ScanRefusedError) {
         // A folder that vanished during the scan is the guard's to explain.
         await this.guard?.check();
         this.setScanProblem(err.message);
       }
       throw err;
+    } finally {
+      this.fullScansInFlight -= 1;
     }
+  }
+
+  private requireFullScan(): void {
+    this.fullScanDue = ++this.changeNumber;
+  }
+
+  /** Forgets what a committed scan covered: what was reported before it started. */
+  private settleChanges(upTo: number, wasFull: boolean): void {
+    for (const [changed, number] of this.changedSinceScan) {
+      if (number <= upTo) this.changedSinceScan.delete(changed);
+    }
+    if (wasFull && this.fullScanDue <= upTo) this.fullScanDue = 0;
   }
 
   private setScanProblem(problem: string | null): void {
@@ -3447,22 +3511,8 @@ export class ArchiveService {
     }
 
     const indexedBefore = db.getAllFiles();
-    const prevByPath = new Map(
-      indexedBefore.map((f) => [
-        f.canonicalNfcPath,
-        {
-          stDev: f.stDev,
-          stIno: f.stIno,
-          stSize: f.stSize,
-          stMtimeMs: f.stMtimeMs,
-          headTailHash: f.headTailHash,
-          imageDataHash: f.imageDataHash,
-          pixelWidth: f.pixelWidth ?? null,
-          pixelHeight: f.pixelHeight ?? null,
-          metadataJson: f.metadataJson,
-        },
-      ]),
-    );
+    const prevByPath = new Map(indexedBefore.map((f) => [f.canonicalNfcPath, asScanHint(f)]));
+    const changesBefore = this.changeNumber;
 
     // After a move the rows still hold the old paths, so those of an unreadable folder would not be found.
     const rootPrefix = `${this.archiveRootNfc}/`;
@@ -3481,6 +3531,115 @@ export class ArchiveService {
     // far side of each one and report the close as the ordinary "no archive open" condition.
     if (this.db !== db) throw new Error(CLOSED_MESSAGE);
 
+    const parsedMetadataByPath = await this.readChangedMetadata(scanned, prevByPath);
+
+    if (this.db !== db) throw new Error(CLOSED_MESSAGE);
+    // What was scanned must still be this vault, or its rows would be replaced by those of another folder.
+    await this.assertVaultReadable();
+    if (this.db !== db) throw new Error(CLOSED_MESSAGE);
+    if (this.indexGeneration !== generation) {
+      // A rename, save or ingest committed while this scan was reading: the scan describes an
+      // archive that no longer exists. Keep the newer truth and re-mark so the next drain re-indexes.
+      this.requireFullScan();
+      this.checkPass.markDirty('archive', this.archiveRootRaw);
+      return this.getSummary()!;
+    }
+    if (scanSeq < this.lastCommittedScanSequence) {
+      // A newer scan already committed a fresher snapshot of the archive; drop this older one.
+      return this.getSummary()!;
+    }
+    db.syncScannedFiles(scanned, parsedMetadataByPath, unreadableFolders.map(normalizePathNfc));
+    this.settleChanges(changesBefore, true);
+    return this.finishScan(db, scanSeq, indexedBefore);
+  }
+
+  /**
+   * Updates the index from the reported paths alone. Null means only a full scan can tell, among others when
+   * an indexed file is no longer at its path: it may have been moved to where nothing was reported.
+   */
+  private async scanChangedIntoIndex(): Promise<ArchiveSummary | null> {
+    const db = this.db;
+    const root = this.archiveRootRaw;
+    const rootNfc = this.archiveRootNfc;
+    const needsFullScan = (): boolean =>
+      this.fullScanDue > 0 || this.scanProblem !== null || this.fullScansInFlight > 0;
+    const reported = this.changedSinceScan.size;
+    if (!db || !root || !rootNfc || needsFullScan()) return null;
+    if (reported === 0 || reported > ArchiveService.MAX_SCOPED_PATHS) return null;
+    await this.assertVaultReadable();
+    if (this.db !== db) throw new Error(CLOSED_MESSAGE);
+
+    const indexed = db.getAllFiles();
+    if (!indexed.every((f) => f.canonicalNfcPath.startsWith(`${rootNfc}/`))) return null;
+    const prevByPath = new Map(indexed.map((f) => [f.canonicalNfcPath, asScanHint(f)]));
+    const changesBefore = this.changeNumber;
+    const scopes = new Set(this.changedSinceScan.keys());
+    // What could not be read completely the last time is tried again, as a full scan would.
+    for (const f of indexed) {
+      const incomplete =
+        f.isDataless ||
+        f.headTailHash === null ||
+        (classifyMediaFamily(f.extension, f.imageRole === 'sidecar') === 'raster' &&
+          f.imageDataHash === null) ||
+        (f.metadataJson === null && isWritableMetadataExtension(f.extension));
+      if (incomplete) scopes.add(f.canonicalNfcPath);
+    }
+
+    const generation = this.indexGeneration;
+    const scanSeq = ++this.scanSequence;
+    const changed = await scanChangedPaths(root, this.platform, scopes, {
+      existingFilesByPath: prevByPath,
+    });
+    if (!changed) return null;
+    if (this.db !== db) throw new Error(CLOSED_MESSAGE);
+    const parsedMetadataByPath = await this.readChangedMetadata(changed, prevByPath);
+    if (this.db !== db) throw new Error(CLOSED_MESSAGE);
+    await this.assertVaultReadable();
+    if (this.db !== db) throw new Error(CLOSED_MESSAGE);
+    if (this.indexGeneration !== generation) {
+      this.checkPass.markDirty('archive', root);
+      return this.getSummary()!;
+    }
+    if (scanSeq < this.lastCommittedScanSequence) return this.getSummary()!;
+    if (needsFullScan()) return null;
+
+    // The rows are read again with nothing awaited before the commit, so no older row is written back.
+    const current = db.getAllFiles();
+    const changedByPath = new Map(changed.map((f) => [f.canonicalNfcPath, f]));
+    const gone = current.some(
+      (f) => !changedByPath.has(f.canonicalNfcPath) && isInScope(f.canonicalNfcPath, scopes),
+    );
+    if (gone) return null;
+
+    const currentByPath = new Map(current.map((f) => [f.canonicalNfcPath, f]));
+    const differs = changed.some((f) => {
+      const row = currentByPath.get(f.canonicalNfcPath);
+      return (
+        !row ||
+        row.stSize !== f.stSize ||
+        row.stMtimeMs !== f.stMtimeMs ||
+        row.stDev !== f.stDev ||
+        row.stIno !== f.stIno ||
+        row.isDataless !== f.isDataless ||
+        row.headTailHash !== f.headTailHash ||
+        row.imageDataHash !== f.imageDataHash
+      );
+    });
+    if (differs || parsedMetadataByPath.size > 0) {
+      const carried = current
+        .filter((f) => !changedByPath.has(f.canonicalNfcPath))
+        .map((f) => carryIndexedRecord(f, rootNfc));
+      db.syncScannedFiles(assembleScanRecords([...carried, ...changed]), parsedMetadataByPath);
+    }
+    this.settleChanges(changesBefore, false);
+    return this.finishScan(db, scanSeq, current);
+  }
+
+  /** The embedded metadata of the scanned files that are new or differ from what is indexed. */
+  private async readChangedMetadata(
+    scanned: readonly FileRecord[],
+    prevByPath: ReadonlyMap<string, ReturnType<typeof asScanHint>>,
+  ): Promise<Map<string, DualLayerMetadata>> {
     // Read embedded Dual-Layer XMP/IPTC metadata BEFORE committing to SQLite so file rows
     // and derived artwork/event links commit together inside one single WAL transaction.
     const toRead = scanned.filter((f) => {
@@ -3510,22 +3669,10 @@ export class ArchiveService {
         );
       }
     }
+    return parsedMetadataByPath;
+  }
 
-    if (this.db !== db) throw new Error(CLOSED_MESSAGE);
-    // What was scanned must still be this vault, or its rows would be replaced by those of another folder.
-    await this.assertVaultReadable();
-    if (this.db !== db) throw new Error(CLOSED_MESSAGE);
-    if (this.indexGeneration !== generation) {
-      // A rename, save or ingest committed while this scan was reading: the scan describes an
-      // archive that no longer exists. Keep the newer truth and re-mark so the next drain re-indexes.
-      this.checkPass.markDirty('archive', this.archiveRootRaw);
-      return this.getSummary()!;
-    }
-    if (scanSeq < this.lastCommittedScanSequence) {
-      // A newer scan already committed a fresher snapshot of the archive; drop this older one.
-      return this.getSummary()!;
-    }
-    db.syncScannedFiles(scanned, parsedMetadataByPath, unreadableFolders.map(normalizePathNfc));
+  private finishScan(db: CacheDb, scanSeq: number, indexedBefore: FileRecord[]): ArchiveSummary {
     this.lastCommittedScanSequence = scanSeq;
     this.lastIndexedAt = Date.now();
     db.setMeta('last_scan_at', String(this.lastIndexedAt));
@@ -3594,8 +3741,13 @@ export class ArchiveService {
    */
   protected notifyExternalChange(root: string, changedPaths?: readonly string[] | null): void {
     if (Array.isArray(changedPaths) && changedPaths.length > 0) {
+      // Our own writes are kept too: reading them again with a later scan costs little.
+      const number = ++this.changeNumber;
+      for (const changed of changedPaths) this.changedSinceScan.set(changed, number);
       const externalPaths = changedPaths.filter((p) => !this.isRecentSelfWrite(p));
       if (externalPaths.length === 0) return;
+    } else {
+      this.requireFullScan();
     }
     this.checkPass.markDirty('archive', root);
     if (this.internalMutationDepth === 0) {
