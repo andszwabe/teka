@@ -804,6 +804,7 @@ describe('S2 end-to-end acceptance tests (exclude model, PDF, website kit)', () 
     expect(readKit(vaultRoot).has(`images/${shotIdBetaA}.jpg`)).toBe(false);
 
     // Phase C: version hides shot alpha-b in full-portfolio via UI.
+    const kitBeforeHide = readKit(vaultRoot);
     await ui.click('portfolio-version-photos-INV-2025-001');
     await ui.click(`portfolio-version-photo-${shotIdAlphaB}`, false);
     await waitFor(
@@ -826,18 +827,9 @@ describe('S2 end-to-end acceptance tests (exclude model, PDF, website kit)', () 
     expect(galleryPreview.data.html).not.toContain('CAPTION_ALPHA_A');
     expect(galleryPreview.data.html).not.toContain('Study Beta');
 
-    // Default website kit unions all versions: Alpha now has zero publishable photos left -> omitted.
-    const catC = await exportKitFromUi();
-    expect(catC.works.map((w) => w.id)).toEqual(['INV-2025-003']);
-    expect(catC.works.flatMap((w) => w.images.map((i) => i.file))).toEqual([`images/${shotIdGammaA}.jpg`]);
-    expect(readKit(vaultRoot).has('works/INV-2025-001.md')).toBe(false);
-    expect(readKit(vaultRoot).has(`images/${shotIdAlphaB}.jpg`)).toBe(false);
-
-    // Explicit versionId: 'gallery-cut' keeps alpha-b for INV-2025-001.
-    await websiteService.export({ versionId: 'gallery-cut' });
-    const catCGallery = JSON.parse(readKit(vaultRoot).get('catalogue.json')!.toString('utf8')) as WebsiteCatalogueJson;
-    expect(catCGallery.works.map((w) => w.id)).toEqual(['INV-2025-001', 'INV-2025-003']);
-    expect(catCGallery.works[0].images.map((i) => i.file)).toEqual([`images/${shotIdAlphaB}.jpg`]);
+    // A Version hide never reaches the website.
+    await exportKitFromUi();
+    expect(readKit(vaultRoot)).toEqual(kitBeforeHide);
 
     // Phase D: include everything again via UI.
     await ui.click(`portfolio-version-photo-${shotIdAlphaB}`, true);
@@ -1099,8 +1091,6 @@ describe('S2 end-to-end acceptance tests (exclude model, PDF, website kit)', () 
       'CANARY_LEFT_OUT_EVENT_OPIS',
       'CANARY_EXCLUDED_PHOTO_CAPTION',
       'CANARY_EXCLUDED_PHOTO_DESC',
-      'CANARY_HIDDEN_PHOTO_CAPTION',
-      'CANARY_HIDDEN_PHOTO_DESC',
       'CANARY_SHOT_NOTE_PRIVATE',
       'CANARY_SHOT_NOTE_EXC',
       'CANARY_PHOTOGRAPHER',
@@ -1120,6 +1110,11 @@ describe('S2 end-to-end acceptance tests (exclude model, PDF, website kit)', () 
     for (const canary of sharedCanaries) {
       expect(portfolioAll, `Portfolio leaked canary: ${canary}`).not.toContain(canary);
       expect(kitAllBytes, `Website kit leaked canary: ${canary}`).not.toContain(canary);
+    }
+    // Hidden in a Version: left out of that PDF, still on the website.
+    for (const versionHidden of ['CANARY_HIDDEN_PHOTO_CAPTION', 'CANARY_HIDDEN_PHOTO_DESC']) {
+      expect(portfolioAll).not.toContain(versionHidden);
+      expect(kitAllBytes).toContain(versionHidden);
     }
     for (const webOnlyCanary of [
       'CANARY_UNMARKED_WEBSITE_CAPTION',
@@ -1358,11 +1353,14 @@ describe('S2 end-to-end acceptance tests (exclude model, PDF, website kit)', () 
     expect(pdfHtml).toContain('CAP_VISIBLE');
 
     const kitResult = await websiteService.export();
-    expect(kitResult).toMatchObject({ workCount: 1, imageCount: 1 });
+    expect(kitResult).toMatchObject({ workCount: 1, imageCount: 2 });
     const kit = readKit(vaultRoot);
     const cat = JSON.parse(kit.get('catalogue.json')!.toString('utf8')) as WebsiteCatalogueJson;
     expect(cat.works.map((w) => w.id)).toEqual(['INV-2025-001']);
-    expect(cat.works[0].images.map((i) => i.file)).toEqual([`images/${idVisible}.jpg`]);
+    // The Version-hidden photo stays on the website; Master exclusions do not.
+    expect(cat.works[0].images.map((i) => i.file).sort()).toEqual(
+      [`images/${idVisible}.jpg`, `images/${idVersionHide}.jpg`].sort(),
+    );
     expect(kit.has('works/INV-2025-002.md')).toBe(false);
 
     // Include everything again -> edited photos and INV-2025-002 (with its new photo) return.

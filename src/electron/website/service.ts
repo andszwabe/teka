@@ -8,21 +8,16 @@ import sharp from 'sharp';
 import type { ArchiveService } from '../../core/archive-service';
 import { resolveArchiveCachePaths } from '../../core/db/paths';
 import { isConflictCopy } from '../../core/identity/conflict-copy';
-import {
-  filterSnapshotExcludedWorks,
-  filterSnapshotVisibleShots,
-} from '../../core/portfolio/resolve';
-import { PortfolioCorruptFileError, PortfolioSchemaError } from '../../core/portfolio/schema';
+import { PortfolioCorruptFileError } from '../../core/portfolio/schema';
 import { buildPortfolioSnapshot, stackHasDestination } from '../../core/portfolio/snapshot';
-import type { ShotId, VersionId, WorkId } from '../../core/portfolio/types';
+import type { ShotId, WorkId } from '../../core/portfolio/types';
 import { readVaultId } from '../../core/vault/vault-id';
 import { planWebsiteKit, renderWebsiteKit, type WebsiteImageSize } from '../../core/website/kit';
+import { applyWebsiteSelection, resolveWebsiteSelection } from '../../core/website/selection';
 import { WebsiteExportError, websiteKitPath, writeWebsiteKit } from '../../core/website/write';
 import type { ImageStack } from '../../shared/types';
 import {
-  PortfolioVersionNotFoundError,
   collectCatalogueInput,
-  collectPortfolioVisibilityRules,
   computePdqByFileIdForShotRefs,
   resolveVaultShotIds,
 } from '../portfolio/catalogue-input';
@@ -36,11 +31,6 @@ export interface WebsiteExportResult {
   path: string;
   workCount: number;
   imageCount: number;
-}
-
-export interface WebsiteExportOptions {
-  /** When set, applies `hiddenShots` from this saved version (in addition to Master exclusions). */
-  versionId?: VersionId;
 }
 
 const FAILED =
@@ -89,8 +79,8 @@ export class WebsiteService {
   constructor(private readonly archiveService: ArchiveService) {}
 
   /** Builds `<vault>/_exports/website/`. One export runs at a time. */
-  export(options?: WebsiteExportOptions): Promise<WebsiteExportResult> {
-    const run = this.queue.then(() => this.exportNow(options));
+  export(): Promise<WebsiteExportResult> {
+    const run = this.queue.then(() => this.exportNow());
     this.queue = run.catch(() => undefined);
     return run;
   }
@@ -151,12 +141,12 @@ export class WebsiteService {
     }
   }
 
-  private async exportNow(options?: WebsiteExportOptions): Promise<WebsiteExportResult> {
+  private async exportNow(): Promise<WebsiteExportResult> {
     const target = this.captureActiveVault();
     try {
       await this.archiveService.assertVaultWritable();
       this.assertSameActiveVault(target);
-      return await this.build(target, options);
+      return await this.build(target);
     } catch (err) {
       if (err instanceof WebsiteExportError) throw err;
       console.warn('[TEKA] Website export failed:', err);
@@ -164,61 +154,37 @@ export class WebsiteService {
     }
   }
 
-  private async build(
-    target: ActiveVaultTarget,
-    options?: WebsiteExportOptions,
-  ): Promise<WebsiteExportResult> {
+  private async build(target: ActiveVaultTarget): Promise<WebsiteExportResult> {
     const { vaultRoot } = target;
     const input = await collectCatalogueInput(this.archiveService, vaultRoot);
     this.assertSameActiveVault(target);
 
-    let visibility;
+    let selection;
     try {
-      visibility = collectPortfolioVisibilityRules(vaultRoot, options);
+      selection = resolveWebsiteSelection(vaultRoot);
     } catch (err) {
       if (err instanceof PortfolioCorruptFileError) {
         throw new WebsiteExportError(
           'TEKA could not read your Portfolio settings because one of its files is damaged, so the website files were not created and your previous export is unchanged. Restore the damaged Portfolio file from a backup, then try again.',
         );
       }
-      if (err instanceof PortfolioVersionNotFoundError || err instanceof PortfolioSchemaError) {
-        throw new WebsiteExportError(
-          'The chosen portfolio version could not be found, so the website files were not created and your previous export is unchanged.',
-        );
-      }
       throw err;
     }
 
-    const pdqByFileId = await computePdqByFileIdForShotRefs(input.stacks, visibility.shotRefs);
+    const pdqByFileId = await computePdqByFileIdForShotRefs(input.stacks, selection.shotRefs);
     this.assertSameActiveVault(target);
 
     const rawSnapshot = buildPortfolioSnapshot({
       ...input,
-      shotRefs: visibility.shotRefs,
+      shotRefs: selection.shotRefs,
       pdqByFileId,
       destination: 'website',
     });
-    const visible = filterSnapshotVisibleShots(
-      rawSnapshot,
-      visibility.excludedShots,
-      visibility.hiddenShots,
-    );
-    // Works left out in Master, and works with no photo left to show, stay out entirely.
-    const snapshot = filterSnapshotExcludedWorks(visible, [
-      ...visibility.excludedWorks,
-      ...visible.works.filter((work) => work.shots.length === 0).map((work) => work.id),
-    ]);
-    const hiddenShotIds = new Set<ShotId>([
-      ...visibility.excludedShots,
-      ...visibility.hiddenShots,
-    ]);
-    const resolvedShotIdByKey = resolveVaultShotIds(
-      input.stacks,
-      visibility.shotRefs,
-      pdqByFileId,
-    );
+    const snapshot = applyWebsiteSelection(rawSnapshot, selection);
+    const hiddenShotIds = new Set<ShotId>(selection.excludedShots);
+    const resolvedShotIdByKey = resolveVaultShotIds(input.stacks, selection.shotRefs, pdqByFileId);
     const publishableWorkIds = new Set(input.artworks.map((a) => a.artworkInvNo));
-    for (const id of visibility.excludedWorks) publishableWorkIds.delete(id);
+    for (const id of selection.excludedWorks) publishableWorkIds.delete(id);
     assertPhotosDownloaded(publishableWorkIds, input.stacks, hiddenShotIds, resolvedShotIdByKey);
 
     const platform = this.archiveService.getPlatform();
@@ -232,7 +198,7 @@ export class WebsiteService {
       stacks: input.stacks,
       cacheDir,
       exiftool: this.archiveService.getExifTool(),
-      shotRefs: visibility.shotRefs,
+      shotRefs: selection.shotRefs,
       pdqByFileId,
     });
 

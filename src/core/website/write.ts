@@ -42,21 +42,40 @@ function isOrdinaryFolder(dir: string, shown: string): boolean {
   return true;
 }
 
+/** A forward-slash path that stays inside the kit folder. */
+function isKitPath(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    !/[\\:]/.test(value) &&
+    value.split('/').every((part) => part !== '' && part !== '.' && part !== '..')
+  );
+}
+
+interface PreviousCatalogue {
+  format?: unknown;
+  version?: unknown;
+  files?: unknown;
+  works?: { page?: unknown; images?: { file?: unknown }[] }[];
+}
+
+/** Version 1 catalogues had no file list; their files are named work by work. */
+function versionOneFiles(catalogue: PreviousCatalogue): unknown[] {
+  const files: unknown[] = [WEBSITE_CATALOGUE_FILE, WEBSITE_README_FILE];
+  for (const work of catalogue.works ?? []) {
+    files.push(work.page, ...(work.images ?? []).map((image) => image.file));
+  }
+  return files;
+}
+
 /** File paths the existing kit says it holds; empty when there is no readable kit. */
 function previousKitFiles(kitDir: string): Set<string> {
   try {
     const parsed = JSON.parse(
       fs.readFileSync(path.join(kitDir, WEBSITE_CATALOGUE_FILE), 'utf8'),
-    ) as { format?: unknown; works?: { page?: unknown; images?: { file?: unknown }[] }[] };
+    ) as PreviousCatalogue;
     if (parsed.format !== WEBSITE_KIT_FORMAT) return new Set();
-    const files = new Set([WEBSITE_CATALOGUE_FILE, WEBSITE_README_FILE]);
-    for (const work of parsed.works ?? []) {
-      if (typeof work.page === 'string') files.add(work.page);
-      for (const image of work.images ?? []) {
-        if (typeof image.file === 'string') files.add(image.file);
-      }
-    }
-    return files;
+    const listed = parsed.version === 1 ? versionOneFiles(parsed) : parsed.files;
+    return new Set(Array.isArray(listed) ? listed.filter(isKitPath) : []);
   } catch {
     return new Set();
   }
@@ -65,11 +84,17 @@ function previousKitFiles(kitDir: string): Set<string> {
 function assertReplaceable(kitDir: string): void {
   if (!isOrdinaryFolder(kitDir, '_exports/website')) return;
   const known = previousKitFiles(kitDir);
+  // TEKA always makes these two folders, even when it has nothing to put in them.
+  const folders = new Set(['works', 'images']);
+  for (const file of known) {
+    const parts = file.split('/');
+    for (let i = 1; i < parts.length; i += 1) folders.add(parts.slice(0, i).join('/'));
+  }
   const visit = (relative: string): void => {
     for (const entry of fs.readdirSync(path.join(kitDir, relative), { withFileTypes: true })) {
       if (SYSTEM_FILES.has(entry.name.toLowerCase())) continue;
       const child = relative ? `${relative}/${entry.name}` : entry.name;
-      if (entry.isDirectory() && (child === 'works' || child === 'images')) {
+      if (entry.isDirectory() && folders.has(child)) {
         visit(child);
       } else if (!entry.isFile() || !known.has(child)) {
         throw new WebsiteExportError(

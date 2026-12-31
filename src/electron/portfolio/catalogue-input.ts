@@ -12,12 +12,10 @@ import {
   resolveShotIds,
 } from '../../core/portfolio/ids';
 import type { BuildPortfolioSnapshotInput } from '../../core/portfolio/snapshot';
-import { listVersionIds, loadMaster, loadVersion } from '../../core/portfolio/store';
 import type {
   ProjectId,
   ShotId,
   ShotIdentityRef,
-  VersionId,
   WorkId,
 } from '../../core/portfolio/types';
 import { readArtistInfo } from '../../core/profile/artist-info';
@@ -133,70 +131,6 @@ export async function collectCatalogueInput(
     projectDescriptions,
     orderByFileId: presentation.orderByFileId,
     coverByShotKey: presentation.coverByShotKey,
-  };
-}
-
-export class PortfolioVersionNotFoundError extends Error {
-  constructor(public readonly versionId: VersionId) {
-    super(`Portfolio version "${versionId}" does not exist.`);
-    this.name = 'PortfolioVersionNotFoundError';
-  }
-}
-
-export interface CollectPortfolioVisibilityOptions {
-  /**
-   * When set, reads `hiddenShots` only from this saved version (in addition to
-   * `master.excludedShots`). When omitted, unions `hiddenShots` across all saved versions so no
-   * photo hidden in Portfolio leaks into the website kit.
-   */
-  versionId?: VersionId;
-}
-
-export interface PortfolioVisibilityRules {
-  excludedShots: ShotId[];
-  hiddenShots: ShotId[];
-  excludedWorks: WorkId[];
-  shotRefs?: Record<ShotId, ShotIdentityRef>;
-}
-
-/**
- * Reads Portfolio visibility rules (`master.excludedShots`, `master.excludedWorks`,
- * `version.hiddenShots`, and `master.shotRefs`) without creating or modifying any files under `.teka/portfolios/`.
- * Corrupt Portfolio files propagate so callers can fail closed.
- */
-export function collectPortfolioVisibilityRules(
-  vaultRoot: string,
-  options: CollectPortfolioVisibilityOptions = {},
-): PortfolioVisibilityRules {
-  const masterRecord = loadMaster(vaultRoot, { createIfMissing: false });
-  const excludedShots = masterRecord ? [...masterRecord.data.excludedShots] : [];
-  const excludedWorks = [...(masterRecord?.data.excludedWorks ?? [])];
-  const shotRefs = masterRecord?.data.shotRefs;
-
-  let hiddenShots: ShotId[];
-  if (options.versionId !== undefined) {
-    const versionRecord = loadVersion(vaultRoot, options.versionId);
-    if (!versionRecord) {
-      throw new PortfolioVersionNotFoundError(options.versionId);
-    }
-    hiddenShots = [...versionRecord.data.hiddenShots];
-  } else {
-    const hiddenSet = new Set<ShotId>();
-    for (const id of listVersionIds(vaultRoot)) {
-      const versionRecord = loadVersion(vaultRoot, id);
-      if (!versionRecord) continue;
-      for (const shotId of versionRecord.data.hiddenShots) {
-        hiddenSet.add(shotId);
-      }
-    }
-    hiddenShots = Array.from(hiddenSet);
-  }
-
-  return {
-    excludedShots,
-    hiddenShots,
-    excludedWorks,
-    ...(shotRefs ? { shotRefs } : {}),
   };
 }
 

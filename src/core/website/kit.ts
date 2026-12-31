@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import type { Snapshot, SnapshotProject, SnapshotWork } from '../portfolio/types';
 
 export const WEBSITE_KIT_FORMAT = 'teka-website-kit';
+export const WEBSITE_KIT_VERSION = 2;
 export const WEBSITE_CATALOGUE_FILE = 'catalogue.json';
 export const WEBSITE_README_FILE = 'README-FOR-AI.md';
 
@@ -79,7 +80,8 @@ const README = `# Website kit
 
 This folder is a plain export of the photos marked for the website. Use it to build a website.
 
-- \`catalogue.json\` lists everything: the artist, the works, their photos and the exhibitions.
+- \`catalogue.json\` lists everything: the artist, the works (in the order to show them), their
+  photos and the exhibitions. Its \`files\` list names every file TEKA put in this folder.
 - \`works/\` has one readable page per work.
 - \`images/\` has the photos, ready for the web, with camera and location details removed.
 
@@ -106,7 +108,9 @@ function renderWorkPage(
   const blocks: string[] = [`# ${inline(work.title || 'Untitled')}`];
   if (work.titleSecondary) blocks.push(inline(work.titleSecondary));
 
+  const creators = work.creators.map(inline).join(', ');
   const facts = [
+    creators ? `- ${work.creators.length > 1 ? 'Artists' : 'Artist'}: ${creators}` : null,
     work.year ? `- Year: ${inline(work.year)}` : null,
     work.medium ? `- Medium: ${inline(work.medium)}` : null,
     work.dimensions ? `- Dimensions: ${inline(work.dimensions)}` : null,
@@ -145,15 +149,24 @@ export function renderWebsiteKit(
   plan: WebsiteKitPlan,
   sizes: ReadonlyMap<string, WebsiteImageSize>,
 ): Map<string, string> {
+  // Every file of the kit. The next export replaces only a folder holding nothing but these.
+  const generated = [
+    WEBSITE_CATALOGUE_FILE,
+    WEBSITE_README_FILE,
+    ...plan.workPages.values(),
+    ...plan.images.filter((image) => sizes.has(image.shotId)).map((image) => image.file),
+  ].sort();
+
   const catalogue = {
     format: WEBSITE_KIT_FORMAT,
-    version: 1,
+    version: WEBSITE_KIT_VERSION,
     artist: { name: snapshot.artist.name },
     works: snapshot.works.map((w) => ({
       id: w.id,
       page: plan.workPages.get(w.id),
       title: w.title,
       titleSecondary: w.titleSecondary ?? null,
+      creators: w.creators,
       year: w.year,
       medium: w.medium,
       dimensions: w.dimensions,
@@ -162,6 +175,8 @@ export function renderWebsiteKit(
       images: w.shots
         .filter((s) => sizes.has(s.id))
         .map((s) => ({
+          id: s.id,
+          title: s.title,
           file: plan.imageFiles.get(s.id),
           width: sizes.get(s.id)!.width,
           height: sizes.get(s.id)!.height,
@@ -181,6 +196,7 @@ export function renderWebsiteKit(
       description: p.description,
       workIds: p.workIds,
     })),
+    files: generated,
   };
 
   const files = new Map<string, string>([

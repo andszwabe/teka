@@ -462,28 +462,21 @@ describe('S2 website kit end-to-end exclude acceptance', () => {
       (await portfolioService.saveVersion({ ...loaded.data.versions[0].data, hiddenShots: [idB2] })).ok,
     ).toBe(true);
 
-    // Default export unions all saved versions -> INV-0002 and ev_only_2 disappear.
-    const r3 = await websiteService.export();
-    expect(r3).toMatchObject({ workCount: 2, imageCount: 2 });
-    const c3 = readCatalogue(vaultRoot);
-    expect(c3.works.map((w) => w.id)).toEqual(['INV-0001', 'INV-0003']);
-    expect(c3.events.map((e) => e.id)).toEqual(['ev_shared']);
-    expect(readKit(vaultRoot).has('works/INV-0002.md')).toBe(false);
-    expect(readKit(vaultRoot).has(`images/${idB2}.jpg`)).toBe(false);
+    // A Version hide never reaches the website.
+    const beforeHide = readKit(vaultRoot);
+    await websiteService.export();
+    expect(readKit(vaultRoot)).toEqual(beforeHide);
 
-    // Explicit versionId: 'gallery-cut' keeps INV-0002 (b2 only) and ev_only_2, still excluding b1.
-    const r3Gallery = await websiteService.export({ versionId: 'gallery-cut' });
-    expect(r3Gallery).toMatchObject({ workCount: 3, imageCount: 3 });
-    const c3Gallery = readCatalogue(vaultRoot);
-    expect(c3Gallery.works.find((w) => w.id === 'INV-0002')?.images.map((i) => i.file)).toEqual([
-      `images/${idB2}.jpg`,
-    ]);
-    expect(c3Gallery.events.map((e) => e.id).sort()).toEqual(['ev_only_2', 'ev_shared']);
-
-    // 4. Leave out INV-0003 in Master -> INV-0003 and c1 disappear.
+    // 4. Leave out b2 and INV-0003 in Master -> INV-0002, INV-0003 and their photos disappear.
     const mNow = loadMaster(vaultRoot)!;
     expect(
-      (await portfolioService.saveMaster({ ...mNow.data, excludedWorks: ['INV-0003'] })).ok,
+      (
+        await portfolioService.saveMaster({
+          ...mNow.data,
+          excludedShots: [idB1, idB2],
+          excludedWorks: ['INV-0003'],
+        })
+      ).ok,
     ).toBe(true);
     const r4 = await websiteService.export();
     expect(r4).toMatchObject({ workCount: 1, imageCount: 1 });
@@ -595,10 +588,7 @@ describe('S2 website kit end-to-end exclude acceptance', () => {
     expect(loaded.ok).toBe(true);
     if (!loaded.ok) return;
     expect(
-      (await portfolioService.saveMaster({ ...loaded.data.master.data, excludedShots: [idExc, idW2] })).ok,
-    ).toBe(true);
-    expect(
-      (await portfolioService.saveVersion({ ...loaded.data.versions[0].data, hiddenShots: [idHid] })).ok,
+      (await portfolioService.saveMaster({ ...loaded.data.master.data, excludedShots: [idExc, idHid, idW2] })).ok,
     ).toBe(true);
 
     // Edit pixels, rename, and move all excluded/hidden photos; keep IDs and pdq null.
@@ -788,10 +778,7 @@ describe('S2 website kit end-to-end exclude acceptance', () => {
     expect(loaded.ok).toBe(true);
     if (!loaded.ok) return;
     expect(
-      (await portfolioService.saveMaster({ ...loaded.data.master.data, excludedShots: [idExc], excludedWorks: ['INV-0002'] })).ok,
-    ).toBe(true);
-    expect(
-      (await portfolioService.saveVersion({ ...loaded.data.versions[0].data, hiddenShots: [idHid] })).ok,
+      (await portfolioService.saveMaster({ ...loaded.data.master.data, excludedShots: [idExc, idHid], excludedWorks: ['INV-0002'] })).ok,
     ).toBe(true);
 
     const res = await websiteService.export();

@@ -167,8 +167,11 @@ describe('website kit export', () => {
       // The snapshot renders medium in its canonical lowercase form.
       medium: 'oil on canvas',
       dimensions: '40 x 30 cm',
+      creators: ['Marcel Broodthaers'],
       images: [
         {
+          id: image.slice('images/'.length, -'.jpg'.length),
+          title: null,
           file: image,
           width: 64,
           height: 48,
@@ -177,6 +180,9 @@ describe('website kit export', () => {
         },
       ],
     });
+    expect(catalogue.version).toBe(2);
+    expect(catalogue.files).toEqual(names);
+    expect(kit.get('works/INV-0001.md')!.toString()).toContain('- Artist: Marcel Broodthaers');
 
     const everything = Buffer.concat([...kit.values()]).toString('latin1');
     for (const secret of ['CANARY', 'canary-contact', tmp]) {
@@ -219,6 +225,63 @@ describe('website kit export', () => {
 
     await expect(service.export()).rejects.toThrow(/images\/my-own\.jpg/);
     expect(fs.readFileSync(own, 'utf8')).toBe('mine');
+  });
+
+  /** Rewrites the kit's catalogue, as an older TEKA or a damaged sync would have left it. */
+  function editCatalogue(edit: (catalogue: Record<string, unknown>) => void): void {
+    const file = path.join(websiteKitPath(vault), 'catalogue.json');
+    const catalogue = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    edit(catalogue);
+    fs.writeFileSync(file, JSON.stringify(catalogue));
+  }
+
+  const twoWorks = () =>
+    serviceFor([artwork(1), artwork(2)], [stack(1, true), stack(2, true)]);
+
+  it.each([1, 2])('replaces a version %i kit after a work is removed', async (version) => {
+    await twoWorks().export();
+    if (version === 1) {
+      editCatalogue((catalogue) => {
+        catalogue.version = 1;
+        delete catalogue.files;
+      });
+    }
+
+    await serviceFor([artwork(1)], [stack(1, true)]).export();
+
+    const kit = readKit();
+    const catalogue = JSON.parse(kit.get('catalogue.json')!.toString());
+    expect(catalogue.version).toBe(2);
+    expect(catalogue.files).toEqual([...kit.keys()]);
+    expect(kit.has('works/INV-0002.md')).toBe(false);
+  });
+
+  it('recognises a file in a new folder once the kit lists it', async () => {
+    await twoWorks().export();
+    const extra = path.join(websiteKitPath(vault), 'extra');
+    fs.mkdirSync(extra);
+    fs.writeFileSync(path.join(extra, 'more.json'), '{}');
+    editCatalogue((catalogue) => {
+      (catalogue.files as string[]).push('extra/more.json');
+    });
+
+    await twoWorks().export();
+
+    expect(fs.existsSync(extra)).toBe(false);
+  });
+
+  it.each([
+    ['no file list', { files: undefined }],
+    ['a damaged file list', { files: 'catalogue.json' }],
+    ['only unsafe paths', { files: ['../catalogue.json', '/catalogue.json'] }],
+    ['a damaged work list', { version: 1, works: 5 }],
+  ])('leaves the folder alone when the catalogue has %s', async (_label, damage) => {
+    await twoWorks().export();
+    editCatalogue((catalogue) => Object.assign(catalogue, damage));
+    const before = readKit();
+
+    await expect(twoWorks().export()).rejects.toThrow(/did not replace your website files/);
+    expect(readKit()).toEqual(before);
   });
 
   it('exports an empty set, replacing an earlier kit', async () => {
@@ -537,56 +600,60 @@ describe('portfolio hidden/excluded photos', () => {
     }
   });
 
-  it('honours Version hides across saved versions and supports explicit versionId', async () => {
+  it('leaves the kit byte-identical when Versions hide or reorder photos and works', async () => {
     const works = [artwork(1), artwork(2)];
-    const stackA = photoStack('INV-0001', 'a', { caption: 'Hidden in full' });
-    const stackB = photoStack('INV-0001', 'b', { caption: 'Hidden in Example Gallery' });
-    const stackC = photoStack('INV-0002', 'c', { caption: 'Visible everywhere' });
-
+    const stacks = [photoStack('INV-0001', 'a'), photoStack('INV-0002', 'b')];
     const shotIdA = deriveShotId([{ imageDataHash: 'hash-a' }])!;
-    const shotIdB = deriveShotId([{ imageDataHash: 'hash-b' }])!;
-    const shotIdC = deriveShotId([{ imageDataHash: 'hash-c' }])!;
-
     saveMaster(vault, createDefaultMaster());
+    const service = serviceFor(works, stacks);
+    await service.export();
+    const before = readKit();
+
     saveVersion(vault, {
       ...createDefaultVersion('full-portfolio', 'Full portfolio'),
       hiddenShots: [shotIdA],
+      order: ['INV-0002', 'INV-0001'],
     });
     createVersion(vault, {
       id: 'example-gallery',
       name: 'Example Gallery',
-      hiddenShots: [shotIdB],
+      hiddenShots: [shotIdA],
     });
 
-    const service = serviceFor(works, [stackA, stackB, stackC]);
+    expect(await service.export()).toMatchObject({ workCount: 2, imageCount: 2 });
+    expect(readKit()).toEqual(before);
+  });
 
-    // Default export unions hiddenShots across all saved versions.
-    const defaultResult = await service.export();
-    expect(defaultResult).toMatchObject({ workCount: 1, imageCount: 1 });
-    const defaultKit = readKit();
-    expect(defaultKit.has(`images/${shotIdA}.jpg`)).toBe(false);
-    expect(defaultKit.has(`images/${shotIdB}.jpg`)).toBe(false);
-    expect(defaultKit.has(`images/${shotIdC}.jpg`)).toBe(true);
-    const defaultCatalogue = JSON.parse(defaultKit.get('catalogue.json')!.toString());
-    expect(defaultCatalogue.works.map((w: { id: string }) => w.id)).toEqual(['INV-0002']);
-    expect(defaultKit.has('works/INV-0001.md')).toBe(false);
-    expect(defaultCatalogue.works[0].images.map((i: { file: string }) => i.file)).toEqual([
-      `images/${shotIdC}.jpg`,
-    ]);
+  it('lists works in Master order, then unlisted works, and keeps the photo order', async () => {
+    const works = [
+      { ...artwork(1), year: '1964' },
+      { ...artwork(2), year: '1968' },
+      { ...artwork(3), year: '1972' },
+      { ...artwork(4), year: '1970' },
+    ];
+    const stacks = [
+      photoStack('INV-0001', 'a', { file: { stackOrder: 2 } }),
+      photoStack('INV-0001', 'b', { file: { stackOrder: 1 } }),
+      photoStack('INV-0002', 'c'),
+      photoStack('INV-0003', 'd'),
+      photoStack('INV-0004', 'e'),
+    ];
+    const listed = async (): Promise<string[][]> => {
+      await serviceFor(works, stacks).export();
+      const catalogue = JSON.parse(readKit().get('catalogue.json')!.toString());
+      return catalogue.works.map((w: { id: string; images: { id: string }[] }) => [
+        w.id,
+        ...w.images.map((i) => i.id),
+      ]);
+    };
 
-    // Explicit versionId honours only that version's hiddenShots (plus Master exclusions).
-    const versionResult = await service.export({ versionId: 'full-portfolio' });
-    expect(versionResult).toMatchObject({ workCount: 2, imageCount: 2 });
-    const versionKit = readKit();
-    expect(versionKit.has(`images/${shotIdA}.jpg`)).toBe(false);
-    expect(versionKit.has(`images/${shotIdB}.jpg`)).toBe(true);
-    expect(versionKit.has(`images/${shotIdC}.jpg`)).toBe(true);
+    const newestFirst = await listed();
+    expect(newestFirst.map(([id]) => id)).toEqual(['INV-0003', 'INV-0004', 'INV-0002', 'INV-0001']);
 
-    // Missing versionId rejects cleanly and keeps the previous kit.
-    await expect(service.export({ versionId: 'missing-version' })).rejects.toThrow(
-      /chosen portfolio version could not be found/i,
-    );
-    expect(readKit()).toEqual(versionKit);
+    saveMaster(vault, { ...createDefaultMaster(), order: ['INV-0001', 'INV-9999', 'INV-0002'] });
+    const ordered = await listed();
+    expect(ordered.map(([id]) => id)).toEqual(['INV-0001', 'INV-0002', 'INV-0003', 'INV-0004']);
+    expect(ordered[0]).toEqual(newestFirst[3]);
   });
 
   it('removes a newly hidden photo from the kit folder on re-export', async () => {
@@ -718,13 +785,13 @@ describe('portfolio hidden/excluded photos', () => {
     await expect(service.export()).rejects.toThrow(/Portfolio settings.*damaged/i);
     expect(readKit()).toEqual(before);
 
-    // Valid master, corrupt version file -> fails closed and preserves previous kit.
+    // Versions are not read, so a damaged version file does not stop the export.
     fs.rmSync(portfolioMasterPath(vault), { force: true });
     saveMaster(vault, createDefaultMaster());
     const versionFile = portfolioVersionPath(vault, 'full-portfolio');
     fs.mkdirSync(path.dirname(versionFile), { recursive: true });
     fs.writeFileSync(versionFile, '{also broken', 'utf8');
-    await expect(service.export()).rejects.toThrow(/Portfolio settings.*damaged/i);
+    await service.export();
     expect(readKit()).toEqual(before);
   });
 });
