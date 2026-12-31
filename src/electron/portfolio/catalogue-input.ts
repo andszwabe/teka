@@ -2,12 +2,28 @@
  * Gathers the open vault's catalogue for `buildPortfolioSnapshot`. Shared by Portfolio and the
  * website kit; imports nothing from `electron`, so it can run headlessly.
  */
+import fs from 'node:fs';
 import type { ArchiveService } from '../../core/archive-service';
 import { isConflictCopy } from '../../core/identity/conflict-copy';
+import { runWithRasterFallback } from '../../core/imaging/decode';
+import {
+  extractShotIdentityTokens,
+  normalizePdqHex,
+  resolveShotIds,
+} from '../../core/portfolio/ids';
 import type { BuildPortfolioSnapshotInput } from '../../core/portfolio/snapshot';
-import type { ProjectId, WorkId } from '../../core/portfolio/types';
+import { listVersionIds, loadMaster, loadVersion } from '../../core/portfolio/store';
+import type {
+  ProjectId,
+  ShotId,
+  ShotIdentityRef,
+  VersionId,
+  WorkId,
+} from '../../core/portfolio/types';
+import { computePdq, formatAssetPdq } from '../../core/provenance/pdq';
 import { loadShotPresentation } from '../../core/vault/presentation';
 import type { FileRecord, ImageStack } from '../../shared/types';
+import { buildStackIdentityFiles } from './images';
 
 /** The only file names whose text may be published. Everything else stays private. */
 const DESCRIPTION_FILE_RE = /^(opis|description)\.(txt|md)$/i;
@@ -101,4 +117,168 @@ export async function collectCatalogueInput(
     orderByFileId: presentation.orderByFileId,
     coverByShotKey: presentation.coverByShotKey,
   };
+}
+
+export class PortfolioVersionNotFoundError extends Error {
+  constructor(public readonly versionId: VersionId) {
+    super(`Portfolio version "${versionId}" does not exist.`);
+    this.name = 'PortfolioVersionNotFoundError';
+  }
+}
+
+export interface CollectPortfolioVisibilityOptions {
+  /**
+   * When set, reads `hiddenShots` only from this saved version (in addition to
+   * `master.excludedShots`). When omitted, unions `hiddenShots` across all saved versions so no
+   * photo hidden in Portfolio leaks into the website kit.
+   */
+  versionId?: VersionId;
+}
+
+export interface PortfolioVisibilityRules {
+  excludedShots: ShotId[];
+  hiddenShots: ShotId[];
+  shotRefs?: Record<ShotId, ShotIdentityRef>;
+}
+
+/**
+ * Reads Portfolio visibility rules (`master.excludedShots`, `version.hiddenShots`, and
+ * `master.shotRefs`) without creating or modifying any files under `.teka/portfolios/`.
+ * Corrupt Portfolio files propagate so callers can fail closed.
+ */
+export function collectPortfolioVisibilityRules(
+  vaultRoot: string,
+  options: CollectPortfolioVisibilityOptions = {},
+): PortfolioVisibilityRules {
+  const masterRecord = loadMaster(vaultRoot, { createIfMissing: false });
+  const excludedShots = masterRecord ? [...masterRecord.data.excludedShots] : [];
+  const shotRefs = masterRecord?.data.shotRefs;
+
+  let hiddenShots: ShotId[];
+  if (options.versionId !== undefined) {
+    const versionRecord = loadVersion(vaultRoot, options.versionId);
+    if (!versionRecord) {
+      throw new PortfolioVersionNotFoundError(options.versionId);
+    }
+    hiddenShots = [...versionRecord.data.hiddenShots];
+  } else {
+    const hiddenSet = new Set<ShotId>();
+    for (const id of listVersionIds(vaultRoot)) {
+      const versionRecord = loadVersion(vaultRoot, id);
+      if (!versionRecord) continue;
+      for (const shotId of versionRecord.data.hiddenShots) {
+        hiddenSet.add(shotId);
+      }
+    }
+    hiddenShots = Array.from(hiddenSet);
+  }
+
+  return {
+    excludedShots,
+    hiddenShots,
+    ...(shotRefs ? { shotRefs } : {}),
+  };
+}
+
+/** Resolves durable `ShotId`s for eligible vault stacks using the same inputs as Portfolio. */
+export function resolveVaultShotIds(
+  stacks: readonly ImageStack[],
+  shotRefs?: Readonly<Record<ShotId, ShotIdentityRef>>,
+  pdqByFileId?: ReadonlyMap<string, string>,
+): Map<string, ShotId> {
+  const eligible = stacks.filter(
+    (stack) => stack.assetRole !== 'accompanying_text' && !isConflictCopy(stack),
+  );
+  const resolved = resolveShotIds(
+    eligible.map((stack) => ({
+      key: stack.shotKey,
+      files: buildStackIdentityFiles(stack, pdqByFileId),
+    })),
+    shotRefs,
+  );
+  const out = new Map<string, ShotId>();
+  for (const [key, shotId] of resolved) {
+    if (shotId !== null) out.set(key, shotId);
+  }
+  return out;
+}
+
+const PDQ_RASTER_EXTENSIONS = new Set([
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.tif',
+  '.tiff',
+  '.webp',
+  '.avif',
+]);
+const PDQ_MIN_ANCHOR_QUALITY = 30;
+const PDQ_DECODE_MAX_EDGE = 512;
+
+async function computePdqForFile(
+  fsPath: string,
+): Promise<{ pdq: Uint8Array; quality: number } | null> {
+  try {
+    const { data, info } = await runWithRasterFallback(fsPath, {}, (input) =>
+      input
+        .rotate()
+        .resize(PDQ_DECODE_MAX_EDGE, PDQ_DECODE_MAX_EDGE, {
+          fit: 'inside',
+          withoutEnlargement: true,
+        })
+        .removeAlpha()
+        .toColorspace('srgb')
+        .raw()
+        .toBuffer({ resolveWithObject: true }),
+    );
+    if (info.width <= 0 || info.height <= 0) return null;
+    const { bits, quality } = computePdq(data, info.width, info.height);
+    return { pdq: bits, quality };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Computes PDQ hashes for local raster files that may match `shotRefs[*].pdqHashes`.
+ * Matches `PortfolioService`'s anchor-matching logic; returns `undefined` with zero disk I/O
+ * when no PDQ anchors exist.
+ */
+export async function computePdqByFileIdForShotRefs(
+  stacks: readonly ImageStack[],
+  shotRefs?: Readonly<Record<ShotId, ShotIdentityRef>>,
+): Promise<Map<string, string> | undefined> {
+  if (!shotRefs || !Object.values(shotRefs).some((ref) => (ref.pdqHashes?.length ?? 0) > 0)) {
+    return undefined;
+  }
+
+  const knownDocIds = new Set<string>();
+  const knownHashes = new Set<string>();
+  for (const ref of Object.values(shotRefs)) {
+    for (const d of ref.documentIds ?? []) knownDocIds.add(d);
+    for (const h of ref.contentHashes ?? []) knownHashes.add(h);
+  }
+
+  const out = new Map<string, string>();
+  for (const stack of stacks) {
+    if (stack.assetRole === 'accompanying_text' || isConflictCopy(stack)) continue;
+    const tokens = extractShotIdentityTokens(buildStackIdentityFiles(stack));
+    if (tokens.documentIds.some((d) => knownDocIds.has(d))) continue;
+    if (tokens.contentHashes.some((h) => knownHashes.has(h))) continue;
+
+    for (const file of stack.files) {
+      if (file.imageRole !== 'web' && file.imageRole !== 'master') continue;
+      if (file.isDataless) continue;
+      if (!PDQ_RASTER_EXTENSIONS.has(file.extension.toLowerCase())) continue;
+      if (normalizePdqHex(file.pdq)) continue;
+      if (!fs.existsSync(file.rawFsPath)) continue;
+      const measured = await computePdqForFile(file.rawFsPath);
+      const normalized =
+        measured && measured.quality >= PDQ_MIN_ANCHOR_QUALITY
+          ? normalizePdqHex(formatAssetPdq(measured.pdq, measured.quality))
+          : null;
+      if (normalized) out.set(file.fileId, normalized);
+    }
+  }
+  return out.size > 0 ? out : undefined;
 }

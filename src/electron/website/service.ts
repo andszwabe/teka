@@ -8,13 +8,21 @@ import sharp from 'sharp';
 import type { ArchiveService } from '../../core/archive-service';
 import { resolveArchiveCachePaths } from '../../core/db/paths';
 import { isConflictCopy } from '../../core/identity/conflict-copy';
+import { filterSnapshotVisibleShots } from '../../core/portfolio/resolve';
+import { PortfolioCorruptFileError, PortfolioSchemaError } from '../../core/portfolio/schema';
 import { buildPortfolioSnapshot } from '../../core/portfolio/snapshot';
-import type { Snapshot } from '../../core/portfolio/types';
+import type { ShotId, Snapshot, VersionId } from '../../core/portfolio/types';
 import { readVaultId } from '../../core/vault/vault-id';
 import { planWebsiteKit, renderWebsiteKit, type WebsiteImageSize } from '../../core/website/kit';
 import { WebsiteExportError, websiteKitPath, writeWebsiteKit } from '../../core/website/write';
 import type { ImageStack } from '../../shared/types';
-import { collectCatalogueInput } from '../portfolio/catalogue-input';
+import {
+  PortfolioVersionNotFoundError,
+  collectCatalogueInput,
+  collectPortfolioVisibilityRules,
+  computePdqByFileIdForShotRefs,
+  resolveVaultShotIds,
+} from '../portfolio/catalogue-input';
 import {
   PORTFOLIO_EXPORT_MAX_EDGE,
   PortfolioImageRegistry,
@@ -25,6 +33,11 @@ export interface WebsiteExportResult {
   path: string;
   workCount: number;
   imageCount: number;
+}
+
+export interface WebsiteExportOptions {
+  /** When set, applies `hiddenShots` from this saved version (in addition to Master exclusions). */
+  versionId?: VersionId;
 }
 
 const FAILED =
@@ -41,11 +54,18 @@ interface ActiveVaultTarget {
 }
 
 /** A photo that exists only in the cloud would silently drop out of the kit. */
-function assertPhotosDownloaded(snapshot: Snapshot, stacks: readonly ImageStack[]): void {
+function assertPhotosDownloaded(
+  snapshot: Snapshot,
+  stacks: readonly ImageStack[],
+  hiddenShotIds: ReadonlySet<ShotId>,
+  resolvedShotIdByKey: ReadonlyMap<string, ShotId>,
+): void {
   const included = new Set(snapshot.works.map((w) => w.id));
   for (const stack of stacks) {
     if (stack.assetRole !== 'work_stack' || isConflictCopy(stack)) continue;
     if (!stack.metadata?.artworks?.some((a) => included.has(a.invNo?.trim() ?? ''))) continue;
+    const shotId = resolvedShotIdByKey.get(stack.shotKey);
+    if (shotId && hiddenShotIds.has(shotId)) continue;
     const photos = stack.files.filter((f) => ['web', 'master', 'raw'].includes(f.imageRole));
     if (photos.length > 0 && photos.every((f) => f.isDataless)) {
       throw new WebsiteExportError(
@@ -61,8 +81,8 @@ export class WebsiteService {
   constructor(private readonly archiveService: ArchiveService) {}
 
   /** Builds `<vault>/_exports/website/`. One export runs at a time. */
-  export(): Promise<WebsiteExportResult> {
-    const run = this.queue.then(() => this.exportNow());
+  export(options?: WebsiteExportOptions): Promise<WebsiteExportResult> {
+    const run = this.queue.then(() => this.exportNow(options));
     this.queue = run.catch(() => undefined);
     return run;
   }
@@ -123,12 +143,12 @@ export class WebsiteService {
     }
   }
 
-  private async exportNow(): Promise<WebsiteExportResult> {
+  private async exportNow(options?: WebsiteExportOptions): Promise<WebsiteExportResult> {
     const target = this.captureActiveVault();
     try {
       await this.archiveService.assertVaultWritable();
       this.assertSameActiveVault(target);
-      return await this.build(target);
+      return await this.build(target, options);
     } catch (err) {
       if (err instanceof WebsiteExportError) throw err;
       console.warn('[TEKA] Website export failed:', err);
@@ -136,12 +156,55 @@ export class WebsiteService {
     }
   }
 
-  private async build(target: ActiveVaultTarget): Promise<WebsiteExportResult> {
+  private async build(
+    target: ActiveVaultTarget,
+    options?: WebsiteExportOptions,
+  ): Promise<WebsiteExportResult> {
     const { vaultRoot } = target;
     const input = await collectCatalogueInput(this.archiveService, vaultRoot);
     this.assertSameActiveVault(target);
-    const snapshot = buildPortfolioSnapshot({ ...input, destination: 'website' });
-    assertPhotosDownloaded(snapshot, input.stacks);
+
+    let visibility;
+    try {
+      visibility = collectPortfolioVisibilityRules(vaultRoot, options);
+    } catch (err) {
+      if (err instanceof PortfolioCorruptFileError) {
+        throw new WebsiteExportError(
+          'TEKA could not read your Portfolio settings because one of its files is damaged, so the website files were not created and your previous export is unchanged. Restore the damaged Portfolio file from a backup, then try again.',
+        );
+      }
+      if (err instanceof PortfolioVersionNotFoundError || err instanceof PortfolioSchemaError) {
+        throw new WebsiteExportError(
+          'The chosen portfolio version could not be found, so the website files were not created and your previous export is unchanged.',
+        );
+      }
+      throw err;
+    }
+
+    const pdqByFileId = await computePdqByFileIdForShotRefs(input.stacks, visibility.shotRefs);
+    this.assertSameActiveVault(target);
+
+    const rawSnapshot = buildPortfolioSnapshot({
+      ...input,
+      shotRefs: visibility.shotRefs,
+      pdqByFileId,
+      destination: 'website',
+    });
+    const snapshot = filterSnapshotVisibleShots(
+      rawSnapshot,
+      visibility.excludedShots,
+      visibility.hiddenShots,
+    );
+    const hiddenShotIds = new Set<ShotId>([
+      ...visibility.excludedShots,
+      ...visibility.hiddenShots,
+    ]);
+    const resolvedShotIdByKey = resolveVaultShotIds(
+      input.stacks,
+      visibility.shotRefs,
+      pdqByFileId,
+    );
+    assertPhotosDownloaded(snapshot, input.stacks, hiddenShotIds, resolvedShotIdByKey);
 
     const platform = this.archiveService.getPlatform();
     const { archiveCacheDir } = resolveArchiveCachePaths(platform.getCacheBaseDir(), vaultRoot, {
@@ -154,6 +217,8 @@ export class WebsiteService {
       stacks: input.stacks,
       cacheDir,
       exiftool: this.archiveService.getExifTool(),
+      shotRefs: visibility.shotRefs,
+      pdqByFileId,
     });
 
     const plan = planWebsiteKit(snapshot);

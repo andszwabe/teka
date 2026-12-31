@@ -20,6 +20,7 @@ import {
   type SlideAnchor,
   type SlideId,
   type SlideSettingsOverride,
+  type Snapshot,
   type TextSource,
   type Version,
   type VersionSelection,
@@ -789,4 +790,28 @@ export function filterVisibleShotIds(
   const excludedSet = new Set(masterExcludedShots);
   const hiddenSet = versionHiddenShots ? new Set(versionHiddenShots) : undefined;
   return shotIds.filter((id) => !excludedSet.has(id) && !hiddenSet?.has(id));
+}
+
+/**
+ * Returns a snapshot with Master-excluded and Version-hidden shots removed from every work,
+ * applying the same visibility rules as `composeDeck`. Does not mutate the input snapshot.
+ */
+export function filterSnapshotVisibleShots(
+  snapshot: Snapshot,
+  masterExcludedShots: readonly ShotId[],
+  versionHiddenShots?: readonly ShotId[],
+): Snapshot {
+  if (
+    masterExcludedShots.length === 0 &&
+    (!versionHiddenShots || versionHiddenShots.length === 0)
+  ) {
+    return snapshot;
+  }
+  return {
+    ...snapshot,
+    works: snapshot.works.map((work) => ({
+      ...work,
+      shots: filterVisibleShots(work.shots, masterExcludedShots, versionHiddenShots),
+    })),
+  };
 }

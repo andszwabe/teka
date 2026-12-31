@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ALLOWED_SETTING_LEVELS,
   assertSettingAllowedAtLevel,
+  filterSnapshotVisibleShots,
   filterVisibleShotIds,
   filterVisibleShots,
   isSettingAllowedAtLevel,
@@ -37,6 +38,7 @@ import type {
   ResolvedValue,
   SlideId,
   ShotId,
+  Snapshot,
   Version,
 } from '../../src/core/portfolio/types';
 
@@ -737,5 +739,61 @@ describe('version selection, order fallback, and shot visibility', () => {
       'S1',
       'S4',
     ]);
+  });
+
+  it('filters Master-excluded and Version-hidden shots from a Snapshot without mutating it', () => {
+    const makeShot = (id: ShotId) => ({
+      id,
+      order: null,
+      isCover: false,
+      width: 100,
+      height: 100,
+      ratio: 1,
+      orientation: 'square' as const,
+      variant: null,
+      title: null,
+      description: null,
+      caption: null,
+      imageKey: `img_${id}`,
+    });
+    const snapshot: Snapshot = deepFreeze({
+      schema: 1,
+      artist: { name: 'Marcel Broodthaers', bio: null, contact: null },
+      projects: [],
+      works: [
+        {
+          id: 'W1',
+          projectIds: [],
+          title: 'Work 1',
+          creators: ['Marcel Broodthaers'],
+          year: '1968',
+          medium: null,
+          dimensions: null,
+          caption: null,
+          description: null,
+          shots: [makeShot('sh_1'), makeShot('sh_2'), makeShot('sh_3'), makeShot('sh_4')],
+        },
+        {
+          id: 'W2',
+          projectIds: [],
+          title: 'Work 2',
+          creators: ['Marcel Broodthaers'],
+          year: '1969',
+          medium: null,
+          dimensions: null,
+          caption: null,
+          description: null,
+          shots: [makeShot('sh_5')],
+        },
+      ],
+    });
+
+    expect(filterSnapshotVisibleShots(snapshot, [], [])).toBe(snapshot);
+
+    const filtered = filterSnapshotVisibleShots(snapshot, ['sh_2'], ['sh_3']);
+    expect(filtered.works[0].shots.map((s) => s.id)).toEqual(['sh_1', 'sh_4']);
+    expect(filtered.works[1].shots.map((s) => s.id)).toEqual(['sh_5']);
+    // Input snapshot remains intact.
+    expect(snapshot.works[0].shots.map((s) => s.id)).toEqual(['sh_1', 'sh_2', 'sh_3', 'sh_4']);
   });
 });
