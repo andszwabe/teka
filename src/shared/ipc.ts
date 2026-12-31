@@ -92,6 +92,7 @@ import type {
 } from './profile';
 import type { VaultLanguages } from './title-languages';
 import type { VaultLinkStatus } from './vault-link';
+import type { ArtistInfo, ArtistInfoDocument } from './artist-info';
 
 /* -------------------------------------------------------------------------- */
 /* Portfolio IPC wire types (self-contained so tsconfig.web.json compiles)    */
@@ -745,6 +746,12 @@ export interface TekaApi {
   ): Promise<VaultState>;
   removeVault(vaultId: string): Promise<VaultRemoveResult>;
   getArtistProfile(): Promise<ArtistProfile>;
+  getArtistInfo(): Promise<ArtistInfoDocument>;
+  saveArtistInfo(
+    info: ArtistInfo,
+    expectedRevision?: string,
+    expectedVaultId?: string | null,
+  ): Promise<ArtistInfoDocument>;
   saveArtistProfile(
     profile: ArtistProfile,
     expectedVaultId?: string | null,

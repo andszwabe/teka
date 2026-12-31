@@ -43,10 +43,9 @@ interface PersistSettingsFormInput {
   userProfile: UserProfile;
   identityLocked: boolean;
   vaultState: VaultState;
-  vaultDrafts: Record<string, { label: string; artistName: string }>;
+  vaultDrafts: Record<string, { label: string }>;
   profile: ArtistProfile;
   defaultTypeText: string;
-  pendingRepresentedGallery?: string;
   settings: AppSettings;
   vaultLanguages?: VaultLanguages;
   expectedVaultId?: string | null;
@@ -109,8 +108,6 @@ interface SettingsDrawerModule {
   }>;
   settingsNameProblem: (input: {
     userProfile: UserProfile;
-    artistName: string;
-    hasVault: boolean;
     vaultName?: VaultNameParts | null;
   }) => string | null;
   getRequiredFieldTooltip: (key: string, label: string) => string;
@@ -1471,7 +1468,7 @@ describe('SettingsDrawer surface & defaults', () => {
       userProfile: { displayName: 'Renamed In Settings', role: 'gallerist' },
       identityLocked: true,
       vaultState: makeVaultState(),
-      vaultDrafts: { 'vault-1': { label: 'Renamed Vault', artistName: 'Anna Test' } },
+      vaultDrafts: { 'vault-1': { label: 'Renamed Vault' } },
       profile: initial.profile,
       defaultTypeText: 'Work on paper',
       settings: initial.settings,
@@ -1494,9 +1491,7 @@ describe('SettingsDrawer surface & defaults', () => {
     expect(saveUserCalls).toBe(1);
     expect(lockedResult.userProfileSaved).toBe(true);
     expect(lockedResult.userProfile.displayName).toBe('Renamed In Settings');
-    expect(updatedVaults).toEqual([
-      { id: 'vault-1', label: 'Renamed Vault', artistName: 'Anna Test' },
-    ]);
+    expect(updatedVaults).toEqual([{ id: 'vault-1', label: 'Renamed Vault' }]);
     expect(saveArtistCalls).toBe(1);
     expect(lockedResult.profile.defaultTypes).toEqual(['work_on_paper']);
     expect(saveSettingsCalls).toBe(1);
@@ -1831,42 +1826,20 @@ describe('SettingsDrawer surface & defaults', () => {
       settingsDrawerMod.SETTINGS_FIELD_TOOLTIPS.defaultCountry,
     );
 
-    expect(emptyGalleriesHtml).toContain('data-testid="settings-represented-galleries"');
-    expect(emptyGalleriesHtml).toContain('data-testid="settings-represented-galleries-input"');
-    expect(emptyGalleriesHtml).toContain('data-testid="settings-add-gallery"');
-    expect(emptyGalleriesHtml).not.toContain('data-testid="settings-represented-gallery-chip"');
-    expect(emptyGalleriesHtml).toContain(
-      'Kept with this vault only; never written into your images.',
-    );
-
-    const withGalleriesHtml = renderDrawer(
-      makeInitialData({
-        profile: {
-          representedGalleries: ['Galeria Iolas', 'Dwan Gallery'],
-        },
-      }),
-    );
-
-    const chipMatches = withGalleriesHtml.match(
-      /data-testid="settings-represented-gallery-chip"/g,
-    );
-    expect(chipMatches).toHaveLength(2);
-    expect(withGalleriesHtml).toContain('Galeria Iolas');
-    expect(withGalleriesHtml).toContain('Dwan Gallery');
-    expect(withGalleriesHtml).toContain('data-testid="settings-remove-gallery-0"');
-    expect(withGalleriesHtml).toContain('data-testid="settings-remove-gallery-1"');
+    // The artist name and galleries have one home, under People → Me.
+    expect(emptyGalleriesHtml).toContain('data-testid="settings-artist-in-me"');
+    expect(emptyGalleriesHtml).not.toContain('data-testid="settings-artist-name"');
+    expect(emptyGalleriesHtml).not.toContain('data-testid="settings-represented-galleries"');
   });
 
-  it('persists Default City, Default Country, and Represented Galleries through persistSettingsForm and real ArchiveService reload', async () => {
+  it('persists Default City and Country through a real ArchiveService reload and keeps the galleries', async () => {
     const initial = makeInitialData({
       profile: {
         defaultCity: '  Krakow  ',
         defaultCountry: '  Poland  ',
-        representedGalleries: ['Galeria Iolas', '  galeria iolas ', 'Dwan Gallery'],
       },
     });
 
-    const savedProfiles: ArtistProfile[] = [];
     const formResult = await settingsDrawerMod.persistSettingsForm({
       userProfile: initial.userProfile,
       identityLocked: true,
@@ -1874,25 +1847,15 @@ describe('SettingsDrawer surface & defaults', () => {
       vaultDrafts: {},
       profile: initial.profile,
       defaultTypeText: 'Painting',
-      pendingRepresentedGallery: '  Alfred Schmela  ',
       settings: initial.settings,
       saveUserProfile: async (u) => u,
       onUpdateVault: async () => {},
-      saveArtistProfile: async (p) => {
-        savedProfiles.push(p);
-        return p;
-      },
+      saveArtistProfile: async (p) => p,
       saveAppSettings: async (s) => s,
     });
 
-    expect(savedProfiles).toHaveLength(1);
     expect(formResult.profile.defaultCity).toBe('Krakow');
     expect(formResult.profile.defaultCountry).toBe('Poland');
-    expect(formResult.profile.representedGalleries).toEqual([
-      'Galeria Iolas',
-      'Dwan Gallery',
-      'Alfred Schmela',
-    ]);
 
     const tmpRoot = createTempDir('teka-settings-galleries-');
     const cacheDir = path.join(tmpRoot, 'cache');
@@ -1909,7 +1872,11 @@ describe('SettingsDrawer surface & defaults', () => {
     const svc = new ArchiveService(platform, stubExiftool);
     try {
       await svc.addVault({ path: vaultDir, label: 'Gallery Vault' });
-      svc.completeFirstRunIdentity({ displayName: 'Ada Nowak', role: 'artist' });
+      svc.completeFirstRunIdentity({
+        displayName: 'Ada Nowak',
+        role: 'artist',
+        representedGalleries: ['Galeria Iolas'],
+      });
       const current = svc.getArtistProfile();
       await settingsDrawerMod.persistSettingsForm({
         userProfile: svc.getUserProfile(),
@@ -1920,10 +1887,10 @@ describe('SettingsDrawer surface & defaults', () => {
           ...current,
           defaultCity: '  Berlin  ',
           defaultCountry: '  Germany  ',
-          representedGalleries: ['Galeria Iolas', 'galeria iolas', 'Dwan Gallery'],
+          // A stale copy of the galleries in the form does not reach the vault.
+          representedGalleries: ['Dwan Gallery'],
         },
         defaultTypeText: '',
-        pendingRepresentedGallery: '  Alfred Schmela  ',
         settings: svc.getAppSettings(),
         saveUserProfile: async (u) => svc.saveUserProfile(u),
         onUpdateVault: async () => {},
@@ -1940,44 +1907,14 @@ describe('SettingsDrawer surface & defaults', () => {
       const loaded = reloaded.getArtistProfile();
       expect(loaded.defaultCity).toBe('Berlin');
       expect(loaded.defaultCountry).toBe('Germany');
-      expect(loaded.representedGalleries).toEqual([
-        'Galeria Iolas',
-        'Dwan Gallery',
-        'Alfred Schmela',
-      ]);
-
-      await settingsDrawerMod.persistSettingsForm({
-        userProfile: reloaded.getUserProfile(),
-        identityLocked: true,
-        vaultState: reloaded.getVaultState(),
-        vaultDrafts: {},
-        profile: {
-          ...loaded,
-          representedGalleries: [],
-        },
-        defaultTypeText: '',
-        pendingRepresentedGallery: '   ',
-        settings: reloaded.getAppSettings(),
-        saveUserProfile: async (u) => reloaded.saveUserProfile(u),
-        onUpdateVault: async () => {},
-        saveArtistProfile: async (p) => reloaded.saveArtistProfile(p),
-        saveAppSettings: async (s) => reloaded.saveAppSettings(s),
-      });
+      expect(loaded.representedGalleries).toEqual(['Galeria Iolas']);
     } finally {
       await reloaded.close();
-    }
-
-    const clearedReload = new ArchiveService(platform, stubExiftool);
-    try {
-      await clearedReload.addVault({ path: vaultDir, label: 'Gallery Vault' });
-      expect(clearedReload.getArtistProfile().representedGalleries).toEqual([]);
-    } finally {
-      await clearedReload.close();
       cleanupTempDir(tmpRoot);
     }
   });
 
-  it('supports editing Default City/Country and adding/removing Represented Galleries interactively without Enter submitting the form', async () => {
+  it('saves edited Default City/Country and leaves the name and galleries to Me', async () => {
     const savedArtistProfiles: ArtistProfile[] = [];
     const initial = makeInitialData({
       profile: {
@@ -2037,59 +1974,14 @@ describe('SettingsDrawer surface & defaults', () => {
 
       const cityInput = container.querySelector('[data-testid="settings-default-city"]');
       const countryInput = container.querySelector('[data-testid="settings-default-country"]');
-      const galleryInput = container.querySelector(
-        '[data-testid="settings-represented-galleries-input"]',
-      );
-      const addButton = container.querySelector('[data-testid="settings-add-gallery"]');
       const form = container.querySelector('[data-testid="settings-modal"]');
 
       expect(cityInput).not.toBeNull();
       expect(countryInput).not.toBeNull();
-      expect(galleryInput).not.toBeNull();
-      expect(addButton).not.toBeNull();
       expect(form).not.toBeNull();
 
       await setInputValue(cityInput!, '  Berlin  ');
       await setInputValue(countryInput!, '  Germany  ');
-
-      await setInputValue(galleryInput!, '  Iolas Gallery  ');
-      await act(async () => {
-        addButton!.click();
-      });
-      expect(
-        container.querySelectorAll('[data-testid="settings-represented-gallery-chip"]'),
-      ).toHaveLength(1);
-      expect(galleryInput!.value).toBe('');
-
-      await setInputValue(galleryInput!, 'Dwan Gallery');
-      await act(async () => {
-        galleryInput!.dispatchEvent(
-          new FakeEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
-        );
-      });
-      expect(savedArtistProfiles).toHaveLength(0);
-      expect(
-        container.querySelectorAll('[data-testid="settings-represented-gallery-chip"]'),
-      ).toHaveLength(2);
-      expect(galleryInput!.value).toBe('');
-
-      const removeFirstBtn = container.querySelector('[data-testid="settings-remove-gallery-0"]');
-      expect(removeFirstBtn).not.toBeNull();
-      await act(async () => {
-        removeFirstBtn!.click();
-      });
-      const remainingChips = container.querySelectorAll(
-        '[data-testid="settings-represented-gallery-chip"]',
-      );
-      expect(remainingChips).toHaveLength(1);
-      expect(remainingChips[0].textContent).toContain('Dwan Gallery');
-
-      // Leave a 3rd gallery (plus a duplicate casing test) in the draft input and submit the form
-      await setInputValue(galleryInput!, '  Alfred Schmela  ');
-      await act(async () => {
-        addButton!.click();
-      });
-      await setInputValue(galleryInput!, '  dwan gallery  ');
 
       await act(async () => {
         form!.dispatchEvent(new FakeEvent('submit', { bubbles: true, cancelable: true }));
@@ -2098,11 +1990,8 @@ describe('SettingsDrawer surface & defaults', () => {
       expect(savedArtistProfiles).toHaveLength(1);
       expect(savedArtistProfiles[0].defaultCity).toBe('Berlin');
       expect(savedArtistProfiles[0].defaultCountry).toBe('Germany');
-      expect(savedArtistProfiles[0].representedGalleries).toEqual([
-        'Dwan Gallery',
-        'Alfred Schmela',
-      ]);
-      expect(galleryInput!.value).toBe('');
+      expect(savedArtistProfiles[0]).not.toHaveProperty('representedGalleries');
+      expect(savedArtistProfiles[0]).not.toHaveProperty('artistName');
     } finally {
       await act(async () => {
         root.unmount();
@@ -2111,12 +2000,11 @@ describe('SettingsDrawer surface & defaults', () => {
     }
   });
 
-  it('never saves an empty display name, artist name or vault name', () => {
+  it('never saves an empty display name or vault name', () => {
     const { settingsNameProblem } = settingsDrawerMod;
     const artist: UserProfile = { displayName: 'TEKA', role: 'artist' };
-    const ok = { userProfile: artist, artistName: 'Marcel Broodthaers', hasVault: true };
+    const ok = { userProfile: artist };
     expect(settingsNameProblem(ok)).toBeNull();
-    expect(settingsNameProblem({ ...ok, artistName: ' ' })).toMatch(/artist name/);
     expect(
       settingsNameProblem({ ...ok, userProfile: { ...artist, displayName: ' ' } }),
     ).toMatch(/display name/);
@@ -2126,14 +2014,6 @@ describe('SettingsDrawer surface & defaults', () => {
         vaultName: { firstName: 'Marcel', secondName: '', surname: ' ', pseudonym: '' },
       }),
     ).toMatch(/surname/);
-    // Their vaults can hold several artists.
-    expect(
-      settingsNameProblem({
-        ...ok,
-        artistName: '',
-        userProfile: { displayName: 'TEKA', role: 'curator' },
-      }),
-    ).toBeNull();
   });
 
   describe('changing the name of the vault', () => {
@@ -3190,7 +3070,7 @@ describe('SettingsDrawer surface & defaults', () => {
       });
       expect(saveProfileSpy).toHaveBeenCalledTimes(1);
       expect(saveProfileSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ artistName: 'Artist B', defaultCity: 'Berlin' }),
+        expect.objectContaining({ defaultCity: 'Berlin' }),
         vaultBId,
       );
 

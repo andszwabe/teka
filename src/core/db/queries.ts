@@ -1182,6 +1182,8 @@ export function buildPeopleSummaries(params: {
   }
 
   return summaries.sort((a, b) => {
+    // The vault's own artist is first even when an older name of theirs is also marked self.
+    if ((a.personKey === selfKey) !== (b.personKey === selfKey)) return a.personKey === selfKey ? -1 : 1;
     if (a.isSelf !== b.isSelf) return a.isSelf ? -1 : 1;
     return a.name.localeCompare(b.name);
   });

@@ -93,8 +93,6 @@ export const SETTINGS_FIELD_TOOLTIPS = {
     'Optional second language for titles. It is kept inside the file and never used in a folder or file name.',
   preferencesPath: 'The folder on this computer where TEKA keeps your settings and the list of your vaults.',
   vaultLabel: 'Display name for this vault inside TEKA; does not rename the folder on disk.',
-  vaultArtistName: 'Default artist name associated with this vault when browsing or importing as a gallerist.',
-  artistName: 'Default artist name pre-filled on new artwork imports and written to artwork metadata.',
   defaultMedium: 'Default materials and support pre-filled on new artwork imports (for example: oil, charcoal, on canvas).',
   defaultArtworkType: 'Single default artwork type pre-filled on new artwork imports (for example: Painting).',
   defaultCity: 'Default city pre-filled on new studio and event imports.',
@@ -102,8 +100,6 @@ export const SETTINGS_FIELD_TOOLTIPS = {
   defaultCopyright: 'Copyright notice written into each image on import. TEKA fills in {artist} and {year}: the year of the artwork, then of the event, then of the photo. Leave empty for none.',
   defaultCreditLine:
     'The credit line to print when the photo is published. TEKA fills in {artist}, {photographer}, {venue}, {gallery} and {year}.',
-  representedGalleries:
-    'Galleries that represent this artist. Kept with this vault only; never written into your images.',
   artworkFilenameTemplate: 'How TEKA names artwork files. Leave empty for the usual names: title, size, then master or web.',
   exhibitionFilenameTemplate: 'How TEKA names photos from events. Leave empty for the usual names: year, event, view, number, then master or web.',
   folderStructurePreset: 'How TEKA arranges the folders in your vault when you import.',
@@ -325,8 +321,6 @@ export function isIdentityLocked(
 /** The names Settings never saves empty; null when they are all there. */
 export function settingsNameProblem(input: {
   userProfile: UserProfile;
-  artistName: string;
-  hasVault: boolean;
   /** Only for a vault TEKA named after somebody. */
   vaultName?: VaultNameParts | null;
 }): string | null {
@@ -334,10 +328,6 @@ export function settingsNameProblem(input: {
   if (input.vaultName) {
     const problem = vaultNameProblem(normalizeVaultNameParts(input.vaultName));
     if (problem) return problem.message;
-  }
-  // A curator or gallerist vault can hold several artists, so only an artist's own vault needs one.
-  if (input.hasVault && input.userProfile.role === 'artist' && !input.artistName.trim()) {
-    return 'Enter an artist name.';
   }
   return null;
 }
@@ -368,10 +358,9 @@ export interface PersistSettingsFormInput {
   userProfile: UserProfile;
   identityLocked: boolean;
   vaultState: VaultState;
-  vaultDrafts: Record<string, { label: string; artistName: string }>;
+  vaultDrafts: Record<string, { label: string }>;
   profile: ArtistProfile;
   defaultTypeText: string;
-  pendingRepresentedGallery?: string;
   settings: AppSettings;
   /** D-143: the vault's title languages, saved with the rest of the profile. */
   vaultLanguages?: VaultLanguages;
@@ -419,12 +408,12 @@ export async function persistSettingsForm(
     defaultCreditTemplate: input.profile.defaultCreditLine ?? '',
     defaultCity: input.profile.defaultCity.trim(),
     defaultCountry: input.profile.defaultCountry.trim(),
-    representedGalleries: normalizeRepresentedGalleries([
-      ...(input.profile.representedGalleries ?? []),
-      ...(input.pendingRepresentedGallery ? [input.pendingRepresentedGallery] : []),
-    ]),
   };
-  await input.saveArtistProfile(profileToSave, input.expectedVaultId);
+  // The name and galleries are edited under Me; sending the form's copy could bring back old ones.
+  const defaults: Partial<ArtistProfile> = { ...profileToSave };
+  delete defaults.artistName;
+  delete defaults.representedGalleries;
+  await input.saveArtistProfile(defaults as ArtistProfile, input.expectedVaultId);
   const savedLanguages =
     input.vaultLanguages && input.saveVaultLanguages
       ? await input.saveVaultLanguages(input.vaultLanguages, input.expectedVaultId)
@@ -437,11 +426,8 @@ export async function persistSettingsForm(
   for (const v of input.vaultState.vaults) {
     const draft = input.vaultDrafts[v.id];
     if (!draft) continue;
-    if (draft.label !== v.label || (draft.artistName.trim() || null) !== (v.artistName ?? null)) {
-      await input.onUpdateVault(v.id, {
-        label: draft.label,
-        artistName: draft.artistName.trim() || null,
-      });
+    if (draft.label !== v.label) {
+      await input.onUpdateVault(v.id, { label: draft.label });
     }
   }
 
@@ -484,9 +470,8 @@ export interface SettingsDraft {
   /** What was stored when the form was opened, so only what the user changed is brought back. */
   base: SettingsForm;
   form: SettingsForm;
-  vaultDrafts: Record<string, { label: string; artistName: string }>;
+  vaultDrafts: Record<string, { label: string }>;
   nameEdit: VaultNameParts | null;
-  galleryDraft: string;
 }
 
 const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -502,7 +487,7 @@ function carryEdits<T extends object>(fresh: T, base: T, edited: T): T {
 /** The stored values as they are now, with the user's unsaved edits on top. */
 function openSettingsForm(fresh: SettingsForm, draft: SettingsDraft | undefined): SettingsDraft {
   if (!draft) {
-    return { base: fresh, form: fresh, vaultDrafts: {}, nameEdit: null, galleryDraft: '' };
+    return { base: fresh, form: fresh, vaultDrafts: {}, nameEdit: null };
   }
   const { base, form } = draft;
   return {
@@ -518,18 +503,14 @@ function openSettingsForm(fresh: SettingsForm, draft: SettingsDraft | undefined)
 }
 
 function hasUnsavedSettings(
-  { base, form, vaultDrafts, galleryDraft }: SettingsDraft,
+  { base, form, vaultDrafts }: SettingsDraft,
   vaults: VaultState['vaults'],
 ): boolean {
   return (
     !sameValue(form, base) ||
-    galleryDraft.trim() !== '' ||
     vaults.some((v) => {
       const draft = vaultDrafts[v.id];
-      return (
-        draft !== undefined &&
-        (draft.label !== v.label || (draft.artistName.trim() || null) !== (v.artistName ?? null))
-      );
+      return draft !== undefined && draft.label !== v.label;
     })
   );
 }
@@ -576,6 +557,8 @@ interface SettingsDrawerProps {
   identityLocked?: boolean;
   /** Rescan the active archive from Settings → Diagnostics. */
   onRescan?: () => void | Promise<void>;
+  /** Closes Settings and shows the artist's own profile under People. */
+  onOpenMe?: () => void;
   /** An Import is open, so restarting to update is held back. */
   importActive?: boolean;
   /** The name TEKA made the active vault's folder from; absent for a vault opened from a folder. */
@@ -602,6 +585,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   returnFocusTo,
   identityLocked: identityLockedProp,
   onRescan,
+  onOpenMe,
   importActive,
   vaultNameParts,
   vaultBirthDate,
@@ -666,7 +650,6 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const nameDraft = nameEdit ?? vaultNameParts ?? null;
   /** Set while the user is asked whether the vault folder may be renamed to this. */
   const [confirmFolderName, setConfirmFolderName] = useState<string | null>(null);
-  const [galleryDraft, setGalleryDraftState] = useState<string>(opened?.galleryDraft ?? '');
   const [loadedVaultId, setLoadedVaultId] = useState<string | null>(
     initialData ? (vaultState.activeVaultId ?? null) : null,
   );
@@ -699,7 +682,6 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const setVaultDrafts = withDirty(setVaultDraftsState);
   const setMainLanguage = withDirty(setMainLanguageState);
   const setSecondLanguage = withDirty(setSecondLanguageState);
-  const setGalleryDraft = withDirty(setGalleryDraftState);
   const setNameDraft = withDirty(setNameEditState);
 
   const activeVaultPath =
@@ -733,7 +715,6 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           form: { userProfile, profile, defaultTypeText, settings, mainLanguage, secondLanguage },
           vaultDrafts,
           nameEdit,
-          galleryDraft,
         }
       : null;
   const hasUnsaved =
@@ -754,8 +735,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     setSecondLanguageState(next.form.secondLanguage);
     setVaultDraftsState(next.vaultDrafts);
     setNameEditState(next.nameEdit);
-    setGalleryDraftState(next.galleryDraft);
-  }, []);
+    }, []);
 
   // Close, Esc, a click outside and a vault switch all end here, so none of them loses an edit.
   useEffect(() => {
@@ -878,24 +858,11 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
 
   const copyrightExample = formatDefaultCopyrightExample(profile.artistName);
 
-  const addRepresentedGallery = () => {
-    const trimmed = galleryDraft.trim();
-    if (!trimmed) return;
-    const next = normalizeRepresentedGalleries([
-      ...(profile.representedGalleries ?? []),
-      trimmed,
-    ]);
-    setProfile({ ...profile, representedGalleries: next });
-    setGalleryDraftState('');
-  };
-
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const problem =
       settingsNameProblem({
         userProfile,
-        artistName: profile.artistName,
-        hasVault: vaultState.vaults.length > 0,
         // An untouched name is not saved again, so it does not block the other settings.
         vaultName: nameChange ? nameDraft : null,
       }) ??
@@ -954,7 +921,6 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         vaultDrafts,
         profile,
         defaultTypeText,
-        pendingRepresentedGallery: galleryDraft,
         settings,
         vaultLanguages: { mainLanguage, secondLanguage },
         expectedVaultId: loadedVaultId,
@@ -967,7 +933,6 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         saveAppSettings: (s) => window.teka.saveAppSettings(s),
       });
       setProfileState(saved.profile);
-      setGalleryDraftState('');
       setSettingsState(saved.settings);
       setVaultDraftsState({});
       setBase({
@@ -1368,10 +1333,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               <div className="flex flex-col gap-4">
                 {vaultState.vaults.map((vault) => {
                   const isActive = vault.id === vaultState.activeVaultId;
-                  const draft = vaultDrafts[vault.id] ?? {
-                    label: vault.label,
-                    artistName: vault.artistName ?? '',
-                  };
+                  const draft = vaultDrafts[vault.id] ?? { label: vault.label };
                   const confirmingRemove = confirmRemoveVaultId === vault.id;
                   return (
                     <div
@@ -1394,23 +1356,6 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                             className="h-7 px-2 text-[12px] border outline-none bg-[var(--surface-panel)] border-[var(--border-hairline)] text-[var(--text-primary)]"
                           />
                         </label>
-                        {userProfile.role === 'gallerist' && (
-                          <label className="flex flex-col gap-0.5 text-[10px]" title={SETTINGS_FIELD_TOOLTIPS.vaultArtistName}>
-                            <span style={{ color: 'var(--text-muted)' }}>Artist Name</span>
-                            <input
-                              value={draft.artistName}
-                              onChange={(e) =>
-                                setVaultDrafts((prev) => ({
-                                  ...prev,
-                                  [vault.id]: { ...draft, artistName: e.target.value },
-                                }))
-                              }
-                              placeholder="Artist represented by this vault"
-                              title={SETTINGS_FIELD_TOOLTIPS.vaultArtistName}
-                              className="h-7 px-2 text-[12px] border outline-none bg-[var(--surface-panel)] border-[var(--border-hairline)] text-[var(--text-primary)]"
-                            />
-                          </label>
-                        )}
                       </div>
 
                       <div
@@ -1565,17 +1510,6 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
               Filled in for you on new imports
             </div>
-            <label className="flex flex-col gap-1 text-[11px]" title={SETTINGS_FIELD_TOOLTIPS.artistName}>
-              <span style={{ color: 'var(--text-muted)' }}>Artist Name</span>
-              <input
-                data-testid="settings-artist-name"
-                aria-required={userProfile.role === 'artist'}
-                value={profile.artistName}
-                onChange={(e) => setProfile({ ...profile, artistName: e.target.value })}
-                title={SETTINGS_FIELD_TOOLTIPS.artistName}
-                className={inputClass}
-              />
-            </label>
             <div className="flex flex-col gap-1 text-[11px]" title={SETTINGS_FIELD_TOOLTIPS.defaultMedium}>
               <span style={{ color: 'var(--text-muted)' }}>Default Medium</span>
               {(() => {
@@ -1724,86 +1658,21 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
 
           <SettingsGroup tab="you" activeTab={activeTab}>
           <section className="flex flex-col gap-3 pt-2">
-            <div
-              data-testid="settings-represented-galleries"
-              title={SETTINGS_FIELD_TOOLTIPS.representedGalleries}
-              className="flex flex-col gap-1.5 text-[11px]"
-            >
-              <label
-                htmlFor="settings-represented-galleries-input"
-                title={SETTINGS_FIELD_TOOLTIPS.representedGalleries}
-                style={{ color: 'var(--text-muted)' }}
-              >
-                Galleries that represent the artist (optional)
-              </label>
-              <div className="flex items-center gap-1.5">
-                <input
-                  id="settings-represented-galleries-input"
-                  data-testid="settings-represented-galleries-input"
-                  value={galleryDraft}
-                  onChange={(e) => setGalleryDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      addRepresentedGallery();
-                    }
-                  }}
-                  placeholder="e.g. Example Gallery"
-                  title={SETTINGS_FIELD_TOOLTIPS.representedGalleries}
-                  className={inputClass}
-                />
+            <div data-testid="settings-artist-in-me" className="flex flex-col gap-1.5 text-[11px]">
+              <span style={{ color: 'var(--text-muted)' }}>
+                Your artist name, galleries, bio and links are in People, under Me.
+              </span>
+              {onOpenMe && (
                 <button
                   type="button"
-                  data-testid="settings-add-gallery"
-                  disabled={!galleryDraft.trim()}
-                  onClick={addRepresentedGallery}
-                  title={SETTINGS_FIELD_TOOLTIPS.representedGalleries}
-                  className="h-8 px-2.5 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer shrink-0 transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent"
-                  style={{ color: 'var(--text-secondary)' }}
+                  data-testid="settings-open-me"
+                  onClick={onOpenMe}
+                  className="self-start -ml-2.5 h-7 px-2.5 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                  style={{ color: 'var(--text-primary)' }}
                 >
-                  Add
+                  Open Me
                 </button>
-              </div>
-              {(profile.representedGalleries ?? []).length > 0 && (
-                <div
-                  data-testid="settings-represented-galleries-list"
-                  className="flex flex-wrap gap-x-3 gap-y-1"
-                >
-                  {(profile.representedGalleries ?? []).map((gallery, idx) => (
-                    <span
-                      key={gallery}
-                      data-testid="settings-represented-gallery-chip"
-                      className="inline-flex items-center gap-1 text-[11px]"
-                      style={{
-                        color: 'var(--text-primary)',
-                      }}
-                    >
-                      <span>{gallery}</span>
-                      <button
-                        type="button"
-                        data-testid={`settings-remove-gallery-${idx}`}
-                        aria-label={`Remove ${gallery}`}
-                        onClick={() =>
-                          setProfile({
-                            ...profile,
-                            representedGalleries: (profile.representedGalleries ?? []).filter(
-                              (_, i) => i !== idx,
-                            ),
-                          })
-                        }
-                        className="cursor-pointer border-0 bg-transparent px-0.5 leading-none opacity-70 hover:opacity-100"
-                        style={{ color: 'var(--text-muted)' }}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                </div>
               )}
-              <span style={{ color: 'var(--text-muted)' }}>
-                Kept with this vault only; never written into your images.
-              </span>
             </div>
           </section>
           </SettingsGroup>

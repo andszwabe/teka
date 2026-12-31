@@ -462,7 +462,6 @@ describe('flat chrome for large view, dialogs, settings, and import (94 s6)', ()
       'border-r',
     );
     expect(hasBorderClass(getTagByTestId(html, 'settings-vault-item'))).toBe(false);
-    expect(hasBorderClass(getTagByTestId(html, 'settings-represented-gallery-chip'))).toBe(false);
   });
 
   it('import screens and ingest workspace drop decorative boxes and keep frameless thumbnails', async () => {

@@ -163,6 +163,53 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
 
   const otherFilesCount = summary?.otherFilesCount ?? 0;
 
+  // Me is pinned above People and is not counted among them.
+  const me = people.find((p) => p.isSelf) ?? null;
+  const otherPeople = people.filter((p) => p !== me);
+
+  const renderPersonButton = (p: PersonSummary) => {
+    const active = selectedPersonKey === p.personKey;
+    return (
+      <button
+        key={p.personKey}
+        type="button"
+        onClick={() => onSelectPerson?.(active ? null : p.personKey)}
+        className={`w-full text-left px-2 py-2 flex items-baseline justify-between gap-2 cursor-pointer border-0 rounded-[5px] transition-colors ${sidebarRowClass(active)}`}
+        style={sidebarRowStyle(active)}
+      >
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span
+              className="font-editorial text-[15px] truncate"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              {p.name}
+            </span>
+            {p.isSelf && (
+              <span
+                data-testid="sidebar-person-self-label"
+                className="text-[10px] shrink-0"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                Me
+              </span>
+            )}
+          </div>
+          <div
+            data-testid="sidebar-person-roles"
+            className="text-[11px] truncate"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            {p.roles.map(formatPersonRoleLabel).join(' · ')}
+          </div>
+          <div className="text-[11px] tabular-nums truncate" style={{ color: 'var(--text-muted)' }}>
+            {countWords([p.artworkCount, 'artwork'], [p.eventCount, 'event'])}
+          </div>
+        </div>
+      </button>
+    );
+  };
+
   return (
     <aside
       className="relative shrink-0 border-r flex flex-col min-h-0 select-none"
@@ -449,6 +496,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
           </div>
         ) : (
           <div>
+            {me && <div data-testid="sidebar-me" className="mb-2">{renderPersonButton(me)}</div>}
             <button
               type="button"
               onClick={() => onSelectPerson?.(null)}
@@ -459,57 +507,16 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 All People
               </span>
               <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                {people.length}
+                {otherPeople.length}
               </span>
             </button>
-            {people.length === 0 ? (
+            {otherPeople.length === 0 ? (
               <div className="px-2 py-4 text-[12px]" style={{ color: 'var(--text-muted)' }}>
                 No people to show.
               </div>
             ) : (
               <div className="space-y-0.5">
-                {people.map((p) => {
-                  const active = selectedPersonKey === p.personKey;
-                  return (
-                    <button
-                      key={p.personKey}
-                      type="button"
-                      onClick={() => onSelectPerson?.(active ? null : p.personKey)}
-                      className={`w-full text-left px-2 py-2 flex items-baseline justify-between gap-2 cursor-pointer border-0 rounded-[5px] transition-colors ${sidebarRowClass(active)}`}
-                      style={sidebarRowStyle(active)}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span
-                            className="font-editorial text-[15px] truncate"
-                            style={{ color: 'var(--text-primary)' }}
-                          >
-                            {p.name}
-                          </span>
-                          {p.isSelf && (
-                            <span
-                              data-testid="sidebar-person-self-label"
-                              className="text-[10px] shrink-0"
-                              style={{ color: 'var(--text-muted)' }}
-                            >
-                              Me
-                            </span>
-                          )}
-                        </div>
-                        <div
-                          data-testid="sidebar-person-roles"
-                          className="text-[11px] truncate"
-                          style={{ color: 'var(--text-muted)' }}
-                        >
-                          {p.roles.map(formatPersonRoleLabel).join(' · ')}
-                        </div>
-                        <div className="text-[11px] tabular-nums truncate" style={{ color: 'var(--text-muted)' }}>
-                          {countWords([p.artworkCount, 'artwork'], [p.eventCount, 'event'])}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
+                {otherPeople.map(renderPersonButton)}
               </div>
             )}
           </div>

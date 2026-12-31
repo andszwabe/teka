@@ -3646,6 +3646,8 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
                 onOpenEvent={openEventFromAnywhere}
                 headingTitle={heading.title}
                 headingSubtitle={heading.subtitle}
+                vaultId={vaultState.activeVaultId}
+                onArtistSaved={() => void refreshArchiveViews()}
               />
             ) : viewMode === 'other_files' ? (
               <OtherFilesView
@@ -3837,6 +3839,18 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           identityLocked={resolveSettingsIdentityLocked(vaultIdentityStatus)}
           initialData={initialState?.settingsInitialData}
           onRescan={() => void handleRescan()}
+          onOpenMe={() => {
+            handleCloseSettings();
+            handleStageChange('browse');
+            commitNavigation((prev) => ({
+              ...prev,
+              viewMode: 'people',
+              selection: {
+                ...prev.selection,
+                personKey: people.find((p) => p.isSelf)?.personKey ?? null,
+              },
+            }));
+          }}
           importActive={stage === 'ingest'}
           onUserProfileSaved={(updatedProfile) => {
             setUserProfile(updatedProfile);

@@ -6,6 +6,7 @@ import type {
   PersonSummary,
 } from '../../shared/types';
 import { countWords } from '../../shared/plain-words';
+import { ArtistProfile } from './ArtistProfile';
 
 interface PeopleViewProps {
   people: PersonSummary[];
@@ -19,6 +20,8 @@ interface PeopleViewProps {
   onOpenEvent: (eventId: string) => void;
   headingTitle: string;
   headingSubtitle: string;
+  vaultId?: string | null;
+  onArtistSaved?: () => void;
 }
 
 export function formatPersonRoleLabel(role: PersonRole): string {
@@ -44,8 +47,11 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
   onOpenArtwork,
   onOpenEvent,
   headingTitle,
+  vaultId,
+  onArtistSaved,
 }) => {
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
+  const [meOpen, setMeOpen] = useState(false);
 
   const artworkByInv = useMemo(
     () => new Map(artworks.map((a) => [a.artworkInvNo, a])),
@@ -168,6 +174,86 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
     );
   };
 
+  // The vault's own artist sorts first; they are shown apart and are not counted among the others.
+  const me = people.find((p) => p.isSelf) ?? null;
+  const others = people.filter((p) => p !== me);
+
+  const handleProfileSaved = () => {
+    // A new name gives the row a new key, so go back to the list with Me still open.
+    setMeOpen(true);
+    if (selectedPersonKey) onSelectPerson(null);
+    onArtistSaved?.();
+  };
+
+  const renderRow = (person: PersonSummary) => {
+    const isMe = person === me;
+    const isOpen = isMe ? meOpen : Boolean(expandedKeys[person.personKey]);
+
+    return (
+      <div key={person.personKey} data-testid={isMe ? 'people-me' : undefined}>
+        <button
+          type="button"
+          data-testid="person-row"
+          data-person-key={person.personKey}
+          aria-expanded={isOpen}
+          onClick={() => (isMe ? setMeOpen((open) => !open) : toggleExpanded(person.personKey))}
+          className={`w-full text-left grid ${PEOPLE_LIST_GRID_COLS} gap-3 px-3 py-2.5 items-center border-0 rounded-[5px] cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+            isOpen
+              ? 'bg-[var(--state-selected)]'
+              : 'bg-transparent hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)]'
+          }`}
+          style={isOpen ? { backgroundColor: 'var(--state-selected)' } : undefined}
+        >
+          <div className="min-w-0 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span
+              className="font-editorial text-[16px] leading-snug break-words"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              {person.name}
+            </span>
+            {person.isSelf && (
+              <span
+                data-testid="person-self-label"
+                className="text-[10px] shrink-0"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                Me
+              </span>
+            )}
+          </div>
+
+          <div data-testid="person-roles" className="min-w-0 flex items-center gap-1 flex-wrap">
+            {person.roles.map((role, i) => (
+              <span
+                key={role}
+                data-testid="person-role-label"
+                className="text-[11px]"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {i > 0 ? ' · ' : ''}
+                {formatPersonRoleLabel(role)}
+              </span>
+            ))}
+          </div>
+
+          <div
+            className="min-w-0 text-[11px] tabular-nums text-right leading-snug"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            {countWords([person.artworkCount, 'artwork'], [person.eventCount, 'event'])}
+          </div>
+        </button>
+
+        {isOpen && isMe && (
+          <div className="px-3 pt-3 pb-2">
+            <ArtistProfile key={vaultId ?? ''} vaultId={vaultId} onSaved={handleProfileSaved} />
+          </div>
+        )}
+        {isOpen && renderPersonRelations(person, true)}
+      </div>
+    );
+  };
+
   return (
     <main data-testid="people-browse-view" className="flex-1 flex flex-col min-w-0 min-h-0">
       {selectedPerson ? (
@@ -225,14 +311,21 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
         >
           <h1 className="sr-only">{headingTitle}</h1>
           <div className="text-[12px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
-            {people.length} {people.length === 1 ? 'person' : 'people'}
+            {others.length} {others.length === 1 ? 'person' : 'people'}
           </div>
         </div>
       )}
 
       <div className="flex-1 overflow-y-auto px-6 py-4">
         {selectedPerson ? (
-          renderPersonRelations(selectedPerson, false)
+          selectedPerson === me ? (
+            <div className="flex flex-col gap-6">
+              <ArtistProfile key={vaultId ?? ''} vaultId={vaultId} onSaved={handleProfileSaved} />
+              {renderPersonRelations(selectedPerson, false)}
+            </div>
+          ) : (
+            renderPersonRelations(selectedPerson, false)
+          )
         ) : people.length === 0 ? (
           <div className="py-16 text-center text-[13px]" style={{ color: 'var(--text-muted)' }}>
             No people match the current filters.
@@ -253,71 +346,17 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
             </div>
 
             <div className="flex flex-col gap-1 pt-2">
-            {people.map((person) => {
-              const isOpen = Boolean(expandedKeys[person.personKey]);
-
-              return (
-                <div key={person.personKey}>
-                  <button
-                    type="button"
-                    data-testid="person-row"
-                    data-person-key={person.personKey}
-                    aria-expanded={isOpen}
-                    onClick={() => toggleExpanded(person.personKey)}
-                    className={`w-full text-left grid ${PEOPLE_LIST_GRID_COLS} gap-3 px-3 py-2.5 items-center border-0 rounded-[5px] cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
-                      isOpen
-                        ? 'bg-[var(--state-selected)]'
-                        : 'bg-transparent hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)]'
-                    }`}
-                    style={isOpen ? { backgroundColor: 'var(--state-selected)' } : undefined}
-                  >
-                    <div className="min-w-0 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                      <span
-                        className="font-editorial text-[16px] leading-snug break-words"
-                        style={{ color: 'var(--text-primary)' }}
-                      >
-                        {person.name}
-                      </span>
-                      {person.isSelf && (
-                        <span
-                          data-testid="person-self-label"
-                          className="text-[10px] shrink-0"
-                          style={{ color: 'var(--text-muted)' }}
-                        >
-                          Me
-                        </span>
-                      )}
-                    </div>
-
-                    <div
-                      data-testid="person-roles"
-                      className="min-w-0 flex items-center gap-1 flex-wrap"
-                    >
-                      {person.roles.map((role, i) => (
-                        <span
-                          key={role}
-                          data-testid="person-role-label"
-                          className="text-[11px]"
-                          style={{ color: 'var(--text-muted)' }}
-                        >
-                          {i > 0 ? ' · ' : ''}
-                          {formatPersonRoleLabel(role)}
-                        </span>
-                      ))}
-                    </div>
-
-                    <div
-                      className="min-w-0 text-[11px] tabular-nums text-right leading-snug"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      {countWords([person.artworkCount, 'artwork'], [person.eventCount, 'event'])}
-                    </div>
-                  </button>
-
-                  {isOpen && renderPersonRelations(person, true)}
+              {me && renderRow(me)}
+              {me && others.length > 0 && (
+                <div
+                  data-testid="people-others-label"
+                  className="px-3 pt-4 pb-1 text-[10px] uppercase tracking-[0.08em]"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  People
                 </div>
-              );
-            })}
+              )}
+              {others.map(renderRow)}
             </div>
           </div>
         )}

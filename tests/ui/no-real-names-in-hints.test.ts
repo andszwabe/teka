@@ -19,9 +19,9 @@ describe('hints use the approved placeholder names', () => {
     expect(firstRun).toContain('placeholder="e.g. Example Gallery"');
   });
 
-  it('names a neutral gallery in Settings', () => {
-    const settings = readSource('renderer', 'components', 'SettingsDrawer.tsx');
-    expect(settings).toContain('placeholder="e.g. Example Gallery"');
+  it('names a neutral gallery under Me', () => {
+    const profile = readSource('renderer', 'components', 'ArtistProfile.tsx');
+    expect(profile).toContain("'e.g. Example Gallery'");
   });
 
   it('uses the same two names in the credit examples', () => {

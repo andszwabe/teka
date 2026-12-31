@@ -114,6 +114,8 @@ import { LINKED_VAULT_STATUS, type VaultLinkStatus } from '../shared/vault-link'
 import type { CompleteFirstRunIdentityInput, CreateVaultInput, SaveVaultNameInput } from '../shared/ipc';
 import { DEFAULT_MAIN_LANGUAGE, requireLanguageTag, type VaultLanguages } from '../shared/title-languages';
 import { CreateVaultError, SaveVaultNameError, computeVaultIdentityStatus, isVaultDirectoryEmpty, migrateLegacyProfileToVaultOnce, readVaultProfile, vaultProfilePath, writeVaultProfile } from './profile/vault-profile';
+import { artistInfoFromProfile, galleriesFromNames, readArtistInfo, writeArtistInfo } from './profile/artist-info';
+import { orderedGalleries, type ArtistInfo, type ArtistInfoDocument } from '../shared/artist-info';
 import { deriveEventComposition, matchPeopleSuggestions } from '../shared/event-participants';
 import { clampGridColumns, GRID_COLUMNS_DEFAULT } from '../shared/grid-density';
 import { INTERFACE_SCALE_DEFAULT, normalizeInterfaceScale } from '../shared/interface-scale';
@@ -1405,6 +1407,8 @@ export class ArchiveService {
     } else {
       this.updateVault(entry.id, { artistName: nextEntry.artistName });
     }
+    const oldArtistName = this.readOpenArtistInfo()?.name;
+    if (oldArtistName) this.followInArtistInfo({ artistName: follow(oldArtistName) });
     this.writeActiveVaultProfile({
       userProfile: { displayName: follow(previous.displayName), role: previous.role },
       artistProfile: {
@@ -1704,6 +1708,10 @@ export class ArchiveService {
         nextArtist.representedGalleries = normalizeRepresentedGalleries(baseArtist.representedGalleries);
       }
       artistProfile = nextArtist;
+      this.followInArtistInfo({
+        artistName: defaults.artistName || undefined,
+        representedGalleries: defaults.representedGalleries,
+      });
     }
     this.writeActiveVaultProfile({
       userProfile: validated.profile,
@@ -2048,8 +2056,10 @@ export class ArchiveService {
     const userProfile = this.getUserProfile();
     // Under the artist role the signed-in person is the artist; the profile field stays editable,
     // but the cosmetic `TEKA` display-name placeholder is never synthesized as an artist name.
+    // `artist.json` owns the name and galleries; the profile's copy is what older versions read.
+    const artistInfo = this.readOpenArtistInfo();
     const effectiveArtistName = resolveCreditArtistName({
-      artistName: stored?.artistName,
+      artistName: artistInfo?.name || stored?.artistName,
       displayName: userProfile.role === 'artist' ? userProfile.displayName : '',
     });
     const defaultMedia = Array.isArray(stored?.defaultMedia)
@@ -2086,8 +2096,84 @@ export class ArchiveService {
       defaultPhotographer: creditFields.defaultPhotographer,
       defaultCreditLine: creditFields.defaultCreditLine,
       defaultCreditTemplate: creditFields.defaultCreditLine,
-      representedGalleries: normalizeRepresentedGalleries(stored?.representedGalleries),
+      representedGalleries: normalizeRepresentedGalleries(
+        artistInfo ? orderedGalleries(artistInfo).map((g) => g.name) : stored?.representedGalleries,
+      ),
     };
+  }
+
+  /** The open vault's `artist.json`; null when it has none, or it cannot be read right now. */
+  private readOpenArtistInfo(): ArtistInfo | null {
+    if (!this.archiveRootRaw) return null;
+    try {
+      return readArtistInfo(this.archiveRootRaw)?.info ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Carries a name or gallery change made through the artist defaults into `artist.json`, if there is one. */
+  private followInArtistInfo(next: { artistName?: string; representedGalleries?: string[] }): void {
+    const info = this.readOpenArtistInfo();
+    if (!info || !this.archiveRootRaw) return;
+    const before = this.getArtistProfile();
+    const name = next.artistName?.trim();
+    const renamed = name !== undefined && name !== before.artistName;
+    const key = (names: string[]) => names.map((n) => n.toLowerCase()).sort().join('\n');
+    const names = next.representedGalleries && normalizeRepresentedGalleries(next.representedGalleries);
+    const regalleried = names !== undefined && key(names) !== key(before.representedGalleries ?? []);
+    if (!renamed && !regalleried) return;
+    this.guard?.assertWritableSync();
+    writeArtistInfo(this.archiveRootRaw, {
+      ...info,
+      ...(renamed ? { name } : {}),
+      ...(regalleried ? { galleries: galleriesFromNames(names, info.galleries) } : {}),
+    });
+  }
+
+  /** The artist's profile for Me, Portfolio and other publishers. Reading never writes. */
+  getArtistInfo(): ArtistInfoDocument {
+    const root = this.archiveRootRaw;
+    if (!root) throw new Error('Open a vault to see the artist profile.');
+    const stored = readArtistInfo(root);
+    const vp = this.readOpenVaultProfile();
+    const { mainLanguage, secondLanguage } = this.getVaultLanguages();
+    return {
+      info: stored?.info ?? artistInfoFromProfile(this.getArtistProfile()),
+      revision: stored?.revision ?? '',
+      languages: [mainLanguage, secondLanguage ?? (mainLanguage === 'pl' ? 'en' : 'pl')],
+      vaultBirthDate: vp?.birthDate ?? null,
+    };
+  }
+
+  saveArtistInfo(
+    info: ArtistInfo,
+    expectedRevision?: string,
+    expectedVaultId?: string | null,
+  ): ArtistInfoDocument {
+    this.assertExpectedVaultId(expectedVaultId);
+    const root = this.archiveRootRaw;
+    if (!root) throw new Error('Open a vault before saving the artist profile.');
+    this.guard?.assertWritableSync();
+    // Both files are checked before either is written.
+    readJsonObjectForUpdate(vaultProfilePath(root));
+    const base: ArtistProfile = this.readOpenVaultProfile()?.artistProfile ?? {
+      ...DEFAULT_ARTIST_PROFILE,
+      ...(this.readPreferences().artistProfile ?? {}),
+    };
+    const saved = writeArtistInfo(root, info, expectedRevision).info;
+    this.writeActiveVaultProfile({
+      artistProfile: {
+        ...base,
+        artistName: saved.name,
+        representedGalleries: orderedGalleries(saved).map((g) => g.name),
+      },
+    });
+    const vaultId = this.getOpenVaultId();
+    if (vaultId && this.readVaultRegistry().vaults.some((v) => v.id === vaultId)) {
+      this.updateVault(vaultId, { artistName: saved.name || null });
+    }
+    return this.getArtistInfo();
   }
 
   saveArtistProfile(
@@ -2095,6 +2181,11 @@ export class ArchiveService {
     expectedVaultId?: string | null,
   ): ArtistProfile {
     this.assertExpectedVaultId(expectedVaultId);
+    // A caller that leaves the name or galleries out keeps them: they are edited under Me.
+    const current = this.getArtistProfile();
+    const artistName = profile.artistName ?? current.artistName;
+    const representedGalleries = profile.representedGalleries ?? current.representedGalleries;
+    this.followInArtistInfo({ artistName, representedGalleries });
     const defaultMedia = Array.isArray(profile.defaultMedia)
       ? deduplicateMultiValues(profile.defaultMedia)
       : parseMultiValueString(profile.defaultMedium);
@@ -2112,6 +2203,7 @@ export class ArchiveService {
     const creditFields = migrateProfileCreditFields(profile);
     const normalized: ArtistProfile = {
       ...profile,
+      artistName,
       defaultMedium: renderedDefaultMedium || defaultMedia[0] || '',
       defaultMedia: renderedDefaultMedium ? [renderedDefaultMedium] : defaultMedia,
       defaultMediumParts,
@@ -2119,7 +2211,7 @@ export class ArchiveService {
       defaultPhotographer: creditFields.defaultPhotographer.trim(),
       defaultCreditLine: creditFields.defaultCreditLine,
       defaultCreditTemplate: creditFields.defaultCreditLine,
-      representedGalleries: normalizeRepresentedGalleries(profile.representedGalleries),
+      representedGalleries: normalizeRepresentedGalleries(representedGalleries),
     };
     if (this.archiveRootRaw) this.writeActiveVaultProfile({ artistProfile: normalized });
     else this.writePreferences({ artistProfile: normalized });

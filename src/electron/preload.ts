@@ -4,6 +4,7 @@ import type {
   MetadataSaveCommandInput,
   NavigationLocation,
 } from '../shared/history';
+import type { ArtistInfo } from '../shared/artist-info';
 import type {
   CompleteFirstRunIdentityInput,
   CreateVaultInput,
@@ -277,6 +278,9 @@ const api: TekaApi = {
     ipcRenderer.invoke('teka:updateVault', vaultId, patch),
   removeVault: (vaultId: string) => ipcRenderer.invoke('teka:removeVault', vaultId),
   getArtistProfile: () => ipcRenderer.invoke('teka:getArtistProfile'),
+  getArtistInfo: () => ipcRenderer.invoke('teka:getArtistInfo'),
+  saveArtistInfo: (info: ArtistInfo, expectedRevision?: string, expectedVaultId?: string | null) =>
+    ipcRenderer.invoke('teka:saveArtistInfo', info, expectedRevision, expectedVaultId),
   getIngestDefaults: () => ipcRenderer.invoke('teka:getIngestDefaults'),
   saveIngestDefaults: (patch: Partial<IngestDefaults>) =>
     ipcRenderer.invoke('teka:saveIngestDefaults', patch),

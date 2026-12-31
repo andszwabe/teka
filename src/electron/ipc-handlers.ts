@@ -67,6 +67,7 @@ import {
 import { normalizePosixLocale } from '../shared/date-format';
 import { normalizeFirstRunArchiveDefaults, normalizeVaultNameParts } from '../shared/profile';
 import type { VaultLanguages } from '../shared/title-languages';
+import type { ArtistInfo } from '../shared/artist-info';
 import { isReleaseUrl, RELEASES_URL } from '../shared/updates';
 import type { CallTracker, UpdateService } from './update-service';
 import { registerPortfolioIpcHandlers } from './portfolio/ipc';
@@ -1507,6 +1508,12 @@ export function registerIpcHandlers(
     archiveService.removeVault(requireNonEmptyString(vaultId, 'vaultId')),
   );
   handleSafe('teka:getArtistProfile', async () => archiveService.getArtistProfile());
+  handleSafe('teka:getArtistInfo', async () => archiveService.getArtistInfo());
+  handleSafe(
+    'teka:saveArtistInfo',
+    async (_e, info: ArtistInfo, expectedRevision?: string, expectedVaultId?: string | null) =>
+      archiveService.saveArtistInfo(info, expectedRevision, expectedVaultId),
+  );
   handleSafe('teka:getIngestDefaults', async () => archiveService.getIngestDefaults());
   handleSafe('teka:saveIngestDefaults', async (_e, patch: Partial<IngestDefaults>) =>
     archiveService.saveIngestDefaults(patch),
