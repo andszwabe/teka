@@ -6,6 +6,7 @@ import { PhotoPanel } from '../adjustments/PhotoPanel';
 import { SlidePanel } from '../adjustments/SlidePanel';
 import { READ_ONLY_MESSAGE, versionWorkCount } from '../shell/model';
 import type { PortfolioController } from '../shell/usePortfolio';
+import { themeSample } from '../ThemePreview';
 import { SlidePreview } from './SlidePreview';
 import { SlideStrip } from './SlideStrip';
 import { usePreview } from './usePreview';
@@ -299,6 +300,12 @@ export const VersionWorkspace: React.FC<Props> = ({
               onManageLayouts={onManageLayouts}
               addedFonts={data.addedFonts}
               onFontsChanged={() => void portfolio.reload()}
+              themeSample={themeSample({
+                snapshot: data.snapshot,
+                master,
+                version,
+                order: portfolio.order,
+              })}
             />
             <VersionWorks
               works={works}

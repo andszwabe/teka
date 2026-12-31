@@ -3,6 +3,7 @@ import type { PortfolioLayoutRole, PortfolioSettingsOverride } from '../../../sh
 import { resolveThemeChoice } from '../../../shared/portfolio-themes';
 import type { PortfolioController } from '../shell/usePortfolio';
 import { ThemePicker } from '../ThemePicker';
+import { themeSample } from '../ThemePreview';
 import { withThemeChoice } from '../version/model';
 
 /** Only settings the engine accepts on Master. Slide layout and variant belong to slides. */
@@ -108,6 +109,11 @@ export const DefaultsSection: React.FC<{ portfolio: PortfolioController }> = ({ 
           onChange={(patch) => void portfolio.saveMaster((m) => withThemeChoice(m, patch))}
           addedFonts={data.addedFonts}
           onFontsChanged={() => void portfolio.reload()}
+          sample={themeSample({
+            snapshot: data.snapshot,
+            master: data.master.data,
+            order: portfolio.order,
+          })}
         />
       </div>
       {SELECTS.map((item) =>

@@ -1,12 +1,9 @@
-import { formatIntroLinks } from '../../shared/portfolio-intro';
 import { resolveThemeChoice } from '../../shared/portfolio-themes';
 import { PortfolioSchemaError } from './schema';
 import {
   DEFAULT_LAYOUTS,
   DEFAULT_SETTINGS,
   type ImageFit,
-  type Intro,
-  type IntroOverride,
   type LayoutId,
   type LayoutRole,
   type Master,
@@ -23,7 +20,6 @@ import {
   type SlideId,
   type SlideSettingsOverride,
   type Snapshot,
-  type SnapshotArtist,
   type TextSource,
   type Version,
   type VersionSelection,
@@ -31,7 +27,16 @@ import {
   type WorkId,
 } from './types';
 
-export const DEFAULT_SLIDE_LAYOUT = 'auto' as const;
+export {
+  resolveIntro,
+  resolveMasterOrder,
+  resolveVersionOrder,
+  resolveVersionSelection,
+  resolveVersionWorks,
+  type ResolvedIntro,
+} from '../../shared/portfolio-first-slide';
+
+export const DEFAULT_SLIDE_LAYOUT ='auto' as const;
 export const DEFAULT_SLIDE_VARIANT = 'auto' as const;
 
 export type SettingLevel = Exclude<SettingSource, 'default'>;
@@ -194,13 +199,6 @@ export interface SettingsHierarchyInput {
   version?: VersionSettingsOverride;
   slide?: SlideSettingsOverride;
   shot?: ShotSettingsOverride;
-}
-
-export interface ResolvedIntro {
-  heading: ResolvedValue<string>;
-  body: ResolvedValue<string>;
-  contact: ResolvedValue<string>;
-  shotId: ResolvedValue<ShotId | undefined>;
 }
 
 export type ShotVisibilityStatus = 'visible' | 'excluded-by-master' | 'hidden-in-version';
@@ -636,96 +634,6 @@ export function setShotSetting<K extends ShotSettingKey>(
 }
 
 /**
- * Resolves the first slide's fields: Version text, then Master text, then Me (`source: 'default'`),
- * then empty. Empty strings in `versionIntro` explicitly override; blank Master text does not.
- * `artist` holds what Me offers, with only the Master's chosen links. `shotId: null` clears the photo.
- */
-export function resolveIntro(
-  masterIntro: Intro,
-  versionIntro?: IntroOverride,
-  artist?: SnapshotArtist,
-): ResolvedIntro {
-  const fromMe = {
-    heading: artist?.name ?? '',
-    body: artist?.bio ?? '',
-    contact: formatIntroLinks(artist?.links ?? []),
-  };
-  const resolveTextField = (field: 'heading' | 'body' | 'contact'): ResolvedValue<string> => {
-    const versionValue = readOwn<string>(versionIntro, field);
-    if (versionValue !== undefined) {
-      return { value: versionValue, source: 'version' };
-    }
-    if (!masterIntro[field].trim() && fromMe[field]) {
-      return { value: fromMe[field], source: 'default' };
-    }
-    return { value: masterIntro[field], source: 'master' };
-  };
-
-  let shotId: ResolvedValue<ShotId | undefined>;
-  const hasVersionShot =
-    versionIntro !== undefined &&
-    Object.prototype.hasOwnProperty.call(versionIntro, 'shotId') &&
-    versionIntro.shotId !== undefined;
-  if (hasVersionShot) {
-    shotId = {
-      value: versionIntro.shotId === null ? undefined : versionIntro.shotId,
-      source: 'version',
-    };
-  } else if (masterIntro.shotId !== undefined) {
-    shotId = { value: masterIntro.shotId, source: 'master' };
-  } else {
-    shotId = { value: undefined, source: 'default' };
-  }
-
-  return {
-    heading: resolveTextField('heading'),
-    body: resolveTextField('body'),
-    contact: resolveTextField('contact'),
-    shotId,
-  };
-}
-
-function dedupeStable<T>(items: readonly T[]): T[] {
-  const seen = new Set<T>();
-  const out: T[] = [];
-  for (const item of items) {
-    if (seen.has(item)) continue;
-    seen.add(item);
-    out.push(item);
-  }
-  return out;
-}
-
-/**
- * Deduplicates Master order stably. When `availableWorkIds` is provided, keeps ordered IDs
- * still present first, then appends newly available IDs in their given order.
- */
-export function resolveMasterOrder(
-  masterOrder: readonly WorkId[],
-  availableWorkIds?: readonly WorkId[],
-): WorkId[] {
-  const canonicalMaster = dedupeStable(masterOrder);
-  if (availableWorkIds === undefined) return canonicalMaster;
-
-  const available = dedupeStable(availableWorkIds);
-  const availableSet = new Set(available);
-  const out: WorkId[] = [];
-  const added = new Set<WorkId>();
-
-  for (const id of canonicalMaster) {
-    if (!availableSet.has(id)) continue;
-    out.push(id);
-    added.add(id);
-  }
-  for (const id of available) {
-    if (added.has(id)) continue;
-    out.push(id);
-    added.add(id);
-  }
-  return out;
-}
-
-/**
  * Checks whether a work belongs to a Version's selection.
  * `follow` includes every Master work except `selection.ids`; `chosen` includes only `selection.ids`.
  */
@@ -739,80 +647,6 @@ export function isWorkSelected(
     return !selection.ids.includes(workId);
   }
   return selection.ids.includes(workId);
-}
-
-/**
- * Resolves the selected works from `masterOrder` in Master order.
- * `follow` excludes `selection.ids`; `chosen` includes only `selection.ids` present in Master.
- */
-export function resolveVersionSelection(
-  masterOrder: readonly WorkId[],
-  selection: VersionSelection,
-): WorkId[] {
-  const canonicalMaster = dedupeStable(masterOrder);
-  const idSet = new Set(selection.ids);
-  if (selection.mode === 'follow') {
-    return canonicalMaster.filter((workId) => !idSet.has(workId));
-  }
-  return canonicalMaster.filter((workId) => idSet.has(workId));
-}
-
-/**
- * Resolves a Version's work order against `masterOrder`.
- * - When `versionOrder` is absent (`undefined`), follows `masterOrder`.
- * - Stale IDs (not in `masterOrder`) and duplicates are dropped stably.
- * - Works missing from `versionOrder` insert immediately after their Master predecessor
- *   (or at index 0 when there is no predecessor), preserving Master relative order for runs.
- */
-export function resolveVersionOrder(
-  masterOrder: readonly WorkId[],
-  versionOrder?: readonly WorkId[],
-): WorkId[] {
-  const canonicalMaster = dedupeStable(masterOrder);
-  if (versionOrder === undefined) return canonicalMaster;
-
-  const masterSet = new Set(canonicalMaster);
-  const result: WorkId[] = [];
-  const present = new Set<WorkId>();
-
-  for (const workId of versionOrder) {
-    if (!masterSet.has(workId) || present.has(workId)) continue;
-    result.push(workId);
-    present.add(workId);
-  }
-
-  for (let i = 0; i < canonicalMaster.length; i += 1) {
-    const workId = canonicalMaster[i];
-    if (present.has(workId)) continue;
-    if (i === 0) {
-      result.unshift(workId);
-    } else {
-      const predecessor = canonicalMaster[i - 1];
-      const predIdx = result.indexOf(predecessor);
-      if (predIdx === -1) {
-        result.unshift(workId);
-      } else {
-        result.splice(predIdx + 1, 0, workId);
-      }
-    }
-    present.add(workId);
-  }
-
-  return result;
-}
-
-/**
- * Resolves the final ordered work IDs for a Version:
- * effective Master order -> version selection -> version order fallback.
- */
-export function resolveVersionWorks(
-  masterOrder: readonly WorkId[],
-  version: Pick<Version, 'selection' | 'order'>,
-  availableWorkIds?: readonly WorkId[],
-): WorkId[] {
-  const effectiveMaster = resolveMasterOrder(masterOrder, availableWorkIds);
-  const selected = resolveVersionSelection(effectiveMaster, version.selection);
-  return resolveVersionOrder(selected, version.order);
 }
 
 /**

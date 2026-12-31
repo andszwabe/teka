@@ -5,6 +5,7 @@ import { resolveThemeChoice, type AddedFont } from '../../../shared/portfolio-th
 import { InheritedSetting } from '../InheritedSetting';
 import { roleAssignmentStatus } from '../layouts/model';
 import { ThemePicker } from '../ThemePicker';
+import type { ThemeSample } from '../ThemePreview';
 import {
   BUILT_IN_SETTINGS,
   shownSetting,
@@ -64,6 +65,7 @@ interface Props {
   onManageLayouts?: () => void;
   addedFonts?: readonly AddedFont[];
   onFontsChanged?: () => void;
+  themeSample?: ThemeSample | null;
 }
 
 export const VersionSettings: React.FC<Props> = ({
@@ -75,6 +77,7 @@ export const VersionSettings: React.FC<Props> = ({
   onManageLayouts,
   addedFonts,
   onFontsChanged,
+  themeSample,
 }) => {
   const set = (key: PlainSettingKey, value: unknown) => change((v) => withSetting(v, key, value));
   const shown = <K extends PlainSettingKey>(key: K) =>
@@ -111,6 +114,7 @@ export const VersionSettings: React.FC<Props> = ({
         onChange={(patch) => change((v) => withThemeChoice(v, patch))}
         addedFonts={addedFonts}
         onFontsChanged={onFontsChanged}
+        sample={themeSample}
       />
       {inherited(
         'background',

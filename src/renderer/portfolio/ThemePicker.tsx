@@ -8,6 +8,7 @@ import {
   type ThemeChoiceSettings,
 } from '../../shared/portfolio-themes';
 import { AddedFonts } from './AddedFonts';
+import { ThemePreview, type ThemeSample } from './ThemePreview';
 
 interface Props {
   master: ThemeChoiceSettings;
@@ -18,6 +19,8 @@ interface Props {
   onChange: (patch: ThemeChoiceSettings) => void;
   addedFonts?: readonly AddedFont[];
   onFontsChanged?: () => void;
+  /** The person's own work for the cards. Without it they show sample words. */
+  sample?: ThemeSample | null;
 }
 
 const stack = (id: string): string => {
@@ -38,6 +41,7 @@ export const ThemePicker: React.FC<Props> = ({
   onChange,
   addedFonts = [],
   onFontsChanged = () => undefined,
+  sample,
 }) => {
   const own = version ?? master;
   const current = resolveThemeChoice(master, version, addedFonts);
@@ -81,23 +85,37 @@ export const ThemePicker: React.FC<Props> = ({
               onClick={() => onChange({ theme: theme.id, titleFont: undefined, bodyFont: undefined })}
               className="flex flex-col items-center gap-1 text-[11px]"
             >
-              <span
-                aria-hidden="true"
-                className="flex flex-col justify-center w-24 h-14 px-2 text-left rounded-[5px] border"
-                style={{
-                  backgroundColor: theme.background,
-                  color: '#111111',
-                  borderColor: selected ? 'var(--text-primary)' : 'var(--border-strong)',
-                  borderWidth: selected ? 2 : 1,
-                }}
-              >
-                <span className="text-[15px] leading-tight" style={{ fontFamily: stack(theme.titleFont) }}>
-                  Title
+              {sample ? (
+                <span
+                  aria-hidden="true"
+                  className="flex flex-col gap-px rounded-[5px] border overflow-hidden"
+                  style={{
+                    backgroundColor: 'var(--border-strong)',
+                    borderColor: selected ? 'var(--text-primary)' : 'var(--border-strong)',
+                    borderWidth: selected ? 2 : 1,
+                  }}
+                >
+                  <ThemePreview theme={theme} sample={sample} />
                 </span>
-                <span className="text-[10px] leading-tight" style={{ fontFamily: stack(theme.bodyFont) }}>
-                  Body text
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className="flex flex-col justify-center w-24 h-14 px-2 text-left rounded-[5px] border"
+                  style={{
+                    backgroundColor: theme.background,
+                    color: '#111111',
+                    borderColor: selected ? 'var(--text-primary)' : 'var(--border-strong)',
+                    borderWidth: selected ? 2 : 1,
+                  }}
+                >
+                  <span className="text-[15px] leading-tight" style={{ fontFamily: stack(theme.titleFont) }}>
+                    Title
+                  </span>
+                  <span className="text-[10px] leading-tight" style={{ fontFamily: stack(theme.bodyFont) }}>
+                    Body text
+                  </span>
                 </span>
-              </span>
+              )}
               {theme.name}
             </button>
           );

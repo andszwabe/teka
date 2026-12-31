@@ -1,3 +1,4 @@
+import { computeForegroundColor, CONTRAST_MIN_RATIO } from '../../shared/portfolio-first-slide';
 import { resolveThemeChoice, type PortfolioFont } from '../../shared/portfolio-themes';
 import { buildSlideId } from './ids';
 import {
@@ -61,7 +62,9 @@ import {
   type WorkId,
 } from './types';
 
-export const COMPOSER_THRESHOLDS = Object.freeze({
+export { computeForegroundColor };
+
+export const COMPOSER_THRESHOLDS =Object.freeze({
   orientationVerticalMax: ORIENTATION_VERTICAL_MAX,
   orientationHorizontalMin: ORIENTATION_HORIZONTAL_MIN,
   pairLookahead: 2,
@@ -74,7 +77,7 @@ export const COMPOSER_THRESHOLDS = Object.freeze({
   introFirstPageMaxLength: PAGINATE_THRESHOLDS.INTRO_FIRST_PAGE_MAX_LENGTH,
   continuationMaxLength: PAGINATE_THRESHOLDS.CONTINUATION_MAX_LENGTH,
   maxFitCheckPasses: PAGINATE_THRESHOLDS.MAX_FIT_CHECK_PASSES,
-  contrastMinRatio: 4.5,
+  contrastMinRatio: CONTRAST_MIN_RATIO,
   ratioTolerance: 1e-6,
 });
 
@@ -119,8 +122,6 @@ export interface ComposeDeckInput {
 }
 
 const YEAR_RE = /\b(\d{4})\b/;
-const HEX_SHORT_RE = /^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/;
-const HEX_LONG_RE = /^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/;
 
 function compareCodePoint(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -186,65 +187,6 @@ function effectiveOrientation(shot: SnapshotShot): Orientation {
     return classifyOrientation(shot.width, shot.height);
   }
   return classifyRatio(shot.ratio);
-}
-
-function parseHexRgb(hex: string): [number, number, number] | null {
-  const trimmed = hex.trim();
-  const shortMatch = HEX_SHORT_RE.exec(trimmed);
-  if (shortMatch) {
-    return [
-      Number.parseInt(`${shortMatch[1]}${shortMatch[1]}`, 16),
-      Number.parseInt(`${shortMatch[2]}${shortMatch[2]}`, 16),
-      Number.parseInt(`${shortMatch[3]}${shortMatch[3]}`, 16),
-    ];
-  }
-  const longMatch = HEX_LONG_RE.exec(trimmed);
-  if (longMatch) {
-    return [
-      Number.parseInt(longMatch[1], 16),
-      Number.parseInt(longMatch[2], 16),
-      Number.parseInt(longMatch[3], 16),
-    ];
-  }
-  return null;
-}
-
-function srgbToLinear(channel: number): number {
-  const c = channel / 255;
-  return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-}
-
-function relativeLuminance(rgb: [number, number, number]): number {
-  return (
-    0.2126 * srgbToLinear(rgb[0]) +
-    0.7152 * srgbToLinear(rgb[1]) +
-    0.0722 * srgbToLinear(rgb[2])
-  );
-}
-
-function contrastRatio(lumA: number, lumB: number): number {
-  const lighter = Math.max(lumA, lumB);
-  const darker = Math.min(lumA, lumB);
-  return (lighter + 0.05) / (darker + 0.05);
-}
-
-const DARK_TEXT_LUM = relativeLuminance([0x11, 0x11, 0x11]);
-const LIGHT_TEXT_LUM = relativeLuminance([0xff, 0xff, 0xff]);
-
-/**
- * Picks `#111111` or `#FFFFFF`, whichever gives higher WCAG contrast against `background`.
- * Falls back to `#000000` when neither reaches 4.5:1.
- */
-export function computeForegroundColor(background: string): string {
-  const rgb = parseHexRgb(background);
-  if (!rgb) return '#111111';
-  const bgLum = relativeLuminance(rgb);
-  const darkContrast = contrastRatio(bgLum, DARK_TEXT_LUM);
-  const lightContrast = contrastRatio(bgLum, LIGHT_TEXT_LUM);
-  if (Math.max(darkContrast, lightContrast) < COMPOSER_THRESHOLDS.contrastMinRatio) {
-    return '#000000';
-  }
-  return darkContrast >= lightContrast ? '#111111' : '#FFFFFF';
 }
 
 function sortProjectsNewestFirst(projects: readonly SnapshotProject[]): SnapshotProject[] {
