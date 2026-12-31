@@ -4,6 +4,7 @@ import { ImageThumb } from '../../components/ImageThumb';
 import { coverShot, imageSrc, moveItem, withWorksExcluded } from '../shell/model';
 import type { PortfolioController } from '../shell/usePortfolio';
 import { computeListWindow, filterWorks, type WorksFilter } from './model';
+import { useKeepWorksFocus } from './useKeepWorksFocus';
 import { useOpenRowExtra } from './useOpenRowExtra';
 
 export const WORKS_VIRTUALIZE_THRESHOLD = 40;
@@ -330,6 +331,15 @@ export const WorksList: React.FC<Props> = ({ portfolio, openArtwork }) => {
     [move],
   );
 
+  const scrollToRow = (index: number) => {
+    const openIndex = shownIds.indexOf(openPhotos ?? '');
+    const top =
+      index * WORKS_ROW_HEIGHT + (openIndex >= 0 && openIndex < index ? openRow.extra : 0);
+    if (scrollRef.current) scrollRef.current.scrollTop = top;
+    setScrollTop(top);
+  };
+  const focusProps = useKeepWorksFocus({ shownIds, filter, scrollToRow });
+
   if (!data || !master) return null;
 
   const win = computeListWindow({
@@ -384,7 +394,7 @@ export const WorksList: React.FC<Props> = ({ portfolio, openArtwork }) => {
   );
 
   return (
-    <section aria-label="Works" className="flex flex-col gap-2">
+    <section aria-label="Works" className="flex flex-col gap-2" {...focusProps}>
       <h2 className="text-[15px] font-medium">Works</h2>
       <div className="flex items-center gap-2">
         <input
