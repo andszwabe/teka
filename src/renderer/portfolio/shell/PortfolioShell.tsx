@@ -46,13 +46,18 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
   const websiteExportBusy =
     websiteExport.state.status === 'checking' || websiteExport.state.status === 'exporting';
   const websiteExportBtnRef = useRef<HTMLButtonElement | null>(null);
-  // The button is disabled while checking, so the dialog cannot give focus back to it by itself.
-  // This runs after the dialog has closed.
+  // The button is disabled while checking and exporting, so neither the browser nor the dialog
+  // can give focus back to it by itself. This runs after the dialog has closed.
   const restoreExportFocusRef = useRef(false);
   useEffect(() => {
-    if (websiteExport.state.status === 'idle' && restoreExportFocusRef.current) {
+    const { status } = websiteExport.state;
+    if (status === 'idle' && restoreExportFocusRef.current) {
       restoreExportFocusRef.current = false;
       websiteExportBtnRef.current?.focus();
+    } else if (status === 'success' || status === 'error') {
+      // Only when focus was lost: never take it from a control or dialog the user moved to.
+      const lost = !document.activeElement || document.activeElement === document.body;
+      if (lost && !hasOpenDialog()) websiteExportBtnRef.current?.focus();
     }
   }, [websiteExport.state.status]);
   const [layoutsOpen, setLayoutsOpen] = useState(false);

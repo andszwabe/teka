@@ -166,8 +166,48 @@ describe('C2 Export website kit UI', () => {
     await server?.close();
   });
 
+  /** The light test DOM keeps focus on disabled and removed elements; a real browser does not. */
+  type Focusable = {
+    focus(): void;
+    hasAttribute(name: string): boolean;
+    getAttribute(name: string): string | null;
+  };
+  type FocusDoc = {
+    activeElement: Focusable;
+    body: Focusable;
+    contains(node: unknown): boolean;
+  };
+  function refuseFocusWhenDisabled() {
+    const proto = dom.FakeElement.prototype as Focusable;
+    const focus = proto.focus;
+    proto.focus = function (this: Focusable) {
+      if (!this.hasAttribute('disabled')) focus.call(this);
+    };
+  }
+  /** `hasOpenDialog` asks for a comma list, which the light test DOM cannot read. */
+  function readSelectorLists() {
+    type Queryable = { querySelector(selector: string): unknown };
+    const proto = dom.FakeElement.prototype as Queryable;
+    const query = proto.querySelector;
+    proto.querySelector = function (this: Queryable, selector: string) {
+      for (const part of selector.split(', ')) {
+        const found = query.call(this, part);
+        if (found) return found;
+      }
+      return null;
+    };
+  }
+  /** What the browser does on its next frame. */
+  function dropLostFocus() {
+    const doc = dom.doc as FocusDoc;
+    const el = doc.activeElement;
+    if (el.hasAttribute('disabled') || !doc.contains(el)) doc.activeElement = doc.body;
+  }
+
   beforeEach(() => {
     dom = createFakeDom();
+    refuseFocusWhenDisabled();
+    readSelectorLists();
     vaultRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'teka-c2-ui-'));
     env = createMockEnv(vaultRoot);
     setVaultPath = null;
@@ -181,7 +221,10 @@ describe('C2 Export website kit UI', () => {
     fs.rmSync(vaultRoot, { recursive: true, force: true });
   });
 
-  const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 25))));
+  const settle = async () => {
+    await act(async () => void (await new Promise((r) => setTimeout(r, 25))));
+    dropLostFocus();
+  };
   const find = (testId: string) => dom.container.querySelector(`[data-testid="${testId}"]`);
   const text = (testId: string) => find(testId)?.textContent ?? '';
   const activeEl = () => (dom.doc as { activeElement: unknown }).activeElement;
@@ -388,6 +431,120 @@ describe('C2 Export website kit UI', () => {
     await exportFromButton();
     expect(env.teka.websitePreviewKit).toHaveBeenCalledTimes(3);
     expect(env.teka.websiteExportKit).toHaveBeenCalledTimes(1);
+  });
+
+  describe('keyboard focus', () => {
+    const DONE: WebsiteReply<WebsiteExportKitResult> = {
+      ok: true,
+      data: { workCount: 2, imageCount: 3 },
+    };
+    const FAILED = { ok: false, code: 'EXPORT_FAILED', message: 'Synthetic failure.' } as const;
+    const body = () => (dom.doc as FocusDoc).body;
+    /** The focused control's test id, or `body` when focus was lost. */
+    const focused = () => {
+      const el = (dom.doc as FocusDoc).activeElement;
+      return el === body() ? 'body' : el.getAttribute('data-testid');
+    };
+
+    /** A keyboard user presses a button: it has focus when it is clicked. */
+    async function press(testId: string) {
+      find(testId)!.focus();
+      await click(testId);
+    }
+
+    function hold<T>(mock: { mockImplementationOnce(fn: () => Promise<T>): unknown }) {
+      let resolve!: (reply: T) => void;
+      mock.mockImplementationOnce(() => new Promise<T>((done) => (resolve = done)));
+      return async (reply: T) => {
+        await act(async () => resolve(reply));
+        await settle();
+      };
+    }
+
+    async function startExport() {
+      const finish = hold(env.teka.websiteExportKit);
+      await mount('master');
+      await press('website-export-kit');
+      await press('website-review-export');
+      expect(find('website-export-progress')).not.toBeNull();
+      expect(focused()).toBe('body');
+      return finish;
+    }
+
+    async function startCheck() {
+      const finish = hold(env.teka.websitePreviewKit);
+      await mount('master');
+      await press('website-export-kit');
+      expect(find('website-export-checking')).not.toBeNull();
+      expect(focused()).toBe('body');
+      return finish;
+    }
+
+    it('returns to Export website kit when the export succeeds', async () => {
+      const finish = await startExport();
+      await finish(DONE);
+      expect(find('website-export-success')).not.toBeNull();
+      expect(focused()).toBe('website-export-kit');
+    });
+
+    it('returns to Export website kit when the export fails', async () => {
+      const finish = await startExport();
+      await finish(FAILED);
+      expect(find('website-export-error')).not.toBeNull();
+      expect(focused()).toBe('website-export-kit');
+    });
+
+    it('returns to Export website kit when the first check fails', async () => {
+      const finish = await startCheck();
+      await finish(FAILED);
+      expect(find('website-export-error')).not.toBeNull();
+      expect(focused()).toBe('website-export-kit');
+    });
+
+    it('returns to Export website kit when Try again is followed by another failed check', async () => {
+      env.teka.websitePreviewKit.mockResolvedValueOnce(FAILED);
+      await mount('master');
+      await press('website-export-kit');
+      const finish = hold(env.teka.websitePreviewKit);
+      await press('website-export-retry');
+      expect(focused()).toBe('body');
+      await finish(FAILED);
+      expect(find('website-export-error')).not.toBeNull();
+      expect(focused()).toBe('website-export-kit');
+    });
+
+    it('leaves focus on a control the user moved to during the export', async () => {
+      const finish = await startExport();
+      const tab = find('portfolio-tab-master')!;
+      tab.focus();
+      await finish(DONE);
+      expect(find('website-export-success')).not.toBeNull();
+      expect(focused()).toBe('portfolio-tab-master');
+    });
+
+    it('does not move focus behind a dialog opened during the export', async () => {
+      const finish = await startExport();
+      await press('portfolio-layouts-open');
+      (dom.doc as FocusDoc).activeElement = body();
+      await finish(DONE);
+      expect(focused()).toBe('body');
+    });
+
+    it.each(['check', 'export'] as const)(
+      'does not move focus when the vault changes during the %s and the old request finishes',
+      async (phase) => {
+        const finish =
+          phase === 'check'
+            ? await startCheck().then((done) => () => done({ ok: true, data: SUMMARY }))
+            : await startExport().then((done) => () => done(DONE));
+        await act(async () => setVaultPath?.(`${vaultRoot}-other`));
+        await settle();
+        await finish();
+        expect(find('website-export-success')).toBeNull();
+        expect(find('website-export-review')).toBeNull();
+        expect(focused()).toBe('body');
+      },
+    );
   });
 
   it('shows why the summary could not be made and does not export', async () => {
