@@ -2702,13 +2702,15 @@ try {
 
     // 7d (N-19): Event detail displays accompanying text previews
     await evalJs(activeCdp, `document.querySelector('[data-testid="view-tab-events"]')?.click()`);
+    // Rows sort newest year first, so pick the fixture event by title, not position.
+    const cicheOgrodyRow = `Array.from(document.querySelectorAll('[data-testid="event-row"]')).find((row) => row.querySelector('.font-editorial')?.textContent === 'Ciche ogrody')`;
     await waitUntil(
       activeCdp,
-      `document.querySelectorAll('[data-testid="event-row"]').length >= 1`,
+      `Boolean(${cicheOgrodyRow})`,
       10000,
       '7d events rows loaded',
     );
-    await evalJs(activeCdp, `document.querySelector('[data-testid="event-row"]')?.click()`);
+    await evalJs(activeCdp, `${cicheOgrodyRow}?.click()`);
     await waitUntil(
       activeCdp,
       `document.querySelectorAll('[data-testid="event-detail-view"] [data-testid="stack-text-preview"]').length >= 2`,
