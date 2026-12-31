@@ -3622,6 +3622,30 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
                 onOpenEvent={openEventFromAnywhere}
                 headingTitle={heading.title}
                 headingSubtitle={heading.subtitle}
+                onRefreshVenueCover={async (venueKey, options) => {
+                  const res = await window.teka.refreshVenueCover(venueKey, options);
+                  if (res.ok) {
+                    setVenues(await window.teka.listVenues(effectiveVenueFilter));
+                  }
+                  return res;
+                }}
+                onSetVenueCoverFromTeka={async (venueKey, fileId) => {
+                  const res = await window.teka.setVenueCoverFromTeka(venueKey, fileId);
+                  if (res.ok) {
+                    setVenues(await window.teka.listVenues(effectiveVenueFilter));
+                  }
+                  return res;
+                }}
+                onPickVenueCoverFromDisk={async (venueKey) => {
+                  const res = await window.teka.pickVenueCoverFromDisk(venueKey);
+                  if (res.ok) {
+                    setVenues(await window.teka.listVenues(effectiveVenueFilter));
+                  }
+                  return res;
+                }}
+                onListVenueCoverCandidates={(venueKey, options) =>
+                  window.teka.listVenueCoverCandidates(venueKey, options)
+                }
               />
             ) : viewMode === 'people' ? (
               <PeopleView

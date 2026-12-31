@@ -409,6 +409,51 @@ export interface PersonFilter {
   role?: PersonRole | null;
 }
 
+export type VenueCoverOrigin = 'auto' | 'teka' | 'disk';
+
+export interface VenueCoverInfo {
+  origin: VenueCoverOrigin | null;
+  fileName: string | null;
+  revision: number;
+  missing: boolean;
+  selectedAt: string | null;
+  fallbackFileId?: string | null;
+  sourceFileId?: string | null;
+}
+
+export interface VenueCoverCandidate {
+  fileId: string;
+  shotKey: string;
+  title: string;
+  subtitle: string;
+  eventId: string | null;
+  eventTitle: string | null;
+  artworkCount: number;
+  isCloudOnly: boolean;
+  fromVenue: boolean;
+}
+
+export interface VenueCoverCandidatesOptions {
+  scope?: 'venue' | 'all';
+  search?: string;
+}
+
+export interface VenueCoverActionResult {
+  ok: boolean;
+  venueKey: string;
+  cover?: VenueCoverInfo;
+  canceled?: boolean;
+  requiresConfirmation?: boolean;
+  reason?:
+    | 'MANUAL_COVER_EXISTS'
+    | 'NO_LOCAL_PHOTOS'
+    | 'UNREADABLE_IMAGE'
+    | 'CLOUD_ONLY'
+    | 'NOT_FOUND'
+    | 'VAULT_CLOSED';
+  message?: string;
+}
+
 export interface VenueSummary {
   venueKey: string;
   name: string;
@@ -418,6 +463,7 @@ export interface VenueSummary {
   artworkCount: number;
   years: string[];
   events: EventSummary[];
+  cover?: VenueCoverInfo;
 }
 
 export interface VenueFilter {

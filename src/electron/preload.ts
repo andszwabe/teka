@@ -51,6 +51,7 @@ import type {
   SourceProfileChoice,
   SuggestField,
   UserProfile,
+  VenueCoverCandidatesOptions,
   VenueFilter,
 } from '../shared/types';
 
@@ -226,6 +227,14 @@ const api: TekaApi = {
   listArtworks: (filter?: ArtworkFilter) => ipcRenderer.invoke('teka:listArtworks', filter),
   listEvents: (filter?: EventFilter) => ipcRenderer.invoke('teka:listEvents', filter),
   listVenues: (filter?: VenueFilter) => ipcRenderer.invoke('teka:listVenues', filter),
+  listVenueCoverCandidates: (venueKey: string, options?: VenueCoverCandidatesOptions) =>
+    ipcRenderer.invoke('teka:listVenueCoverCandidates', venueKey, options),
+  refreshVenueCover: (venueKey: string, options?: { force?: boolean }) =>
+    ipcRenderer.invoke('teka:refreshVenueCover', venueKey, options),
+  setVenueCoverFromTeka: (venueKey: string, fileId: string) =>
+    ipcRenderer.invoke('teka:setVenueCoverFromTeka', venueKey, fileId),
+  pickVenueCoverFromDisk: (venueKey: string) =>
+    ipcRenderer.invoke('teka:pickVenueCoverFromDisk', venueKey),
   listPeople: (filter?: PersonFilter) => ipcRenderer.invoke('teka:listPeople', filter),
   listEventDetail: (eventId: string) => ipcRenderer.invoke('teka:listEventDetail', eventId),
   listArtworkDetail: (artworkInvNo: string) =>

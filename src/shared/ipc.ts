@@ -52,6 +52,9 @@ import type {
   VaultRemoveResult,
   VaultState,
   VaultSwitchResult,
+  VenueCoverActionResult,
+  VenueCoverCandidate,
+  VenueCoverCandidatesOptions,
   VenueFilter,
   VenueSummary,
 } from './types';
@@ -696,6 +699,16 @@ export interface TekaApi {
   listArtworks(filter?: ArtworkFilter): Promise<ArtworkSummary[]>;
   listEvents(filter?: EventFilter): Promise<EventSummary[]>;
   listVenues(filter?: VenueFilter): Promise<VenueSummary[]>;
+  listVenueCoverCandidates(
+    venueKey: string,
+    options?: VenueCoverCandidatesOptions,
+  ): Promise<VenueCoverCandidate[]>;
+  refreshVenueCover(
+    venueKey: string,
+    options?: { force?: boolean },
+  ): Promise<VenueCoverActionResult>;
+  setVenueCoverFromTeka(venueKey: string, fileId: string): Promise<VenueCoverActionResult>;
+  pickVenueCoverFromDisk(venueKey: string): Promise<VenueCoverActionResult>;
   listPeople(filter?: PersonFilter): Promise<PersonSummary[]>;
   listEventDetail(eventId: string): Promise<EventDetail | null>;
   listArtworkDetail(artworkInvNo: string): Promise<ArtworkDetail | null>;

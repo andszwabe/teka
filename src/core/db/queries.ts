@@ -169,7 +169,7 @@ function pickBestMediaFile(
 }
 
 /** An installation view, or a conflict copy of one: shown with the views, under its own label. */
-function isViewStack(stack: ImageStack): boolean {
+export function isViewStack(stack: ImageStack): boolean {
   return (
     stack.assetRole === 'exhibition_view' ||
     (isConflictCopy(stack) && stack.metadata?.assetType === 'view')

@@ -66,6 +66,31 @@ export function registerThumbProtocolHandler(archiveService: ArchiveService): vo
         });
       }
 
+      if (url.hostname === 'image') {
+        const segments = url.pathname.replace(/^\/+/, '').split('/').filter(Boolean);
+        if (segments.length !== 2) {
+          return new Response('Invalid image path', { status: 400 });
+        }
+        const category = decodeURIComponent(segments[0]);
+        const fileName = decodeURIComponent(segments[1]);
+        const result = archiveService.getFunctionalImageFile(category, fileName);
+        if (result.status === 'forbidden') {
+          return new Response('Forbidden image path', { status: 403 });
+        }
+        if (result.status !== 'ready') {
+          return new Response('Image not found', { status: 404 });
+        }
+        const buf = await fs.promises.readFile(result.path);
+        return new Response(new Uint8Array(buf), {
+          status: 200,
+          headers: {
+            'Content-Type': result.mimeType,
+            'Content-Length': String(buf.byteLength),
+            'Cache-Control': 'no-cache',
+          },
+        });
+      }
+
       if (url.hostname === 'gamut') {
         const fileId = decodeURIComponent(url.pathname.replace(/^\/+/, ''));
         if (!fileId) return new Response('Missing fileId', { status: 400 });

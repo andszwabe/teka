@@ -95,6 +95,7 @@ import type {
   SystemDateInputs,
   UserProfile,
   UserRole,
+  VenueCoverCandidatesOptions,
   VenueFilter,
 } from '../shared/types';
 
@@ -1192,6 +1193,62 @@ export function registerIpcHandlers(
 
   handleSafe('teka:listVenues', async (_event, filter?: VenueFilter) => {
     return archiveService.listVenues(filter);
+  });
+
+  handleSafe(
+    'teka:listVenueCoverCandidates',
+    async (_event, venueKey: string, options?: VenueCoverCandidatesOptions) => {
+      const key = requireNonEmptyString(venueKey, 'venueKey');
+      if (options !== undefined && !isPlainObject(options)) {
+        throw new Error('Invalid IPC argument: options must be an object');
+      }
+      const normalized: VenueCoverCandidatesOptions | undefined = options
+        ? {
+            scope: options.scope === 'all' ? 'all' : 'venue',
+            search: typeof options.search === 'string' ? options.search : undefined,
+          }
+        : undefined;
+      return archiveService.listVenueCoverCandidates(key, normalized);
+    },
+  );
+
+  handleSafe(
+    'teka:refreshVenueCover',
+    async (_event, venueKey: string, options?: { force?: boolean }) => {
+      const key = requireNonEmptyString(venueKey, 'venueKey');
+      const force = isPlainObject(options) ? Boolean(options.force) : false;
+      return archiveService.refreshVenueCover(key, { force });
+    },
+  );
+
+  handleSafe(
+    'teka:setVenueCoverFromTeka',
+    async (_event, venueKey: string, fileId: string) => {
+      const key = requireNonEmptyString(venueKey, 'venueKey');
+      const fid = requireNonEmptyString(fileId, 'fileId');
+      return archiveService.setVenueCoverFromTeka(key, fid);
+    },
+  );
+
+  handleSafe('teka:pickVenueCoverFromDisk', async (_event, venueKey: string) => {
+    const key = requireNonEmptyString(venueKey, 'venueKey');
+    const win = getMainWindow();
+    const opts: Electron.OpenDialogOptions = {
+      title: 'Choose Venue Cover Picture',
+      properties: ['openFile'],
+      filters: [
+        {
+          name: 'Images',
+          extensions: ['jpg', 'jpeg', 'png', 'tif', 'tiff', 'webp', 'avif', 'heic', 'heif'],
+        },
+        { name: 'All Files', extensions: ['*'] },
+      ],
+    };
+    const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+    if (res.canceled || res.filePaths.length === 0) {
+      return { ok: false, venueKey: key, canceled: true };
+    }
+    return archiveService.setVenueCoverFromDisk(key, res.filePaths[0]);
   });
 
   handleSafe('teka:listPeople', async (_event, filter?: PersonFilter) => {

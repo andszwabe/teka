@@ -15,6 +15,7 @@ export interface ArchiveCachePaths {
   archiveCacheDir: string;
   dbPath: string;
   opsDbPath: string;
+  imagesDir: string;
   thumbsDir: string;
   stagingRootDir: string;
   backupRootDir: string;
@@ -106,6 +107,7 @@ export function resolveArchiveCachePaths(
     archiveCacheDir,
     dbPath: path.join(archiveDataDir, INDEX_DB_FILE),
     opsDbPath: path.join(archiveDataDir, 'ops.sqlite'),
+    imagesDir: path.join(archiveDataDir, 'images'),
     thumbsDir: path.join(archiveCacheDir, 'thumbs'),
     stagingRootDir: path.join(cacheBaseDir, 'staging'),
     backupRootDir: path.join(cacheBaseDir, 'backup'),
