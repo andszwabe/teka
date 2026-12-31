@@ -459,7 +459,7 @@ describe('EventsView layout & column grids (S3-S12)', () => {
     expect(visibleCard).not.toContain('border-color:');
     expect(visibleCard).not.toContain('data-testid="event-work-manual-indicator"');
     expect(visibleCard).toContain('max-w-full max-h-full object-contain');
-    expect(visibleCard).toContain('var(--thumb-radius)');
+    expect(visibleCard).not.toContain('border-radius');
     expect(visibleCard).toContain('var(--thumb-shadow)');
     expect(visibleCard).not.toContain('object-cover');
 
@@ -473,7 +473,7 @@ describe('EventsView layout & column grids (S3-S12)', () => {
     expect(manualCard).toContain('#ea580c');
     expect(manualCard).not.toContain('#fff7ed');
     expect(manualCard).toContain('max-w-full max-h-full object-contain');
-    expect(manualCard).toContain('var(--thumb-radius)');
+    expect(manualCard).not.toContain('border-radius');
     expect(manualCard).toContain('var(--thumb-shadow)');
     expect(manualCard).not.toContain('object-cover');
 

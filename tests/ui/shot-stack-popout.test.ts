@@ -562,7 +562,7 @@ describe('S3-S14b-1: every image in a shot opens in its own window', () => {
     expect(tileClass).not.toMatch(/\bborder\b(?!-0)/);
 
     expect(html).toContain('max-w-full max-h-full object-contain');
-    expect(html).toContain('var(--thumb-radius)');
+    expect(html).not.toContain('border-radius');
     expect(html).toContain('var(--thumb-shadow)');
 
     const coverBadgeMatch = html.match(/<span\b[^>]*data-testid="shot-stack-cover"[^>]*>Cover<\/span>/i);

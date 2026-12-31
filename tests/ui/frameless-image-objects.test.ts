@@ -724,7 +724,7 @@ describe('Plan 94 slice 1: frameless image objects', () => {
     expect(artCard).toContain(arrowCardFocusClass);
     expect(artCard).toContain('max-w-full max-h-full object-contain');
     expect(artCard).not.toContain('w-full h-full object-contain');
-    expect(artCard).toContain('var(--thumb-radius)');
+    expect(artCard).not.toContain('border-radius');
     expect(artCard).toContain('var(--thumb-shadow)');
 
     const stackHtml = renderToStaticMarkup(
@@ -744,7 +744,7 @@ describe('Plan 94 slice 1: frameless image objects', () => {
     expect(stackCard).toContain(arrowCardFocusClass);
     expect(stackCard).toContain('max-w-full max-h-full object-contain');
     expect(stackCard).not.toContain('w-full h-full object-contain');
-    expect(stackCard).toContain('var(--thumb-radius)');
+    expect(stackCard).not.toContain('border-radius');
     expect(stackCard).toContain('var(--thumb-shadow)');
 
     const eventsHtml = renderToStaticMarkup(

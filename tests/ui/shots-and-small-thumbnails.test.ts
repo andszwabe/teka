@@ -547,7 +547,7 @@ describe('94 s2: shots kind labels and frameless small thumbnails', () => {
     expect(thumbs).toHaveLength(3);
     expect(thumbs[0]).not.toContain('border-color:');
     expect(thumbs[0]).toContain('max-w-full max-h-full object-contain');
-    expect(thumbs[0]).toContain('var(--thumb-radius)');
+    expect(thumbs[0]).not.toContain('border-radius');
     expect(thumbs[0]).toContain('var(--thumb-shadow)');
     expect(thumbs[1]).toContain('data-testid="image-thumb-cloud"');
     expect(thumbs[1]).not.toContain('thumb://asset/f-cloud');
@@ -602,7 +602,7 @@ describe('94 s2: shots kind labels and frameless small thumbnails', () => {
     const venueThumbs = extractElementsByTestId(venueHtml, 'venue-event-thumbnail');
     expect(venueThumbs).toHaveLength(3);
     expect(venueThumbs[0]).toContain('max-w-full max-h-full object-contain');
-    expect(venueThumbs[0]).toContain('var(--thumb-radius)');
+    expect(venueThumbs[0]).not.toContain('border-radius');
     expect(venueThumbs[0]).toContain('var(--thumb-shadow)');
     expect(venueThumbs[0]).not.toMatch(/class="[^"]*\bborder(?:-[trblxy])?\b/);
     expect(venueThumbs[0]).not.toContain('border-color:');
@@ -632,7 +632,7 @@ describe('94 s2: shots kind labels and frameless small thumbnails', () => {
 
     const [localHeader] = extractElementsByTestId(renderEventHeader(localFile), 'event-detail-thumbnail');
     expect(localHeader).toContain('max-w-full max-h-full object-contain');
-    expect(localHeader).toContain('var(--thumb-radius)');
+    expect(localHeader).not.toContain('border-radius');
     expect(localHeader).toContain('var(--thumb-shadow)');
     expect(localHeader).not.toMatch(/class="[^"]*\bborder(?:-[trblxy])?\b/);
     expect(localHeader).not.toContain('border-color:');

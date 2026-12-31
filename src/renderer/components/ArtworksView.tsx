@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { resolveCreators } from '../../shared/creators';
 import { clampGridColumns } from '../../shared/grid-density';
+import { resolveArtworkSummaryCornerRadius } from '../../shared/painting-corners';
 import type {
   ArtworkDetail,
   ArtworkSummary,
@@ -285,6 +286,7 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
       emptyText?: string,
       reorderable = false,
       labelMode: 'full' | 'kind' = 'full',
+      enablePaintingCorners = false,
     ) => {
       if (items.length === 0 && !emptyText) return null;
       return (
@@ -339,6 +341,8 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
                   selectionMode={selectionMode}
                   compact={columns >= 6}
                   labelMode={labelMode}
+                  paintingCornerRadius={enablePaintingCorners}
+                  artworkContext={enablePaintingCorners ? artwork : null}
                   showStackIndicators={showStackIndicators}
                   onSelect={() => onSelectStack(stack.shotKey)}
                   onToggleSelect={
@@ -465,6 +469,7 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
             'No images for this artwork',
             canReorderArtworkShots,
             'kind',
+            true,
           )}
 
           {/* (c) Event images visibly containing this artwork */}
@@ -595,6 +600,7 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
                           alt={art.title}
                           isCloudOnly={isCloud}
                           compact={compact}
+                          borderRadius={resolveArtworkSummaryCornerRadius(art)}
                           emptyLabel="No picture"
                         />
 

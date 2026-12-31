@@ -356,7 +356,7 @@ describe('P6-2 drag-to-reorder artwork shots', () => {
     expect(shotsSection).toContain('border-0');
     expect(shotsSection).toContain('overflow-visible');
     expect(shotsSection).toContain('max-w-full max-h-full object-contain');
-    expect(shotsSection).toContain('var(--thumb-radius)');
+    expect(shotsSection).not.toContain('border-radius');
     expect(shotsSection).toContain('var(--thumb-shadow)');
     const dragHandleMatch = shotsSection.match(/<span\b[^>]*data-testid="stack-drag-handle"[^>]*>/i);
     expect(dragHandleMatch).not.toBeNull();

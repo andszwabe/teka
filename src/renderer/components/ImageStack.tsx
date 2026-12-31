@@ -1,8 +1,13 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { formatAssetRoleLabel, getAssetRoleBadgeLabel } from '../../shared/asset-roles';
 import { formatStackComposition } from '../../shared/media-format';
+import { resolveImageStackCornerRadius } from '../../shared/painting-corners';
 import { ARTWORK_SHOT_VARIANTS } from '../../shared/shot-variants';
-import type { FileRecord, ImageStack as ImageStackModel } from '../../shared/types';
+import type {
+  ArtworkSummary,
+  FileRecord,
+  ImageStack as ImageStackModel,
+} from '../../shared/types';
 import { ARROW_CARD_FOCUS_CLASS } from '../lib/arrow-cards';
 import { ImageCardCaption, ImageThumb } from './ImageThumb';
 import {
@@ -21,6 +26,11 @@ interface ImageStackProps {
   compact?: boolean;
   labelMode?: 'full' | 'kind';
   showStackIndicators?: boolean;
+  paintingCornerRadius?: boolean;
+  artworkContext?: Pick<
+    ArtworkSummary,
+    'artworkInvNo' | 'artworkType' | 'artworkTypes' | 'widthCm' | 'heightCm'
+  > | null;
   textPreview?: string | null;
   onSelect: (e: React.MouseEvent) => void;
   /** Adds the artwork to the multi-selection without opening it. */
@@ -154,6 +164,8 @@ export const ImageStack: React.FC<ImageStackProps> = ({
   compact = false,
   labelMode = 'full',
   showStackIndicators = false,
+  paintingCornerRadius = false,
+  artworkContext = null,
   textPreview,
   onSelect,
   onToggleSelect,
@@ -179,6 +191,9 @@ export const ImageStack: React.FC<ImageStackProps> = ({
   const preview =
     (coverOverride ? stack.files.find((file) => file.fileId === coverOverride) : null) ??
     stack.previewFile;
+  const thumbBorderRadius = paintingCornerRadius
+    ? resolveImageStackCornerRadius(stack, artworkContext, preview)
+    : null;
   const stackForPopout = preview === stack.previewFile ? stack : { ...stack, previewFile: preview };
   const textFile = findPreviewableTextFile(stack);
   const isCloudPlaceholder = Boolean(
@@ -507,6 +522,7 @@ export const ImageStack: React.FC<ImageStackProps> = ({
         alt={stack.displayTitle}
         isCloudOnly={isCloudPlaceholder}
         compact={compact}
+        borderRadius={thumbBorderRadius}
         emptyLabel="No picture"
         fallback={fallbackContent}
         overlay={overlayContent}

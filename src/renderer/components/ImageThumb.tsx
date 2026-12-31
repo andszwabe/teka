@@ -8,6 +8,7 @@ interface ImageThumbProps {
   compact?: boolean;
   size?: 'default' | 'sm';
   aspectClassName?: string;
+  borderRadius?: string | null;
   fallback?: React.ReactNode;
   emptyLabel?: string;
   overlay?: React.ReactNode;
@@ -22,6 +23,7 @@ export const ImageThumb: React.FC<ImageThumbProps> = ({
   compact = false,
   size = 'default',
   aspectClassName = 'aspect-square',
+  borderRadius = null,
   fallback,
   emptyLabel = 'No picture',
   overlay,
@@ -88,7 +90,7 @@ export const ImageThumb: React.FC<ImageThumbProps> = ({
         onError={() => setImgFailed(true)}
         className="max-w-full max-h-full object-contain block"
         style={{
-          borderRadius: 'var(--thumb-radius)',
+          ...(borderRadius ? { borderRadius } : {}),
           boxShadow: 'var(--thumb-shadow)',
         }}
       />

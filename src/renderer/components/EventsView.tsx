@@ -6,6 +6,7 @@ import type {
   RecordDisagreement,
 } from '../../shared/types';
 import { formatIsoDate, type ResolvedDateFormat } from '../../shared/date-format';
+import { resolveArtworkSummaryCornerRadius } from '../../shared/painting-corners';
 import { countWords } from '../../shared/plain-words';
 import { DisagreementsNotice, type EventCorrectionActions } from './DisagreementsNotice';
 import { EmptyVault } from './EmptyVault';
@@ -370,6 +371,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                         src={thumbUrl}
                         alt={artwork.title}
                         isCloudOnly={isCloud}
+                        borderRadius={resolveArtworkSummaryCornerRadius(artwork)}
                         emptyLabel="No picture"
                       />
 
@@ -514,7 +516,7 @@ export const EventsView: React.FC<EventsViewProps> = ({
                 >
                   <div
                     data-testid="event-row-thumbnail"
-                    className="h-full aspect-[4/3] shrink-0 overflow-hidden flex items-center justify-center rounded-[var(--thumb-radius)]"
+                    className="h-full aspect-[4/3] shrink-0 overflow-hidden flex items-center justify-center"
                     style={{ backgroundColor: 'var(--surface-image)' }}
                   >
                     {rowThumb ? (
