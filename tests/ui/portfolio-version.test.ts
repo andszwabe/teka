@@ -91,6 +91,8 @@ function createVault(vaultRoot: string) {
           projects: [],
           works: WORKS.map(work),
         },
+        knownShotIds: WORKS.map(work).flatMap((w) => w.shots.map((s) => s.id)),
+        knownShotsIncomplete: false,
       },
     })),
     portfolioSaveMaster: vi.fn(async (next: Master, options: { expectedRevision?: string }) =>

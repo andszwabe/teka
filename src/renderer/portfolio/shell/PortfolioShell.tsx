@@ -48,11 +48,11 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
   const version = data?.versions.find((v) => `v:${v.data.id}` === active);
 
   const unmatchedMasterShots = useMemo(
-    () => (data ? unmatchedShotIds(data.master.data.excludedShots, data.snapshot.works) : []),
+    () => (data ? unmatchedShotIds(data.master.data.excludedShots, data.knownShotIds) : []),
     [data],
   );
   const unmatchedVersionShots = useMemo(
-    () => (data && version ? unmatchedShotIds(version.data.hiddenShots, data.snapshot.works) : []),
+    () => (data && version ? unmatchedShotIds(version.data.hiddenShots, data.knownShotIds) : []),
     [data, version],
   );
   const selectTab = (tab: string) => ctx.setModeState((prev) => ({ ...prev, tab }));
@@ -208,7 +208,7 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
           {unmatchedMasterShots.length === 1
             ? '1 photo you left out in Master could not be matched to a photo in your vault. Check that it was not replaced by a new copy, or clear the old entry.'
             : `${unmatchedMasterShots.length} photos you left out in Master could not be matched to photos in your vault. Check that they were not replaced by new copies, or clear the old entries.`}
-          {!readOnly && (
+          {!readOnly && !data.knownShotsIncomplete && (
             <>
               {' '}
               <button
@@ -239,7 +239,7 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
           {unmatchedVersionShots.length === 1
             ? '1 photo hidden in this version could not be matched to a photo in your vault. Check that it was not replaced by a new copy, or clear the old entry.'
             : `${unmatchedVersionShots.length} photos hidden in this version could not be matched to photos in your vault. Check that they were not replaced by new copies, or clear the old entries.`}
-          {!version.readOnly && (
+          {!version.readOnly && !data.knownShotsIncomplete && (
             <>
               {' '}
               <button

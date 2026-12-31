@@ -452,6 +452,41 @@ describe('PortfolioService with works left out', () => {
     expect((await previewShots()).perWork).toEqual({ 'W-1': 3, 'W-2': 1 });
   });
 
+  it('still knows a left-out or hidden photo after it becomes cloud-only', async () => {
+    const before = await load();
+    const [first] = before.snapshot.works[0].shots;
+    const saved = await service.saveMaster(
+      { ...before.master.data, excludedShots: [first.id] },
+      { expectedRevision: before.master.revision },
+    );
+    expect(saved.ok).toBe(true);
+    for (const stack of stacks) {
+      if (stack.shotKey.startsWith('one-')) stack.files[0].isDataless = true;
+    }
+
+    const after = await load();
+    expect(after.snapshot.works.flatMap((w) => w.shots.map((s) => s.id))).not.toContain(first.id);
+    expect(after.knownShotIds).toContain(first.id);
+    expect(after.knownShotsIncomplete).toBe(false);
+    expect(after.master.data.excludedShots).toEqual([first.id]);
+  });
+
+  it('reports incomplete knowledge only when a cloud-only photo cannot be identified', async () => {
+    const file = stacks[0].files[0];
+    file.imageDataHash = null;
+    expect((await load()).knownShotsIncomplete).toBe(false);
+
+    file.isDataless = true;
+    expect((await load()).knownShotsIncomplete).toBe(true);
+
+    file.xmpDocId = null;
+    file.imageDataHash = 'hash-one-a';
+    expect((await load()).knownShotsIncomplete).toBe(false);
+
+    file.imageDataHash = null;
+    expect((await load()).knownShotsIncomplete).toBe(true);
+  });
+
   it('does not add the list to an old file when only photo anchors are saved', async () => {
     const file = portfolioMasterPath(vaultRoot);
     fs.mkdirSync(path.dirname(file), { recursive: true });

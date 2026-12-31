@@ -77,7 +77,7 @@ export function planWebsiteKit(snapshot: Snapshot): WebsiteKitPlan {
 
 const README = `# Website kit
 
-This folder is a plain export of the works marked for the website. Use it to build a website.
+This folder is a plain export of the photos marked for the website. Use it to build a website.
 
 - \`catalogue.json\` lists everything: the artist, the works, their photos and the exhibitions.
 - \`works/\` has one readable page per work.

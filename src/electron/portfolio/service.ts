@@ -56,6 +56,7 @@ import type {
   Version,
   VersionId,
 } from '../../core/portfolio/types';
+import { classifyMediaFamily } from '../../core/scanner/classify';
 import { VaultLinkError } from '../../core/vault/root-guard';
 import { readVaultId } from '../../core/vault/vault-id';
 import type {
@@ -64,7 +65,7 @@ import type {
   PortfolioLayoutSummary,
 } from '../../shared/ipc';
 import type { ImageStack } from '../../shared/types';
-import { collectCatalogueInput } from './catalogue-input';
+import { collectCatalogueInput, resolveVaultShotIds } from './catalogue-input';
 import { measureOverflowConservative, runFitCheck } from './fit-check';
 import {
   PortfolioImageRegistry,
@@ -120,6 +121,22 @@ export interface PortfolioLoadResult {
   corruptVersions: CorruptFileEntry[];
   layouts: PortfolioLayoutSummary[];
   snapshot: Snapshot;
+  /** Every photo in the vault, including cloud-only ones the snapshot cannot show. */
+  knownShotIds: ShotId[];
+  /** A cloud-only photo cannot be identified for certain, so no saved choice may be cleared. */
+  knownShotsIncomplete: boolean;
+}
+
+type PortfolioCatalogue = Pick<
+  PortfolioLoadResult,
+  'snapshot' | 'knownShotIds' | 'knownShotsIncomplete'
+>;
+
+function isMissingContentHash(file: ImageStack['files'][number]): boolean {
+  const family = classifyMediaFamily(file.extension, file.imageRole === 'sidecar');
+  if (family === 'sidecar') return false;
+  if (family === 'raster') return !file.imageDataHash;
+  return !file.imageDataHash && !file.headTailHash;
 }
 
 export interface PortfolioPreviewInput {
@@ -458,8 +475,20 @@ export class PortfolioService {
   }
 
   private async buildSnapshotForVault(vaultRoot: string, master: Master): Promise<Snapshot> {
+    return (await this.buildCatalogueForVault(vaultRoot, master)).snapshot;
+  }
+
+  private async buildCatalogueForVault(
+    vaultRoot: string,
+    master: Master,
+  ): Promise<PortfolioCatalogue> {
     if (this.snapshotOverride) {
-      return this.snapshotOverride(vaultRoot, master);
+      const snapshot = await this.snapshotOverride(vaultRoot, master);
+      return {
+        snapshot,
+        knownShotIds: snapshot.works.flatMap((w) => w.shots.map((s) => s.id)),
+        knownShotsIncomplete: false,
+      };
     }
 
     const input = await collectCatalogueInput(this.archiveService, vaultRoot);
@@ -479,12 +508,21 @@ export class PortfolioService {
 
     // Every work is included. Works left out in Master stay here too, so they can be put back;
     // `composeDeck` drops them.
-    return buildPortfolioSnapshot({
+    const snapshot = buildPortfolioSnapshot({
       ...input,
       shotRefs: master.shotRefs,
       pdqByFileId,
       destination: null,
     });
+    const idByShotKey = resolveVaultShotIds(stacks, master.shotRefs, pdqByFileId);
+    const knownShotsIncomplete = stacks.some(
+      (stack) =>
+        stack.assetRole !== 'accompanying_text' &&
+        !isConflictCopy(stack) &&
+        stack.files.some((file) => file.isDataless) &&
+        (!idByShotKey.has(stack.shotKey) || stack.files.some(isMissingContentHash)),
+    );
+    return { snapshot, knownShotIds: [...new Set(idByShotKey.values())], knownShotsIncomplete };
   }
 
   /** Identity files of every photo in the vault, keyed by the `ShotId` it currently resolves to. */
@@ -644,13 +682,13 @@ export class PortfolioService {
       const vaultRoot = this.requireVaultRoot();
       const state = this.loadStateSync(vaultRoot);
       const { summaries } = this.loadLayouts(vaultRoot);
-      const snapshot = await this.buildSnapshotForVault(vaultRoot, state.master.data);
+      const catalogue = await this.buildCatalogueForVault(vaultRoot, state.master.data);
       return {
         master: state.master,
         versions: state.versions,
         corruptVersions: state.corruptVersions,
         layouts: summaries,
-        snapshot,
+        ...catalogue,
       };
     });
   }

@@ -113,9 +113,9 @@ export function withWorksExcluded(
 
 export function unmatchedShotIds(
   shotIds: readonly string[],
-  works: readonly PortfolioSnapshotWork[],
+  knownShotIds: readonly string[],
 ): string[] {
   if (shotIds.length === 0) return [];
-  const known = new Set(works.flatMap((w) => w.shots.map((s) => s.id)));
+  const known = new Set(knownShotIds);
   return unique(shotIds).filter((id) => !known.has(id));
 }

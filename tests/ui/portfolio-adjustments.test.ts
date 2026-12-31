@@ -91,7 +91,13 @@ function createVault(vaultRoot: string) {
   const teka = {
     portfolioLoad: vi.fn(async () => ({
       ok: true,
-      data: { ...read(), layouts: LAYOUTS, snapshot: SNAPSHOT },
+      data: {
+        ...read(),
+        layouts: LAYOUTS,
+        snapshot: SNAPSHOT,
+        knownShotIds: SNAPSHOT.works.flatMap((w) => w.shots.map((s) => s.id)),
+        knownShotsIncomplete: false,
+      },
     })),
     portfolioSaveVersion: vi.fn(async (next: Version, options: { expectedRevision?: string }) => ({
       ok: true,

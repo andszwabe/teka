@@ -406,6 +406,10 @@ export interface PortfolioLoadResult {
   corruptVersions: PortfolioCorruptFileEntry[];
   layouts: PortfolioLayoutSummary[];
   snapshot: PortfolioSnapshot;
+  /** Every photo in the vault, including cloud-only ones the snapshot cannot show. */
+  knownShotIds: string[];
+  /** A cloud-only photo cannot be identified for certain, so no saved choice may be cleared. */
+  knownShotsIncomplete: boolean;
 }
 
 export interface PortfolioSaveOptions {

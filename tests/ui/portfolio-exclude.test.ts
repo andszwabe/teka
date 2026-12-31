@@ -174,6 +174,8 @@ function createRealVaultEnv(
     legacyMaster?: boolean;
     readOnlyMaster?: boolean;
     versionHiddenShots?: string[];
+    cloudOnlyShotIds?: string[];
+    knownShotsIncomplete?: boolean;
   } = {},
 ) {
   const loaded = loadPortfolio(vaultRoot);
@@ -217,6 +219,11 @@ function createRealVaultEnv(
           projects: [],
           works,
         },
+        knownShotIds: [
+          ...works.flatMap((w) => w.shots.map((s) => s.id)),
+          ...(options.cloudOnlyShotIds ?? []),
+        ],
+        knownShotsIncomplete: options.knownShotsIncomplete ?? false,
       },
     })),
     portfolioSaveMaster: vi.fn(async (next: PortfolioMaster, opts?: { expectedRevision?: string }) => ({
@@ -584,6 +591,36 @@ describe('E3 Portfolio exclude/include UI', () => {
     await click('portfolio-clear-unmatched-version-shots');
     expect(env.version().hiddenShots).toEqual(['sh_a2']);
     expect(find('portfolio-unmatched-hidden-shots')).toBeNull();
+  });
+
+  it('gives no warning for a left-out or hidden photo that is only in the cloud', async () => {
+    const env = createRealVaultEnv(vaultRoot, [makeWork('a', 'Alpha')], {
+      masterOverride: (m) => ({ ...m, excludedShots: ['sh_cloud'] }),
+      versionHiddenShots: ['sh_cloud'],
+      cloudOnlyShotIds: ['sh_cloud'],
+    });
+    await mount(env, 'master');
+    expect(find('portfolio-unmatched-excluded-shots')).toBeNull();
+
+    await click('portfolio-tab-full-portfolio');
+    expect(find('portfolio-unmatched-hidden-shots')).toBeNull();
+    expect(env.master().excludedShots).toEqual(['sh_cloud']);
+    expect(env.version().hiddenShots).toEqual(['sh_cloud']);
+  });
+
+  it('hides both Clear buttons while a cloud-only photo cannot be identified', async () => {
+    const env = createRealVaultEnv(vaultRoot, [makeWork('a', 'Alpha')], {
+      masterOverride: (m) => ({ ...m, excludedShots: ['sh_gone_1'] }),
+      versionHiddenShots: ['sh_gone_2'],
+      knownShotsIncomplete: true,
+    });
+    await mount(env, 'master');
+    expect(find('portfolio-unmatched-excluded-shots')).not.toBeNull();
+    expect(find('portfolio-clear-unmatched-shots')).toBeNull();
+
+    await click('portfolio-tab-full-portfolio');
+    expect(find('portfolio-unmatched-hidden-shots')).not.toBeNull();
+    expect(find('portfolio-clear-unmatched-version-shots')).toBeNull();
   });
 
   it('waits for an in-flight Master save before exporting PDF or website kit, and stops on save failure', async () => {
