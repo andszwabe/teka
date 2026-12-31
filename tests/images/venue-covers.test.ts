@@ -349,6 +349,29 @@ describe('Venue covers end-to-end (ArchiveService + FunctionalImageStore)', () =
       expect(badRes.message).toMatch(/could not read/i);
       expect(svc.listVenues()[0].cover?.origin).toBe('disk');
 
+      // A damaged or newer record of covers is left alone, and so is every picture.
+      const indexPath = path.join(venuesDir, 'index.json');
+      const goodIndex = fs.readFileSync(indexPath, 'utf8');
+      const manualJpeg = fs.readFileSync(coverPath);
+      const newerIndex = JSON.stringify({ ...JSON.parse(goodIndex), schemaVersion: 2 });
+      for (const bad of ['{ torn', 'null', '{}', newerIndex]) {
+        fs.writeFileSync(indexPath, bad);
+        await svc.rescanArchive();
+        expect(svc.listVenues()[0].cover).toBeUndefined();
+        for (const res of [
+          await svc.refreshVenueCover(venue.venueKey, { force: true }),
+          await svc.setVenueCoverFromTeka(venue.venueKey, redCandidate!.fileId),
+          await svc.setVenueCoverFromDisk(venue.venueKey, diskPng),
+        ]) {
+          expect(res.ok).toBe(false);
+          expect(res.reason).toBe('UNREADABLE_INDEX');
+          expect(res.message).toMatch(/changed nothing/);
+        }
+        expect(fs.readFileSync(indexPath, 'utf8')).toBe(bad);
+        expect(fs.readFileSync(coverPath).equals(manualJpeg)).toBe(true);
+      }
+      fs.writeFileSync(indexPath, goodIndex);
+
       // Delete manual disk cover file -> rescan must NOT overwrite choice; marks missing + returns fallbackFileId!
       fs.rmSync(coverPath);
       await svc.rescanArchive();

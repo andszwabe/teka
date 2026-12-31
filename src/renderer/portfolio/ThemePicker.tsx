@@ -111,6 +111,11 @@ export const ThemePicker: React.FC<Props> = ({
           addedFonts,
         )[key];
         const chosen = findPortfolioFont(own[key], addedFonts)?.id ?? '';
+        // A version without a theme of its own also takes the font Master chose.
+        const fromMaster =
+          version !== undefined &&
+          version.theme === undefined &&
+          findPortfolioFont(master[key], addedFonts) !== undefined;
         return (
           <label key={key} className="flex items-center gap-3 text-[13px] min-h-[28px]">
             <span className="w-44 shrink-0" style={{ color: 'var(--text-secondary)' }}>
@@ -124,7 +129,7 @@ export const ThemePicker: React.FC<Props> = ({
               value={chosen}
               onChange={(e) => onChange({ [key]: e.target.value || undefined })}
             >
-              <option value="">{`From theme (${findPortfolioFont(inherited, addedFonts)!.name})`}</option>
+              <option value="">{`From ${fromMaster ? 'Master' : 'theme'} (${findPortfolioFont(inherited, addedFonts)!.name})`}</option>
               {usable.length === 0 ? (
                 PORTFOLIO_FONTS.map(option)
               ) : (

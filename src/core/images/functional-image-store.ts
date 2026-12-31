@@ -58,7 +58,8 @@ export type FunctionalImageErrorCode =
   | 'INVALID_CATEGORY'
   | 'INVALID_FILE_NAME'
   | 'SOURCE_NOT_FOUND'
-  | 'UNREADABLE_IMAGE';
+  | 'UNREADABLE_IMAGE'
+  | 'UNREADABLE_INDEX';
 
 export class FunctionalImageError extends Error {
   readonly code: FunctionalImageErrorCode;
@@ -231,35 +232,44 @@ export class FunctionalImageStore {
     this.indexPath = path.join(this.categoryDir, 'index.json');
   }
 
+  /**
+   * Empty only when there is no index yet. An index that cannot be read in full throws, so that
+   * nothing is written over choices the person made.
+   */
   readIndex(): FunctionalImageIndex {
+    const unreadable = (cause?: unknown): FunctionalImageError =>
+      new FunctionalImageError(
+        'UNREADABLE_INDEX',
+        'TEKA could not read its record of venue cover pictures, so it changed nothing. Restart TEKA and try again. If this keeps happening, update TEKA.',
+        cause,
+      );
+
+    let raw: Record<string, unknown> | null;
     try {
-      const raw = readJson<Record<string, unknown>>(this.indexPath);
-      if (!raw || typeof raw !== 'object') {
-        return emptyIndex(this.category);
-      }
-      const rawEntries =
-        raw.entries && typeof raw.entries === 'object'
-          ? (raw.entries as Record<string, unknown>)
-          : {};
-      const entries: Record<string, FunctionalImageEntry> = {};
-      for (const [k, v] of Object.entries(rawEntries)) {
-        const parsed = parseEntry(v);
-        if (parsed && parsed.key === k) {
-          entries[k] = parsed;
-        }
-      }
-      return {
-        schemaVersion:
-          typeof raw.schemaVersion === 'number'
-            ? raw.schemaVersion
-            : FUNCTIONAL_IMAGE_INDEX_VERSION,
-        category: this.category,
-        entries,
-      };
+      raw = readJson<Record<string, unknown>>(this.indexPath);
+      // `readJson` also gives null for a file holding the word `null`.
+      if (raw === null && !fs.existsSync(this.indexPath)) return emptyIndex(this.category);
     } catch (err) {
-      console.warn(`[TEKA] Could not read functional image index at ${this.indexPath}:`, err);
-      return emptyIndex(this.category);
+      throw unreadable(err);
     }
+
+    if (
+      !raw ||
+      typeof raw.schemaVersion !== 'number' ||
+      raw.schemaVersion > FUNCTIONAL_IMAGE_INDEX_VERSION ||
+      !raw.entries ||
+      typeof raw.entries !== 'object'
+    ) {
+      throw unreadable();
+    }
+
+    const entries: Record<string, FunctionalImageEntry> = {};
+    for (const [k, v] of Object.entries(raw.entries)) {
+      const parsed = parseEntry(v);
+      if (!parsed || parsed.key !== k) throw unreadable();
+      entries[k] = parsed;
+    }
+    return { schemaVersion: raw.schemaVersion, category: this.category, entries };
   }
 
   writeIndex(index: FunctionalImageIndex): void {

@@ -25,6 +25,8 @@ export interface RegisteredFace {
   weightMax?: number;
   italic: boolean;
   serif: boolean;
+  /** Missing on faces saved before TEKA recorded it; read as normal. */
+  width?: number;
   format: FontFormat;
   /** Name inside the fonts folder. */
   fileName: string;
@@ -154,6 +156,7 @@ export class FontStore {
     const added = new Set<string>();
     const already = new Set<string>();
     const problems: string[] = [];
+    const passedOver = new Set<string>();
 
     for (const source of filePaths) {
       const label = path.basename(source);
@@ -178,6 +181,20 @@ export class FontStore {
         const same = registry.faces.find((face) => face.sha256 === sha256);
         if (same && this.faceInPlace(same)) {
           already.add(same.family);
+          continue;
+        }
+        // One face per weight and slant: keep the one closest to normal width.
+        const fromNormal = (width = 5): number => Math.abs(width - 5);
+        const closer = registry.faces.some(
+          (face) =>
+            face.fontId === fontId &&
+            face.weight === info.weight &&
+            face.italic === info.italic &&
+            fromNormal(face.width) < fromNormal(info.width) &&
+            this.faceInPlace(face),
+        );
+        if (closer) {
+          passedOver.add(info.family);
           continue;
         }
 
@@ -221,6 +238,8 @@ export class FontStore {
         }
       }
     }
+
+    for (const family of passedOver) if (!added.has(family)) already.add(family);
 
     return { added: [...added], already: [...already], problems };
   }

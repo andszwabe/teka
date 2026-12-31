@@ -450,7 +450,8 @@ export interface VenueCoverActionResult {
     | 'UNREADABLE_IMAGE'
     | 'CLOUD_ONLY'
     | 'NOT_FOUND'
-    | 'VAULT_CLOSED';
+    | 'VAULT_CLOSED'
+    | 'UNREADABLE_INDEX';
   message?: string;
 }
 

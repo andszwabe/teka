@@ -64,6 +64,15 @@ describe('portfolio theme picker', () => {
     expect(html).toContain('Use Master');
   });
 
+  it('says where an inherited font comes from', () => {
+    const inherited = render({ titleFont: 'work-sans' }, {});
+    expect(inherited).toContain('From Master (Work Sans)');
+    expect(inherited).toContain('From theme (');
+    // A version with its own theme takes that theme's fonts, not Master's.
+    expect(render({ titleFont: 'work-sans' }, { theme: 'studio' })).not.toContain('From Master');
+    expect(render({ titleFont: 'work-sans' })).not.toContain('From Master');
+  });
+
   it('lists added fonts apart from TEKA fonts and flags a missing one', () => {
     const html = renderToStaticMarkup(
       React.createElement(ThemePicker, {

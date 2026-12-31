@@ -4,6 +4,7 @@ export interface SyntheticFont {
   family?: string;
   weight?: number;
   italic?: boolean;
+  width?: number;
   fsType?: number;
   signature?: string;
   omit?: string;
@@ -32,6 +33,7 @@ function syntheticTables(spec: SyntheticFont): Array<[string, Buffer]> {
   });
   const os2 = Buffer.alloc(96);
   os2.writeUInt16BE(spec.weight ?? 400, 4);
+  os2.writeUInt16BE(spec.width ?? 5, 6);
   os2.writeUInt16BE(spec.fsType ?? 0, 8);
   os2.writeUInt16BE(spec.italic ? 1 : 0, 62);
   const tables: Array<[string, Buffer]> = [

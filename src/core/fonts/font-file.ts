@@ -17,6 +17,8 @@ export interface FontFileInfo {
   weightMax?: number;
   italic: boolean;
   serif: boolean;
+  /** OS/2 width class: 5 is normal, lower is condensed, higher is expanded. */
+  width: number;
 }
 
 export type FontRefusal = 'unsupported' | 'damaged' | 'forbids-embedding';
@@ -194,6 +196,7 @@ function parse(data: Buffer): FontFileInfo {
     weight: range ? range[0] : weight,
     ...(range && range[1] > range[0] ? { weightMax: range[1] } : {}),
     italic,
+    width: os2.readUInt16BE(6) || 5,
     serif:
       (fontClass >= 1 && fontClass <= 7 && fontClass !== 6) ||
       (/serif/i.test(family) && !/sans/i.test(family)),

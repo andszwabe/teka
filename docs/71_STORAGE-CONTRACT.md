@@ -114,7 +114,8 @@ survives a sync client; D-105's single-instance lock is per OS instance, by desi
 ## For implementers
 
 - Writing anything under `getConfigBaseDir()` / app data: the audit test's allowlist is `preferences.json`, the app
-  log, and `archives/<vaultId>/{index,ops}.sqlite`. Anything else fails the audit.
+  log, `archives/<vaultId>/{index,ops}.sqlite`, and the local app-data folders `archives/<vaultId>/images/` and `fonts/`.
+  Anything else fails the audit.
 - The vault's control areas (`imports/`, `.teka/`, `_exports/`) are the ONLY machine-file locations inside the vault,
   by mandate of D-96/D-97 and D-113. The archive itself (year folders) holds no machine files — a file browser sees
   only artwork folders and the `.teka` identity card.

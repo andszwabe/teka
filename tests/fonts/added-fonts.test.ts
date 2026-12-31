@@ -104,6 +104,28 @@ describe('added fonts in app data', () => {
     expect(store.list()[0].italic).toBe(true);
   });
 
+  it.each([
+    ['regular first', ['regular.ttf', 'condensed.ttf']],
+    ['condensed first', ['condensed.ttf', 'regular.ttf']],
+  ])('keeps the normal width over a condensed one: %s', (_name, order) => {
+    const files: Record<string, string> = {
+      'regular.ttf': put('regular.ttf', syntheticTtf()),
+      'condensed.ttf': put('condensed.ttf', syntheticTtf({ width: 3 })),
+    };
+    const store = new FontStore(dataDir);
+    const result = store.addFiles(order.map((name) => files[name]), 'computer');
+    expect(result).toEqual({ added: ['Example Grotesk'], already: [], problems: [] });
+    const { faces } = store.usable()[0];
+    expect(faces).toHaveLength(1);
+    expect(fs.readFileSync(faces[0].path).equals(fs.readFileSync(files['regular.ttf']))).toBe(true);
+    // The kept copy and the list, nothing else.
+    expect(fs.readdirSync(path.join(dataDir, 'fonts'))).toHaveLength(2);
+  });
+
+  it('reads a missing width as normal', () => {
+    expect(readFontFile(syntheticTtf({ width: 0 })).width).toBe(5);
+  });
+
   it('adds the good files and explains each refused one', () => {
     const result = new FontStore(dataDir).addFiles(
       [

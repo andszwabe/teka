@@ -828,6 +828,13 @@ function partialScanMessage(folders: readonly string[]): string {
   );
 }
 
+/** The answer to a cover change when the record of covers cannot be read; nothing is written. */
+function unreadableCoverIndex(venueKey: string, err: unknown): VenueCoverActionResult {
+  if (!(err instanceof FunctionalImageError)) throw err;
+  console.warn('[TEKA] Could not change the venue cover picture:', err);
+  return { ok: false, venueKey, reason: 'UNREADABLE_INDEX', message: err.message };
+}
+
 export class ArchiveService {
   protected readonly platform: PlatformAdapter;
   protected readonly exiftool: ExifToolEngine;
@@ -7779,10 +7786,14 @@ export class ArchiveService {
     const all = buildVenueSummaries(events, this.db.getAllArtworkEventLinks());
     const store = this.venueCoverStore;
     if (store) {
-      const index = store.readIndex();
-      const ctx = this.buildVenueCoverContext(works);
-      for (const venue of all) {
-        venue.cover = buildVenueCoverInfo(venue, index.entries[venue.venueKey] ?? null, store, ctx);
+      try {
+        const index = store.readIndex();
+        const ctx = this.buildVenueCoverContext(works);
+        for (const venue of all) {
+          venue.cover = buildVenueCoverInfo(venue, index.entries[venue.venueKey] ?? null, store, ctx);
+        }
+      } catch (err) {
+        console.warn('[TEKA] Could not show venue cover pictures:', err);
       }
     }
     return filter ? filterVenues(all, filter) : all;
@@ -7828,7 +7839,12 @@ export class ArchiveService {
     }
 
     const store = this.venueCoverStore;
-    const index = store.readIndex();
+    let index;
+    try {
+      index = store.readIndex();
+    } catch (err) {
+      return unreadableCoverIndex(venueKey, err);
+    }
     const existing = index.entries[venueKey] ?? null;
     if (existing && (existing.origin === 'teka' || existing.origin === 'disk') && !options.force) {
       return {
@@ -7940,7 +7956,12 @@ export class ArchiveService {
     }
 
     const store = this.venueCoverStore;
-    const index = store.readIndex();
+    let index;
+    try {
+      index = store.readIndex();
+    } catch (err) {
+      return unreadableCoverIndex(venueKey, err);
+    }
     const existing = index.entries[venueKey] ?? null;
     const fileName = allocateFunctionalImageFileName(
       index.entries,
@@ -8046,7 +8067,12 @@ export class ArchiveService {
     }
 
     const store = this.venueCoverStore;
-    const index = store.readIndex();
+    let index;
+    try {
+      index = store.readIndex();
+    } catch (err) {
+      return unreadableCoverIndex(venueKey, err);
+    }
     const existing = index.entries[venueKey] ?? null;
     const fileName = allocateFunctionalImageFileName(
       index.entries,
