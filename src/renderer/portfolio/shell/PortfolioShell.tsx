@@ -5,6 +5,7 @@ import type { ModeRenderContext } from '../../modes';
 import { ExportStatusBar } from '../export/ExportStatusBar';
 import { usePortfolioExport } from '../export/usePortfolioExport';
 import { useWebsiteExport } from '../export/useWebsiteExport';
+import { WebsiteExportReview } from '../export/WebsiteExportReview';
 import { WebsiteExportStatusBar } from '../export/WebsiteExportStatusBar';
 import { LayoutsModal } from '../layouts/LayoutsModal';
 import { DefaultsSection } from '../master/DefaultsSection';
@@ -37,8 +38,23 @@ export function resolvePortfolioTabShortcut(
 export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
   const portfolio = usePortfolio(ctx);
   const pdfExport = usePortfolioExport(portfolio.exportPdf);
-  const websiteExport = useWebsiteExport(ctx.activeVaultRawPath, portfolio.exportWebsiteKit);
+  const websiteExport = useWebsiteExport(
+    ctx.activeVaultRawPath,
+    portfolio.exportWebsiteKit,
+    portfolio.previewWebsiteKit,
+  );
+  const websiteExportBusy =
+    websiteExport.state.status === 'checking' || websiteExport.state.status === 'exporting';
   const websiteExportBtnRef = useRef<HTMLButtonElement | null>(null);
+  // The button is disabled while checking, so the dialog cannot give focus back to it by itself.
+  // This runs after the dialog has closed.
+  const restoreExportFocusRef = useRef(false);
+  useEffect(() => {
+    if (websiteExport.state.status === 'idle' && restoreExportFocusRef.current) {
+      restoreExportFocusRef.current = false;
+      websiteExportBtnRef.current?.focus();
+    }
+  }, [websiteExport.state.status]);
   const [layoutsOpen, setLayoutsOpen] = useState(false);
   const { data } = portfolio;
 
@@ -431,9 +447,9 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
             type="button"
             data-testid="website-export-kit"
             className={`${textButton} shrink-0 whitespace-nowrap disabled:opacity-40 disabled:no-underline`}
-            disabled={websiteExport.state.status === 'exporting'}
-            aria-busy={websiteExport.state.status === 'exporting' || undefined}
-            onClick={() => void websiteExport.exportKit()}
+            disabled={websiteExportBusy}
+            aria-busy={websiteExportBusy || undefined}
+            onClick={() => void websiteExport.reviewKit()}
           >
             {websiteExport.state.status === 'exporting'
               ? 'Exporting website kit…'
@@ -456,12 +472,23 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
       <WebsiteExportStatusBar
         state={websiteExport.state}
         onShowFolder={() => void websiteExport.showFolder()}
-        onRetry={() => void websiteExport.exportKit()}
+        onRetry={() => void websiteExport.reviewKit()}
         onClose={() => {
           websiteExport.dismiss();
           websiteExportBtnRef.current?.focus();
         }}
       />
+
+      {websiteExport.state.status === 'review' && (
+        <WebsiteExportReview
+          summary={websiteExport.state.summary}
+          onExport={() => void websiteExport.exportKit()}
+          onCancel={() => {
+            restoreExportFocusRef.current = true;
+            websiteExport.dismiss();
+          }}
+        />
+      )}
 
       {version && !empty && exportState && (
         <ExportStatusBar

@@ -10,9 +10,34 @@ import { createVersion, loadPortfolio, saveMaster } from '../../src/core/portfol
 import type {
   PortfolioLayoutSummary,
   WebsiteExportKitResult,
+  WebsiteKitSummary,
   WebsiteReply,
 } from '../../src/shared/ipc';
 import { createFakeDom } from '../fixtures/fake-dom';
+
+const SUMMARY: WebsiteKitSummary = {
+  workCount: 21,
+  imageCount: 22,
+  works: Array.from({ length: 21 }, (_, i) => ({ name: `Study ${i + 1}`, imageCount: 1 })),
+  missing: {
+    artistName: false,
+    works: [{ name: 'Study 1', fields: ['medium'] }],
+    events: [],
+    photoCaptions: 22,
+    photoDescriptions: 0,
+  },
+  comparison: {
+    status: 'compared',
+    changes: {
+      added: ['Study 2'],
+      removed: [],
+      changed: [{ name: 'Study 1', parts: ['year'] }],
+      events: [],
+      artistName: false,
+      workOrder: true,
+    },
+  },
+};
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
@@ -95,6 +120,9 @@ function createMockEnv(vaultRoot: string, includeWorks = true) {
     portfolioListLayouts: vi.fn(async () => ({ ok: true, data: BUILT_IN_LAYOUTS })),
     portfolioCustomizeLayout: vi.fn(),
     portfolioShowLayoutFolder: vi.fn(),
+    websitePreviewKit: vi.fn(
+      async (): Promise<WebsiteReply<WebsiteKitSummary>> => ({ ok: true, data: SUMMARY }),
+    ),
     websiteExportKit: vi.fn(
       async (): Promise<WebsiteReply<WebsiteExportKitResult>> => ({
         ok: true,
@@ -165,6 +193,11 @@ describe('C2 Export website kit UI', () => {
     await settle();
   }
 
+  async function exportFromButton() {
+    await click('website-export-kit');
+    await click('website-review-export');
+  }
+
   async function mount(tab = 'master') {
     await act(async () => root?.unmount());
     (dom.win as unknown as { teka: object }).teka = env.teka;
@@ -222,7 +255,7 @@ describe('C2 Export website kit UI', () => {
     trigger.focus();
     expect(activeEl()).toBe(trigger);
 
-    await click('website-export-kit');
+    await exportFromButton();
     expect(env.teka.websiteExportKit).toHaveBeenCalledWith();
     expect(find('website-export-progress')?.getAttribute('role')).toBe('status');
     expect(text('website-export-progress')).toContain('Creating website kit');
@@ -282,11 +315,14 @@ describe('C2 Export website kit UI', () => {
     });
 
     await mount('master');
-    await click('website-export-kit');
+    await exportFromButton();
     expect(find('website-export-error')?.getAttribute('role')).toBe('alert');
     expect(text('website-export-error')).toContain('One photo could not be read');
 
+    // Trying again shows the summary again before anything is written.
     await click('website-export-retry');
+    expect(env.teka.websiteExportKit).toHaveBeenCalledTimes(1);
+    await click('website-review-export');
     expect(text('website-export-success')).toBe('Exported website kit (2 works, 3 photos).');
 
     await click('website-export-close');
@@ -301,7 +337,7 @@ describe('C2 Export website kit UI', () => {
     });
 
     await mount('master');
-    await click('website-export-kit');
+    await exportFromButton();
     expect(text('website-export-success')).toBe(
       'Exported website kit (0 works, 0 photos). Mark photos for Website in Browse to include them.',
     );
@@ -311,5 +347,59 @@ describe('C2 Export website kit UI', () => {
     });
     await settle();
     expect(find('website-export-success')).toBeNull();
+  });
+
+  it('shows the summary every time, warns about missing texts, and Cancel does not export', async () => {
+    await mount('master');
+
+    await click('website-export-kit');
+    expect(find('website-export-review')?.getAttribute('aria-modal')).toBe('true');
+    expect(env.teka.websiteExportKit).not.toHaveBeenCalled();
+    expect(activeEl()).toBe(find('website-review-cancel'));
+    expect(text('website-review-counts')).toBe('Going out: 21 works, 22 photos');
+    // A long list starts short and can be opened in full.
+    expect(text('website-review-works')).toContain('Study 1 (1 photo)');
+    expect(text('website-review-works')).not.toContain('Study 21');
+    await click('website-review-works-all');
+    expect(text('website-review-works')).toContain('Study 21');
+    expect(text('website-review-missing')).toContain('You can still export.');
+    expect(text('website-review-missing-works')).toBe('Study 1: medium');
+    expect(text('website-review-change-list')).toBe(
+      'Added: Study 2Changed: Study 1 (year)The order of works changed.',
+    );
+
+    await click('website-review-cancel');
+    expect(find('website-export-review')).toBeNull();
+    expect(env.teka.websiteExportKit).not.toHaveBeenCalled();
+    expect(activeEl()).toBe(find('website-export-kit'));
+
+    await click('website-export-kit');
+    const dialog = find('website-export-review')!;
+    await act(async () => {
+      dialog.dispatchEvent(
+        new dom.FakeEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+    });
+    await settle();
+    expect(find('website-export-review')).toBeNull();
+    expect(env.teka.websiteExportKit).not.toHaveBeenCalled();
+
+    // Missing texts do not block the export.
+    await exportFromButton();
+    expect(env.teka.websitePreviewKit).toHaveBeenCalledTimes(3);
+    expect(env.teka.websiteExportKit).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows why the summary could not be made and does not export', async () => {
+    env.teka.websitePreviewKit.mockResolvedValueOnce({
+      ok: false,
+      code: 'EXPORT_FAILED',
+      message: 'Open a vault first, then export the website files.',
+    });
+    await mount('master');
+    await click('website-export-kit');
+    expect(text('website-export-error')).toContain('Open a vault first');
+    expect(find('website-export-review')).toBeNull();
+    expect(env.teka.websiteExportKit).not.toHaveBeenCalled();
   });
 });

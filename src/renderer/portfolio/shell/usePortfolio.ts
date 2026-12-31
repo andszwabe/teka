@@ -7,6 +7,7 @@ import type {
   PortfolioReply,
   PortfolioVersion,
   WebsiteExportKitResult,
+  WebsiteKitSummary,
   WebsiteReply,
 } from '../../../shared/ipc';
 import type { ModeRenderContext } from '../../modes';
@@ -45,6 +46,8 @@ export interface PortfolioController {
   ) => Promise<{ ok: true; id: string } | { ok: false; message: string }>;
   /** Waits for every change still being saved. Null, and no PDF, when one of them was not saved. */
   exportPdf: (versionId: string) => Promise<PortfolioReply<PortfolioExportPdfResult> | null>;
+  /** Waits for every change still being saved. Null, and no summary, when one of them was not saved. */
+  previewWebsiteKit: () => Promise<WebsiteReply<WebsiteKitSummary> | null>;
   /** Waits for every change still being saved. Null, and no website kit, when one of them was not saved. */
   exportWebsiteKit: () => Promise<WebsiteReply<WebsiteExportKitResult> | null>;
 }
@@ -359,17 +362,28 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
     [enqueue],
   );
 
+  /** Waits for pending edits; `false` when one of them could not be saved. */
+  const waitForSaves = useCallback(
+    () =>
+      enqueue(async () => {
+        if (failedSavesRef.current > reportedFailuresRef.current) {
+          reportedFailuresRef.current = failedSavesRef.current;
+          return false;
+        }
+        return true;
+      }),
+    [enqueue],
+  );
+
+  const previewWebsiteKit = useCallback(async () => {
+    if (!(await waitForSaves())) return null;
+    return window.teka.websitePreviewKit();
+  }, [waitForSaves]);
+
   const exportWebsiteKit = useCallback(async () => {
-    const ready = await enqueue(async () => {
-      if (failedSavesRef.current > reportedFailuresRef.current) {
-        reportedFailuresRef.current = failedSavesRef.current;
-        return false;
-      }
-      return true;
-    });
-    if (!ready) return null;
+    if (!(await waitForSaves())) return null;
     return window.teka.websiteExportKit();
-  }, [enqueue]);
+  }, [waitForSaves]);
 
   return {
     data,
@@ -390,6 +404,7 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
     reloadLayouts,
     customizeLayout,
     exportPdf,
+    previewWebsiteKit,
     exportWebsiteKit,
   };
 }

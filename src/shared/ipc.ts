@@ -502,6 +502,38 @@ export interface WebsiteExportKitResult {
   imageCount: number;
 }
 
+export interface WebsiteKitMissingItem {
+  name: string;
+  /** Plain labels of the blank texts, for example "year". */
+  fields: string[];
+}
+
+export interface WebsiteKitChanges {
+  added: string[];
+  removed: string[];
+  changed: { name: string; parts: string[] }[];
+  events: string[];
+  artistName: boolean;
+  workOrder: boolean;
+}
+
+/** What the next website kit will hold, shown before anything is written. */
+export interface WebsiteKitSummary extends WebsiteExportKitResult {
+  works: { name: string; imageCount: number }[];
+  missing: {
+    artistName: boolean;
+    works: WebsiteKitMissingItem[];
+    events: WebsiteKitMissingItem[];
+    photoCaptions: number;
+    photoDescriptions: number;
+  };
+  /** `none`: no kit yet. `unreadable`: there is one, but TEKA cannot compare with it. */
+  comparison:
+    | { status: 'none' }
+    | { status: 'unreadable' }
+    | { status: 'compared'; changes: WebsiteKitChanges };
+}
+
 export interface CompleteFirstRunIdentityInput extends FirstRunArchiveDefaults {
   displayName?: string;
   role: UserRole;
@@ -902,6 +934,7 @@ export interface TekaApi {
   /** Asks for font files; `data` is null when the person cancels. */
   portfolioAddFontFiles(): Promise<PortfolioReply<AddFontsResult | null>>;
   portfolioRemoveFont(fontId: string): Promise<PortfolioReply<{ removed: boolean }>>;
+  websitePreviewKit(): Promise<WebsiteReply<WebsiteKitSummary>>;
   websiteExportKit(): Promise<WebsiteReply<WebsiteExportKitResult>>;
   websiteShowExportedFolder(): Promise<WebsiteReply<{ shown: boolean }>>;
 }

@@ -1,11 +1,17 @@
 import { ipcMain, shell } from 'electron';
 import { WebsiteExportError } from '../../core/website/write';
-import type { WebsiteExportKitResult, WebsiteReply } from '../../shared/ipc';
+import type {
+  WebsiteExportKitResult,
+  WebsiteKitSummary,
+  WebsiteReply,
+} from '../../shared/ipc';
 import type { CallTracker } from '../update-service';
 import type { WebsiteService } from './service';
 
 const EXPORT_FAILED_MESSAGE =
   'TEKA could not create the website files. Your previous export is unchanged. Check that the vault folder is available, then try again.';
+const PREVIEW_FAILED_MESSAGE =
+  'TEKA could not check what would be exported, so nothing was written. Check that the vault folder is available, then try again.';
 const OPEN_FAILED_MESSAGE =
   'TEKA could not open the website kit folder. Check that the vault folder is available, then try again.';
 
@@ -45,6 +51,22 @@ export function registerWebsiteIpcHandlers(
       }
     });
   };
+
+  handleSafe(
+    'teka:websitePreviewKit',
+    async (_e, ...args: unknown[]): Promise<WebsiteReply<WebsiteKitSummary>> => {
+      assertNoArguments(args, 'teka:websitePreviewKit');
+      try {
+        return { ok: true, data: await websiteService.preview() };
+      } catch (err) {
+        if (err instanceof WebsiteExportError) {
+          return { ok: false, code: 'EXPORT_FAILED', message: err.message };
+        }
+        console.warn('[TEKA] Website preview IPC failed:', err);
+        return { ok: false, code: 'EXPORT_FAILED', message: PREVIEW_FAILED_MESSAGE };
+      }
+    },
+  );
 
   handleSafe(
     'teka:websiteExportKit',

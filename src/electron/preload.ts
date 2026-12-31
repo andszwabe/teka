@@ -416,6 +416,7 @@ const api: TekaApi = {
     ipcRenderer.invoke('teka:portfolioAddComputerFont', family),
   portfolioAddFontFiles: () => ipcRenderer.invoke('teka:portfolioAddFontFiles'),
   portfolioRemoveFont: (fontId: string) => ipcRenderer.invoke('teka:portfolioRemoveFont', fontId),
+  websitePreviewKit: () => ipcRenderer.invoke('teka:websitePreviewKit'),
   websiteExportKit: () => ipcRenderer.invoke('teka:websiteExportKit'),
   websiteShowExportedFolder: () => ipcRenderer.invoke('teka:websiteShowExportedFolder'),
 };

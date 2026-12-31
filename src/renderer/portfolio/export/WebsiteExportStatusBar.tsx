@@ -17,7 +17,7 @@ export const WebsiteExportStatusBar: React.FC<Props> = ({
   onRetry,
   onClose,
 }) => {
-  if (state.status === 'idle') return null;
+  if (state.status === 'idle' || state.status === 'review') return null;
 
   return (
     <div
@@ -31,6 +31,11 @@ export const WebsiteExportStatusBar: React.FC<Props> = ({
         }
       }}
     >
+      {state.status === 'checking' && (
+        <p role="status" data-testid="website-export-checking" style={{ color: 'var(--text-secondary)' }}>
+          Checking what will be exported…
+        </p>
+      )}
       {state.status === 'exporting' && (
         <p role="status" data-testid="website-export-progress" style={{ color: 'var(--text-secondary)' }}>
           Creating website kit…

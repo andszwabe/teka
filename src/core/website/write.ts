@@ -67,6 +67,24 @@ function versionOneFiles(catalogue: PreviousCatalogue): unknown[] {
   return files;
 }
 
+/**
+ * The text of the existing kit's `catalogue.json`. `null` when the vault has no kit; an empty
+ * string when there is a kit folder whose catalogue cannot be read.
+ */
+export function readPreviousCatalogue(vaultRoot: string): string | null {
+  const kitDir = websiteKitPath(vaultRoot);
+  const ordinary = [path.dirname(kitDir), kitDir].map((dir) =>
+    fs.lstatSync(dir, { throwIfNoEntry: false }),
+  );
+  if (ordinary.some((stat) => !stat)) return null;
+  if (ordinary.some((stat) => !stat!.isDirectory())) return '';
+  try {
+    return fs.readFileSync(path.join(kitDir, WEBSITE_CATALOGUE_FILE), 'utf8');
+  } catch {
+    return '';
+  }
+}
+
 /** File paths the existing kit says it holds; empty when there is no readable kit. */
 function previousKitFiles(kitDir: string): Set<string> {
   try {

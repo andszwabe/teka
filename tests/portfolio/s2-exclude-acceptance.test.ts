@@ -381,6 +381,7 @@ function makeTekaBridge() {
       electronMock.ipcRenderer.invoke('teka:portfolioCustomizeLayout', input),
     portfolioShowLayoutFolder: (layoutId: string) =>
       electronMock.ipcRenderer.invoke('teka:portfolioShowLayoutFolder', layoutId),
+    websitePreviewKit: () => electronMock.ipcRenderer.invoke('teka:websitePreviewKit'),
     websiteExportKit: () => electronMock.ipcRenderer.invoke('teka:websiteExportKit'),
     websiteShowExportedFolder: () => electronMock.ipcRenderer.invoke('teka:websiteShowExportedFolder'),
     listStacks: async () => [],
@@ -708,6 +709,8 @@ describe('S2 end-to-end acceptance tests (exclude model, PDF, website kit)', () 
     };
     const exportKitFromUi = async (): Promise<WebsiteCatalogueJson> => {
       await ui.click('website-export-kit');
+      await waitFor(() => ui.find('website-export-review') !== null, 'website export summary');
+      await ui.click('website-review-export');
       await waitFor(() => ui.find('website-export-success') !== null, 'website export success');
       await ui.click('website-export-close');
       const kit = readKit(vaultRoot);

@@ -14,7 +14,14 @@ import type { ShotId, WorkId } from '../../core/portfolio/types';
 import { readVaultId } from '../../core/vault/vault-id';
 import { planWebsiteKit, renderWebsiteKit, type WebsiteImageSize } from '../../core/website/kit';
 import { applyWebsiteSelection, resolveWebsiteSelection } from '../../core/website/selection';
-import { WebsiteExportError, websiteKitPath, writeWebsiteKit } from '../../core/website/write';
+import { summarizeWebsiteKit } from '../../core/website/summary';
+import {
+  readPreviousCatalogue,
+  WebsiteExportError,
+  websiteKitPath,
+  writeWebsiteKit,
+} from '../../core/website/write';
+import type { WebsiteKitSummary } from '../../shared/ipc';
 import type { ImageStack } from '../../shared/types';
 import {
   collectCatalogueInput,
@@ -35,6 +42,9 @@ export interface WebsiteExportResult {
 
 const FAILED =
   'TEKA could not create the website files. Your previous export is unchanged. Check that the vault folder is available, then try again.';
+
+const PREVIEW_FAILED =
+  'TEKA could not check what would be exported, so nothing was written. Check that the vault folder is available, then try again.';
 
 const VAULT_CHANGED =
   'The open vault changed while TEKA was creating the website files, so nothing was written. Open the vault you want to export, then try again.';
@@ -77,6 +87,19 @@ export class WebsiteService {
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly archiveService: ArchiveService) {}
+
+  /** What `export()` would put in the kit now. Writes nothing to the vault. */
+  async preview(): Promise<WebsiteKitSummary> {
+    const target = this.captureActiveVault();
+    try {
+      const { snapshot } = await this.collect(target);
+      return summarizeWebsiteKit(snapshot, readPreviousCatalogue(target.vaultRoot));
+    } catch (err) {
+      if (err instanceof WebsiteExportError) throw err;
+      console.warn('[TEKA] Website preview failed:', err);
+      throw new WebsiteExportError(PREVIEW_FAILED);
+    }
+  }
 
   /** Builds `<vault>/_exports/website/`. One export runs at a time. */
   export(): Promise<WebsiteExportResult> {
@@ -154,7 +177,8 @@ export class WebsiteService {
     }
   }
 
-  private async build(target: ActiveVaultTarget): Promise<WebsiteExportResult> {
+  /** The works and photos the kit is made of, shared by the preview and the export. */
+  private async collect(target: ActiveVaultTarget) {
     const { vaultRoot } = target;
     const input = await collectCatalogueInput(this.archiveService, vaultRoot);
     this.assertSameActiveVault(target);
@@ -186,6 +210,13 @@ export class WebsiteService {
     const publishableWorkIds = new Set(input.artworks.map((a) => a.artworkInvNo));
     for (const id of selection.excludedWorks) publishableWorkIds.delete(id);
     assertPhotosDownloaded(publishableWorkIds, input.stacks, hiddenShotIds, resolvedShotIdByKey);
+    this.assertSameActiveVault(target);
+    return { input, selection, pdqByFileId, snapshot };
+  }
+
+  private async build(target: ActiveVaultTarget): Promise<WebsiteExportResult> {
+    const { vaultRoot } = target;
+    const { input, selection, pdqByFileId, snapshot } = await this.collect(target);
 
     const platform = this.archiveService.getPlatform();
     const { archiveCacheDir } = resolveArchiveCachePaths(platform.getCacheBaseDir(), vaultRoot, {

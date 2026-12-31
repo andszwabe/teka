@@ -48,6 +48,10 @@ export const WEBSITE_EXPORT_GENERIC_ERROR =
 export const WEBSITE_SHOW_FOLDER_GENERIC_ERROR =
   'TEKA could not open the website kit folder. Check that the vault folder is available, then try again.';
 
+export function countLabel(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
 export function formatWebsiteExportSummary(workCount: number, imageCount: number): string {
   if (workCount === 0) {
     return 'Exported website kit (0 works, 0 photos). Mark photos for Website in Browse to include them.';

@@ -174,6 +174,34 @@ describe('website kit IPC', () => {
     expect(electronMock.ipcRenderer.invoke).toHaveBeenCalledWith('teka:websiteExportKit');
   });
 
+  it('previews without writing, then compares with the last exported kit', async () => {
+    const first = await window.teka.websitePreviewKit();
+    expect(first.ok && first.data).toMatchObject({
+      workCount: 1,
+      imageCount: 1,
+      works: [{ name: 'Example work 1', imageCount: 1 }],
+      comparison: { status: 'none' },
+    });
+    expect(fs.existsSync(path.join(vault, '_exports'))).toBe(false);
+
+    const exported = await window.teka.websiteExportKit();
+    expect(exported).toEqual({ ok: true, data: { workCount: 1, imageCount: 1 } });
+
+    const again = await window.teka.websitePreviewKit();
+    expect(again.ok && again.data.comparison).toMatchObject({
+      status: 'compared',
+      changes: { added: [], removed: [], changed: [], events: [] },
+    });
+
+    await expect(
+      electronMock.ipcRenderer.invoke('teka:websitePreviewKit', tmp),
+    ).rejects.toThrow(/takes no arguments/);
+
+    openVaultRoot = null;
+    const closed = await window.teka.websitePreviewKit();
+    expect(!closed.ok && closed.message).toContain('Open a vault first');
+  });
+
   it('rejects any destination path or extra argument sent directly to IPC', async () => {
     const outside = path.join(tmp, 'outside-target');
     await expect(

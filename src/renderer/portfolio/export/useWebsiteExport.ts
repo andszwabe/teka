@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { WebsiteExportKitResult, WebsiteReply } from '../../../shared/ipc';
+import type {
+  WebsiteExportKitResult,
+  WebsiteKitSummary,
+  WebsiteReply,
+} from '../../../shared/ipc';
 import { websiteExportFailureMessage, websiteShowFolderFailureMessage } from './model';
 
 export type WebsiteExportState =
   | { readonly status: 'idle' }
+  | { readonly status: 'checking' }
+  | { readonly status: 'review'; readonly summary: WebsiteKitSummary }
   | { readonly status: 'exporting' }
   | {
       readonly status: 'success';
@@ -22,6 +28,9 @@ const UNSAVED_MESSAGE =
 
 export interface WebsiteExportController {
   state: WebsiteExportState;
+  /** Shows what would be exported. Nothing is written until `exportKit`. */
+  reviewKit: () => Promise<void>;
+  /** Exports the reviewed kit; does nothing without a review on screen. */
   exportKit: () => Promise<void>;
   showFolder: () => Promise<void>;
   dismiss: () => void;
@@ -34,6 +43,7 @@ export interface WebsiteExportController {
 export function useWebsiteExport(
   vaultKey?: string | null,
   runExport?: () => Promise<WebsiteReply<WebsiteExportKitResult> | null>,
+  runPreview?: () => Promise<WebsiteReply<WebsiteKitSummary> | null>,
 ): WebsiteExportController {
   const [state, setState] = useState<WebsiteExportState>(IDLE_STATE);
   const stateRef = useRef<WebsiteExportState>(IDLE_STATE);
@@ -57,8 +67,35 @@ export function useWebsiteExport(
     }
   }, [vaultKey, updateState]);
 
+  const reviewKit = useCallback(async () => {
+    if (inFlightRef.current || stateRef.current.status === 'review') return;
+    inFlightRef.current = true;
+    const reqId = requestIdRef.current + 1;
+    requestIdRef.current = reqId;
+    updateState({ status: 'checking' });
+
+    try {
+      const reply = runPreview ? await runPreview() : await window.teka.websitePreviewKit();
+      if (requestIdRef.current !== reqId) return;
+      if (reply === null) {
+        updateState({ status: 'error', message: UNSAVED_MESSAGE });
+      } else if (reply?.ok) {
+        updateState({ status: 'review', summary: reply.data });
+      } else {
+        updateState({ status: 'error', message: websiteExportFailureMessage(reply) });
+      }
+    } catch {
+      if (requestIdRef.current !== reqId) return;
+      updateState({ status: 'error', message: websiteExportFailureMessage() });
+    } finally {
+      if (requestIdRef.current === reqId) {
+        inFlightRef.current = false;
+      }
+    }
+  }, [runPreview, updateState]);
+
   const exportKit = useCallback(async () => {
-    if (inFlightRef.current) return;
+    if (inFlightRef.current || stateRef.current.status !== 'review') return;
     inFlightRef.current = true;
     const reqId = requestIdRef.current + 1;
     requestIdRef.current = reqId;
@@ -133,5 +170,5 @@ export function useWebsiteExport(
     updateState(IDLE_STATE);
   }, [updateState]);
 
-  return { state, exportKit, showFolder, dismiss };
+  return { state, reviewKit, exportKit, showFolder, dismiss };
 }

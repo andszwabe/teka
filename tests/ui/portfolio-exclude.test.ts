@@ -301,6 +301,22 @@ function createRealVaultEnv(
     portfolioListLayouts: vi.fn(async () => ({ ok: true, data: [] })),
     portfolioCustomizeLayout: vi.fn(),
     portfolioShowLayoutFolder: vi.fn(),
+    websitePreviewKit: vi.fn(async () => ({
+      ok: true,
+      data: {
+        workCount: 1,
+        imageCount: 1,
+        works: [],
+        missing: {
+          artistName: false,
+          works: [],
+          events: [],
+          photoCaptions: 0,
+          photoDescriptions: 0,
+        },
+        comparison: { status: 'none' },
+      },
+    })),
     websiteExportKit: vi.fn(
       async (): Promise<WebsiteReply<WebsiteExportKitResult>> => ({
         ok: true,
@@ -678,10 +694,13 @@ describe('E3 Portfolio exclude/include UI', () => {
     await click('portfolio-tab-master');
     await click('portfolio-work-toggle-b');
     await click('website-export-kit');
+    expect(env.teka.websitePreviewKit).not.toHaveBeenCalled();
     expect(env.teka.websiteExportKit).not.toHaveBeenCalled();
 
     await act(async () => releaseWebSave());
     await settle();
+    expect(env.teka.websitePreviewKit).toHaveBeenCalledTimes(1);
+    await click('website-review-export');
     expect(env.teka.websiteExportKit).toHaveBeenCalledTimes(1);
     expect(excludedAtWebExport).toEqual([]);
 
