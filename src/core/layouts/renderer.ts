@@ -1,3 +1,8 @@
+import {
+  FALLBACK_FONT_ID,
+  findPortfolioFont,
+  type PortfolioFontId,
+} from '../../shared/portfolio-themes';
 import type { Deck, DeckSlide, DeckWarning, LayoutRole, PageFormat } from '../portfolio/types';
 import {
   computeAutoForeground,
@@ -5,7 +10,7 @@ import {
   normalizeHexColor,
   resolveBodyFontSizePx,
 } from './contrast';
-import { getBundledFontFaceCss, loadBuiltInLayouts } from './loader';
+import { getBundledFontFaceCss, isBundledFontAvailable, loadBuiltInLayouts } from './loader';
 import {
   auditRenderedHtml,
   escapeHtmlText,
@@ -25,7 +30,20 @@ import { buildTemplateContext, validateLayout } from './validate';
 const PORTFOLIO_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; img-src data: file: thumb: teka-portfolio: 'self'; font-src data: 'self'; script-src 'none'; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none';";
 
-function buildBaseCss(format: PageFormat, mode: 'export' | 'sheet'): string {
+function fontStack(id: PortfolioFontId): string {
+  const font = findPortfolioFont(id)!;
+  return `'${font.name}', ${font.generic}`;
+}
+
+/** Empty for Inter throughout, so portfolios without a Theme render exactly as before. */
+function buildTitleCss(title: PortfolioFontId, body: PortfolioFontId): string {
+  const italic = findPortfolioFont(title)!.italic;
+  if (title === body && italic) return '';
+  const upright = italic ? '' : '\n  font-style: normal;';
+  return `.teka-deck .teka-slide :is(h1, h2, h3) {\n  font-family: ${fontStack(title)};${upright}\n}`;
+}
+
+function buildBaseCss(format: PageFormat, mode: 'export' | 'sheet', bodyFont: PortfolioFontId): string {
   const isA4 = format === 'a4-landscape';
   const widthCss = isA4 ? '1122px' : '1280px';
   const heightCss = isA4 ? '793px' : '720px';
@@ -73,7 +91,7 @@ body {
 }
 html, body {
   margin: 0;
-  font-family: 'Inter', sans-serif;
+  font-family: ${fontStack(bodyFont)};
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   color: #111111;
@@ -311,7 +329,7 @@ export function renderSlide(slide: DeckSlide, options: RenderSlideOptions = {}):
 
 /**
  * Renders an entire `Deck` into a self-contained, deterministic HTML5 document with a strict CSP,
- * inline bundled Polish-capable Inter font (when `fontMode !== 'none'`), zero remote URLs, and
+ * inline bundled Polish-capable fonts (when `fontMode !== 'none'`), zero remote URLs, and
  * zero timestamps or randomness.
  */
 export function renderDeck(deck: Deck, options: RenderDeckOptions = {}): RenderedDeck {
@@ -339,8 +357,19 @@ export function renderDeck(deck: Deck, options: RenderDeckOptions = {}): Rendere
     }
   }
 
-  const fontCss = fontMode === 'inline' ? getBundledFontFaceCss(options.builtInDir) : '';
-  const baseCss = buildBaseCss(deck.format, mode);
+  const usable = (id: PortfolioFontId): PortfolioFontId => {
+    if (id === FALLBACK_FONT_ID || isBundledFontAvailable(id, options.builtInDir)) return id;
+    warnings.push({
+      kind: 'theme-fallback',
+      message: `The ${findPortfolioFont(id)!.name} font is missing from TEKA, so Inter was used instead. Reinstalling TEKA should bring it back.`,
+    });
+    return FALLBACK_FONT_ID;
+  };
+  const titleFont = usable(deck.fonts?.title ?? FALLBACK_FONT_ID);
+  const bodyFont = usable(deck.fonts?.body ?? FALLBACK_FONT_ID);
+  const fontCss =
+    fontMode === 'inline' ? getBundledFontFaceCss(options.builtInDir, [bodyFont, titleFont]) : '';
+  const baseCss = buildBaseCss(deck.format, mode, bodyFont);
 
   const sortedLayoutIds = Array.from(usedLayouts.keys()).sort((a, b) =>
     a < b ? -1 : a > b ? 1 : 0,
@@ -353,7 +382,7 @@ export function renderDeck(deck: Deck, options: RenderDeckOptions = {}): Rendere
     return `@scope (.teka-slide[data-layout="${id}"]) {\n${layout.style.trim()}\n}`;
   });
 
-  const combinedCss = [fontCss, baseCss, ...layoutCssBlocks].filter(Boolean).join('\n\n');
+  const combinedCss = [fontCss, baseCss, ...layoutCssBlocks, buildTitleCss(titleFont, bodyFont)].filter(Boolean).join('\n\n');
   const title = escapeHtmlText(deck.versionName || 'Portfolio');
   const slidesHtml = renderedSlides.map((s) => s.html).join('\n');
 

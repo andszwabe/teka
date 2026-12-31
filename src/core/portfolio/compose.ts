@@ -1,3 +1,4 @@
+import { resolveThemeChoice } from '../../shared/portfolio-themes';
 import { buildSlideId } from './ids';
 import {
   maxTextTier,
@@ -2427,7 +2428,11 @@ export function composeDeck(input: ComposeDeckInput): Deck {
     });
   }
 
+  const look = resolveThemeChoice(master.settings, version.settings);
+  for (const message of look.problems) ctx.warnings.push({ kind: 'theme-fallback', message });
+
   return {
+    fonts: { title: look.titleFont, body: look.bodyFont },
     schema: PORTFOLIO_SCHEMA_VERSION,
     versionId: version.id,
     versionName: version.name,

@@ -1,6 +1,9 @@
 import React from 'react';
 import type { PortfolioLayoutRole, PortfolioSettingsOverride } from '../../../shared/ipc';
+import { resolveThemeChoice } from '../../../shared/portfolio-themes';
 import type { PortfolioController } from '../shell/usePortfolio';
+import { ThemePicker } from '../ThemePicker';
+import { withThemeChoice } from '../version/model';
 
 /** Only settings the engine accepts on Master. Slide layout and variant belong to slides. */
 type Key = Exclude<keyof PortfolioSettingsOverride, 'layouts'>;
@@ -90,7 +93,7 @@ export const DefaultsSection: React.FC<{ portfolio: PortfolioController }> = ({ 
   );
 
   const select = 'bg-transparent text-[13px] rounded-[5px] hover:bg-[var(--state-hover)] py-0.5';
-  const background = settings.background ?? '#FFFFFF';
+  const background = settings.background ?? resolveThemeChoice(settings).theme.background;
 
   return (
     <section aria-label="Defaults" className="flex flex-col gap-1">
@@ -98,6 +101,13 @@ export const DefaultsSection: React.FC<{ portfolio: PortfolioController }> = ({ 
       <p className="text-[11px] pb-1" style={{ color: 'var(--text-muted)' }}>
         Every version starts from these.
       </p>
+      <div className="pb-2">
+        <ThemePicker
+          master={settings}
+          readOnly={readOnly}
+          onChange={(patch) => void portfolio.saveMaster((m) => withThemeChoice(m, patch))}
+        />
+      </div>
       {SELECTS.map((item) =>
         row(
           item.key,

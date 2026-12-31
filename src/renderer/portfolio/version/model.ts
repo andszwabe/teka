@@ -14,6 +14,7 @@ export const BUILT_IN_SETTINGS: PortfolioSettings = {
   pairPhotos: 'auto',
   maxPhotosPerWork: 8,
   background: '#FFFFFF',
+  theme: 'classic',
   showTitle: true,
   showDescription: true,
   showCaption: true,
@@ -50,6 +51,18 @@ export function withSetting(
   if (value === undefined) delete settings[key];
   else settings[key] = value;
   return { ...version, settings: settings as PortfolioSettingsOverride };
+}
+
+export function withThemeChoice<T extends { settings: PortfolioSettingsOverride }>(
+  target: T,
+  patch: Pick<PortfolioSettingsOverride, 'theme' | 'titleFont' | 'bodyFont'>,
+): T {
+  const settings: Record<string, unknown> = { ...target.settings };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) delete settings[key];
+    else settings[key] = value;
+  }
+  return { ...target, settings: settings as PortfolioSettingsOverride };
 }
 
 export function withRoleLayout(

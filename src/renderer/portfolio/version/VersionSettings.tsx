@@ -1,13 +1,16 @@
 import React from 'react';
 import type { PortfolioLayoutRole, PortfolioMaster, PortfolioVersion } from '../../../shared/ipc';
 import type { PortfolioLayoutSummary } from '../../../shared/ipc';
+import { resolveThemeChoice } from '../../../shared/portfolio-themes';
 import { InheritedSetting } from '../InheritedSetting';
 import { roleAssignmentStatus } from '../layouts/model';
+import { ThemePicker } from '../ThemePicker';
 import {
   BUILT_IN_SETTINGS,
   shownSetting,
   withRoleLayout,
   withSetting,
+  withThemeChoice,
   type PlainSettingKey,
 } from './model';
 
@@ -85,10 +88,24 @@ export const VersionSettings: React.FC<Props> = ({
       {control}
     </InheritedSetting>
   );
-  const background = shown('background');
+  const chosenBackground = shown('background');
+  // With no colour chosen, the page takes the Theme's colour.
+  const background =
+    version.settings.background ?? master.settings.background
+      ? chosenBackground
+      : {
+          value: resolveThemeChoice(master.settings, version.settings).theme.background,
+          own: false,
+        };
 
   return (
     <div className="flex flex-col gap-3">
+      <ThemePicker
+        master={master.settings}
+        version={version.settings}
+        readOnly={readOnly}
+        onChange={(patch) => change((v) => withThemeChoice(v, patch))}
+      />
       {inherited(
         'background',
         'Background',

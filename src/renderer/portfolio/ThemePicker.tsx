@@ -1,0 +1,126 @@
+import React from 'react';
+import {
+  findPortfolioFont,
+  PORTFOLIO_FONTS,
+  PORTFOLIO_THEMES,
+  resolveThemeChoice,
+  type ThemeChoiceSettings,
+} from '../../shared/portfolio-themes';
+
+interface Props {
+  master: ThemeChoiceSettings;
+  /** Given on a version; absent on Master. */
+  version?: ThemeChoiceSettings;
+  readOnly: boolean;
+  /** `undefined` removes a choice so that it is inherited again. */
+  onChange: (patch: ThemeChoiceSettings) => void;
+}
+
+const stack = (id: string): string => {
+  const font = findPortfolioFont(id)!;
+  return `'${font.name}', ${font.generic}`;
+};
+
+const FONT_ROLES = [
+  ['titleFont', 'Title font'],
+  ['bodyFont', 'Body font'],
+] as const;
+
+/** Theme cards and the two font choices, for Master and for a version. */
+export const ThemePicker: React.FC<Props> = ({ master, version, readOnly, onChange }) => {
+  const own = version ?? master;
+  const current = resolveThemeChoice(master, version);
+  const id = version ? 'portfolio-version' : 'portfolio';
+  const hasOwn = [version?.theme, version?.titleFont, version?.bodyFont].some((v) => v !== undefined);
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-2 text-[13px]">
+        <span style={{ color: 'var(--text-secondary)' }}>Theme</span>
+        {hasOwn && (
+          <button
+            type="button"
+            data-testid={`${id}-theme-reset`}
+            className="text-[11px] underline-offset-2 hover:underline"
+            style={{ color: 'var(--text-muted)' }}
+            disabled={readOnly}
+            onClick={() => onChange({ theme: undefined, titleFont: undefined, bodyFont: undefined })}
+          >
+            • Use Master’s theme
+          </button>
+        )}
+      </div>
+      <div role="group" aria-label="Theme" className="flex flex-wrap gap-2">
+        {PORTFOLIO_THEMES.map((theme) => {
+          const selected = theme.id === current.theme.id;
+          return (
+            <button
+              key={theme.id}
+              type="button"
+              data-testid={`${id}-theme-${theme.id}`}
+              aria-pressed={selected}
+              disabled={readOnly}
+              // Picking a theme takes its fonts, as in most slide tools.
+              onClick={() => onChange({ theme: theme.id, titleFont: undefined, bodyFont: undefined })}
+              className="flex flex-col items-center gap-1 text-[11px]"
+            >
+              <span
+                aria-hidden="true"
+                className="flex flex-col justify-center w-24 h-14 px-2 text-left rounded-[5px] border"
+                style={{
+                  backgroundColor: theme.background,
+                  color: '#111111',
+                  borderColor: selected ? 'var(--text-primary)' : 'var(--border-strong)',
+                  borderWidth: selected ? 2 : 1,
+                }}
+              >
+                <span className="text-[15px] leading-tight" style={{ fontFamily: stack(theme.titleFont) }}>
+                  Title
+                </span>
+                <span className="text-[10px] leading-tight" style={{ fontFamily: stack(theme.bodyFont) }}>
+                  Body text
+                </span>
+              </span>
+              {theme.name}
+            </button>
+          );
+        })}
+      </div>
+      {FONT_ROLES.map(([key, label]) => {
+        // What applies when this level names no font of its own.
+        const inherited = resolveThemeChoice(
+          version ? master : { ...master, [key]: undefined },
+          version ? { ...version, [key]: undefined } : undefined,
+        )[key];
+        const chosen = findPortfolioFont(own[key])?.id ?? '';
+        return (
+          <label key={key} className="flex items-center gap-3 text-[13px] min-h-[28px]">
+            <span className="w-44 shrink-0" style={{ color: 'var(--text-secondary)' }}>
+              {label}
+            </span>
+            <select
+              aria-label={label}
+              data-testid={`${id}-${key}`}
+              className="bg-transparent text-[13px] rounded-[5px] hover:bg-[var(--state-hover)] py-0.5"
+              disabled={readOnly}
+              value={chosen}
+              onChange={(e) => onChange({ [key]: e.target.value || undefined })}
+            >
+              <option value="">{`From theme (${findPortfolioFont(inherited)!.name})`}</option>
+              {PORTFOLIO_FONTS.map((font) => (
+                <option key={font.id} value={font.id}>
+                  {font.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        );
+      })}
+      {current.problems.map((problem) => (
+        <p key={problem} role="alert" className="text-[11px]" style={{ color: 'var(--alert-error)' }}>
+          {problem}
+        </p>
+      ))}
+    </div>
+  );
+};

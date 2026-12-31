@@ -130,6 +130,9 @@ export interface PortfolioSettings extends PortfolioShotSettings {
   pairPhotos: PortfolioPairPhotosMode;
   maxPhotosPerWork: number;
   background: string;
+  theme: string;
+  titleFont?: string;
+  bodyFont?: string;
 }
 
 export type PortfolioSettingsOverride = Partial<Omit<PortfolioSettings, 'layouts'>> & {
@@ -297,6 +300,7 @@ export type PortfolioDeckWarningKind =
   | 'orphaned-pin'
   | 'missing-shot-in-pin'
   | 'layout-fallback'
+  | 'theme-fallback'
   | 'text-overflow'
   | 'photos-capped'
   | 'artist-profile-unreadable';

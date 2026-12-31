@@ -375,7 +375,8 @@ describe('Q1 integrated acceptance, determinism, and visual polish', () => {
     const v2After = afterRestart.versions.find((v) => v.data.id === v2Id)!.data;
 
     // Master & Version 1 stayed untouched.
-    expect(masterAfter.settings).toEqual({});
+    // A new portfolio starts on the Gallery theme.
+    expect(masterAfter.settings).toEqual({ theme: 'gallery' });
     expect(v1After.settings).toEqual({});
     expect(v1After.selection).toEqual({ mode: 'follow', ids: [] });
     expect(v1After.slides).toEqual({});

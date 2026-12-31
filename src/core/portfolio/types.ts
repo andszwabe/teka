@@ -15,6 +15,7 @@
  */
 
 import type { IntroLink, IntroLinkSelection } from '../../shared/portfolio-intro';
+import type { PortfolioFontId } from '../../shared/portfolio-themes';
 
 export const PORTFOLIO_SCHEMA_VERSION = 1;
 
@@ -75,6 +76,11 @@ export interface Settings extends ShotSettings {
   pairPhotos: PairPhotosMode;
   maxPhotosPerWork: number;
   background: string;
+  /** Theme id. Text rather than a fixed list, so an unknown one falls back instead of failing. */
+  theme: string;
+  /** Own font choices on top of the Theme. */
+  titleFont?: string;
+  bodyFont?: string;
 }
 
 export type VersionSettingsOverride = Partial<Omit<Settings, 'layouts'>> & {
@@ -101,6 +107,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   pairPhotos: 'auto',
   maxPhotosPerWork: 8,
   background: '#FFFFFF',
+  theme: 'classic',
   showTitle: true,
   showDescription: true,
   showCaption: true,
@@ -314,6 +321,7 @@ export type DeckWarningKind =
   | 'orphaned-pin'
   | 'missing-shot-in-pin'
   | 'layout-fallback'
+  | 'theme-fallback'
   | 'text-overflow';
 
 export interface DeckWarning {
@@ -338,6 +346,8 @@ export interface Deck {
   format: PageFormat;
   slides: DeckSlide[];
   warnings: DeckWarning[];
+  /** Fonts of the portfolio's Theme. Absent means Inter throughout. */
+  fonts?: { title: PortfolioFontId; body: PortfolioFontId };
 }
 
 export interface LayoutManifest {

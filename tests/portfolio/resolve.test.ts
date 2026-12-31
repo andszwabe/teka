@@ -538,6 +538,7 @@ describe('settings inheritance matrix', () => {
       pairPhotos: 'auto',
       maxPhotosPerWork: 8,
       background: '#111111',
+      theme: 'classic',
       layout: 'wide',
       variant: 'full-bleed',
       showTitle: true,

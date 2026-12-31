@@ -1,5 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  FALLBACK_FONT_ID,
+  findPortfolioFont,
+  type PortfolioFontId,
+} from '../../shared/portfolio-themes';
 import { isValidLayoutId } from '../portfolio/ids';
 import type { LayoutId, LayoutManifest, LayoutRole } from '../portfolio/types';
 import { ensureDirInVault } from '../vault/root-guard';
@@ -20,18 +25,24 @@ const UNICODE_RANGE_LATIN_EXT =
 const UNICODE_RANGE_LATIN =
   'U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD';
 
-const INTER_FONT_SPECS: readonly FontFileSpec[] = [
-  { file: 'inter-latin-ext-400-normal.woff2', weight: 400, style: 'normal', unicodeRange: UNICODE_RANGE_LATIN_EXT },
-  { file: 'inter-latin-400-normal.woff2', weight: 400, style: 'normal', unicodeRange: UNICODE_RANGE_LATIN },
-  { file: 'inter-latin-ext-400-italic.woff2', weight: 400, style: 'italic', unicodeRange: UNICODE_RANGE_LATIN_EXT },
-  { file: 'inter-latin-400-italic.woff2', weight: 400, style: 'italic', unicodeRange: UNICODE_RANGE_LATIN },
-  { file: 'inter-latin-ext-500-normal.woff2', weight: 500, style: 'normal', unicodeRange: UNICODE_RANGE_LATIN_EXT },
-  { file: 'inter-latin-500-normal.woff2', weight: 500, style: 'normal', unicodeRange: UNICODE_RANGE_LATIN },
-  { file: 'inter-latin-ext-600-normal.woff2', weight: 600, style: 'normal', unicodeRange: UNICODE_RANGE_LATIN_EXT },
-  { file: 'inter-latin-600-normal.woff2', weight: 600, style: 'normal', unicodeRange: UNICODE_RANGE_LATIN },
-];
+function fontSpecs(
+  id: PortfolioFontId,
+  faces: ReadonlyArray<readonly [FontFileSpec['weight'], FontFileSpec['style']]>,
+): FontFileSpec[] {
+  return faces.flatMap(([weight, style]) => [
+    { file: `${id}-latin-ext-${weight}-${style}.woff2`, weight, style, unicodeRange: UNICODE_RANGE_LATIN_EXT },
+    { file: `${id}-latin-${weight}-${style}.woff2`, weight, style, unicodeRange: UNICODE_RANGE_LATIN },
+  ]);
+}
 
-const cachedFontCssByDir = new Map<string, string>();
+const FONT_SPECS: Readonly<Record<PortfolioFontId, readonly FontFileSpec[]>> = {
+  inter: fontSpecs('inter', [[400, 'normal'], [400, 'italic'], [500, 'normal'], [600, 'normal']]),
+  newsreader: fontSpecs('newsreader', [[400, 'normal'], [400, 'italic'], [500, 'normal']]),
+  'source-serif-4': fontSpecs('source-serif-4', [[400, 'normal'], [600, 'normal']]),
+  'work-sans': fontSpecs('work-sans', [[400, 'normal'], [500, 'normal'], [600, 'normal']]),
+};
+
+const cachedFontCss = new Map<string, string>();
 
 export function resolveBuiltInLayoutsDir(overrideDir?: string): string {
   if (overrideDir) return path.resolve(overrideDir);
@@ -256,42 +267,53 @@ function resolveFontsDir(builtInDir?: string): string {
     candidates.push(path.resolve(__dirname, '..', '..', 'renderer', 'assets', 'fonts'));
   }
   for (const candidate of candidates) {
-    if (fs.existsSync(path.join(candidate, INTER_FONT_SPECS[0].file))) {
+    if (fs.existsSync(path.join(candidate, FONT_SPECS[FALLBACK_FONT_ID][0].file))) {
       return candidate;
     }
   }
   throw new Error('Could not locate bundled Polish-capable Inter font files.');
 }
 
-/**
- * Returns deterministic inline `@font-face` rules for the bundled Inter font (SIL OFL 1.1),
- * covering Latin and Latin-Ext (full Polish diacritics) in weights 400, 500, and 600, including 400 italic.
- */
-export function getBundledFontFaceCss(builtInDir?: string): string {
+/** Whether every file of a bundled font is in place. */
+export function isBundledFontAvailable(id: PortfolioFontId, builtInDir?: string): boolean {
   const fontsDir = resolveFontsDir(builtInDir);
-  const cached = cachedFontCssByDir.get(fontsDir);
+  return FONT_SPECS[id].every((spec) => fs.existsSync(path.join(fontsDir, spec.file)));
+}
+
+function fontFaceCss(fontsDir: string, id: PortfolioFontId): string {
+  const key = `${fontsDir}\0${id}`;
+  const cached = cachedFontCss.get(key);
   if (cached !== undefined) return cached;
 
-  const blocks: string[] = [];
-  for (const spec of INTER_FONT_SPECS) {
-    const filePath = path.join(fontsDir, spec.file);
-    const bytes = fs.readFileSync(filePath);
-    const base64 = bytes.toString('base64');
-    blocks.push(
-      [
+  const family = findPortfolioFont(id)!.name;
+  const css = FONT_SPECS[id]
+    .map((spec) => {
+      const base64 = fs.readFileSync(path.join(fontsDir, spec.file)).toString('base64');
+      return [
         '@font-face {',
-        "  font-family: 'Inter';",
+        `  font-family: '${family}';`,
         `  font-style: ${spec.style};`,
         `  font-weight: ${spec.weight};`,
         '  font-display: block;',
         `  src: url('data:font/woff2;base64,${base64}') format('woff2');`,
         `  unicode-range: ${spec.unicodeRange};`,
         '}',
-      ].join('\n'),
-    );
-  }
+      ].join('\n');
+    })
+    .join('\n\n');
 
-  const css = blocks.join('\n\n');
-  cachedFontCssByDir.set(fontsDir, css);
+  cachedFontCss.set(key, css);
   return css;
+}
+
+/**
+ * Returns deterministic inline `@font-face` rules for bundled fonts (SIL OFL 1.1), covering
+ * Latin and Latin-Ext (full Polish diacritics). Inter alone unless other fonts are asked for.
+ */
+export function getBundledFontFaceCss(
+  builtInDir?: string,
+  fontIds: readonly PortfolioFontId[] = [FALLBACK_FONT_ID],
+): string {
+  const fontsDir = resolveFontsDir(builtInDir);
+  return [...new Set(fontIds)].map((id) => fontFaceCss(fontsDir, id)).join('\n\n');
 }

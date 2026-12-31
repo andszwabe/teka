@@ -1,4 +1,5 @@
 import { formatIntroLinks } from '../../shared/portfolio-intro';
+import { resolveThemeChoice } from '../../shared/portfolio-themes';
 import { PortfolioSchemaError } from './schema';
 import {
   DEFAULT_LAYOUTS,
@@ -41,6 +42,9 @@ export type TopLevelSettingKey =
   | 'pairPhotos'
   | 'maxPhotosPerWork'
   | 'background'
+  | 'theme'
+  | 'titleFont'
+  | 'bodyFont'
   | 'layout'
   | 'variant'
   | 'showTitle'
@@ -57,6 +61,9 @@ export type MasterSettingKey =
   | 'pairPhotos'
   | 'maxPhotosPerWork'
   | 'background'
+  | 'theme'
+  | 'titleFont'
+  | 'bodyFont'
   | 'showTitle'
   | 'showDescription'
   | 'showCaption'
@@ -88,6 +95,9 @@ export interface SettingValueMap {
   pairPhotos: PairPhotosMode;
   maxPhotosPerWork: number;
   background: string;
+  theme: string;
+  titleFont: string;
+  bodyFont: string;
   layout: 'auto' | LayoutId;
   variant: 'auto' | string;
   showTitle: boolean;
@@ -116,6 +126,9 @@ export const ALLOWED_SETTING_LEVELS: Readonly<Record<SettingKey, readonly Settin
     pairPhotos: PORTFOLIO_LEVELS,
     maxPhotosPerWork: PORTFOLIO_LEVELS,
     background: SLIDE_COLOR_LEVELS,
+    theme: PORTFOLIO_LEVELS,
+    titleFont: PORTFOLIO_LEVELS,
+    bodyFont: PORTFOLIO_LEVELS,
     layout: SLIDE_ONLY_LEVELS,
     variant: SLIDE_ONLY_LEVELS,
     showTitle: ALL_LEVELS,
@@ -159,6 +172,9 @@ export interface ResolvedPortfolioSettings {
   pairPhotos: ResolvedValue<PairPhotosMode>;
   maxPhotosPerWork: ResolvedValue<number>;
   background: ResolvedValue<string>;
+  theme: ResolvedValue<string>;
+  titleFont: ResolvedValue<string | undefined>;
+  bodyFont: ResolvedValue<string | undefined>;
   showTitle: ResolvedValue<boolean>;
   showDescription: ResolvedValue<boolean>;
   showCaption: ResolvedValue<boolean>;
@@ -225,7 +241,25 @@ export function resolveSettings(input: SettingsHierarchyInput): ResolvedSlideSet
   const masterLayouts = readOwn<Partial<RoleLayouts>>(master, 'layouts');
   const versionLayouts = readOwn<Partial<RoleLayouts>>(version, 'layouts');
 
+  // A Theme brings its own page colour until a colour is chosen.
+  const themeBackground = resolveThemeChoice(
+    { theme: readOwn<string>(master, 'theme') },
+    { theme: readOwn<string>(version, 'theme') },
+  ).theme.background;
+  const fontSetting = (key: 'titleFont' | 'bodyFont'): ResolvedValue<string | undefined> =>
+    resolveFromLevels<string | undefined>(undefined, [
+      // A version that picks its own Theme starts from that Theme's fonts.
+      ['master', readOwn<string>(version, 'theme') ? undefined : readOwn<string>(master, key)],
+      ['version', readOwn<string>(version, key)],
+    ]);
+
   return {
+    theme: resolveFromLevels(DEFAULT_SETTINGS.theme, [
+      ['master', readOwn<string>(master, 'theme')],
+      ['version', readOwn<string>(version, 'theme')],
+    ]),
+    titleFont: fontSetting('titleFont'),
+    bodyFont: fontSetting('bodyFont'),
     pageFormat: resolveFromLevels(DEFAULT_SETTINGS.pageFormat, [
       ['master', readOwn<PageFormat>(master, 'pageFormat')],
       ['version', readOwn<PageFormat>(version, 'pageFormat')],
@@ -252,7 +286,7 @@ export function resolveSettings(input: SettingsHierarchyInput): ResolvedSlideSet
       ['master', readOwn<number>(master, 'maxPhotosPerWork')],
       ['version', readOwn<number>(version, 'maxPhotosPerWork')],
     ]),
-    background: resolveFromLevels(DEFAULT_SETTINGS.background, [
+    background: resolveFromLevels(themeBackground, [
       ['master', readOwn<string>(master, 'background')],
       ['version', readOwn<string>(version, 'background')],
       ['slide', readOwn<string>(slide, 'background')],
@@ -303,6 +337,9 @@ function toPortfolioSettings(resolved: ResolvedSlideSettings): ResolvedPortfolio
     pairPhotos: resolved.pairPhotos,
     maxPhotosPerWork: resolved.maxPhotosPerWork,
     background: resolved.background,
+    theme: resolved.theme,
+    titleFont: resolved.titleFont,
+    bodyFont: resolved.bodyFont,
     showTitle: resolved.showTitle,
     showDescription: resolved.showDescription,
     showCaption: resolved.showCaption,
@@ -364,6 +401,9 @@ export function unwrapResolvedSettings(
     pairPhotos: resolved.pairPhotos.value,
     maxPhotosPerWork: resolved.maxPhotosPerWork.value,
     background: resolved.background.value,
+    theme: resolved.theme.value,
+    ...(resolved.titleFont.value !== undefined ? { titleFont: resolved.titleFont.value } : {}),
+    ...(resolved.bodyFont.value !== undefined ? { bodyFont: resolved.bodyFont.value } : {}),
     layout: resolved.layout.value,
     variant: resolved.variant.value,
     showTitle: resolved.showTitle.value,

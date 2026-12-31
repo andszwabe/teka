@@ -5,6 +5,7 @@ import {
   isValidVersionId,
   isValidWorkId,
 } from './ids';
+import { NEW_PORTFOLIO_THEME_ID } from '../../shared/portfolio-themes';
 import {
   DEFAULT_VERSION_ID,
   DEFAULT_VERSION_NAME,
@@ -147,7 +148,14 @@ const SHOT_SETTING_KEYS = new Set([
   'imageFit',
 ]);
 const SLIDE_ONLY_KEYS = new Set(['background', 'layout', 'variant']);
-const PORTFOLIO_ONLY_KEYS = new Set(['pageFormat', 'layouts', 'pairPhotos', 'maxPhotosPerWork']);
+const THEME_KEYS = ['theme', 'titleFont', 'bodyFont'] as const;
+const PORTFOLIO_ONLY_KEYS = new Set([
+  'pageFormat',
+  'layouts',
+  'pairPhotos',
+  'maxPhotosPerWork',
+  ...THEME_KEYS,
+]);
 const ALL_KNOWN_SETTING_KEYS = new Set([
   ...SHOT_SETTING_KEYS,
   ...SLIDE_ONLY_KEYS,
@@ -173,7 +181,7 @@ export function createDefaultMaster(initialOrder: readonly WorkId[] = []): Maste
     excludedShots: [],
     excludedWorks: [],
     intro: { heading: '', body: '', contact: '' },
-    settings: {},
+    settings: { theme: NEW_PORTFOLIO_THEME_ID },
   };
 }
 
@@ -372,6 +380,18 @@ function parsePortfolioSettings(
       });
     } else {
       out.background = raw.background;
+    }
+  }
+  for (const key of THEME_KEYS) {
+    const value = raw[key];
+    if (value === undefined) continue;
+    if (!isValidLayoutId(value)) {
+      issues.push({
+        path: `${basePath}.${key}`,
+        message: 'Expected a lowercase name (letters, digits, "-" or "_").',
+      });
+    } else {
+      out[key] = value;
     }
   }
   if ('layouts' in raw && raw.layouts !== undefined) {
@@ -997,6 +1017,9 @@ function serializePortfolioSettings(
   if (settings.pairPhotos !== undefined) out.pairPhotos = settings.pairPhotos;
   if (settings.maxPhotosPerWork !== undefined) out.maxPhotosPerWork = settings.maxPhotosPerWork;
   if (settings.background !== undefined) out.background = settings.background;
+  for (const key of THEME_KEYS) {
+    if (settings[key] !== undefined) out[key] = settings[key];
+  }
   if (settings.showTitle !== undefined) out.showTitle = settings.showTitle;
   if (settings.showDescription !== undefined) out.showDescription = settings.showDescription;
   if (settings.showCaption !== undefined) out.showCaption = settings.showCaption;

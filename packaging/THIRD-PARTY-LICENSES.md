@@ -30,6 +30,8 @@ distributes the third-party components below, each under its own license. Versio
 | Tailwind CSS (generated styles) | 4.3.5 | MIT | https://github.com/tailwindlabs/tailwindcss/tree/v4.3.5 |
 | Inter font (via `@fontsource/inter`) | 5.3.0 | SIL OFL 1.1 | https://github.com/rsms/inter |
 | Newsreader font (via `@fontsource/newsreader`) | 5.3.0 | SIL OFL 1.1 | https://github.com/productiontype/Newsreader |
+| Source Serif 4 font (via `@fontsource/source-serif-4`) | 5.x | SIL OFL 1.1 | https://github.com/adobe-fonts/source-serif |
+| Work Sans font (via `@fontsource/work-sans`) | 5.x | SIL OFL 1.1 | https://github.com/weiweihuanghuang/Work-Sans |
 | PDQ perceptual hash (algorithm, reimplemented in TypeScript) | — | BSD-3-Clause | https://github.com/facebook/ThreatExchange/tree/main/pdq |
 | GeoNames city and country data | — | CC BY 4.0 | https://www.geonames.org/ |
 | `heic-decode` | 2.1.0 | ISC | https://github.com/catdad-experiments/heic-decode |
@@ -181,6 +183,8 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 - Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
 - Copyright 2020 The Newsreader Project Authors (http://github.com/productiontype/Newsreader)
+- Copyright 2014 The Source Serif 4 Project Authors (https://github.com/adobe-fonts/source-serif)
+- Copyright 2019 The Work Sans Project Authors (https://github.com/weiweihuanghuang/Work-Sans)
 
 ```text
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
