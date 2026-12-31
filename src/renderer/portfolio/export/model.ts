@@ -41,3 +41,26 @@ export function showFileFailureMessage(
   }
   return 'TEKA could not open the folder for this PDF. Check that the file is still in _exports/portfolio.';
 }
+
+export const WEBSITE_EXPORT_GENERIC_ERROR =
+  'TEKA could not create the website files. Your previous export is unchanged. Check that the vault folder is available, then try again.';
+
+export const WEBSITE_SHOW_FOLDER_GENERIC_ERROR =
+  'TEKA could not open the website kit folder. Check that the vault folder is available, then try again.';
+
+export function formatWebsiteExportSummary(workCount: number, imageCount: number): string {
+  if (workCount === 0) {
+    return 'Exported website kit (0 works, 0 photos). Mark works for Website in Browse to include them.';
+  }
+  const works = workCount === 1 ? '1 work' : `${workCount} works`;
+  const photos = imageCount === 1 ? '1 photo' : `${imageCount} photos`;
+  return `Exported website kit (${works}, ${photos}).`;
+}
+
+export function websiteExportFailureMessage(reply?: { message?: string } | null): string {
+  return reply?.message?.trim() || WEBSITE_EXPORT_GENERIC_ERROR;
+}
+
+export function websiteShowFolderFailureMessage(reply?: { message?: string } | null): string {
+  return reply?.message?.trim() || WEBSITE_SHOW_FOLDER_GENERIC_ERROR;
+}

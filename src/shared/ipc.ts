@@ -458,6 +458,27 @@ export interface PortfolioExportPdfResult {
   blockedRequests: string[];
 }
 
+export type WebsiteErrorCode =
+  | 'NO_VAULT'
+  | 'EXPORT_FAILED'
+  | 'NOT_FOUND'
+  | 'INVALID_PATH'
+  | 'OPEN_FAILED'
+  | 'IO_ERROR';
+
+export type WebsiteReply<T> =
+  | { readonly ok: true; readonly data: T }
+  | {
+      readonly ok: false;
+      readonly code: WebsiteErrorCode;
+      readonly message: string;
+    };
+
+export interface WebsiteExportKitResult {
+  workCount: number;
+  imageCount: number;
+}
+
 export interface CompleteFirstRunIdentityInput extends FirstRunArchiveDefaults {
   displayName?: string;
   role: UserRole;
@@ -827,6 +848,8 @@ export interface TekaApi {
     input: PortfolioCustomizeLayoutInput,
   ): Promise<PortfolioReply<PortfolioCustomizeLayoutResult>>;
   portfolioShowLayoutFolder(layoutId: string): Promise<PortfolioReply<{ shown: boolean }>>;
+  websiteExportKit(): Promise<WebsiteReply<WebsiteExportKitResult>>;
+  websiteShowExportedFolder(): Promise<WebsiteReply<{ shown: boolean }>>;
 }
 
 declare global {

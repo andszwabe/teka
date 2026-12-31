@@ -1,0 +1,315 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { createServer, type ViteDevServer } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BUILT_IN_LAYOUT_MANIFESTS } from '../../src/core/portfolio/compose';
+import { createVersion, loadPortfolio, saveMaster } from '../../src/core/portfolio/store';
+import type {
+  PortfolioLayoutSummary,
+  WebsiteExportKitResult,
+  WebsiteReply,
+} from '../../src/shared/ipc';
+import { createFakeDom } from '../fixtures/fake-dom';
+
+const REPO_ROOT = path.resolve(__dirname, '..', '..');
+
+type Shell = React.FC<Record<string, unknown>>;
+
+const BUILT_IN_LAYOUTS: PortfolioLayoutSummary[] = Object.values(BUILT_IN_LAYOUT_MANIFESTS).map(
+  (m) => ({
+    id: m.id,
+    name: m.name,
+    role: m.role,
+    variants: [...m.variants],
+    builtIn: true,
+    valid: true,
+    summary: 'Built-in Layout',
+    issues: [],
+    images: { ...m.images },
+    textTiers: [...m.textTiers],
+  }),
+);
+
+function makeWork(id: string) {
+  return {
+    id,
+    projectIds: [],
+    title: `Study ${id}`,
+    creators: ['Marcel Broodthaers'],
+    year: '1968',
+    medium: null,
+    dimensions: null,
+    caption: null,
+    description: null,
+    shots: [
+      {
+        id: `sh_${id}`,
+        order: null,
+        isCover: true,
+        width: 1600,
+        height: 1000,
+        ratio: 1.6,
+        orientation: 'horizontal' as const,
+        variant: null,
+        title: null,
+        description: null,
+        caption: null,
+        imageKey: `img_${id}`,
+      },
+    ],
+  };
+}
+
+function createMockEnv(vaultRoot: string, includeWorks = true) {
+  const state = loadPortfolio(vaultRoot);
+  if (includeWorks) {
+    saveMaster(vaultRoot, { ...state.master.data, order: ['a'] });
+    createVersion(vaultRoot, { name: 'Example Gallery' });
+  }
+  const read = () => loadPortfolio(vaultRoot);
+  const teka = {
+    portfolioLoad: vi.fn(async () => ({
+      ok: true,
+      data: {
+        ...read(),
+        layouts: BUILT_IN_LAYOUTS,
+        snapshot: {
+          schema: 1,
+          artist: { name: 'Marcel Broodthaers', bio: null, contact: null },
+          projects: [],
+          works: includeWorks ? [makeWork('a')] : [],
+        },
+      },
+    })),
+    portfolioSaveMaster: vi.fn(),
+    portfolioSaveVersion: vi.fn(),
+    portfolioCreateVersion: vi.fn(),
+    portfolioDuplicateVersion: vi.fn(),
+    portfolioDeleteVersion: vi.fn(),
+    portfolioPreview: vi.fn(async () => ({ ok: false, code: 'IO_ERROR', message: 'unused' })),
+    portfolioExportPdf: vi.fn(),
+    portfolioShowExportedPdf: vi.fn(),
+    portfolioListLayouts: vi.fn(async () => ({ ok: true, data: BUILT_IN_LAYOUTS })),
+    portfolioCustomizeLayout: vi.fn(),
+    portfolioShowLayoutFolder: vi.fn(),
+    websiteExportKit: vi.fn(
+      async (): Promise<WebsiteReply<WebsiteExportKitResult>> => ({
+        ok: true,
+        data: { workCount: 2, imageCount: 3 },
+      }),
+    ),
+    websiteShowExportedFolder: vi.fn(
+      async (): Promise<WebsiteReply<{ shown: boolean }>> => ({
+        ok: true,
+        data: { shown: true },
+      }),
+    ),
+  };
+  return { teka };
+}
+
+describe('C2 Export website kit UI', () => {
+  let server: ViteDevServer;
+  let PortfolioShell: Shell;
+  let dom: ReturnType<typeof createFakeDom>;
+  let root: Root | null = null;
+  let vaultRoot: string;
+  let env: ReturnType<typeof createMockEnv>;
+  let setVaultPath: ((next: string) => void) | null = null;
+
+  beforeAll(async () => {
+    server = await createServer({
+      root: REPO_ROOT,
+      server: { middlewareMode: true },
+      appType: 'custom',
+      logLevel: 'silent',
+    });
+    PortfolioShell = (
+      (await server.ssrLoadModule('/src/renderer/portfolio/shell/PortfolioShell.tsx')) as {
+        PortfolioShell: Shell;
+      }
+    ).PortfolioShell;
+  });
+
+  afterAll(async () => {
+    await server?.close();
+  });
+
+  beforeEach(() => {
+    dom = createFakeDom();
+    vaultRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'teka-c2-ui-'));
+    env = createMockEnv(vaultRoot);
+    setVaultPath = null;
+  });
+
+  afterEach(async () => {
+    await act(async () => root?.unmount());
+    root = null;
+    dom.cleanup();
+    vi.unstubAllGlobals();
+    fs.rmSync(vaultRoot, { recursive: true, force: true });
+  });
+
+  const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 25))));
+  const find = (testId: string) => dom.container.querySelector(`[data-testid="${testId}"]`);
+  const text = (testId: string) => find(testId)?.textContent ?? '';
+  const activeEl = () => (dom.doc as { activeElement: unknown }).activeElement;
+
+  async function click(testId: string) {
+    const el = find(testId);
+    expect(el, `Expected element [data-testid="${testId}"]`).not.toBeNull();
+    await act(async () => el!.click());
+    await settle();
+  }
+
+  async function mount(tab = 'master') {
+    await act(async () => root?.unmount());
+    (dom.win as unknown as { teka: object }).teka = env.teka;
+    const Harness: React.FC = () => {
+      const [modeState, setModeState] = React.useState<Record<string, unknown>>({ tab });
+      const [activeVault, setActiveVault] = React.useState(vaultRoot);
+      setVaultPath = setActiveVault;
+      return React.createElement(PortfolioShell, {
+        summary: null,
+        activeVaultRawPath: activeVault,
+        vaultLinked: true,
+        setMode: () => undefined,
+        openArtworkInBrowse: () => undefined,
+        modeState,
+        setModeState,
+      });
+    };
+    await act(async () => {
+      root = createRoot(dom.container as unknown as Element);
+      root.render(React.createElement(Harness));
+    });
+    await settle();
+  }
+
+  it('shows Export website kit on Master, Version, and empty Portfolio tabs', async () => {
+    await mount('master');
+    expect(find('website-export-kit')).not.toBeNull();
+    expect(text('website-export-kit')).toBe('Export website kit');
+
+    await click('portfolio-tab-full-portfolio');
+    expect(find('website-export-kit')).not.toBeNull();
+
+    // Empty Portfolio still exposes Export website kit because Website works are independent.
+    const emptyVault = fs.mkdtempSync(path.join(os.tmpdir(), 'teka-c2-empty-'));
+    try {
+      env = createMockEnv(emptyVault, false);
+      await mount('master');
+      expect(find('portfolio-empty')).not.toBeNull();
+      expect(find('website-export-kit')).not.toBeNull();
+    } finally {
+      fs.rmSync(emptyVault, { recursive: true, force: true });
+    }
+  });
+
+  it('handles keyboard focus, progress, tab switching, Show folder, errors, and Escape restore', async () => {
+    let resolveExport!: (reply: WebsiteReply<WebsiteExportKitResult>) => void;
+    env.teka.websiteExportKit.mockImplementationOnce(
+      () => new Promise((resolve) => (resolveExport = resolve)),
+    );
+
+    await mount('master');
+    const trigger = find('website-export-kit')!;
+    expect(trigger.getAttribute('type')).toBe('button');
+    expect(trigger.getAttribute('tabindex')).not.toBe('-1');
+    trigger.focus();
+    expect(activeEl()).toBe(trigger);
+
+    await click('website-export-kit');
+    expect(env.teka.websiteExportKit).toHaveBeenCalledWith();
+    expect(find('website-export-progress')?.getAttribute('role')).toBe('status');
+    expect(text('website-export-progress')).toContain('Creating website kit');
+    expect(text('website-export-kit')).toBe('Exporting website kit…');
+    expect(find('website-export-kit')?.getAttribute('aria-busy')).toBe('true');
+
+    // Second click while exporting is ignored.
+    await click('website-export-kit');
+    expect(env.teka.websiteExportKit).toHaveBeenCalledTimes(1);
+
+    // Switching tabs stays responsive and keeps website export progress visible.
+    await click('portfolio-tab-full-portfolio');
+    expect(text('website-export-progress')).toContain('Creating website kit');
+
+    await act(async () => {
+      resolveExport({ ok: true, data: { workCount: 2, imageCount: 3 } });
+    });
+    await settle();
+    expect(find('website-export-success')?.getAttribute('role')).toBe('status');
+    expect(text('website-export-success')).toBe('Exported website kit (2 works, 3 photos).');
+    expect(find('website-export-kit')?.getAttribute('aria-busy')).toBeNull();
+
+    // Show folder calls zero-arg IPC and surfaces errors visibly, clearing them on retry.
+    await click('website-export-show');
+    expect(env.teka.websiteShowExportedFolder).toHaveBeenCalledWith();
+
+    env.teka.websiteShowExportedFolder.mockResolvedValueOnce({
+      ok: false,
+      code: 'NOT_FOUND',
+      message: 'TEKA could not find the website kit folder. Export the website kit again.',
+    });
+    await click('website-export-show');
+    expect(find('website-export-show-error')?.getAttribute('role')).toBe('alert');
+    expect(text('website-export-show-error')).toContain('could not find the website kit folder');
+
+    await click('website-export-show');
+    expect(find('website-export-show-error')).toBeNull();
+
+    // Escape inside the status bar closes it and restores focus to Export website kit.
+    const showBtn = find('website-export-show')!;
+    showBtn.focus();
+    await act(async () => {
+      showBtn.dispatchEvent(
+        new dom.FakeEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+    });
+    await settle();
+    expect(find('website-export-success')).toBeNull();
+    expect(activeEl()).toBe(find('website-export-kit'));
+  });
+
+  it('shows plain-English errors, retries cleanly, and restores focus on Close', async () => {
+    env.teka.websiteExportKit.mockResolvedValueOnce({
+      ok: false,
+      code: 'EXPORT_FAILED',
+      message: 'One photo could not be read, so the website files were not created.',
+    });
+
+    await mount('master');
+    await click('website-export-kit');
+    expect(find('website-export-error')?.getAttribute('role')).toBe('alert');
+    expect(text('website-export-error')).toContain('One photo could not be read');
+
+    await click('website-export-retry');
+    expect(text('website-export-success')).toBe('Exported website kit (2 works, 3 photos).');
+
+    await click('website-export-close');
+    expect(find('website-export-success')).toBeNull();
+    expect(activeEl()).toBe(find('website-export-kit'));
+  });
+
+  it('shows guidance when exporting zero works and resets when switching vaults', async () => {
+    env.teka.websiteExportKit.mockResolvedValueOnce({
+      ok: true,
+      data: { workCount: 0, imageCount: 0 },
+    });
+
+    await mount('master');
+    await click('website-export-kit');
+    expect(text('website-export-success')).toBe(
+      'Exported website kit (0 works, 0 photos). Mark works for Website in Browse to include them.',
+    );
+
+    await act(async () => {
+      setVaultPath?.(`${vaultRoot}-other`);
+    });
+    await settle();
+    expect(find('website-export-success')).toBeNull();
+  });
+});

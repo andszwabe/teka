@@ -11,6 +11,7 @@ import {
 } from './protocol';
 import { PortfolioImageRegistry } from './portfolio/images';
 import { PortfolioService } from './portfolio/service';
+import { WebsiteService } from './website/service';
 import { createAppImageUpdater } from './appimage-updater';
 import { usesGitHubFeed } from './update-feed';
 import { UpdateService } from './update-service';
@@ -63,6 +64,7 @@ const portfolioImageRegistry = new PortfolioImageRegistry();
 const portfolioService = new PortfolioService(archiveService, {
   imageRegistry: portfolioImageRegistry,
 });
+const websiteService = new WebsiteService(archiveService);
 let mainWindow: BrowserWindow | null = null;
 let isQuitting = false;
 let quitPending = false;
@@ -205,7 +207,7 @@ app.whenReady().then(() => {
   registerThumbProtocolHandler(archiveService);
   registerPortfolioProtocolHandler(portfolioImageRegistry);
   updateService = createUpdateService();
-  registerIpcHandlers(archiveService, () => mainWindow, updateService, portfolioService);
+  registerIpcHandlers(archiveService, () => mainWindow, updateService, portfolioService, websiteService);
   archiveService.setExternalChangeListener(() => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('teka:archiveExternalChange');

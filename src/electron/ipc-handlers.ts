@@ -70,6 +70,8 @@ import { isReleaseUrl, RELEASES_URL } from '../shared/updates';
 import type { CallTracker, UpdateService } from './update-service';
 import { registerPortfolioIpcHandlers } from './portfolio/ipc';
 import { PortfolioService } from './portfolio/service';
+import { registerWebsiteIpcHandlers } from './website/ipc';
+import { WebsiteService } from './website/service';
 import type {
   AddVaultInput,
   AppSettings,
@@ -572,9 +574,14 @@ export function registerIpcHandlers(
   getMainWindow: () => BrowserWindow | null,
   updateService?: UpdateService,
   portfolioService?: PortfolioService,
+  websiteService?: WebsiteService,
 ): void {
   registerPortfolioIpcHandlers(
     portfolioService ?? new PortfolioService(archiveService),
+    updateService?.calls,
+  );
+  registerWebsiteIpcHandlers(
+    websiteService ?? new WebsiteService(archiveService),
     updateService?.calls,
   );
   const handleSafe = <TArgs extends unknown[], TResult>(

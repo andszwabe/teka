@@ -4,6 +4,8 @@ import type { PortfolioLayoutRole, PortfolioSettingsOverride } from '../../../sh
 import type { ModeRenderContext } from '../../modes';
 import { ExportStatusBar } from '../export/ExportStatusBar';
 import { usePortfolioExport } from '../export/usePortfolioExport';
+import { useWebsiteExport } from '../export/useWebsiteExport';
+import { WebsiteExportStatusBar } from '../export/WebsiteExportStatusBar';
 import { LayoutsModal } from '../layouts/LayoutsModal';
 import { DefaultsSection } from '../master/DefaultsSection';
 import { IntroSection } from '../master/IntroSection';
@@ -35,6 +37,8 @@ export function resolvePortfolioTabShortcut(
 export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
   const portfolio = usePortfolio(ctx);
   const pdfExport = usePortfolioExport(portfolio.exportPdf);
+  const websiteExport = useWebsiteExport(ctx.activeVaultRawPath);
+  const websiteExportBtnRef = useRef<HTMLButtonElement | null>(null);
   const [layoutsOpen, setLayoutsOpen] = useState(false);
   const { data } = portfolio;
 
@@ -345,6 +349,19 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
           >
             Layouts
           </button>
+          <button
+            ref={websiteExportBtnRef}
+            type="button"
+            data-testid="website-export-kit"
+            className={`${textButton} shrink-0 whitespace-nowrap disabled:opacity-40 disabled:no-underline`}
+            disabled={websiteExport.state.status === 'exporting'}
+            aria-busy={websiteExport.state.status === 'exporting' || undefined}
+            onClick={() => void websiteExport.exportKit()}
+          >
+            {websiteExport.state.status === 'exporting'
+              ? 'Exporting website kit…'
+              : 'Export website kit'}
+          </button>
           {version && !empty && (
             <button
               type="button"
@@ -358,6 +375,16 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
           )}
         </div>
       </div>
+
+      <WebsiteExportStatusBar
+        state={websiteExport.state}
+        onShowFolder={() => void websiteExport.showFolder()}
+        onRetry={() => void websiteExport.exportKit()}
+        onClose={() => {
+          websiteExport.dismiss();
+          websiteExportBtnRef.current?.focus();
+        }}
+      />
 
       {version && !empty && exportState && (
         <ExportStatusBar

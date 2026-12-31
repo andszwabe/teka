@@ -392,6 +392,8 @@ const api: TekaApi = {
     ipcRenderer.invoke('teka:portfolioCustomizeLayout', input),
   portfolioShowLayoutFolder: (layoutId: string) =>
     ipcRenderer.invoke('teka:portfolioShowLayoutFolder', layoutId),
+  websiteExportKit: () => ipcRenderer.invoke('teka:websiteExportKit'),
+  websiteShowExportedFolder: () => ipcRenderer.invoke('teka:websiteShowExportedFolder'),
 };
 
 contextBridge.exposeInMainWorld('teka', api);

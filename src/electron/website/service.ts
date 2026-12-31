@@ -12,7 +12,7 @@ import { buildPortfolioSnapshot } from '../../core/portfolio/snapshot';
 import type { Snapshot } from '../../core/portfolio/types';
 import { readVaultId } from '../../core/vault/vault-id';
 import { planWebsiteKit, renderWebsiteKit, type WebsiteImageSize } from '../../core/website/kit';
-import { WebsiteExportError, writeWebsiteKit } from '../../core/website/write';
+import { WebsiteExportError, websiteKitPath, writeWebsiteKit } from '../../core/website/write';
 import type { ImageStack } from '../../shared/types';
 import { collectCatalogueInput } from '../portfolio/catalogue-input';
 import {
@@ -55,6 +55,29 @@ export class WebsiteService {
     const run = this.queue.then(() => this.exportNow());
     this.queue = run.catch(() => undefined);
     return run;
+  }
+
+  /** Returns `<vault>/_exports/website/` only when both folders exist and are ordinary directories. */
+  resolveExistingKitFolder(): string {
+    const vaultRoot = this.archiveService.getOpenVaultRoot();
+    if (!vaultRoot) {
+      throw new WebsiteExportError('Open a vault first, then try again.');
+    }
+    const kitDir = websiteKitPath(vaultRoot);
+    const exportsDir = path.dirname(kitDir);
+    const exportsStat = fs.lstatSync(exportsDir, { throwIfNoEntry: false });
+    const kitStat = fs.lstatSync(kitDir, { throwIfNoEntry: false });
+    if (!exportsStat || !kitStat) {
+      throw new WebsiteExportError(
+        'TEKA could not find the website kit folder. Export the website kit again.',
+      );
+    }
+    if (!exportsStat.isDirectory() || !kitStat.isDirectory()) {
+      throw new WebsiteExportError(
+        '“_exports/website” in your vault is not an ordinary folder, so TEKA could not open it.',
+      );
+    }
+    return kitDir;
   }
 
   private async exportNow(): Promise<WebsiteExportResult> {
