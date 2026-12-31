@@ -73,7 +73,8 @@ function makeSynthetic100Snapshot(): Snapshot {
     schema: 1,
     artist: { name: 'Marcel Broodthaers', bio: null, contact: 'Example Gallery' },
     projects: [],
-    works: Array.from({ length: 100 }, (_, i) => {
+    // 99 works and the name slide make 100 slides.
+    works: Array.from({ length: 99 }, (_, i) => {
       const id = `SYN-${String(i + 1).padStart(3, '0')}`;
       return makeWork(id, `Synthetic Study ${i + 1}`, [
         makeShot(`sh_${id}`, 1600, 1000, 'Synthetic catalogue note for benchmark slide. '.repeat(6)),
@@ -382,7 +383,7 @@ describe('A3 Portfolio interface robustness', () => {
     expect(activeEl()).toBe(find('portfolio-slide-1'));
 
     // Slide level Escape blur-first when focused on editable select, then returns to Version and focuses breadcrumb.
-    await click('portfolio-slide-1');
+    await click('portfolio-slide-2');
     const slideSelect = find('portfolio-slide-setting-textSource')!;
     slideSelect.focus();
     await keyOn(slideSelect, { key: 'Escape' });
@@ -393,7 +394,7 @@ describe('A3 Portfolio interface robustness', () => {
     expect(activeEl()).toBe(find('portfolio-level-version'));
 
     // Photo level Escape returns to Slide level and focuses Slide breadcrumb.
-    await click('portfolio-slide-1');
+    await click('portfolio-slide-2');
     await click('portfolio-select-photo-sh_a1');
     expect(find('portfolio-photo-panel')).not.toBeNull();
     await keyOn(find('portfolio-photo-panel')!, { key: 'Escape' });
@@ -509,18 +510,18 @@ describe('A3 Portfolio interface robustness', () => {
     expect(find('portfolio-version-no-photos-empty')!.textContent).toBe('No photos for this work.');
 
     // Broken image fallback in SlideStrip.
-    const stripImg = find('portfolio-slide-1')!.querySelector('img')!;
+    const stripImg = find('portfolio-slide-2')!.querySelector('img')!;
     await act(async () => {
       stripImg.dispatchEvent(new dom.FakeEvent('error', { bubbles: false }));
     });
     await settle();
-    expect(find('portfolio-slide-1')!.querySelector('[data-testid="portfolio-strip-img-fallback"]')).not.toBeNull();
+    expect(find('portfolio-slide-2')!.querySelector('[data-testid="portfolio-strip-img-fallback"]')).not.toBeNull();
 
-    // All works excluded -> both preview empty and strip empty messages show.
+    // All works excluded -> the name slide stays.
     await click('portfolio-version-include-a', false);
     await click('portfolio-version-include-empty', false);
-    expect(find('portfolio-preview-empty')).not.toBeNull();
-    expect(find('portfolio-strip-empty')!.textContent).toBe('No slides yet.');
+    expect(find('portfolio-slide-1')).not.toBeNull();
+    expect(find('portfolio-slide-2')).toBeNull();
   });
 
   it('extracts a single slide and windows SlideStrip cleanly for a synthetic 100-slide deck', async () => {
@@ -537,7 +538,7 @@ describe('A3 Portfolio interface robustness', () => {
     const imgCount = (extracted.match(/<img\b/g) ?? []).length;
     expect(sectionCount).toBe(1);
     expect(imgCount).toBe(1);
-    expect(Buffer.byteLength(extracted)).toBeLessThan(Buffer.byteLength(rendered.html) - 100_000);
+    expect(Buffer.byteLength(extracted)).toBeLessThan(Buffer.byteLength(rendered.html) - 90_000);
 
     await mount(env.teka, 'v:full-portfolio');
     const strip = find('portfolio-strip')!;

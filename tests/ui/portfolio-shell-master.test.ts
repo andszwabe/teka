@@ -3,6 +3,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { emptyArtistInfo } from '../../src/shared/artist-info';
 import type { PortfolioMaster, PortfolioVersion } from '../../src/shared/ipc';
 import { createFakeDom, type FakeDomElement } from '../fixtures/fake-dom';
 
@@ -329,6 +330,42 @@ describe('U1 Portfolio shell and Master', () => {
     expect((find('portfolio-intro-heading') as unknown as { value: string }).value).toBe(
       'Example Gallery',
     );
+  });
+
+  it('shows suggested links, switches to a choice and back, and keeps older contact text', async () => {
+    const vault = createVault();
+    Object.assign(vault.teka, {
+      getArtistInfo: vi.fn(async () => ({
+        info: {
+          ...emptyArtistInfo(),
+          links: [
+            { id: 'site', kind: 'website', label: '', value: 'https://broodthaers.example' },
+            { id: 'mail', kind: 'email', label: '', value: 'studio@example.invalid' },
+          ],
+        },
+      })),
+    });
+    const box = (id: string) =>
+      find(`portfolio-intro-link-${id}`) as unknown as { checked: boolean };
+    await mount(vault);
+    expect(find('portfolio-intro-links-mode')!.textContent).toBe('Suggested from Me.');
+    expect(box('site').checked).toBe(true);
+
+    box('site').checked = false;
+    await click('portfolio-intro-link-site');
+    expect(vault.master().intro.links).toEqual({ mode: 'custom', ids: ['mail'] });
+    expect(find('portfolio-intro-links-mode')!.textContent).toBe('Your choice.');
+
+    await click('portfolio-intro-links-suggested');
+    expect(vault.master().intro.links).toEqual({ mode: 'auto' });
+
+    vault.master().intro.contact = 'Example Gallery';
+    await mount(vault);
+    expect(find('portfolio-intro-link-site')).toBeNull();
+    expect(vault.master().intro.contact).toBe('Example Gallery');
+    await click('portfolio-intro-links-replace');
+    expect(vault.master().intro.contact).toBe('');
+    expect(find('portfolio-intro-link-site')).not.toBeNull();
   });
 
   it('keeps a newer portfolio read-only',async () => {

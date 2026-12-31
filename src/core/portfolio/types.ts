@@ -14,6 +14,8 @@
  * - `LayoutId`: filename-safe lowercase slug matching `/^[a-z0-9][a-z0-9_-]{0,63}$/`.
  */
 
+import type { IntroLink, IntroLinkSelection } from '../../shared/portfolio-intro';
+
 export const PORTFOLIO_SCHEMA_VERSION = 1;
 
 export const DEFAULT_VERSION_ID: VersionId = 'full-portfolio';
@@ -133,8 +135,11 @@ export interface ShotIdentityRef {
 export interface Intro {
   heading: string;
   body: string;
+  /** The artist's own contact text. When not blank it is shown instead of the links. */
   contact: string;
   shotId?: ShotId;
+  /** Which links from Me to show. Absent means the suggested ones. */
+  links?: IntroLinkSelection;
 }
 
 /** Version intro override; `shotId: null` explicitly clears an inherited Master intro photo. */
@@ -241,6 +246,10 @@ export interface SnapshotArtist {
   name: string;
   bio: string | null;
   contact: string | null;
+  /** Only the links this Master shows; unchosen ones never reach a snapshot. */
+  links?: IntroLink[];
+  /** Set when the artist profile was there but could not be read. */
+  profileUnreadable?: boolean;
 }
 
 /** Renderer-safe, allowlisted catalogue snapshot (no private fields, GPS, or absolute paths). */
@@ -301,6 +310,7 @@ export type DeckWarningKind =
   | 'work-omitted'
   | 'photos-capped'
   | 'missing-intro-photo'
+  | 'artist-profile-unreadable'
   | 'orphaned-pin'
   | 'missing-shot-in-pin'
   | 'layout-fallback'

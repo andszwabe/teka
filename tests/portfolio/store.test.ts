@@ -22,7 +22,7 @@ import {
   saveMaster,
   saveVersion,
 } from '../../src/core/portfolio';
-import { composeDeck } from '../../src/core/portfolio/compose';
+import { composeWorkSlides as composeDeck } from '../fixtures/portfolio/work-slides';
 import { buildPortfolioSnapshot } from '../../src/core/portfolio/snapshot';
 import { VaultLinkError } from '../../src/core/vault/root-guard';
 import { cleanupTempDir, createTempDir } from '../fixtures/helpers';

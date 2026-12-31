@@ -1867,13 +1867,14 @@ export function composeDeck(input: ComposeDeckInput): Deck {
 
   // Step A: Intro slide.
   const naturalIntroSlideId = buildSlideId('intro', 'intro', null, 0);
-  const resolvedIntro = resolveIntro(master.intro, version.intro);
+  const resolvedIntro = resolveIntro(master.intro, version.intro, snapshot.artist);
   const introHeading = normalizeText(resolvedIntro.heading.value);
   const introBody = normalizeText(resolvedIntro.body.value);
   const introContact = normalizeText(resolvedIntro.contact.value);
   let introUsedShotId: ShotId | null = null;
 
-  if (introHeading !== undefined || introBody !== undefined || introContact !== undefined) {
+  // Every deck opens with this name slide, even while there is nothing to put on it.
+  {
     const { slideId: introSlideId, isPinned, hint: introHint } = resolveTextSlideBinding(
       ctx,
       'intro',
@@ -1977,26 +1978,27 @@ export function composeDeck(input: ComposeDeckInput): Deck {
     if (paginated.pages[0] !== undefined) text.description = paginated.pages[0];
     if (introContact !== undefined) text.contact = introContact;
 
-    if (
-      isPinned ||
-      images.length > 0 ||
-      text.title !== undefined ||
-      text.description !== undefined ||
-      text.contact !== undefined
-    ) {
-      ctx.slides.push({
-        id: introSlideId,
-        kind: 'intro',
-        sourceId: 'intro',
-        role,
-        layoutId,
-        variant,
-        tier,
-        pinned: isPinned,
-        pageIndex: 0,
-        text,
-        images,
-        theme: buildTheme(introSettings.background.value, format),
+    ctx.slides.push({
+      id: introSlideId,
+      kind: 'intro',
+      sourceId: 'intro',
+      role,
+      layoutId,
+      variant,
+      tier,
+      pinned: isPinned,
+      pageIndex: 0,
+      text,
+      images,
+      theme: buildTheme(introSettings.background.value, format),
+    });
+    if (snapshot.artist.profileUnreadable) {
+      ctx.warnings.push({
+        kind: 'artist-profile-unreadable',
+        slideId: introSlideId,
+        message:
+          'TEKA could not read your artist profile, so the first slide has no bio or links from Me. ' +
+          'Nothing was changed. Wait for your sync app to finish, then open Portfolio again.',
       });
     }
 

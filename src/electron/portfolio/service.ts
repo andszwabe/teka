@@ -513,6 +513,7 @@ export class PortfolioService {
       shotRefs: master.shotRefs,
       pdqByFileId,
       destination: null,
+      introLinks: master.intro.links ?? { mode: 'auto' },
     });
     const idByShotKey = resolveVaultShotIds(stacks, master.shotRefs, pdqByFileId);
     const knownShotsIncomplete = stacks.some(

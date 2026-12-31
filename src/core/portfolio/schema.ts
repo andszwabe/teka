@@ -119,7 +119,7 @@ const MASTER_KEYS = new Set([
   'settings',
   'shotRefs',
 ]);
-const INTRO_KEYS = new Set(['heading', 'body', 'contact', 'shotId']);
+const INTRO_KEYS = new Set(['heading', 'body', 'contact', 'shotId', 'links']);
 const SHOT_REF_KEYS = new Set(['documentIds', 'contentHashes', 'originalDocumentIds', 'pdqHashes']);
 const VERSION_KEYS = new Set([
   'schema',
@@ -497,6 +497,21 @@ function parseIntro(raw: unknown, issues: ValidationIssue[]): Intro {
       issues.push({ path: 'intro.shotId', message: 'Invalid shot id.' });
     } else {
       out.shotId = raw.shotId;
+    }
+  }
+  const links = raw.links;
+  if (links !== undefined) {
+    if (isPlainObject(links) && links.mode === 'auto') {
+      out.links = { mode: 'auto' };
+    } else if (
+      isPlainObject(links) &&
+      links.mode === 'custom' &&
+      Array.isArray(links.ids) &&
+      links.ids.every((id): id is string => typeof id === 'string' && id.length > 0)
+    ) {
+      out.links = { mode: 'custom', ids: [...links.ids] };
+    } else {
+      issues.push({ path: 'intro.links', message: 'Expected a choice of links.' });
     }
   }
   return out;
@@ -1045,6 +1060,7 @@ export function serializeMaster(
   introOut.body = master.intro.body;
   introOut.contact = master.intro.contact;
   if (master.intro.shotId !== undefined) introOut.shotId = master.intro.shotId;
+  if (master.intro.links !== undefined) introOut.links = structuredClone(master.intro.links);
   out.intro = introOut;
 
   out.settings = serializePortfolioSettings(master.settings, existingRaw?.settings);

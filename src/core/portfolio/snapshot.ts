@@ -1,5 +1,11 @@
 import crypto from 'node:crypto';
+import type { PublicArtistInfo } from '../../shared/artist-info';
 import { resolveCreators } from '../../shared/creators';
+import {
+  resolveIntroBio,
+  resolveIntroLinks,
+  type IntroLinkSelection,
+} from '../../shared/portfolio-intro';
 import { DEFAULT_USER_DISPLAY_NAME, type VaultProfile } from '../../shared/profile';
 import { canServeAsShotCover } from '../../shared/shot-cover';
 import { THUMBNAIL_VARIANT_PRECEDENCE } from '../../shared/shot-variants';
@@ -99,6 +105,13 @@ export interface BuildPortfolioSnapshotInput {
   artistProfile?: Partial<ArtistProfile> | null;
   vaultProfile?: Pick<VaultProfile, 'displayName' | 'artistProfile'> | null;
   artist?: SnapshotArtistInput | null;
+  /** The public part of Me; the source of the short bio and the links. */
+  me?: PublicArtistInfo | null;
+  /** Languages the short bio may come from, the vault's main one first. */
+  bioLanguages?: readonly string[];
+  /** The Master's choice of links. Leave out to publish none. */
+  introLinks?: IntroLinkSelection;
+  profileUnreadable?: boolean;
   workDescriptions?: Readonly<Record<WorkId, string | null | undefined>>;
   projectDescriptions?: Readonly<Record<ProjectId, string | null | undefined>>;
   shotTexts?: Readonly<Record<ShotId, SnapshotShotTextInput | null | undefined>>;
@@ -459,8 +472,15 @@ function buildArtist(input: BuildPortfolioSnapshotInput): SnapshotArtist {
 
   return {
     name,
-    bio: cleanMultiline(input.artist?.bio),
+    bio: cleanMultiline(
+      input.artist?.bio ??
+        (input.me ? resolveIntroBio(input.me.shortBio, input.bioLanguages ?? []) : null),
+    ),
     contact: cleanMultiline(input.artist?.contact),
+    ...(input.me && input.introLinks
+      ? { links: resolveIntroLinks(input.me, input.introLinks) }
+      : {}),
+    ...(input.profileUnreadable ? { profileUnreadable: true } : {}),
   };
 }
 

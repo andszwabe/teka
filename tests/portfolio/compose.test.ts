@@ -3,13 +3,13 @@ import { renderDeck } from '../../src/core/layouts/renderer';
 import {
   COMPOSER_THRESHOLDS,
   classifyRatio,
-  composeDeck,
   computeForegroundColor,
   formatDeckListing,
   formatOrphanedPinsMessage,
   formatWorksWithoutPhotosMessage,
   resolveDefaultWorkOrder,
 } from '../../src/core/portfolio/compose';
+import { composeWorkSlides as composeDeck } from '../fixtures/portfolio/work-slides';
 import { buildSlideId } from '../../src/core/portfolio/ids';
 import { createDefaultMaster, createDefaultVersion } from '../../src/core/portfolio/schema';
 import { buildPortfolioSnapshot } from '../../src/core/portfolio/snapshot';

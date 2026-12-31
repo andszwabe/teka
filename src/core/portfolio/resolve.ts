@@ -1,3 +1,4 @@
+import { formatIntroLinks } from '../../shared/portfolio-intro';
 import { PortfolioSchemaError } from './schema';
 import {
   DEFAULT_LAYOUTS,
@@ -21,6 +22,7 @@ import {
   type SlideId,
   type SlideSettingsOverride,
   type Snapshot,
+  type SnapshotArtist,
   type TextSource,
   type Version,
   type VersionSelection,
@@ -581,14 +583,27 @@ export function setShotSetting<K extends ShotSettingKey>(
 }
 
 /**
- * Resolves intro fields across Master -> Version.
- * Empty strings in `versionIntro` explicitly override Master text; `shotId: null` clears the photo.
+ * Resolves the first slide's fields: Version text, then Master text, then Me (`source: 'default'`),
+ * then empty. Empty strings in `versionIntro` explicitly override; blank Master text does not.
+ * `artist` holds what Me offers, with only the Master's chosen links. `shotId: null` clears the photo.
  */
-export function resolveIntro(masterIntro: Intro, versionIntro?: IntroOverride): ResolvedIntro {
+export function resolveIntro(
+  masterIntro: Intro,
+  versionIntro?: IntroOverride,
+  artist?: SnapshotArtist,
+): ResolvedIntro {
+  const fromMe = {
+    heading: artist?.name ?? '',
+    body: artist?.bio ?? '',
+    contact: formatIntroLinks(artist?.links ?? []),
+  };
   const resolveTextField = (field: 'heading' | 'body' | 'contact'): ResolvedValue<string> => {
     const versionValue = readOwn<string>(versionIntro, field);
     if (versionValue !== undefined) {
       return { value: versionValue, source: 'version' };
+    }
+    if (!masterIntro[field].trim() && fromMe[field]) {
+      return { value: fromMe[field], source: 'default' };
     }
     return { value: masterIntro[field], source: 'master' };
   };

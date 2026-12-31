@@ -5,8 +5,8 @@ import { renderDeck } from '../../src/core/layouts/renderer';
 import {
   BUILT_IN_LAYOUT_MANIFESTS,
   classifyRatio,
-  composeDeck,
 } from '../../src/core/portfolio/compose';
+import { composeWorkSlides as composeDeck } from '../fixtures/portfolio/work-slides';
 import { buildSlideId } from '../../src/core/portfolio/ids';
 import { setSlideSetting } from '../../src/core/portfolio/resolve';
 import { createDefaultMaster, createDefaultVersion } from '../../src/core/portfolio/schema';

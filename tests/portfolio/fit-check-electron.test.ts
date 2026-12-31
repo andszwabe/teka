@@ -330,7 +330,8 @@ app.whenReady().then(async () => {
       });
       return {
         passes: res.passes,
-        bodySizePx: res.rendered.slides[0]?.bodySizePx ?? 0,
+        // Page 1 is always the name slide; the work under test follows it.
+        bodySizePx: res.rendered.slides[1]?.bodySizePx ?? 0,
         remainingViolations: res.violations.length,
         warnings: res.rendered.warnings.map((w) => w.message),
       };
@@ -485,7 +486,7 @@ app.whenReady().then(async () => {
         // 4. Floor reached emits plain-English warning naming page and conflict without crashing.
         expect(out.floor16x9.bodySizePx).toBe(12);
         expect(out.floor16x9.remainingViolations).toBeGreaterThan(0);
-        expect(out.floor16x9.warnings.some((m) => m.includes('Page 1') && m.includes('12px'))).toBe(true);
+        expect(out.floor16x9.warnings.some((m) => m.includes('Page 2') && m.includes('12px'))).toBe(true);
 
         // 5. Network blocking intact.
         expect(out.blockedRequests).toContain('https://example.invalid/canary.png');

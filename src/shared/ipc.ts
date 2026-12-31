@@ -93,6 +93,7 @@ import type {
 import type { VaultLanguages } from './title-languages';
 import type { VaultLinkStatus } from './vault-link';
 import type { ArtistInfo, ArtistInfoDocument } from './artist-info';
+import type { IntroLink, IntroLinkSelection } from './portfolio-intro';
 
 /* -------------------------------------------------------------------------- */
 /* Portfolio IPC wire types (self-contained so tsconfig.web.json compiles)    */
@@ -147,6 +148,7 @@ export interface PortfolioIntro {
   body: string;
   contact: string;
   shotId?: string;
+  links?: IntroLinkSelection;
 }
 
 export interface PortfolioIntroOverride {
@@ -236,6 +238,8 @@ export interface PortfolioSnapshotArtist {
   name: string;
   bio: string | null;
   contact: string | null;
+  links?: IntroLink[];
+  profileUnreadable?: boolean;
 }
 
 export interface PortfolioSnapshot {
@@ -294,7 +298,8 @@ export type PortfolioDeckWarningKind =
   | 'missing-shot-in-pin'
   | 'layout-fallback'
   | 'text-overflow'
-  | 'photos-capped';
+  | 'photos-capped'
+  | 'artist-profile-unreadable';
 
 export interface PortfolioDeckWarning {
   kind: PortfolioDeckWarningKind;

@@ -2,13 +2,33 @@ import React, { useMemo, useRef, useState } from 'react';
 import { ImageThumb } from '../../components/ImageThumb';
 import { imageSrc } from '../shell/model';
 import type { PortfolioController } from '../shell/usePortfolio';
+import { IntroLinks } from './IntroLinks';
 
 type TextKey = 'heading' | 'body' | 'contact';
 
-const FIELDS: ReadonlyArray<{ key: TextKey; label: string; rows: number; hint: string }> = [
-  { key: 'heading', label: 'Heading', rows: 1, hint: 'Marcel Broodthaers' },
-  { key: 'body', label: 'Introduction', rows: 6, hint: 'A short text about the work' },
-  { key: 'contact', label: 'Contact', rows: 2, hint: 'Example Gallery' },
+const FIELDS: ReadonlyArray<{
+  key: TextKey;
+  label: string;
+  rows: number;
+  hint: string;
+  /** Said while the field is empty and Me fills the slide. */
+  fromMe?: string;
+}> = [
+  {
+    key: 'heading',
+    label: 'Name or heading',
+    rows: 1,
+    hint: 'Marcel Broodthaers',
+    fromMe: 'Empty, so your name from Me is shown.',
+  },
+  {
+    key: 'body',
+    label: 'Introduction',
+    rows: 6,
+    hint: 'A short text about the work',
+    fromMe: 'Empty, so your short bio from Me is shown.',
+  },
+  { key: 'contact', label: 'Contact text of your own', rows: 2, hint: 'Leave empty to show links from Me' },
 ];
 
 export const IntroSection: React.FC<{ portfolio: PortfolioController }> = ({ portfolio }) => {
@@ -67,12 +87,20 @@ export const IntroSection: React.FC<{ portfolio: PortfolioController }> = ({ por
   return (
     <section aria-label="Introduction" className="flex flex-col gap-3">
       <h2 className="text-[15px] font-medium">Introduction</h2>
+      <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+        This is the first slide of every version.
+      </p>
       {FIELDS.map((field) => {
+        const artist = data.snapshot.artist;
+        const fromMe =
+          field.key === 'heading' ? artist?.name : field.key === 'body' ? artist?.bio : null;
+        const usesMe = Boolean(fromMe) && !(drafts[field.key] ?? intro[field.key]).trim();
         const props = {
           'data-testid': `portfolio-intro-${field.key}`,
           value: drafts[field.key] ?? intro[field.key],
           readOnly,
-          placeholder: field.hint,
+          placeholder: fromMe || field.hint,
+          'aria-describedby': usesMe ? `portfolio-intro-${field.key}-from-me` : undefined,
           className:
             'w-full bg-transparent text-[13px] py-1 border-b border-[var(--border-hairline)] outline-none focus:border-[var(--border-strong)]',
           onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -82,12 +110,23 @@ export const IntroSection: React.FC<{ portfolio: PortfolioController }> = ({ por
           onBlur: () => void commit(field.key, drafts[field.key]),
         };
         return (
-          <label key={field.key} className="flex flex-col gap-0.5 text-[11px]">
-            <span style={{ color: 'var(--text-secondary)' }}>{field.label}</span>
-            {field.rows > 1 ? <textarea rows={field.rows} {...props} /> : <input type="text" {...props} />}
-          </label>
+          <div key={field.key} className="flex flex-col gap-0.5 text-[11px]">
+            <label className="flex flex-col gap-0.5">
+              <span style={{ color: 'var(--text-secondary)' }}>{field.label}</span>
+              {field.rows > 1 ? <textarea rows={field.rows} {...props} /> : <input type="text" {...props} />}
+            </label>
+            {usesMe && (
+              <span
+                id={`portfolio-intro-${field.key}-from-me`}
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                {field.fromMe}
+              </span>
+            )}
+          </div>
         );
       })}
+      <IntroLinks portfolio={portfolio} />
       <div className="flex items-end gap-3 text-[13px]">
         {chosen && (
           <div className="w-20">

@@ -506,7 +506,7 @@ describe('W3 runFitCheck adaptation loop and floors', () => {
         resolveImages: (deck) => imageRegistry.resolveDeckImageSources(deck, 'preview'),
         measureFit: (_html, deck): SlideFitMeasurement[] => [
           {
-            slideId: deck.slides[0].id,
+            slideId: deck.slides[1].id,
             violations: [
               { kind: 'text-overflow', subject: 'body text' },
               { kind: 'text-image-overlap', subject: 'body text', target: 'the photo' },
@@ -519,10 +519,10 @@ describe('W3 runFitCheck adaptation loop and floors', () => {
     const second = await runOnce();
 
     expect(first.passes).toBeLessThanOrEqual(FIT_CHECK_MAX_PASSES);
-    expect(first.rendered.slides[0].bodySizePx).toBe(12);
+    expect(first.rendered.slides[1].bodySizePx).toBe(12);
     const warning = first.rendered.warnings.find((w) => w.kind === 'text-overflow');
     expect(warning?.message).toBe(
-      'Page 1 (Monochrome Study): body text still overflows its column at the minimum text size (12px); body text overlaps the photo. Shorten the text or adjust the page layout.',
+      'Page 2 (Monochrome Study): body text still overflows its column at the minimum text size (12px); body text overlaps the photo. Shorten the text or adjust the page layout.',
     );
     expect(first.rendered.warnings).toEqual(second.rendered.warnings);
     expect(first.fitHints).toEqual(second.fitHints);

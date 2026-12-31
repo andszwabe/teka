@@ -20,8 +20,10 @@ import type {
   VersionId,
   WorkId,
 } from '../../core/portfolio/types';
+import { readArtistInfo } from '../../core/profile/artist-info';
 import { computePdq, formatAssetPdq } from '../../core/provenance/pdq';
 import { loadShotPresentation } from '../../core/vault/presentation';
+import { toPublicArtistInfo, type PublicArtistInfo } from '../../shared/artist-info';
 import type { FileRecord, ImageStack } from '../../shared/types';
 import { buildStackIdentityFiles } from './images';
 
@@ -67,7 +69,19 @@ export async function collectCatalogueInput(
   const events = archiveService.listEvents();
   const stacks = archiveService.listStacks({});
   const artistProfile = archiveService.getArtistProfile();
-  const userProfile = archiveService.getUserProfile();
+  let me: PublicArtistInfo | null = null;
+  let bioLanguages: string[] = [];
+  let profileUnreadable = false;
+  try {
+    const stored = readArtistInfo(vaultRoot);
+    if (stored) {
+      me = toPublicArtistInfo(stored.info);
+      const { mainLanguage, secondLanguage } = archiveService.getVaultLanguages();
+      bioLanguages = [mainLanguage, ...(secondLanguage ? [secondLanguage] : [])];
+    }
+  } catch {
+    profileUnreadable = true;
+  }
 
   const allFiles = stacks.flatMap((s) => s.files);
   const presentation = loadShotPresentation(vaultRoot, allFiles, allFiles);
@@ -110,8 +124,11 @@ export async function collectCatalogueInput(
     stacks,
     files: allFiles,
     artistProfile,
-    vaultProfile: { displayName: userProfile.displayName, artistProfile },
-    artist: { name: artistProfile.artistName || userProfile.displayName || '', contact: null },
+    // Already the signed-in artist's name where that applies; nobody else's name stands in for it.
+    artist: { name: artistProfile.artistName || '', contact: null },
+    me,
+    bioLanguages,
+    profileUnreadable,
     workDescriptions,
     projectDescriptions,
     orderByFileId: presentation.orderByFileId,
