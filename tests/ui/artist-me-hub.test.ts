@@ -1,7 +1,13 @@
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { emptyArtistInfo, type ArtistInfo, type ArtistInfoDocument } from '../../src/shared/artist-info';
+import {
+  ARTIST_PORTRAIT_RELATIVE_PATH,
+  emptyArtistInfo,
+  type ArtistInfo,
+  type ArtistInfoDocument,
+  type ArtistPortraitActionResult,
+} from '../../src/shared/artist-info';
 import type { PersonSummary } from '../../src/shared/types';
 import { installDomHarness, type FakeElement } from '../helpers/fake-dom';
 
@@ -28,6 +34,22 @@ describe('Me hub', () => {
     vaultBirthDate: null,
   };
   const saveArtistInfo = vi.fn(async (info: ArtistInfo) => ({ ...stored, info }));
+  const pickArtistPortraitFromDisk = vi.fn(async (): Promise<ArtistPortraitActionResult> => ({
+    ok: true,
+    doc: {
+      ...stored,
+      info: {
+        ...stored.info,
+        portrait: { relativePath: ARTIST_PORTRAIT_RELATIVE_PATH, imageDataHash: 'jpeg-scan:abc' },
+      },
+      revision: 'r2',
+      portraitAvailable: true,
+    },
+  }));
+  const removeArtistPortrait = vi.fn(async (): Promise<ArtistPortraitActionResult> => ({
+    ok: true,
+    doc: { ...stored, info: { ...stored.info, portrait: null }, revision: 'r3', portraitAvailable: false },
+  }));
 
   beforeAll(async () => {
     const modulePath = '../../src/renderer/components/PeopleView';
@@ -35,7 +57,15 @@ describe('Me hub', () => {
   });
 
   beforeEach(() => {
-    harness = installDomHarness({ getArtistInfo: async () => stored, saveArtistInfo });
+    saveArtistInfo.mockClear();
+    pickArtistPortraitFromDisk.mockClear();
+    removeArtistPortrait.mockClear();
+    harness = installDomHarness({
+      getArtistInfo: async () => stored,
+      saveArtistInfo,
+      pickArtistPortraitFromDisk,
+      removeArtistPortrait,
+    });
     // React looks up the other radios of a group from the document.
     Object.assign((globalThis as unknown as { document: object }).document, { querySelectorAll: () => [] });
     root = createRoot(harness.container as unknown as Parameters<typeof createRoot>[0]);
@@ -100,5 +130,53 @@ describe('Me hub', () => {
       'vault-1',
     );
     expect(find('me-save')).toBeNull();
+  });
+
+  it('shows a placeholder, chooses a portrait, surfaces errors without clearing, and removes it', async () => {
+    await act(async () => {
+      root.render(
+        React.createElement(PeopleView, {
+          people: [person('Marcel Broodthaers', true)],
+          artworks: [],
+          events: [],
+          selectedPersonKey: null,
+          onSelectPerson: () => {},
+          onOpenArtwork: () => {},
+          onOpenEvent: () => {},
+          headingTitle: 'People',
+          headingSubtitle: '',
+          vaultId: 'vault-1',
+        }),
+      );
+    });
+
+    await click(find('people-me')!.querySelector('button')!);
+    expect(find('me-portrait-placeholder')).not.toBeNull();
+    expect(find('me-portrait-img')).toBeNull();
+    expect(find('me-remove-portrait')).toBeNull();
+
+    // Choose portrait succeeds and switches placeholder -> img.
+    await click(find('me-choose-portrait'));
+    expect(pickArtistPortraitFromDisk).toHaveBeenCalledWith('r1', 'vault-1');
+    expect(find('me-portrait-img')).not.toBeNull();
+    expect(find('me-portrait-img')!.getAttribute('src')).toContain('thumb://image/artist/portrait.jpg');
+    expect(find('me-remove-portrait')).not.toBeNull();
+
+    // Failed replace shows alert and keeps existing portrait.
+    pickArtistPortraitFromDisk.mockResolvedValueOnce({
+      ok: false,
+      reason: 'UNREADABLE_IMAGE',
+      message: 'TEKA could not read “bad.txt” as an image.',
+    });
+    await click(find('me-choose-portrait'));
+    expect(find('me-portrait-img')).not.toBeNull();
+    expect(harness.container.querySelector('[role="alert"]')?.textContent).toContain('could not read');
+
+    // Remove portrait clears it back to placeholder.
+    await click(find('me-remove-portrait'));
+    expect(removeArtistPortrait).toHaveBeenCalledWith('r2', 'vault-1');
+    expect(find('me-portrait-placeholder')).not.toBeNull();
+    expect(find('me-portrait-img')).toBeNull();
+    expect(find('me-remove-portrait')).toBeNull();
   });
 });

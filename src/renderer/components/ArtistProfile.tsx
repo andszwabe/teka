@@ -69,6 +69,108 @@ const Empty: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   </p>
 );
 
+interface PortraitSectionProps {
+  doc: ArtistInfoDocument;
+  busy: boolean;
+  onChoose: () => void;
+  onRemove: () => void;
+}
+
+const ArtistPortraitSection: React.FC<PortraitSectionProps> = ({ doc, busy, onChoose, onRemove }) => {
+  const portrait = doc.info.portrait;
+  const available = Boolean(portrait && doc.portraitAvailable !== false);
+  const src = available
+    ? `thumb://image/artist/portrait.jpg?v=${encodeURIComponent(portrait!.imageDataHash || doc.revision || '1')}`
+    : null;
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  const showMissing = Boolean(portrait && (!available || failed));
+
+  return (
+    <section
+      data-testid="me-portrait-section"
+      aria-label="Portrait"
+      className="flex flex-col gap-2"
+    >
+      <Heading>Portrait</Heading>
+      <div className="flex items-center gap-4">
+        <div
+          className="w-[72px] h-[72px] shrink-0 overflow-hidden rounded-[5px] border flex items-center justify-center"
+          style={{
+            borderColor: 'var(--border-hairline)',
+            backgroundColor: 'var(--surface-panel)',
+          }}
+        >
+          {src && !failed ? (
+            <img
+              data-testid="me-portrait-img"
+              src={src}
+              alt={doc.info.name ? `Portrait of ${doc.info.name}` : 'Artist portrait'}
+              decoding="async"
+              onError={() => setFailed(true)}
+              className="w-full h-full object-cover block"
+            />
+          ) : (
+            <svg
+              data-testid="me-portrait-placeholder"
+              width={28}
+              height={28}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              className="opacity-40"
+              style={{ color: 'var(--text-muted)' }}
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="8" r="4" />
+              <path d="M5 20c0-3.5 3.1-6 7-6s7 2.5 7 6" />
+            </svg>
+          )}
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-1.5 -ml-2.5">
+            <button
+              type="button"
+              data-testid="me-choose-portrait"
+              className={buttonClass}
+              disabled={busy}
+              onClick={onChoose}
+            >
+              Choose portrait…
+            </button>
+            {portrait && (
+              <button
+                type="button"
+                data-testid="me-remove-portrait"
+                className={buttonClass}
+                disabled={busy}
+                aria-label="Remove portrait"
+                onClick={onRemove}
+              >
+                Remove
+              </button>
+            )}
+          </div>
+          {showMissing && (
+            <p
+              data-testid="me-portrait-missing"
+              className="m-0 text-[11px]"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              Portrait file is missing. Wait for sync to finish, or choose a new picture.
+            </p>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+};
+
 /** What is filled in, without repeating the name shown above it. */
 export const ArtistProfileSummary: React.FC<{ doc: ArtistInfoDocument }> = ({ doc }) => {
   const { info } = doc;
@@ -314,6 +416,7 @@ export const ArtistProfile: React.FC<{ vaultId?: string | null; onSaved?: () => 
   const [draft, setDraftState] = useState<Draft | null>(() => drafts.get(draftKey) ?? null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [portraitBusy, setPortraitBusy] = useState(false);
 
   const setDraft = useCallback(
     (next: Draft | null) => {
@@ -344,6 +447,54 @@ export const ArtistProfile: React.FC<{ vaultId?: string | null; onSaved?: () => 
     );
   }
 
+  const applyPortraitResult = (saved: ArtistInfoDocument) => {
+    setDoc(saved);
+    if (draft) {
+      setDraft({
+        info: { ...draft.info, portrait: saved.info.portrait },
+        revision: saved.revision,
+      });
+    }
+    setError('');
+    onSaved?.();
+  };
+
+  const choosePortrait = async () => {
+    setPortraitBusy(true);
+    setError('');
+    try {
+      const activeRevision = draft ? draft.revision : doc.revision;
+      const res = await window.teka.pickArtistPortraitFromDisk(activeRevision, vaultId ?? undefined);
+      if (res.ok) {
+        applyPortraitResult(res.doc);
+      } else if (!res.canceled) {
+        setError(res.message || 'TEKA could not update your portrait picture. Try again.');
+      }
+    } catch (err) {
+      setError(plainError(err));
+    } finally {
+      setPortraitBusy(false);
+    }
+  };
+
+  const removePortrait = async () => {
+    setPortraitBusy(true);
+    setError('');
+    try {
+      const activeRevision = draft ? draft.revision : doc.revision;
+      const res = await window.teka.removeArtistPortrait(activeRevision, vaultId ?? undefined);
+      if (res.ok) {
+        applyPortraitResult(res.doc);
+      } else if (!res.canceled) {
+        setError(res.message || 'TEKA could not remove your portrait picture. Try again.');
+      }
+    } catch (err) {
+      setError(plainError(err));
+    } finally {
+      setPortraitBusy(false);
+    }
+  };
+
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!draft) return;
@@ -363,19 +514,25 @@ export const ArtistProfile: React.FC<{ vaultId?: string | null; onSaved?: () => 
 
   return (
     <div data-testid="artist-profile" className="flex flex-col gap-4">
+      <ArtistPortraitSection
+        doc={doc}
+        busy={saving || portraitBusy}
+        onChoose={() => void choosePortrait()}
+        onRemove={() => void removePortrait()}
+      />
       {draft ? (
         <form onSubmit={(e) => void save(e)} className="flex flex-col gap-5 max-w-[46rem]">
           <ArtistProfileForm doc={doc} info={draft.info} onChange={(info) => setDraft({ ...draft, info })} />
           {error && <p role="alert" className="m-0 text-[12px]">{error}</p>}
           <div className="flex items-center gap-2">
-            <button type="submit" data-testid="me-save" className={buttonClass} disabled={saving}>
+            <button type="submit" data-testid="me-save" className={buttonClass} disabled={saving || portraitBusy}>
               Save
             </button>
             <button
               type="button"
               data-testid="me-cancel"
               className={buttonClass}
-              disabled={saving}
+              disabled={saving || portraitBusy}
               onClick={() => {
                 setDraft(null);
                 setError('');
@@ -392,6 +549,7 @@ export const ArtistProfile: React.FC<{ vaultId?: string | null; onSaved?: () => 
             type="button"
             data-testid="me-edit"
             className={`${buttonClass} self-start -ml-2.5`}
+            disabled={portraitBusy}
             onClick={() => {
               setError('');
               setDraft({ info: doc.info, revision: doc.revision });

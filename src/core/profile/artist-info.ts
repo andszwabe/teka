@@ -68,9 +68,13 @@ export function normalizeArtistInfo(input: unknown): ArtistInfo {
     shortBio: localized(src.shortBio),
     longBio: localized(src.longBio),
     statement: localized(src.statement),
-    portrait: line(portrait.relativePath)
-      ? { relativePath: String(portrait.relativePath), imageDataHash: line(portrait.imageDataHash) || null }
-      : null,
+    portrait:
+      typeof portrait.relativePath === 'string' && portrait.relativePath.trim()
+        ? {
+            relativePath: portrait.relativePath.normalize('NFC').replace(/\\/g, '/').trim(),
+            imageDataHash: line(portrait.imageDataHash) || null,
+          }
+        : null,
     galleries,
     primaryGalleryId: galleries.some((g) => g.id === primary) ? primary : null,
     links,

@@ -117,8 +117,28 @@ import { LINKED_VAULT_STATUS, type VaultLinkStatus } from '../shared/vault-link'
 import type { CompleteFirstRunIdentityInput, CreateVaultInput, SaveVaultNameInput } from '../shared/ipc';
 import { DEFAULT_MAIN_LANGUAGE, requireLanguageTag, type VaultLanguages } from '../shared/title-languages';
 import { CreateVaultError, SaveVaultNameError, computeVaultIdentityStatus, isVaultDirectoryEmpty, migrateLegacyProfileToVaultOnce, readVaultProfile, vaultProfilePath, writeVaultProfile } from './profile/vault-profile';
-import { artistInfoFromProfile, galleriesFromNames, readArtistInfo, writeArtistInfo } from './profile/artist-info';
-import { orderedGalleries, type ArtistInfo, type ArtistInfoDocument } from '../shared/artist-info';
+import {
+  artistInfoFromProfile,
+  galleriesFromNames,
+  readArtistInfo,
+  writeArtistInfo,
+} from './profile/artist-info';
+import {
+  ArtistPortraitError,
+  artistPortraitMimeType,
+  commitArtistPortraitFile,
+  processArtistPortraitToTemp,
+  removeStoredArtistPortraitFile,
+  resolveArtistPortraitPath,
+  restoreOrRemoveArtistPortraitFile,
+} from './profile/artist-portrait';
+import {
+  ARTIST_PORTRAIT_RELATIVE_PATH,
+  orderedGalleries,
+  type ArtistInfo,
+  type ArtistInfoDocument,
+  type ArtistPortraitActionResult,
+} from '../shared/artist-info';
 import { deriveEventComposition, matchPeopleSuggestions } from '../shared/event-participants';
 import { clampGridColumns, GRID_COLUMNS_DEFAULT } from '../shared/grid-density';
 import { INTERFACE_SCALE_DEFAULT, normalizeInterfaceScale } from '../shared/interface-scale';
@@ -348,8 +368,10 @@ import {
 import {
   buildPhotoSource,
   buildVenueCoverInfo,
+  enqueueVenueCoverAuto,
   listVenueCoverCandidatesForVenue,
-  reconcileVenueCovers as reconcileVenueCoversStore,
+  reconcileVenueCoversImmediate,
+  runVenueCoverManual,
   selectBestVenueCoverCandidate,
   VENUE_COVER_CATEGORY,
   VENUE_COVER_SLOT,
@@ -2167,12 +2189,206 @@ export class ArchiveService {
     const stored = readArtistInfo(root);
     const vp = this.readOpenVaultProfile();
     const { mainLanguage, secondLanguage } = this.getVaultLanguages();
+    const info = stored?.info ?? artistInfoFromProfile(this.getArtistProfile());
+    let portraitAvailable = false;
+    if (info.portrait?.relativePath) {
+      const resolved = resolveArtistPortraitPath(root, info.portrait.relativePath);
+      if (resolved) {
+        try {
+          portraitAvailable = fs.statSync(resolved).isFile();
+        } catch {
+          portraitAvailable = false;
+        }
+      }
+    }
     return {
-      info: stored?.info ?? artistInfoFromProfile(this.getArtistProfile()),
+      info,
       revision: stored?.revision ?? '',
       languages: [mainLanguage, secondLanguage ?? (mainLanguage === 'pl' ? 'en' : 'pl')],
       vaultBirthDate: vp?.birthDate ?? null,
+      portraitAvailable,
     };
+  }
+
+  async setArtistPortraitFromDisk(
+    sourceFilePath: string,
+    expectedRevision?: string,
+    expectedVaultId?: string | null,
+  ): Promise<ArtistPortraitActionResult> {
+    this.assertExpectedVaultId(expectedVaultId);
+    const root = this.archiveRootRaw;
+    if (!root) {
+      return {
+        ok: false,
+        reason: 'VAULT_CLOSED',
+        message: 'Open a vault before choosing a portrait.',
+      };
+    }
+    this.guard?.assertWritableSync();
+
+    let stored: ReturnType<typeof readArtistInfo>;
+    try {
+      stored = readArtistInfo(root);
+    } catch (err) {
+      return {
+        ok: false,
+        reason: 'UNREADABLE_PROFILE',
+        message: err instanceof Error ? err.message : 'TEKA could not read your artist profile.',
+      };
+    }
+    if (expectedRevision !== undefined && expectedRevision !== (stored?.revision ?? '')) {
+      return {
+        ok: false,
+        reason: 'CHANGED_ELSEWHERE',
+        message:
+          'Your artist profile changed outside this window, so TEKA did not save over it. ' +
+          'Copy anything you want to keep, choose Cancel, then edit again.',
+      };
+    }
+
+    const baseName = path.basename(sourceFilePath);
+    let stat;
+    try {
+      stat = await this.platform.statEntry(sourceFilePath);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | null)?.code;
+      return {
+        ok: false,
+        reason: code === 'ENOENT' ? 'SOURCE_NOT_FOUND' : 'UNREADABLE_IMAGE',
+        message:
+          code === 'ENOENT'
+            ? `Could not find “${baseName}”. Choose another picture and try again.`
+            : `Could not open “${baseName}”. Choose another picture and try again.`,
+      };
+    }
+    if (!stat.isFile) {
+      return {
+        ok: false,
+        reason: 'UNREADABLE_IMAGE',
+        message: `“${baseName}” is not an image file. Choose a JPEG, PNG, TIFF, WebP, or HEIC picture and try again.`,
+      };
+    }
+    if (stat.isDataless) {
+      return {
+        ok: false,
+        reason: 'CLOUD_ONLY',
+        message: `${onlyInDriveMessage(baseName)} ${ONLY_IN_DRIVE_NEXT_STEP}`,
+      };
+    }
+
+    const tekaDir = path.join(path.resolve(root), '.teka');
+    ensureDirInVault(root, tekaDir);
+    const ext = path.extname(sourceFilePath).toLowerCase();
+    let processed: { tmpPath: string; imageDataHash: string };
+    try {
+      processed = await processArtistPortraitToTemp(sourceFilePath, tekaDir, {
+        isRaw: RAW_EXTENSIONS.has(ext),
+        exiftool: this.exiftool,
+      });
+    } catch (err) {
+      if (err instanceof ArtistPortraitError) {
+        return { ok: false, reason: err.code, message: err.message };
+      }
+      return {
+        ok: false,
+        reason: 'UNREADABLE_IMAGE',
+        message: `TEKA could not read “${baseName}” as an image. Choose a JPEG, PNG, TIFF, WebP, or HEIC picture and try again.`,
+      };
+    }
+
+    let previousBytes: Buffer | null;
+    try {
+      previousBytes = commitArtistPortraitFile(root, processed.tmpPath);
+    } catch (err) {
+      await fs.promises.rm(processed.tmpPath, { force: true }).catch(() => undefined);
+      return {
+        ok: false,
+        reason: 'UNREADABLE_IMAGE',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'TEKA could not save your portrait picture. Check free space and try again.',
+      };
+    }
+
+    const baseInfo = stored?.info ?? artistInfoFromProfile(this.getArtistProfile());
+    try {
+      writeArtistInfo(
+        root,
+        {
+          ...baseInfo,
+          portrait: {
+            relativePath: ARTIST_PORTRAIT_RELATIVE_PATH,
+            imageDataHash: processed.imageDataHash,
+          },
+        },
+        expectedRevision,
+      );
+    } catch (err) {
+      restoreOrRemoveArtistPortraitFile(root, previousBytes);
+      const message = err instanceof Error ? err.message : 'TEKA could not update your artist profile.';
+      return {
+        ok: false,
+        reason: /changed outside/i.test(message) ? 'CHANGED_ELSEWHERE' : 'UNREADABLE_PROFILE',
+        message,
+      };
+    }
+
+    return { ok: true, doc: this.getArtistInfo() };
+  }
+
+  removeArtistPortrait(
+    expectedRevision?: string,
+    expectedVaultId?: string | null,
+  ): ArtistPortraitActionResult {
+    this.assertExpectedVaultId(expectedVaultId);
+    const root = this.archiveRootRaw;
+    if (!root) {
+      return {
+        ok: false,
+        reason: 'VAULT_CLOSED',
+        message: 'Open a vault before removing a portrait.',
+      };
+    }
+    this.guard?.assertWritableSync();
+
+    let stored: ReturnType<typeof readArtistInfo>;
+    try {
+      stored = readArtistInfo(root);
+    } catch (err) {
+      return {
+        ok: false,
+        reason: 'UNREADABLE_PROFILE',
+        message: err instanceof Error ? err.message : 'TEKA could not read your artist profile.',
+      };
+    }
+    if (expectedRevision !== undefined && expectedRevision !== (stored?.revision ?? '')) {
+      return {
+        ok: false,
+        reason: 'CHANGED_ELSEWHERE',
+        message:
+          'Your artist profile changed outside this window, so TEKA did not save over it. ' +
+          'Copy anything you want to keep, choose Cancel, then edit again.',
+      };
+    }
+    if (!stored?.info.portrait) {
+      return { ok: true, doc: this.getArtistInfo() };
+    }
+
+    const previousRelativePath = stored.info.portrait.relativePath;
+    try {
+      writeArtistInfo(root, { ...stored.info, portrait: null }, expectedRevision);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'TEKA could not update your artist profile.';
+      return {
+        ok: false,
+        reason: /changed outside/i.test(message) ? 'CHANGED_ELSEWHERE' : 'UNREADABLE_PROFILE',
+        message,
+      };
+    }
+
+    removeStoredArtistPortraitFile(root, previousRelativePath);
+    return { ok: true, doc: this.getArtistInfo() };
   }
 
   saveArtistInfo(
@@ -7762,18 +7978,28 @@ export class ArchiveService {
     if (!this.db || !this.venueCoverStore) return;
     if (expectedDb && this.db !== expectedDb) return;
     if (!this.isVaultWritable()) return;
+    const store = this.venueCoverStore;
     try {
-      const works = this.buildAllArtworkSummaries();
-      const events = this.buildAllEventSummaries(works);
-      const venues = buildVenueSummaries(events, this.db.getAllArtworkEventLinks());
-      const ctx = this.buildVenueCoverContext(works);
-      await reconcileVenueCoversStore({
-        store: this.venueCoverStore,
-        venues,
-        ctx,
-        exiftool: this.exiftool,
+      await enqueueVenueCoverAuto(
+        store,
+        async (renamedVenues) => {
+          if (!this.db || this.venueCoverStore !== store) return;
+          if (expectedDb && this.db !== expectedDb) return;
+          if (!this.isVaultWritable()) return;
+          const works = this.buildAllArtworkSummaries();
+          const events = this.buildAllEventSummaries(works);
+          const venues = buildVenueSummaries(events, this.db.getAllArtworkEventLinks());
+          const ctx = this.buildVenueCoverContext(works);
+          await reconcileVenueCoversImmediate({
+            store,
+            venues,
+            ctx,
+            exiftool: this.exiftool,
+            renamedVenues,
+          });
+        },
         renamedVenue,
-      });
+      );
     } catch (err) {
       console.warn('[TEKA] Could not update venue cover pictures:', err);
     }
@@ -7817,7 +8043,8 @@ export class ArchiveService {
     venueKey: string,
     options: { force?: boolean } = {},
   ): Promise<VenueCoverActionResult> {
-    if (!this.db || !this.venueCoverStore) {
+    const store = this.venueCoverStore;
+    if (!this.db || !store) {
       return {
         ok: false,
         venueKey,
@@ -7825,99 +8052,110 @@ export class ArchiveService {
         message: 'Open a vault before changing a venue cover picture.',
       };
     }
-    const works = this.buildAllArtworkSummaries();
-    const events = this.buildAllEventSummaries(works);
-    const venues = buildVenueSummaries(events, this.db.getAllArtworkEventLinks());
-    const venue = venues.find((v) => v.venueKey === venueKey);
-    if (!venue) {
-      return {
-        ok: false,
-        venueKey,
-        reason: 'NOT_FOUND',
-        message: 'That venue could not be found in this vault.',
-      };
-    }
 
-    const store = this.venueCoverStore;
-    let index;
-    try {
-      index = store.readIndex();
-    } catch (err) {
-      return unreadableCoverIndex(venueKey, err);
-    }
-    const existing = index.entries[venueKey] ?? null;
-    if (existing && (existing.origin === 'teka' || existing.origin === 'disk') && !options.force) {
-      return {
-        ok: false,
-        venueKey,
-        requiresConfirmation: true,
-        reason: 'MANUAL_COVER_EXISTS',
-        message: 'This venue uses a picture you chose yourself. Replace it with an automatic cover?',
-      };
-    }
+    return runVenueCoverManual(store, async () => {
+      if (!this.db || this.venueCoverStore !== store) {
+        return {
+          ok: false,
+          venueKey,
+          reason: 'VAULT_CLOSED',
+          message: 'Open a vault before changing a venue cover picture.',
+        };
+      }
+      const works = this.buildAllArtworkSummaries();
+      const events = this.buildAllEventSummaries(works);
+      const venues = buildVenueSummaries(events, this.db.getAllArtworkEventLinks());
+      const venue = venues.find((v) => v.venueKey === venueKey);
+      if (!venue) {
+        return {
+          ok: false,
+          venueKey,
+          reason: 'NOT_FOUND',
+          message: 'That venue could not be found in this vault.',
+        };
+      }
 
-    const ctx = this.buildVenueCoverContext(works);
-    const { candidate, skippedCloudOnlyBetter } = selectBestVenueCoverCandidate(venue, ctx);
-    if (!candidate) {
-      return {
-        ok: false,
-        venueKey,
-        reason: 'NO_LOCAL_PHOTOS',
-        message:
-          'No downloaded photos were found for this venue. Make a photo available offline in Google Drive or choose a picture from disk.',
-      };
-    }
+      let index;
+      try {
+        index = store.readIndex();
+      } catch (err) {
+        return unreadableCoverIndex(venueKey, err);
+      }
+      const existing = index.entries[venueKey] ?? null;
+      if (existing && (existing.origin === 'teka' || existing.origin === 'disk') && !options.force) {
+        return {
+          ok: false,
+          venueKey,
+          requiresConfirmation: true,
+          reason: 'MANUAL_COVER_EXISTS',
+          message: 'This venue uses a picture you chose yourself. Replace it with an automatic cover?',
+        };
+      }
 
-    const fileName = allocateFunctionalImageFileName(
-      index.entries,
-      venueKey,
-      venue.name,
-      VENUE_COVER_SLOT,
-      'venue',
-    );
-    try {
-      await store.processAndWriteJpeg(candidate.file.rawFsPath, fileName, {
-        isRaw: candidate.file.imageRole === 'raw',
-        exiftool: this.exiftool,
-      });
-    } catch (err) {
-      return {
-        ok: false,
-        venueKey,
-        reason: 'UNREADABLE_IMAGE',
-        message:
-          err instanceof FunctionalImageError
-            ? err.message
-            : 'TEKA could not create a cover picture from that photo.',
-      };
-    }
+      const ctx = this.buildVenueCoverContext(works);
+      const { candidate, skippedCloudOnlyBetter } = selectBestVenueCoverCandidate(venue, ctx);
+      if (!candidate) {
+        return {
+          ok: false,
+          venueKey,
+          reason: 'NO_LOCAL_PHOTOS',
+          message:
+            'No downloaded photos were found for this venue. Make a photo available offline in Google Drive or choose a picture from disk.',
+        };
+      }
 
-    const eventIds = Array.from(new Set(venue.events.map((e) => e.eventId))).sort();
-    const nextEntry = {
-      key: venueKey,
-      label: venue.name,
-      slot: VENUE_COVER_SLOT,
-      fileName,
-      origin: 'auto' as const,
-      source: buildPhotoSource(candidate.file, candidate.eventId, eventIds),
-      selectedAt: new Date().toISOString(),
-      missing: false,
-      revision: (existing?.revision ?? 0) + 1,
-      ...(skippedCloudOnlyBetter ? { pendingRetry: true } : {}),
-    };
-    store.upsertEntry(nextEntry);
-    return {
-      ok: true,
-      venueKey,
-      cover: buildVenueCoverInfo(venue, nextEntry, store, ctx),
-    };
+      const fileName = allocateFunctionalImageFileName(
+        index.entries,
+        venueKey,
+        venue.name,
+        VENUE_COVER_SLOT,
+        'venue',
+      );
+      try {
+        await store.processAndWriteJpeg(candidate.file.rawFsPath, fileName, {
+          isRaw: candidate.file.imageRole === 'raw',
+          exiftool: this.exiftool,
+        });
+      } catch (err) {
+        return {
+          ok: false,
+          venueKey,
+          reason: 'UNREADABLE_IMAGE',
+          message:
+            err instanceof FunctionalImageError
+              ? err.message
+              : 'TEKA could not create a cover picture from that photo.',
+        };
+      }
+
+      const eventIds = Array.from(new Set(venue.events.map((e) => e.eventId))).sort();
+      const nextEntry = {
+        key: venueKey,
+        label: venue.name,
+        slot: VENUE_COVER_SLOT,
+        fileName,
+        origin: 'auto' as const,
+        source: buildPhotoSource(candidate.file, candidate.eventId, eventIds),
+        selectedAt: new Date().toISOString(),
+        missing: false,
+        revision: (existing?.revision ?? 0) + 1,
+        ...(skippedCloudOnlyBetter ? { pendingRetry: true } : {}),
+      };
+      store.upsertEntry(nextEntry);
+      return {
+        ok: true,
+        venueKey,
+        cover: buildVenueCoverInfo(venue, nextEntry, store, ctx),
+      };
+    });
   }
 
   async setVenueCoverFromTeka(
     venueKey: string,
     fileId: string,
   ): Promise<VenueCoverActionResult> {
-    if (!this.db || !this.venueCoverStore) {
+    const store = this.venueCoverStore;
+    if (!this.db || !store) {
       return {
         ok: false,
         venueKey,
@@ -7925,98 +8163,109 @@ export class ArchiveService {
         message: 'Open a vault before changing a venue cover picture.',
       };
     }
-    const works = this.buildAllArtworkSummaries();
-    const events = this.buildAllEventSummaries(works);
-    const venues = buildVenueSummaries(events, this.db.getAllArtworkEventLinks());
-    const venue = venues.find((v) => v.venueKey === venueKey);
-    if (!venue) {
-      return {
-        ok: false,
-        venueKey,
-        reason: 'NOT_FOUND',
-        message: 'That venue could not be found in this vault.',
-      };
-    }
-    const file = this.db.getFileById(fileId);
-    if (!file) {
-      return {
-        ok: false,
-        venueKey,
-        reason: 'NOT_FOUND',
-        message: 'That photo is no longer in the vault.',
-      };
-    }
-    if (file.isDataless) {
-      return {
-        ok: false,
-        venueKey,
-        reason: 'CLOUD_ONLY',
-        message: `${onlyInDriveMessage(file.fileNameNfc)} ${ONLY_IN_DRIVE_NEXT_STEP}`,
-      };
-    }
 
-    const store = this.venueCoverStore;
-    let index;
-    try {
-      index = store.readIndex();
-    } catch (err) {
-      return unreadableCoverIndex(venueKey, err);
-    }
-    const existing = index.entries[venueKey] ?? null;
-    const fileName = allocateFunctionalImageFileName(
-      index.entries,
-      venueKey,
-      venue.name,
-      VENUE_COVER_SLOT,
-      'venue',
-    );
-    try {
-      await store.processAndWriteJpeg(file.rawFsPath, fileName, {
-        isRaw: file.imageRole === 'raw',
-        exiftool: this.exiftool,
-      });
-    } catch (err) {
-      return {
-        ok: false,
-        venueKey,
-        reason: 'UNREADABLE_IMAGE',
-        message:
-          err instanceof FunctionalImageError
-            ? err.message
-            : 'TEKA could not read that photo as a cover picture.',
-      };
-    }
+    return runVenueCoverManual(store, async () => {
+      if (!this.db || this.venueCoverStore !== store) {
+        return {
+          ok: false,
+          venueKey,
+          reason: 'VAULT_CLOSED',
+          message: 'Open a vault before changing a venue cover picture.',
+        };
+      }
+      const works = this.buildAllArtworkSummaries();
+      const events = this.buildAllEventSummaries(works);
+      const venues = buildVenueSummaries(events, this.db.getAllArtworkEventLinks());
+      const venue = venues.find((v) => v.venueKey === venueKey);
+      if (!venue) {
+        return {
+          ok: false,
+          venueKey,
+          reason: 'NOT_FOUND',
+          message: 'That venue could not be found in this vault.',
+        };
+      }
+      const file = this.db.getFileById(fileId);
+      if (!file) {
+        return {
+          ok: false,
+          venueKey,
+          reason: 'NOT_FOUND',
+          message: 'That photo is no longer in the vault.',
+        };
+      }
+      if (file.isDataless) {
+        return {
+          ok: false,
+          venueKey,
+          reason: 'CLOUD_ONLY',
+          message: `${onlyInDriveMessage(file.fileNameNfc)} ${ONLY_IN_DRIVE_NEXT_STEP}`,
+        };
+      }
 
-    const ctx = this.buildVenueCoverContext(works);
-    const eventIds = Array.from(new Set(venue.events.map((e) => e.eventId))).sort();
-    const venueEventSet = new Set(eventIds);
-    const matchedEventId =
-      ctx.fileEvents.find((fe) => fe.file_id === file.fileId && venueEventSet.has(fe.event_id))
-        ?.event_id ?? null;
-    const nextEntry = {
-      key: venueKey,
-      label: venue.name,
-      slot: VENUE_COVER_SLOT,
-      fileName,
-      origin: 'teka' as const,
-      source: buildPhotoSource(file, matchedEventId, eventIds),
-      selectedAt: new Date().toISOString(),
-      missing: false,
-      revision: (existing?.revision ?? 0) + 1,
-    };
-    store.upsertEntry(nextEntry);
-    return {
-      ok: true,
-      venueKey,
-      cover: buildVenueCoverInfo(venue, nextEntry, store, ctx),
-    };
+      let index;
+      try {
+        index = store.readIndex();
+      } catch (err) {
+        return unreadableCoverIndex(venueKey, err);
+      }
+      const existing = index.entries[venueKey] ?? null;
+      const fileName = allocateFunctionalImageFileName(
+        index.entries,
+        venueKey,
+        venue.name,
+        VENUE_COVER_SLOT,
+        'venue',
+      );
+      try {
+        await store.processAndWriteJpeg(file.rawFsPath, fileName, {
+          isRaw: file.imageRole === 'raw',
+          exiftool: this.exiftool,
+        });
+      } catch (err) {
+        return {
+          ok: false,
+          venueKey,
+          reason: 'UNREADABLE_IMAGE',
+          message:
+            err instanceof FunctionalImageError
+              ? err.message
+              : 'TEKA could not read that photo as a cover picture.',
+        };
+      }
+
+      const ctx = this.buildVenueCoverContext(works);
+      const eventIds = Array.from(new Set(venue.events.map((e) => e.eventId))).sort();
+      const venueEventSet = new Set(eventIds);
+      const matchedEventId =
+        ctx.fileEvents.find((fe) => fe.file_id === file.fileId && venueEventSet.has(fe.event_id))
+          ?.event_id ?? null;
+      const nextEntry = {
+        key: venueKey,
+        label: venue.name,
+        slot: VENUE_COVER_SLOT,
+        fileName,
+        origin: 'teka' as const,
+        source: buildPhotoSource(file, matchedEventId, eventIds),
+        selectedAt: new Date().toISOString(),
+        missing: false,
+        revision: (existing?.revision ?? 0) + 1,
+      };
+      store.upsertEntry(nextEntry);
+      return {
+        ok: true,
+        venueKey,
+        cover: buildVenueCoverInfo(venue, nextEntry, store, ctx),
+      };
+    });
   }
 
   async setVenueCoverFromDisk(
     venueKey: string,
     sourceFilePath: string,
   ): Promise<VenueCoverActionResult> {
-    if (!this.db || !this.venueCoverStore) {
+    const store = this.venueCoverStore;
+    if (!this.db || !store) {
       return {
         ok: false,
         venueKey,
@@ -8024,109 +8273,119 @@ export class ArchiveService {
         message: 'Open a vault before changing a venue cover picture.',
       };
     }
-    const works = this.buildAllArtworkSummaries();
-    const events = this.buildAllEventSummaries(works);
-    const venues = buildVenueSummaries(events, this.db.getAllArtworkEventLinks());
-    const venue = venues.find((v) => v.venueKey === venueKey);
-    if (!venue) {
-      return {
-        ok: false,
-        venueKey,
-        reason: 'NOT_FOUND',
-        message: 'That venue could not be found in this vault.',
-      };
-    }
 
-    const baseName = path.basename(sourceFilePath);
-    let stat;
-    try {
-      stat = await this.platform.statEntry(sourceFilePath);
-    } catch {
-      return {
-        ok: false,
-        venueKey,
-        reason: 'UNREADABLE_IMAGE',
-        message: `Could not open “${baseName}”. Choose another picture and try again.`,
-      };
-    }
-    if (!stat.isFile) {
-      return {
-        ok: false,
-        venueKey,
-        reason: 'UNREADABLE_IMAGE',
-        message: `“${baseName}” is not an image file. Choose a JPEG, PNG, TIFF, WebP, or HEIC picture and try again.`,
-      };
-    }
-    if (stat.isDataless) {
-      return {
-        ok: false,
-        venueKey,
-        reason: 'CLOUD_ONLY',
-        message: `${onlyInDriveMessage(baseName)} ${ONLY_IN_DRIVE_NEXT_STEP}`,
-      };
-    }
+    return runVenueCoverManual(store, async () => {
+      if (!this.db || this.venueCoverStore !== store) {
+        return {
+          ok: false,
+          venueKey,
+          reason: 'VAULT_CLOSED',
+          message: 'Open a vault before changing a venue cover picture.',
+        };
+      }
+      const works = this.buildAllArtworkSummaries();
+      const events = this.buildAllEventSummaries(works);
+      const venues = buildVenueSummaries(events, this.db.getAllArtworkEventLinks());
+      const venue = venues.find((v) => v.venueKey === venueKey);
+      if (!venue) {
+        return {
+          ok: false,
+          venueKey,
+          reason: 'NOT_FOUND',
+          message: 'That venue could not be found in this vault.',
+        };
+      }
 
-    const store = this.venueCoverStore;
-    let index;
-    try {
-      index = store.readIndex();
-    } catch (err) {
-      return unreadableCoverIndex(venueKey, err);
-    }
-    const existing = index.entries[venueKey] ?? null;
-    const fileName = allocateFunctionalImageFileName(
-      index.entries,
-      venueKey,
-      venue.name,
-      VENUE_COVER_SLOT,
-      'venue',
-    );
-    const ext = path.extname(sourceFilePath).toLowerCase();
-    try {
-      await store.processAndWriteJpeg(sourceFilePath, fileName, {
-        isRaw: RAW_EXTENSIONS.has(ext),
-        exiftool: this.exiftool,
-      });
-    } catch (err) {
-      return {
-        ok: false,
-        venueKey,
-        reason: 'UNREADABLE_IMAGE',
-        message:
-          err instanceof FunctionalImageError
-            ? err.message
-            : `TEKA could not read “${baseName}” as an image. Choose a JPEG, PNG, TIFF, WebP, or HEIC picture and try again.`,
-      };
-    }
+      const baseName = path.basename(sourceFilePath);
+      let stat;
+      try {
+        stat = await this.platform.statEntry(sourceFilePath);
+      } catch {
+        return {
+          ok: false,
+          venueKey,
+          reason: 'UNREADABLE_IMAGE',
+          message: `Could not open “${baseName}”. Choose another picture and try again.`,
+        };
+      }
+      if (!stat.isFile) {
+        return {
+          ok: false,
+          venueKey,
+          reason: 'UNREADABLE_IMAGE',
+          message: `“${baseName}” is not an image file. Choose a JPEG, PNG, TIFF, WebP, or HEIC picture and try again.`,
+        };
+      }
+      if (stat.isDataless) {
+        return {
+          ok: false,
+          venueKey,
+          reason: 'CLOUD_ONLY',
+          message: `${onlyInDriveMessage(baseName)} ${ONLY_IN_DRIVE_NEXT_STEP}`,
+        };
+      }
 
-    const headTailHash = await hashSample(sourceFilePath).catch(() => null);
-    const imageDataHash = await hashImageData(sourceFilePath, classifyMediaFamily(ext, false)).catch(
-      () => null,
-    );
-    const ctx = this.buildVenueCoverContext(works);
-    const eventIds = Array.from(new Set(venue.events.map((e) => e.eventId))).sort();
-    const nextEntry = {
-      key: venueKey,
-      label: venue.name,
-      slot: VENUE_COVER_SLOT,
-      fileName,
-      origin: 'disk' as const,
-      source: {
-        diskPath: baseName,
-        ...(imageDataHash ? { imageDataHash } : {}),
-        ...(headTailHash ? { headTailHash } : {}),
-        eventIds,
-      },
-      selectedAt: new Date().toISOString(),
-      missing: false,
-      revision: (existing?.revision ?? 0) + 1,
-    };
-    store.upsertEntry(nextEntry);
-    return {
-      ok: true,
-      venueKey,
-      cover: buildVenueCoverInfo(venue, nextEntry, store, ctx),
-    };
+      let index;
+      try {
+        index = store.readIndex();
+      } catch (err) {
+        return unreadableCoverIndex(venueKey, err);
+      }
+      const existing = index.entries[venueKey] ?? null;
+      const fileName = allocateFunctionalImageFileName(
+        index.entries,
+        venueKey,
+        venue.name,
+        VENUE_COVER_SLOT,
+        'venue',
+      );
+      const ext = path.extname(sourceFilePath).toLowerCase();
+      try {
+        await store.processAndWriteJpeg(sourceFilePath, fileName, {
+          isRaw: RAW_EXTENSIONS.has(ext),
+          exiftool: this.exiftool,
+        });
+      } catch (err) {
+        return {
+          ok: false,
+          venueKey,
+          reason: 'UNREADABLE_IMAGE',
+          message:
+            err instanceof FunctionalImageError
+              ? err.message
+              : `TEKA could not read “${baseName}” as an image. Choose a JPEG, PNG, TIFF, WebP, or HEIC picture and try again.`,
+        };
+      }
+
+      const headTailHash = await hashSample(sourceFilePath).catch(() => null);
+      const imageDataHash = await hashImageData(sourceFilePath, classifyMediaFamily(ext, false)).catch(
+        () => null,
+      );
+      const ctx = this.buildVenueCoverContext(works);
+      const eventIds = Array.from(new Set(venue.events.map((e) => e.eventId))).sort();
+      const nextEntry = {
+        key: venueKey,
+        label: venue.name,
+        slot: VENUE_COVER_SLOT,
+        fileName,
+        origin: 'disk' as const,
+        source: {
+          diskPath: baseName,
+          ...(imageDataHash ? { imageDataHash } : {}),
+          ...(headTailHash ? { headTailHash } : {}),
+          eventIds,
+        },
+        selectedAt: new Date().toISOString(),
+        missing: false,
+        revision: (existing?.revision ?? 0) + 1,
+      };
+      store.upsertEntry(nextEntry);
+      return {
+        ok: true,
+        venueKey,
+        cover: buildVenueCoverInfo(venue, nextEntry, store, ctx),
+      };
+    });
   }
 
   getFunctionalImageFile(
@@ -8136,6 +8395,26 @@ export class ArchiveService {
     | { status: 'ready'; path: string; mimeType: string }
     | { status: 'missing' }
     | { status: 'forbidden' } {
+    if (category === 'artist' && fileName === 'portrait.jpg') {
+      const root = this.archiveRootRaw;
+      if (!root) return { status: 'missing' };
+      let stored: ReturnType<typeof readArtistInfo>;
+      try {
+        stored = readArtistInfo(root);
+      } catch {
+        return { status: 'missing' };
+      }
+      const relativePath = stored?.info.portrait?.relativePath;
+      if (!relativePath) return { status: 'missing' };
+      const safePath = resolveArtistPortraitPath(root, relativePath);
+      if (!safePath) return { status: 'forbidden' };
+      try {
+        if (!fs.statSync(safePath).isFile()) return { status: 'missing' };
+        return { status: 'ready', path: safePath, mimeType: artistPortraitMimeType(safePath) };
+      } catch {
+        return { status: 'missing' };
+      }
+    }
     if (!this.cachePaths) return { status: 'missing' };
     if (category !== VENUE_COVER_CATEGORY) return { status: 'forbidden' };
     const store = this.venueCoverStore ?? new FunctionalImageStore(this.cachePaths.imagesDir, category);

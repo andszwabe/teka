@@ -18,6 +18,7 @@ import {
   getBundledFontFaceCss,
   isBundledFontAvailable,
   loadBuiltInLayouts,
+  type FontFaceRequest,
 } from './loader';
 import {
   auditRenderedHtml,
@@ -366,14 +367,28 @@ export function renderDeck(deck: Deck, options: RenderDeckOptions = {}): Rendere
     }
   }
 
+  const hasCustomLayout = Array.from(usedLayouts.values()).some((l) => !l.builtIn);
+  const embedAllFaces = options.fontFaces === 'all' || hasCustomLayout;
+  const deckUsesItalicTitle = deck.slides.some(
+    (s) => s.kind !== 'intro' && Boolean(s.text.title) && s.role !== 'pair',
+  );
+
   const addedCss = new Map<string, string>();
-  const usable = (id: PortfolioFontId): PortfolioFont => {
+  const addedRequests = new Map<string, FontFaceRequest>();
+  const resolveFont = (id: PortfolioFontId, needsItalic: boolean): PortfolioFont => {
     const inter = findPortfolioFont(FALLBACK_FONT_ID)!;
     if (id === FALLBACK_FONT_ID) return inter;
     const added = options.addedFonts?.find((font) => font.id === id);
     if (added) {
-      const css = getAddedFontFaceCss(added);
+      const prev = addedRequests.get(added.id);
+      const request: FontFaceRequest = {
+        allFaces: embedAllFaces,
+        weights: [400],
+        includeItalic: Boolean(prev?.includeItalic || (needsItalic && added.italic)),
+      };
+      const css = getAddedFontFaceCss(added, request);
       if (css !== null) {
+        addedRequests.set(added.id, request);
         addedCss.set(added.id, css);
         return added;
       }
@@ -390,14 +405,25 @@ export function renderDeck(deck: Deck, options: RenderDeckOptions = {}): Rendere
     }
     return inter;
   };
-  const titleFont = usable(deck.fonts?.title ?? FALLBACK_FONT_ID);
-  const bodyFont = usable(deck.fonts?.body ?? FALLBACK_FONT_ID);
-  const bundledIds = [bodyFont, titleFont].map((font) =>
-    font.family === undefined ? (font.id as BundledFontId) : FALLBACK_FONT_ID,
-  );
+  const titleFont = resolveFont(deck.fonts?.title ?? FALLBACK_FONT_ID, deckUsesItalicTitle);
+  const bodyFont = resolveFont(deck.fonts?.body ?? FALLBACK_FONT_ID, false);
+  const bundledRequests: Partial<Record<BundledFontId, FontFaceRequest>> = {};
+  const addBundledRequest = (id: BundledFontId, includeItalic: boolean) => {
+    const prev = bundledRequests[id];
+    bundledRequests[id] = {
+      allFaces: embedAllFaces,
+      weights: [400],
+      includeItalic: Boolean(prev?.includeItalic || includeItalic),
+    };
+  };
+  const bodyBundledId = bodyFont.family === undefined ? (bodyFont.id as BundledFontId) : FALLBACK_FONT_ID;
+  const titleBundledId = titleFont.family === undefined ? (titleFont.id as BundledFontId) : FALLBACK_FONT_ID;
+  addBundledRequest(bodyBundledId, false);
+  addBundledRequest(titleBundledId, titleFont.italic && deckUsesItalicTitle);
+  const bundledIds = Object.keys(bundledRequests) as BundledFontId[];
   const fontCss =
     fontMode === 'inline'
-      ? [getBundledFontFaceCss(options.builtInDir, bundledIds), ...addedCss.values()].join('\n\n')
+      ? [getBundledFontFaceCss(options.builtInDir, bundledIds, bundledRequests), ...addedCss.values()].join('\n\n')
       : '';
   // Show an added font's own letters only: no computer-made bold or slant.
   const synthesisCss = addedCss.size > 0 ? '.teka-deck {\n  font-synthesis: none;\n}' : '';

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { normalizeTitleQuery } from '../../shared/title-matcher';
 import type {
   ArtworkSummary,
@@ -55,6 +56,174 @@ export interface RenamedVenueHint {
   oldKey: string;
   newKey: string;
   newName: string;
+}
+
+interface Deferred<T> {
+  resolve: (value: T) => void;
+  reject: (err: unknown) => void;
+}
+
+interface QueuedTask {
+  run: () => void;
+}
+
+/**
+ * Per-store prioritized mutex + auto-reconciliation coalescer.
+ * - All cover JPEG writes and `index.json` updates run strictly one step at a time.
+ * - Manual actions (`setVenueCoverFromTeka`, `setVenueCoverFromDisk`, `refreshVenueCover`)
+ *   wait for any currently executing step to finish, then always run ahead of queued auto steps.
+ * - Concurrent automatic reconciliations coalesce into at most one running pass plus one pending
+ *   pass (at most two runs), preserving any accumulated `RenamedVenueHint`s.
+ */
+class VenueCoverQueue {
+  private serialRunning = false;
+  private manualQueue: QueuedTask[] = [];
+  private autoStepQueue: QueuedTask[] = [];
+  private autoRunning = false;
+  private autoPending: {
+    fn: (renamedVenues: RenamedVenueHint[]) => Promise<void>;
+    waiters: Array<Deferred<void>>;
+  } | null = null;
+  private pendingRenamedVenues: RenamedVenueHint[] = [];
+
+  constructor(private readonly onIdle: () => void) {}
+
+  get isIdle(): boolean {
+    return (
+      !this.serialRunning &&
+      this.manualQueue.length === 0 &&
+      this.autoStepQueue.length === 0 &&
+      !this.autoRunning &&
+      this.autoPending === null
+    );
+  }
+
+  runManual<T>(fn: () => Promise<T> | T): Promise<T> {
+    return this.enqueueSerial(this.manualQueue, fn);
+  }
+
+  runAutoStep<T>(fn: () => Promise<T> | T): Promise<T> {
+    return this.enqueueSerial(this.autoStepQueue, fn);
+  }
+
+  enqueueAuto(
+    fn: (renamedVenues: RenamedVenueHint[]) => Promise<void>,
+    renamedVenue?: RenamedVenueHint,
+  ): Promise<void> {
+    if (!this.autoRunning) {
+      this.autoRunning = true;
+      const initialHints = renamedVenue ? [renamedVenue] : [];
+      return this.runAutoLoop(fn, initialHints);
+    }
+
+    if (renamedVenue) {
+      this.pendingRenamedVenues.push(renamedVenue);
+    }
+    return new Promise<void>((resolve, reject) => {
+      if (!this.autoPending) {
+        this.autoPending = { fn, waiters: [{ resolve, reject }] };
+      } else {
+        this.autoPending.fn = fn;
+        this.autoPending.waiters.push({ resolve, reject });
+      }
+    });
+  }
+
+  private async runAutoLoop(
+    firstFn: (renamedVenues: RenamedVenueHint[]) => Promise<void>,
+    firstHints: RenamedVenueHint[],
+  ): Promise<void> {
+    let firstError: unknown;
+    let firstFailed = false;
+    try {
+      await firstFn(firstHints);
+    } catch (err) {
+      firstError = err;
+      firstFailed = true;
+    }
+
+    while (this.autoPending !== null) {
+      const next = this.autoPending;
+      this.autoPending = null;
+      const hints = this.pendingRenamedVenues;
+      this.pendingRenamedVenues = [];
+      try {
+        await next.fn(hints);
+        for (const waiter of next.waiters) waiter.resolve();
+      } catch (err) {
+        for (const waiter of next.waiters) waiter.reject(err);
+      }
+    }
+
+    this.autoRunning = false;
+    if (this.isIdle) this.onIdle();
+
+    if (firstFailed) {
+      throw firstError;
+    }
+  }
+
+  private enqueueSerial<T>(target: QueuedTask[], fn: () => Promise<T> | T): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      target.push({
+        run: () => {
+          Promise.resolve()
+            .then(fn)
+            .then(resolve, reject)
+            .finally(() => {
+              this.serialRunning = false;
+              this.drainSerial();
+            });
+        },
+      });
+      this.drainSerial();
+    });
+  }
+
+  private drainSerial(): void {
+    if (this.serialRunning) return;
+    const next = this.manualQueue.shift() ?? this.autoStepQueue.shift();
+    if (!next) {
+      if (this.isIdle) this.onIdle();
+      return;
+    }
+    this.serialRunning = true;
+    next.run();
+  }
+}
+
+const venueCoverQueues = new Map<string, VenueCoverQueue>();
+
+function getVenueCoverQueue(store: FunctionalImageStore): VenueCoverQueue {
+  const key = path.resolve(store.categoryDir);
+  let queue = venueCoverQueues.get(key);
+  if (!queue) {
+    const created = new VenueCoverQueue(() => {
+      if (venueCoverQueues.get(key) === created && created.isIdle) {
+        venueCoverQueues.delete(key);
+      }
+    });
+    queue = created;
+    venueCoverQueues.set(key, created);
+  }
+  return queue;
+}
+
+/** Runs a manual cover operation serialized with auto reconciliations, prioritized ahead of queued auto steps. */
+export function runVenueCoverManual<T>(
+  store: FunctionalImageStore,
+  fn: () => Promise<T> | T,
+): Promise<T> {
+  return getVenueCoverQueue(store).runManual(fn);
+}
+
+/** Coalesces automatic cover reconciliation passes per store (at most 1 running + 1 pending). */
+export function enqueueVenueCoverAuto(
+  store: FunctionalImageStore,
+  fn: (renamedVenues: RenamedVenueHint[]) => Promise<void>,
+  renamedVenue?: RenamedVenueHint,
+): Promise<void> {
+  return getVenueCoverQueue(store).enqueueAuto(fn, renamedVenue);
 }
 
 function compareCodePoint(a: string, b: string): number {
@@ -458,6 +627,36 @@ async function migrateRenamedVenues(
   }
 }
 
+export async function reconcileVenueCoversImmediate(params: {
+  store: FunctionalImageStore;
+  venues: readonly VenueSummary[];
+  ctx: VenueCoverContext;
+  exiftool: ExifToolEngine;
+  renamedVenue?: RenamedVenueHint;
+  renamedVenues?: readonly RenamedVenueHint[];
+}): Promise<void> {
+  const { store, venues, ctx, exiftool } = params;
+  const queue = getVenueCoverQueue(store);
+  const hints: RenamedVenueHint[] = [
+    ...(params.renamedVenues ?? []),
+    ...(params.renamedVenue ? [params.renamedVenue] : []),
+  ];
+
+  await queue.runAutoStep(async () => {
+    if (hints.length === 0) {
+      await migrateRenamedVenues(store, venues, ctx);
+    } else {
+      for (const hint of hints) {
+        await migrateRenamedVenues(store, venues, ctx, hint);
+      }
+    }
+  });
+
+  for (const venue of venues) {
+    await queue.runAutoStep(() => reconcileSingleVenueCover({ store, venue, ctx, exiftool }));
+  }
+}
+
 export async function reconcileVenueCovers(params: {
   store: FunctionalImageStore;
   venues: readonly VenueSummary[];
@@ -465,10 +664,28 @@ export async function reconcileVenueCovers(params: {
   exiftool: ExifToolEngine;
   renamedVenue?: RenamedVenueHint;
 }): Promise<void> {
-  const { store, venues, ctx, exiftool, renamedVenue } = params;
-  await migrateRenamedVenues(store, venues, ctx, renamedVenue);
+  const queue = getVenueCoverQueue(params.store);
+  await queue.enqueueAuto(
+    (renamedVenues) =>
+      reconcileVenueCoversImmediate({
+        store: params.store,
+        venues: params.venues,
+        ctx: params.ctx,
+        exiftool: params.exiftool,
+        renamedVenues,
+      }),
+    params.renamedVenue,
+  );
+}
 
-  for (const venue of venues) {
+async function reconcileSingleVenueCover(params: {
+  store: FunctionalImageStore;
+  venue: VenueSummary;
+  ctx: VenueCoverContext;
+  exiftool: ExifToolEngine;
+}): Promise<void> {
+  const { store, venue, ctx, exiftool } = params;
+  {
     const eventIds = sortedVenueEventIds(venue);
     const index = store.readIndex();
     const entry = index.entries[venue.venueKey] ?? null;
@@ -524,7 +741,7 @@ export async function reconcileVenueCovers(params: {
           pendingRetry: true,
         });
       }
-      continue;
+      return;
     }
 
     const fileExists = entry.revision > 0 && store.hasFileOnDisk(entry.fileName);
@@ -591,7 +808,7 @@ export async function reconcileVenueCovers(params: {
               missing: false,
               revision: entry.revision + 1,
             });
-            continue;
+            return;
           } catch (err) {
             console.warn(`[TEKA] Could not rebuild cover for venue "${venue.name}":`, err);
           }
@@ -634,7 +851,7 @@ export async function reconcileVenueCovers(params: {
           missing: false,
         });
       }
-      continue;
+      return;
     }
 
     // Manual choice (`teka` or `disk`): never overwrite origin/source with an automatic pick.
@@ -647,7 +864,7 @@ export async function reconcileVenueCovers(params: {
           missing: false,
         });
       }
-      continue;
+      return;
     }
 
     const matched = matchRecordedSourceFile(entry.source, ctx.files);
@@ -669,7 +886,7 @@ export async function reconcileVenueCovers(params: {
           missing: false,
           revision: entry.revision + 1,
         });
-        continue;
+        return;
       } catch (err) {
         console.warn(`[TEKA] Could not rebuild manual cover for venue "${venue.name}":`, err);
       }

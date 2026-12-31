@@ -290,6 +290,10 @@ const api: TekaApi = {
   getArtistInfo: () => ipcRenderer.invoke('teka:getArtistInfo'),
   saveArtistInfo: (info: ArtistInfo, expectedRevision?: string, expectedVaultId?: string | null) =>
     ipcRenderer.invoke('teka:saveArtistInfo', info, expectedRevision, expectedVaultId),
+  pickArtistPortraitFromDisk: (expectedRevision?: string, expectedVaultId?: string | null) =>
+    ipcRenderer.invoke('teka:pickArtistPortraitFromDisk', expectedRevision, expectedVaultId),
+  removeArtistPortrait: (expectedRevision?: string, expectedVaultId?: string | null) =>
+    ipcRenderer.invoke('teka:removeArtistPortrait', expectedRevision, expectedVaultId),
   getIngestDefaults: () => ipcRenderer.invoke('teka:getIngestDefaults'),
   saveIngestDefaults: (patch: Partial<IngestDefaults>) =>
     ipcRenderer.invoke('teka:saveIngestDefaults', patch),

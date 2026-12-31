@@ -43,7 +43,16 @@ const FONT_SPECS: Readonly<Record<BundledFontId,readonly FontFileSpec[]>> = {
   'work-sans': fontSpecs('work-sans', [[400, 'normal'], [500, 'normal'], [600, 'normal']]),
 };
 
-const cachedFontCss = new Map<string, string>();
+const cachedBundledFaceCss = new Map<string, string>();
+
+export interface FontFaceRequest {
+  /** Target CSS weights to embed (defaults to `[400]`). */
+  weights?: readonly number[];
+  /** Whether italic faces are needed for the requested weights (defaults to `false`). */
+  includeItalic?: boolean;
+  /** Embed every face of the font (for custom layouts or explicit full exports). */
+  allFaces?: boolean;
+}
 
 export function resolveBuiltInLayoutsDir(overrideDir?: string): string {
   if (overrideDir) return path.resolve(overrideDir);
@@ -281,42 +290,116 @@ export function isBundledFontAvailable(id: BundledFontId,builtInDir?: string): b
   return FONT_SPECS[id].every((spec) => fs.existsSync(path.join(fontsDir, spec.file)));
 }
 
-function fontFaceCss(fontsDir: string, id: BundledFontId): string {
-  const key = `${fontsDir}\0${id}`;
-  const cached = cachedFontCss.get(key);
+function bundledFaceCss(fontsDir: string, family: string, spec: FontFileSpec): string {
+  const key = `${fontsDir}\0${spec.file}`;
+  const cached = cachedBundledFaceCss.get(key);
   if (cached !== undefined) return cached;
 
-  const family = findPortfolioFont(id)!.name;
-  const css = FONT_SPECS[id]
-    .map((spec) => {
-      const base64 = fs.readFileSync(path.join(fontsDir, spec.file)).toString('base64');
-      return [
-        '@font-face {',
-        `  font-family: '${family}';`,
-        `  font-style: ${spec.style};`,
-        `  font-weight: ${spec.weight};`,
-        '  font-display: block;',
-        `  src: url('data:font/woff2;base64,${base64}') format('woff2');`,
-        `  unicode-range: ${spec.unicodeRange};`,
-        '}',
-      ].join('\n');
-    })
-    .join('\n\n');
+  const base64 = fs.readFileSync(path.join(fontsDir, spec.file)).toString('base64');
+  const css = [
+    '@font-face {',
+    `  font-family: '${family}';`,
+    `  font-style: ${spec.style};`,
+    `  font-weight: ${spec.weight};`,
+    '  font-display: block;',
+    `  src: url('data:font/woff2;base64,${base64}') format('woff2');`,
+    `  unicode-range: ${spec.unicodeRange};`,
+    '}',
+  ].join('\n');
 
-  cachedFontCss.set(key, css);
+  cachedBundledFaceCss.set(key, css);
   return css;
+}
+
+function weightDistance(minWeight: number, maxWeight: number, target: number): number {
+  if (target >= minWeight && target <= maxWeight) return 0;
+  return target < minWeight ? minWeight - target : target - maxWeight;
+}
+
+function pickNearestByWeight<T>(
+  candidates: readonly T[],
+  target: number,
+  getRange: (item: T) => readonly [number, number],
+): T | undefined {
+  if (candidates.length === 0) return undefined;
+  let best = candidates[0];
+  let bestRange = getRange(best);
+  let bestDist = weightDistance(bestRange[0], bestRange[1], target);
+  for (let i = 1; i < candidates.length; i += 1) {
+    const candidate = candidates[i];
+    const range = getRange(candidate);
+    const dist = weightDistance(range[0], range[1], target);
+    const better =
+      dist < bestDist ||
+      (dist === bestDist && range[0] >= target && bestRange[0] < target) ||
+      (dist === bestDist &&
+        (range[0] >= target) === (bestRange[0] >= target) &&
+        range[0] < bestRange[0]);
+    if (better) {
+      best = candidate;
+      bestRange = range;
+      bestDist = dist;
+    }
+  }
+  return best;
+}
+
+function selectBundledFontSpecs(
+  id: BundledFontId,
+  request: FontFaceRequest = {},
+): readonly FontFileSpec[] {
+  const allSpecs = FONT_SPECS[id];
+  if (request.allFaces) return allSpecs;
+
+  const targetWeights = request.weights && request.weights.length > 0 ? request.weights : [400];
+  const normalWeights = [...new Set(allSpecs.filter((s) => s.style === 'normal').map((s) => s.weight))];
+  const italicWeights = [...new Set(allSpecs.filter((s) => s.style === 'italic').map((s) => s.weight))];
+
+  const wanted = new Set<string>();
+  for (const target of targetWeights) {
+    const normal = pickNearestByWeight(normalWeights, target, (w) => [w, w]);
+    if (normal !== undefined) {
+      wanted.add(`${normal}:normal`);
+    }
+    if (request.includeItalic && italicWeights.length > 0) {
+      const italic = pickNearestByWeight(italicWeights, target, (w) => [w, w]);
+      if (italic !== undefined) {
+        wanted.add(`${italic}:italic`);
+      }
+    }
+  }
+  return allSpecs.filter((spec) => wanted.has(`${spec.weight}:${spec.style}`));
+}
+
+function isFontFaceRequestMap(
+  value: FontFaceRequest | Readonly<Partial<Record<BundledFontId, FontFaceRequest>>> | undefined,
+): value is Readonly<Partial<Record<BundledFontId, FontFaceRequest>>> {
+  if (!value) return false;
+  return !('weights' in value) && !('includeItalic' in value) && !('allFaces' in value);
+}
+
+function fontFaceCss(fontsDir: string, id: BundledFontId, request?: FontFaceRequest): string {
+  const family = findPortfolioFont(id)!.name;
+  return selectBundledFontSpecs(id, request)
+    .map((spec) => bundledFaceCss(fontsDir, family, spec))
+    .join('\n\n');
 }
 
 /**
  * Returns deterministic inline `@font-face` rules for bundled fonts (SIL OFL 1.1), covering
- * Latin and Latin-Ext (full Polish diacritics). Inter alone unless other fonts are asked for.
+ * Latin and Latin-Ext (full Polish diacritics). Embeds only requested faces (default: weight 400
+ * normal) unless `allFaces: true` is passed.
  */
 export function getBundledFontFaceCss(
   builtInDir?: string,
   fontIds: readonly BundledFontId[] = [FALLBACK_FONT_ID],
+  request?: FontFaceRequest | Readonly<Partial<Record<BundledFontId, FontFaceRequest>>>,
 ): string {
   const fontsDir = resolveFontsDir(builtInDir);
-  return [...new Set(fontIds)].map((id) => fontFaceCss(fontsDir, id)).join('\n\n');
+  const perFont = isFontFaceRequestMap(request);
+  return [...new Set(fontIds)]
+    .map((id) => fontFaceCss(fontsDir, id, perFont ? request[id] : request))
+    .join('\n\n');
 }
 
 const FONT_TYPES = {
@@ -326,12 +409,56 @@ const FONT_TYPES = {
 } as const;
 
 /**
- * Inline `@font-face` rules for a font added on this computer. The whole file is embedded, so every
- * letter it has stays available. Null when a file cannot be read.
+ * Selects only the faces actually needed from an added font (default: nearest regular/normal face
+ * to weight 400; italic only when `includeItalic` is true; all faces when `allFaces` is true).
  */
-export function getAddedFontFaceCss(font: RenderFont): string | null {
+export function selectAddedFontFaces(
+  font: RenderFont,
+  request: FontFaceRequest = {},
+): RenderFont['faces'] {
+  if (request.allFaces || font.faces.length === 0) {
+    return font.faces;
+  }
+
+  const targetWeights = request.weights && request.weights.length > 0 ? request.weights : [400];
+  const normals = font.faces.filter((face) => !face.italic);
+  const italics = font.faces.filter((face) => face.italic);
+  const selected = new Set<RenderFont['faces'][number]>();
+
+  for (const target of targetWeights) {
+    const normalPool = normals.length > 0 ? normals : font.faces;
+    const pickedNormal = pickNearestByWeight(normalPool, target, (face) => [
+      face.weight,
+      face.weightMax ?? face.weight,
+    ]);
+    if (pickedNormal) selected.add(pickedNormal);
+
+    if (request.includeItalic && italics.length > 0) {
+      const pickedItalic = pickNearestByWeight(italics, target, (face) => [
+        face.weight,
+        face.weightMax ?? face.weight,
+      ]);
+      if (pickedItalic) selected.add(pickedItalic);
+    }
+  }
+
+  return [...selected].sort((a, b) => Number(a.italic) - Number(b.italic) || a.weight - b.weight);
+}
+
+/**
+ * Inline `@font-face` rules for a font added on this computer. Embeds only the selected faces
+ * (default: nearest weight 400 normal) so large multi-face families stay fast and compact.
+ * Returns null when no face can be selected or a selected file cannot be read.
+ */
+export function getAddedFontFaceCss(
+  font: RenderFont,
+  request?: FontFaceRequest,
+): string | null {
+  const faces = selectAddedFontFaces(font, request);
+  if (faces.length === 0) return null;
+
   const rules: string[] = [];
-  for (const face of font.faces) {
+  for (const face of faces) {
     const [mime, format] = FONT_TYPES[face.format];
     let base64: string;
     try {

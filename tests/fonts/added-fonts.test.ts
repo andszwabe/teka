@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { FontFileError, readFontFile } from '../../src/core/fonts/font-file';
 import { addedFontId, FontStore } from '../../src/core/fonts/font-store';
 import { listComputerFonts } from '../../src/core/fonts/system-fonts';
+import { selectAddedFontFaces } from '../../src/core/layouts/loader';
 import { renderDeck } from '../../src/core/layouts/renderer';
 import { isValidLayoutId } from '../../src/core/portfolio/ids';
 import { resolveThemeChoice } from '../../src/shared/portfolio-themes';
@@ -217,6 +218,92 @@ describe('a portfolio using an added font', () => {
     const look = resolveThemeChoice({ bodyFont: 'added-eb-garamond' });
     expect(look.bodyFont).toBe('inter');
     expect(look.problems[0]).toContain('“Eb Garamond”');
+  });
+
+  it('embeds only needed faces for a large multi-face added family and supports fontFaces: all', () => {
+    const weights = [100, 200, 300, 400, 500, 600, 700, 800, 900];
+    const padSize = 1024 * 1024; // 1 MiB per face -> 18 MiB family across 18 faces
+    const pad = Buffer.alloc(padSize, 0x41);
+    const facesDir = path.join(root, 'big-font');
+    fs.mkdirSync(facesDir);
+    const faces = weights.flatMap((weight) =>
+      [false, true].map((italic) => {
+        const filePath = path.join(facesDir, `big-${weight}${italic ? 'i' : ''}.ttf`);
+        fs.writeFileSync(filePath, Buffer.concat([syntheticTtf({ weight, italic }), pad]));
+        return {
+          path: filePath,
+          weight,
+          italic,
+          format: 'ttf' as const,
+          sha256: `${weight}-${italic ? 'i' : 'n'}`,
+        };
+      }),
+    );
+    const bigFont = {
+      id: 'added-big-family' as const,
+      name: 'Big Family',
+      family: 'teka-added-big-family',
+      generic: 'sans-serif' as const,
+      italic: true,
+      missing: false,
+      faces,
+    };
+
+    // Intro-only deck (no italic non-intro titles): only 1 regular 400 normal face embedded.
+    const introOnlyDeck = {
+      ...deck,
+      slides: deck.slides.filter((s) => s.kind === 'intro'),
+      fonts: { title: bigFont.id, body: bigFont.id },
+    };
+    const introRendered = renderDeck(introOnlyDeck, { addedFonts: [bigFont] });
+    const introMatches = introRendered.html.match(/font-family: 'teka-added-big-family';/g) ?? [];
+    expect(introMatches).toHaveLength(1);
+    expect(introRendered.html.length).toBeLessThan(4 * 1024 * 1024);
+
+    // Full deck with non-intro titles: regular 400 normal + 400 italic (2 faces), still far under 18 MiB.
+    const fullRendered = renderDeck(
+      { ...deck, fonts: { title: bigFont.id, body: bigFont.id } },
+      { addedFonts: [bigFont] },
+    );
+    const fullMatches = fullRendered.html.match(/font-family: 'teka-added-big-family';/g) ?? [];
+    expect(fullMatches).toHaveLength(2);
+    expect(fullRendered.html.length).toBeLessThan(4 * 1024 * 1024);
+
+    // Explicit fontFaces: 'all' embeds every face (completeness escape hatch).
+    const allRendered = renderDeck(
+      { ...introOnlyDeck, slides: introOnlyDeck.slides.slice(0, 1) },
+      { addedFonts: [bigFont], fontFaces: 'all' },
+    );
+    const allMatches = allRendered.html.match(/font-family: 'teka-added-big-family';/g) ?? [];
+    expect(allMatches).toHaveLength(18);
+  });
+
+  it('selects the nearest regular face when weight 400 is absent', () => {
+    const mkFace = (weight: number, italic = false) => ({
+      path: `/fake/${weight}${italic ? 'i' : ''}.ttf`,
+      weight,
+      italic,
+      format: 'ttf' as const,
+      sha256: `${weight}-${italic}`,
+    });
+    const base = {
+      id: 'added-nearest' as const,
+      name: 'Nearest',
+      family: 'teka-added-nearest',
+      generic: 'sans-serif' as const,
+      italic: false,
+      missing: false,
+    };
+    // Tie between 300 and 500 -> prefers heavier (>= 400), i.e. 500.
+    expect(
+      selectAddedFontFaces({ ...base, faces: [mkFace(300), mkFace(500), mkFace(700)] }).map(
+        (f) => f.weight,
+      ),
+    ).toEqual([500]);
+    // 300 is strictly closer to 400 than 700.
+    expect(
+      selectAddedFontFaces({ ...base, faces: [mkFace(300), mkFace(700)] }).map((f) => f.weight),
+    ).toEqual([300]);
   });
 });
 

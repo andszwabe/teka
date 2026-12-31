@@ -86,14 +86,14 @@ export const SlidePanel: React.FC<Props> = ({
         onChoose={(choice) => set({ layout: choice?.layoutId, variant: choice?.variant })}
       />
       <Background
-        current={slideValue('background', master, version, slide.id)}
+        current={slideValue('background', master, version, slide.id, slide.kind)}
         readOnly={readOnly}
         set={(background) => set({ background })}
       />
       <SettingRows
         scope="slide"
         keys={keysFor(slide)}
-        read={(key) => slideValue(key, master, version, slide.id)}
+        read={(key) => slideValue(key, master, version, slide.id, slide.kind)}
         readOnly={readOnly}
         set={(key, value) => set({ [key]: value })}
       />

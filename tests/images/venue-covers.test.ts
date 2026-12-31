@@ -9,6 +9,8 @@ import { PersistentExifToolEngine } from '../../src/core/metadata/exiftool-adapt
 import { createDefaultPlatformAdapter } from '../../src/core/platform';
 import type { FsEntryStat, PlatformAdapter } from '../../src/core/platform/types';
 import { readOrCreateVaultId } from '../../src/core/vault/vault-id';
+import { enqueueVenueCoverAuto } from '../../src/core/images/venue-cover-resolver';
+import { FunctionalImageStore } from '../../src/core/images/functional-image-store';
 import type { ArtworkObjectEntry } from '../../src/shared/types';
 import { cleanupTempDir, createTempDir, makeJpegBuffer } from '../fixtures/helpers';
 
@@ -496,6 +498,160 @@ describe('Venue covers end-to-end (ArchiveService + FunctionalImageStore)', () =
       expect(venuesAfter[0].cover?.missing).toBe(false);
       expect(fs.existsSync(path.join(venuesDir, 'Cafe-Muller_cover.jpg'))).toBe(true);
       expect(fs.existsSync(path.join(venuesDir, 'Old-Gallery_cover.jpg'))).toBe(false);
+    } finally {
+      await svc.close();
+    }
+  });
+
+  it('serializes cover writes with deferred promises so manual picks win over in-flight auto reconciles', async () => {
+    const { root, archiveDir, cacheDir, dataDir, stagingDir } = setupDirs();
+    const platform = makeToggleablePlatform(cacheDir, dataDir);
+    const svc = new ArchiveService(platform, engine);
+    const w1 = makeArtwork('TK-26-Q01', 'Queue One');
+
+    const deferred = () => {
+      let resolve!: () => void;
+      const promise = new Promise<void>((r) => {
+        resolve = r;
+      });
+      return { promise, resolve };
+    };
+
+    try {
+      await svc.openArchive(archiveDir);
+      await ingestExhibition({
+        svc,
+        platform,
+        archiveDir,
+        stagingDir,
+        dropDir: path.join(root, 'drop-queue'),
+        year: '2026',
+        showTitle: 'Queue Show',
+        venue: 'Example Gallery',
+        items: [
+          { fileName: '01_green.jpg', color: { r: 20, g: 200, b: 40 }, visibleArtworks: [w1] },
+        ],
+      });
+
+      const venue = svc.listVenues()[0];
+      const venuesDir = coverDirFor(archiveDir, cacheDir, dataDir);
+      const indexPath = path.join(venuesDir, 'index.json');
+      const coverPath = path.join(venuesDir, 'Example-Gallery_cover.jpg');
+
+      // Prepare a distinct bright-red manual image from disk.
+      const manualRedPath = path.join(root, 'manual-red.png');
+      fs.writeFileSync(
+        manualRedPath,
+        await sharp({
+          create: { width: 600, height: 400, channels: 3, background: { r: 230, g: 20, b: 20 } },
+        })
+          .png()
+          .toBuffer(),
+      );
+
+      // Remove existing auto cover so the next auto reconcile performs processAndWriteJpeg.
+      fs.rmSync(coverPath);
+      fs.rmSync(indexPath);
+
+      const store = (svc as unknown as { venueCoverStore: FunctionalImageStore }).venueCoverStore;
+      const realWrite = store.processAndWriteJpeg.bind(store);
+      const autoStarted = deferred();
+      const releaseAuto = deferred();
+      let interceptedFirst = false;
+
+      store.processAndWriteJpeg = async (sourcePath, fileName, opts) => {
+        if (!interceptedFirst && path.basename(sourcePath).includes('01')) {
+          interceptedFirst = true;
+          autoStarted.resolve();
+          await releaseAuto.promise;
+        }
+        return realWrite(sourcePath, fileName, opts);
+      };
+
+      // 1. Start auto reconcile and pause inside auto's JPEG write.
+      const autoPromise = svc.reconcileVenueCovers();
+      await autoStarted.promise;
+
+      // 2. Trigger manual disk pick while auto is in-flight.
+      let manualSettled = false;
+      const manualPromise = svc.setVenueCoverFromDisk(venue.venueKey, manualRedPath).then((res) => {
+        manualSettled = true;
+        return res;
+      });
+
+      // Manual must wait until auto's in-flight write completes.
+      await new Promise((r) => setTimeout(r, 40));
+      expect(manualSettled).toBe(false);
+
+      // Release auto; manual should now run immediately after and overwrite with red.
+      releaseAuto.resolve();
+      const [, manualRes] = await Promise.all([autoPromise, manualPromise]);
+      expect(manualRes.ok).toBe(true);
+      expect(manualRes.cover?.origin).toBe('disk');
+      expect(manualRes.cover?.revision).toBe(2);
+
+      // Verify index.json matches the red JPEG actually written to disk.
+      const indexAfter1 = JSON.parse(fs.readFileSync(indexPath, 'utf8')).entries[venue.venueKey];
+      expect(indexAfter1.origin).toBe('disk');
+      expect(indexAfter1.revision).toBe(2);
+      const { data: px1 } = await sharp(coverPath).raw().toBuffer({ resolveWithObject: true });
+      expect(px1[0]).toBeGreaterThan(px1[1] + 100);
+
+      // 3. Reverse direction: pause manual write and fire 4 concurrent auto reconciles.
+      const manualStarted = deferred();
+      const releaseManual = deferred();
+      const secondManualBlue = path.join(root, 'manual-blue.png');
+      fs.writeFileSync(
+        secondManualBlue,
+        await sharp({
+          create: { width: 600, height: 400, channels: 3, background: { r: 20, g: 30, b: 230 } },
+        })
+          .png()
+          .toBuffer(),
+      );
+      store.processAndWriteJpeg = async (sourcePath, fileName, opts) => {
+        if (sourcePath === secondManualBlue) {
+          manualStarted.resolve();
+          await releaseManual.promise;
+        }
+        return realWrite(sourcePath, fileName, opts);
+      };
+
+      const manualBluePromise = svc.setVenueCoverFromDisk(venue.venueKey, secondManualBlue);
+      await manualStarted.promise;
+
+      const burstAutos = [
+        svc.reconcileVenueCovers(),
+        svc.reconcileVenueCovers(),
+        svc.reconcileVenueCovers(),
+        svc.reconcileVenueCovers(),
+      ];
+      releaseManual.resolve();
+      const [blueRes] = await Promise.all([manualBluePromise, ...burstAutos]);
+      expect(blueRes.ok).toBe(true);
+
+      const indexAfter2 = JSON.parse(fs.readFileSync(indexPath, 'utf8')).entries[venue.venueKey];
+      expect(indexAfter2.origin).toBe('disk');
+      expect(indexAfter2.revision).toBe(3);
+      const { data: px2 } = await sharp(coverPath).raw().toBuffer({ resolveWithObject: true });
+      expect(px2[2]).toBeGreaterThan(px2[0] + 100);
+
+      store.processAndWriteJpeg = realWrite;
+
+      // 4. Verify auto coalescing executes at most twice for a burst of 5 calls.
+      const queueStore = new FunctionalImageStore(path.join(root, 'coalesce-images'), 'venues');
+      const gate = deferred();
+      let runs = 0;
+      const calls = Array.from({ length: 5 }, () =>
+        enqueueVenueCoverAuto(queueStore, async () => {
+          runs += 1;
+          await gate.promise;
+        }),
+      );
+      await new Promise((r) => setTimeout(r, 10));
+      gate.resolve();
+      await Promise.all(calls);
+      expect(runs).toBeLessThanOrEqual(2);
     } finally {
       await svc.close();
     }

@@ -1571,6 +1571,37 @@ export function registerIpcHandlers(
     async (_e, info: ArtistInfo, expectedRevision?: string, expectedVaultId?: string | null) =>
       archiveService.saveArtistInfo(info, expectedRevision, expectedVaultId),
   );
+  handleSafe(
+    'teka:pickArtistPortraitFromDisk',
+    async (_event, expectedRevision?: string, expectedVaultId?: string | null) => {
+      const win = getMainWindow();
+      const opts: Electron.OpenDialogOptions = {
+        title: 'Choose Portrait Picture',
+        properties: ['openFile'],
+        filters: [
+          {
+            name: 'Images',
+            extensions: ['jpg', 'jpeg', 'png', 'tif', 'tiff', 'webp', 'avif', 'heic', 'heif'],
+          },
+          { name: 'All Files', extensions: ['*'] },
+        ],
+      };
+      const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+      if (res.canceled || res.filePaths.length === 0) {
+        return { ok: false, canceled: true };
+      }
+      return archiveService.setArtistPortraitFromDisk(
+        res.filePaths[0],
+        expectedRevision,
+        expectedVaultId,
+      );
+    },
+  );
+  handleSafe(
+    'teka:removeArtistPortrait',
+    async (_event, expectedRevision?: string, expectedVaultId?: string | null) =>
+      archiveService.removeArtistPortrait(expectedRevision, expectedVaultId),
+  );
   handleSafe('teka:getIngestDefaults', async () => archiveService.getIngestDefaults());
   handleSafe('teka:saveIngestDefaults', async (_e, patch: Partial<IngestDefaults>) =>
     archiveService.saveIngestDefaults(patch),

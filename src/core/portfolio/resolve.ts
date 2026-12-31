@@ -372,6 +372,19 @@ export function resolveSlideSettings(
   });
 }
 
+/**
+ * The first slide always shows the artist's name unless that slide explicitly hides its title.
+ * Global Master or Version `showTitle: false` applies to work/project slides only.
+ */
+export function resolveIntroShowTitle(
+  introSettings: Pick<ResolvedSlideSettings, 'showTitle'>,
+): ResolvedValue<boolean> {
+  if (introSettings.showTitle.source === 'slide') {
+    return introSettings.showTitle;
+  }
+  return { value: true, source: 'default' };
+}
+
 export function resolveShotSettings(
   master: Pick<Master, 'settings'>,
   version: Pick<Version, 'settings' | 'slides' | 'shots'>,

@@ -121,4 +121,23 @@ describe('theme fonts in the exported document', () => {
     expect(families(rendered.html)).toEqual(['Inter']);
     expect(rendered.warnings.some((w) => w.kind === 'theme-fallback')).toBe(true);
   });
+
+  it('embeds only used bundled faces while preserving Polish Latin-Ext ranges', () => {
+    const faceDescriptors = (html: string, family: string): string[] => {
+      const re = new RegExp(
+        `@font-face \\{\\s*font-family: '${family}';\\s*font-style: ([^;]+);\\s*font-weight: ([^;]+);`,
+        'g',
+      );
+      return [...new Set([...html.matchAll(re)].map((m) => `${m[2]}:${m[1]}`))].sort();
+    };
+
+    const gallery = renderDeck({ ...deck, fonts: { title: 'newsreader', body: 'inter' } }).html;
+    expect(faceDescriptors(gallery, 'Newsreader')).toEqual(['400:italic', '400:normal']);
+    expect(faceDescriptors(gallery, 'Inter')).toEqual(['400:normal']);
+    expect(gallery).toContain('U+0100-02BA');
+
+    const workSans = renderDeck({ ...deck, fonts: { title: 'work-sans', body: 'work-sans' } }).html;
+    expect(faceDescriptors(workSans, 'Work Sans')).toEqual(['400:normal']);
+    expect(workSans).toContain('U+0100-02BA');
+  });
 });

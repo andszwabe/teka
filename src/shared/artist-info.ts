@@ -4,6 +4,7 @@
  */
 
 export const ARTIST_INFO_SCHEMA_VERSION = 1;
+export const ARTIST_PORTRAIT_RELATIVE_PATH = '.teka/artist-portrait.jpg';
 
 /** Text per language tag (`en`, `pl`, …). An empty language is left out. */
 export type LocalizedText = Record<string, string>;
@@ -66,7 +67,26 @@ export interface ArtistInfoDocument {
   languages: string[];
   /** Set when the birth date is part of the vault folder name; it is then not edited here. */
   vaultBirthDate: string | null;
+  /** True when the portrait file referenced by `info.portrait` is present and readable on disk. */
+  portraitAvailable?: boolean;
 }
+
+export type ArtistPortraitActionReason =
+  | 'VAULT_CLOSED'
+  | 'SOURCE_NOT_FOUND'
+  | 'UNREADABLE_IMAGE'
+  | 'CLOUD_ONLY'
+  | 'CHANGED_ELSEWHERE'
+  | 'UNREADABLE_PROFILE';
+
+export type ArtistPortraitActionResult =
+  | { ok: true; doc: ArtistInfoDocument }
+  | {
+      ok: false;
+      canceled?: boolean;
+      reason?: ArtistPortraitActionReason;
+      message?: string;
+    };
 
 /** What may leave the vault. Built field by field, so anything new stays private until added here. */
 export type PublicArtistInfo = Omit<ArtistInfo, 'private'>;

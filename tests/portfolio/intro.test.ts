@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderDeck } from '../../src/core/layouts/renderer';
 import { composeDeck } from '../../src/core/portfolio/compose';
-import { resolveIntro } from '../../src/core/portfolio/resolve';
+import { resolveIntro, resolveIntroShowTitle } from '../../src/core/portfolio/resolve';
 import {
   createDefaultMaster,
   createDefaultVersion,
@@ -175,6 +175,154 @@ describe('the first slide', () => {
       me: toPublicArtistInfo(artist()),
     });
     expect(snapshot.artist.links).toBeUndefined();
+  });
+
+  it('always shows the artist name on the first slide unless hidden at slide level', () => {
+    const snapshot = buildPortfolioSnapshot({
+      artworks: [
+        {
+          artworkInvNo: 'MB-1',
+          title: 'Work One',
+          year: '1970',
+          medium: 'Canvas',
+          artworkType: 'painting',
+          heightCm: 50,
+          widthCm: 40,
+          depthCm: null,
+          dimensionsRaw: '50 × 40 cm',
+          creator: 'Marcel Broodthaers',
+          copyright: null,
+          stackCount: 1,
+          folderPathNfc: '1970/work-one',
+          thumbnailFile: null,
+        },
+      ],
+      stacks: [
+        {
+          shotKey: 's1',
+          assetRole: 'work_stack',
+          displayTitle: 'Work One',
+          year: '1970',
+          folderRelativePath: '1970/work-one',
+          fileCount: 1,
+          hasWebJpeg: true,
+          hasMaster: false,
+          hasRaw: false,
+          isCloudOnly: false,
+          previewFile: {
+            fileId: 'f1',
+            shotKey: 's1',
+            rawFsPath: '/vault/1970/work-one/work_web.jpg',
+            relativeNfcPath: '1970/work-one/work_web.jpg',
+            fileNameNfc: 'work_web.jpg',
+            ext: '.jpg',
+            imageRole: 'web',
+            mediaFamily: 'raster',
+            isDataless: false,
+            sizeBytes: 1000,
+            mtimeMs: 1000,
+            width: 800,
+            height: 600,
+            orientation: 1,
+            documentId: 'doc-1',
+            imageDataHash: 'hash-1',
+            headTailHash: 'ht-1',
+          },
+          files: [],
+          metadata: {
+            title: 'Work One',
+            creator: 'Marcel Broodthaers',
+            artworks: [{ invNo: 'MB-1', title: 'Work One', year: '1970' }],
+          },
+        } as never,
+      ],
+      artist: { name: 'Marcel Broodthaers' },
+      me: toPublicArtistInfo(artist()),
+      bioLanguages: ['en', 'pl'],
+      introLinks: { mode: 'auto' },
+    });
+
+    // Master showTitle: false hides work title, NOT intro artist name.
+    const masterHidden = {
+      ...createDefaultMaster(),
+      settings: { ...createDefaultMaster().settings, showTitle: false },
+    };
+    const deckMasterHidden = composeDeck({
+      snapshot,
+      master: masterHidden,
+      version: createDefaultVersion(),
+    });
+    expect(deckMasterHidden.slides[0].kind).toBe('intro');
+    expect(deckMasterHidden.slides[0].text.title).toBe('Marcel Broodthaers');
+    const workSlideMaster = deckMasterHidden.slides.find((s) => s.kind === 'work');
+    expect(workSlideMaster?.text.title).toBeUndefined();
+
+    // Version showTitle: false also keeps intro artist name.
+    const versionHidden = {
+      ...createDefaultVersion(),
+      settings: { ...createDefaultVersion().settings, showTitle: false },
+    };
+    const deckVersionHidden = composeDeck({
+      snapshot,
+      master: createDefaultMaster(),
+      version: versionHidden,
+    });
+    expect(deckVersionHidden.slides[0].text.title).toBe('Marcel Broodthaers');
+
+    // Explicit intro slide-level showTitle: false hides the heading.
+    const introId = deckVersionHidden.slides[0].id;
+    const versionSlideHidden: Version = {
+      ...createDefaultVersion(),
+      slides: {
+        [introId]: {
+          shots: [],
+          anchor: { kind: 'intro', sourceId: 'intro', pageIndex: 0 },
+          settings: { showTitle: false },
+        },
+      },
+    };
+    const deckSlideHidden = composeDeck({
+      snapshot,
+      master: createDefaultMaster(),
+      version: versionSlideHidden,
+    });
+    expect(deckSlideHidden.slides[0].text.title).toBeUndefined();
+
+    // Explicit intro slide-level showTitle: true overrides Version showTitle: false.
+    const versionSlideShown: Version = {
+      ...versionHidden,
+      slides: {
+        [introId]: {
+          shots: [],
+          anchor: { kind: 'intro', sourceId: 'intro', pageIndex: 0 },
+          settings: { showTitle: true },
+        },
+      },
+    };
+    const deckSlideShown = composeDeck({
+      snapshot,
+      master: masterHidden,
+      version: versionSlideShown,
+    });
+    expect(deckSlideShown.slides[0].text.title).toBe('Marcel Broodthaers');
+
+    // Direct helper and renderer model checks.
+    expect(resolveIntroShowTitle({ showTitle: { value: false, source: 'default' } })).toEqual({
+      value: true,
+      source: 'default',
+    });
+    expect(resolveIntroShowTitle({ showTitle: { value: false, source: 'master' } })).toEqual({
+      value: true,
+      source: 'default',
+    });
+    expect(resolveIntroShowTitle({ showTitle: { value: false, source: 'version' } })).toEqual({
+      value: true,
+      source: 'default',
+    });
+    expect(resolveIntroShowTitle({ showTitle: { value: false, source: 'slide' } })).toEqual({
+      value: false,
+      source: 'slide',
+    });
   });
 });
 

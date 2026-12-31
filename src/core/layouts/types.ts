@@ -93,6 +93,8 @@ export interface RenderedSlide {
 export interface RenderDeckOptions extends RenderSlideOptions {
   mode?: RenderMode;
   fontMode?: FontMode;
+  /** Which faces of each font to embed when `fontMode === 'inline'`. Defaults to `'used'`. */
+  fontFaces?: 'used' | 'all';
   /** Optional per-slide fit-check font size steps keyed by `SlideId`. */
   fontSizeSteps?: Readonly<Record<string, number>>;
 }

@@ -22,7 +22,7 @@ export interface Level<T> {
   /** True when this level has its own value. */
   own: boolean;
   /** Where an inherited value comes from. */
-  from: 'slide' | 'version' | 'Master';
+  from: 'slide' | 'version' | 'Master' | 'default';
 }
 
 export function slideValue<K extends ShotKey | 'background'>(
@@ -30,9 +30,17 @@ export function slideValue<K extends ShotKey | 'background'>(
   master: PortfolioMaster,
   version: PortfolioVersion,
   slideId: string,
+  slideKind?: PortfolioDeckSlide['kind'],
 ): Level<PortfolioSlideSettings[K]> {
   type V = PortfolioSlideSettings[K];
   const own = version.slides[slideId]?.settings[key] as V | undefined;
+  if (slideKind === 'intro' && key === 'showTitle') {
+    return {
+      value: (own ?? true) as V,
+      own: own !== undefined,
+      from: 'default',
+    };
+  }
   const fromVersion = version.settings[key] as V | undefined;
   const value =
     own ??

@@ -95,7 +95,7 @@ import type {
 } from './profile';
 import type { VaultLanguages } from './title-languages';
 import type { VaultLinkStatus } from './vault-link';
-import type { ArtistInfo, ArtistInfoDocument } from './artist-info';
+import type { ArtistInfo, ArtistInfoDocument, ArtistPortraitActionResult } from './artist-info';
 import type { IntroLink, IntroLinkSelection } from './portfolio-intro';
 import type { AddedFont, AddFontsResult } from './portfolio-themes';
 
@@ -777,6 +777,14 @@ export interface TekaApi {
     expectedRevision?: string,
     expectedVaultId?: string | null,
   ): Promise<ArtistInfoDocument>;
+  pickArtistPortraitFromDisk(
+    expectedRevision?: string,
+    expectedVaultId?: string | null,
+  ): Promise<ArtistPortraitActionResult>;
+  removeArtistPortrait(
+    expectedRevision?: string,
+    expectedVaultId?: string | null,
+  ): Promise<ArtistPortraitActionResult>;
   saveArtistProfile(
     profile: ArtistProfile,
     expectedVaultId?: string | null,

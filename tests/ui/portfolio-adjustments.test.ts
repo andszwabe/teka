@@ -381,4 +381,36 @@ describe('U3 slide and photo adjustments', () => {
     expect(verticalButton!.querySelector('[data-sketch="photo-only-vertical"]')).not.toBeNull();
     expect(verticalButton!.querySelector('[data-sketch="photo-only"]')).toBeNull();
   });
+
+  it('shows intro showTitle as inherited default true until overridden on the intro slide', async () => {
+    const { slideValue } = (await server.ssrLoadModule(
+      '/src/renderer/portfolio/adjustments/model.ts',
+    )) as {
+      slideValue: (
+        key: string,
+        master: unknown,
+        version: unknown,
+        slideId: string,
+        slideKind?: string,
+      ) => unknown;
+    };
+
+    const masterHidden = { settings: { showTitle: false } } as never;
+    const versionHidden = { settings: { showTitle: false }, slides: {} } as never;
+    const versionSlideHidden = {
+      settings: { showTitle: false },
+      slides: { sl_intro: { shots: [], settings: { showTitle: false } } },
+    } as never;
+
+    expect(slideValue('showTitle', masterHidden, versionHidden, 'sl_intro', 'intro')).toEqual({
+      value: true,
+      own: false,
+      from: 'default',
+    });
+    expect(slideValue('showTitle', masterHidden, versionSlideHidden, 'sl_intro', 'intro')).toEqual({
+      value: false,
+      own: true,
+      from: 'default',
+    });
+  });
 });

@@ -10,6 +10,7 @@ import {
   filterSnapshotExcludedWorks,
   filterVisibleShots,
   resolveIntro,
+  resolveIntroShowTitle,
   resolveSettings,
   resolveShotSettings,
   resolveSlideSettings,
@@ -1914,7 +1915,7 @@ export function composeDeck(input: ComposeDeckInput): Deck {
       });
     }
 
-    const showTitle = introSettings.showTitle.value;
+    const showTitle = resolveIntroShowTitle(introSettings).value;
     const effectiveBody = introSettings.showDescription.value ? introBody : undefined;
     const rawTier = measureAndClassifyText(effectiveBody).tier;
     const tier = stepDownTextTier(rawTier, introHint?.fontSizeStep ?? 0);
