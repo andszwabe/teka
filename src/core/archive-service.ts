@@ -270,7 +270,7 @@ import {
 import { buildRestorePlan, isRestoreRefusal } from './history/restore-plan';
 import { NavigationStore } from './history/navigation-store';
 import type { NavigationCommitOptions } from './history/navigation';
-import { CheckPass } from './checkpass';
+import { CheckPass, type DirtyMark } from './checkpass';
 import { isReallyInside, resolveVaultPath, toVaultRelativePath } from './vault/paths';
 import {
   carryRetiredShotCovers,
@@ -450,6 +450,24 @@ function asScanHint(file: FileRecord) {
     pixelHeight: file.pixelHeight ?? null,
     metadataJson: file.metadataJson,
   };
+}
+
+/** True when the window shows the same photos in the same shots, with the same covers and order. */
+function showsTheSame(before: readonly ImageStack[], after: readonly ImageStack[]): boolean {
+  const sameFile = (a: FileRecord, b: FileRecord): boolean =>
+    (Object.keys(a) as Array<keyof FileRecord>).every((k) => k === 'indexedAt' || a[k] === b[k]);
+  return (
+    before.length === after.length &&
+    before.every((a, i) => {
+      const b = after[i];
+      return (
+        a.shotKey === b.shotKey &&
+        a.previewFile?.fileId === b.previewFile?.fileId &&
+        a.files.length === b.files.length &&
+        a.files.every((file, n) => sameFile(file, b.files[n]))
+      );
+    })
+  );
 }
 
 function vaultFolderExists(existingPath: string): CreateVaultError {
@@ -852,6 +870,19 @@ export class ArchiveService {
   private fullScansInFlight = 0;
   /** Above this many reported paths, events may well have been lost too. */
   private static readonly MAX_SCOPED_PATHS = 200;
+  /** Above this many paths, those of incomplete files included, a full scan is the simpler work. */
+  private static readonly MAX_EXPANDED_SCOPES = 2000;
+  /**
+   * Set while the index was last updated from reported paths alone. The watcher may have dropped an event
+   * among them, so one full scan follows once it is quiet, or at the latest after the maximum.
+   */
+  private completenessTimer: ReturnType<typeof setTimeout> | null = null;
+  /** What the maximum counts from. */
+  private incompleteSince: number | null = null;
+  private static readonly COMPLETENESS_QUIET_MS = 30_000;
+  private static readonly COMPLETENESS_MAX_MS = 5 * 60_000;
+  /** The drain that is running, whoever started it. */
+  private activeDrain: Promise<void> | null = null;
   /**
    * P4 §2.1: the active metadata-history session and its in-memory sequence cursor. Both are
    * derived from `ops.sqlite`'s `journal_entries` on activation.
@@ -868,7 +899,16 @@ export class ArchiveService {
    * invisible: an archive change observed while one of OUR mutations is running carries the
    * pre-bump epoch and is dropped at drain time — never at event time.
    */
-  private readonly checkPass = new CheckPass(async (marks) => {
+  private readonly checkPass = new CheckPass((marks) => {
+    const drain = this.drainMarks(marks).finally(() => {
+      this.activeDrain = null;
+    });
+    this.activeDrain = drain;
+    return drain;
+  });
+  private prefsMigrationChecked = false;
+
+  private async drainMarks(marks: readonly DirtyMark[]): Promise<void> {
     // A drain queued just before closeArchive() must not refresh a closed service: `this.db` is
     // nulled at close, and `rescanArchive` can be awaited across that boundary, so the check has to
     // exist on both sides of it. The drain is fire-and-forget (`void this.checkPass.drain()`), so a
@@ -886,8 +926,7 @@ export class ArchiveService {
       if (isVaultUnavailable(err)) return; // The link status tells the user; the return rescans.
       throw err;
     }
-  });
-  private prefsMigrationChecked = false;
+  }
 
   constructor(platform?: PlatformAdapter, exiftool?: ExifToolEngine) {
     this.platform = platform ?? createDefaultPlatformAdapter();
@@ -2850,6 +2889,7 @@ export class ArchiveService {
     this.guard?.close();
     this.guard = null;
     this.stopLinkRetry();
+    this.cancelCompletenessScan();
     this.scanProblem = null;
     this.lastVaultProfile = null;
     this.lastIdentityStatus = null;
@@ -3441,8 +3481,10 @@ export class ArchiveService {
    * different result.
    */
   async rescanArchive(options: { changedPathsOnly?: boolean } = {}): Promise<ArchiveSummary> {
+    const { db } = this;
     if (options.changedPathsOnly) {
       const summary = await this.scanChangedIntoIndex().catch((err: unknown) => {
+        if (this.db !== db) throw new Error(CLOSED_MESSAGE, { cause: err });
         console.warn('[TEKA] Reading only the changed files failed; reading the whole vault:', err);
         return null;
       });
@@ -3457,7 +3499,11 @@ export class ArchiveService {
       );
       return summary;
     } catch (err) {
+      // What went wrong in a vault that was closed says nothing about the one that may be open now.
+      if (this.db !== db) throw new Error(CLOSED_MESSAGE, { cause: err });
       this.requireFullScan();
+      // Not tried again by itself: the next report, or the return of the vault folder, reads everything.
+      this.cancelCompletenessScan();
       if (err instanceof ScanRefusedError) {
         // A folder that vanished during the scan is the guard's to explain.
         await this.guard?.check();
@@ -3478,7 +3524,49 @@ export class ArchiveService {
     for (const [changed, number] of this.changedSinceScan) {
       if (number <= upTo) this.changedSinceScan.delete(changed);
     }
-    if (wasFull && this.fullScanDue <= upTo) this.fullScanDue = 0;
+    if (!wasFull) {
+      this.scheduleCompletenessScan();
+      return;
+    }
+    if (this.fullScanDue <= upTo) this.fullScanDue = 0;
+    this.cancelCompletenessScan();
+  }
+
+  /** Waits for quiet, from now; the maximum counts from the first call. */
+  private scheduleCompletenessScan(): void {
+    // Monotonic: a corrected system clock must not postpone the scan.
+    const now = performance.now();
+    this.incompleteSince ??= now;
+    const untilLatest = this.incompleteSince + ArchiveService.COMPLETENESS_MAX_MS - now;
+    if (this.completenessTimer) clearTimeout(this.completenessTimer);
+    this.completenessTimer = setTimeout(
+      () => this.runCompletenessScan(),
+      Math.max(0, Math.min(ArchiveService.COMPLETENESS_QUIET_MS, untilLatest)),
+    );
+    this.completenessTimer.unref();
+  }
+
+  private cancelCompletenessScan(): void {
+    if (this.completenessTimer) clearTimeout(this.completenessTimer);
+    this.completenessTimer = null;
+    this.incompleteSince = null;
+  }
+
+  private runCompletenessScan(): void {
+    this.cancelCompletenessScan();
+    if (!this.db || !this.archiveRootRaw) return;
+    // It stays scheduled until a full scan commits: a save in the meantime makes this one void.
+    this.scheduleCompletenessScan();
+    if (
+      this.internalMutationDepth > 0 ||
+      this.pendingMetadataCommands > 0 ||
+      this.fullScansInFlight > 0
+    ) {
+      return;
+    }
+    this.requireFullScan();
+    this.checkPass.markDirty('archive', this.archiveRootRaw);
+    this.drainCheckPass('if-changed');
   }
 
   private setScanProblem(problem: string | null): void {
@@ -3584,6 +3672,7 @@ export class ArchiveService {
         (f.metadataJson === null && isWritableMetadataExtension(f.extension));
       if (incomplete) scopes.add(f.canonicalNfcPath);
     }
+    if (scopes.size > ArchiveService.MAX_EXPANDED_SCOPES) return null;
 
     const generation = this.indexGeneration;
     const scanSeq = ++this.scanSequence;
@@ -3593,6 +3682,8 @@ export class ArchiveService {
     if (!changed) return null;
     if (this.db !== db) throw new Error(CLOSED_MESSAGE);
     const parsedMetadataByPath = await this.readChangedMetadata(changed, prevByPath);
+    if (this.db !== db) throw new Error(CLOSED_MESSAGE);
+    if (await this.mayHaveMovedHere(changed, indexed, parsedMetadataByPath)) return null;
     if (this.db !== db) throw new Error(CLOSED_MESSAGE);
     await this.assertVaultReadable();
     if (this.db !== db) throw new Error(CLOSED_MESSAGE);
@@ -3633,6 +3724,64 @@ export class ArchiveService {
     }
     this.settleChanges(changesBefore, false);
     return this.finishScan(db, scanSeq, current);
+  }
+
+  /**
+   * True when a file that arrived at a reported path is known to the index from another path and is no longer
+   * there. The watcher may report only the new name of a move, and adding it as a new file would lose the id,
+   * cover and order it had. A copy, whose original is still in its place, is no move.
+   */
+  private async mayHaveMovedHere(
+    changed: readonly FileRecord[],
+    indexed: readonly FileRecord[],
+    metadataByPath: ReadonlyMap<string, DualLayerMetadata>,
+  ): Promise<boolean> {
+    const inodeKey = (f: FileRecord): string => `${f.stDev}:${f.stIno}`;
+    const sampleKey = (f: FileRecord): string => `${f.stSize}:${f.headTailHash}`;
+    const rowByPath = new Map(indexed.map((f) => [f.canonicalNfcPath, f]));
+    const pathsByInode = new Map<string, Set<string>>();
+    const contents = new Set<string>();
+    const samples = new Set<string>();
+    const documentIds = new Set<string>();
+    for (const file of changed) {
+      const row = rowByPath.get(file.canonicalNfcPath);
+      if (
+        row &&
+        inodeKey(row) === inodeKey(file) &&
+        (file.imageDataHash === null || row.imageDataHash === file.imageDataHash)
+      ) {
+        continue;
+      }
+      if (file.stIno > 0) {
+        const paths = pathsByInode.get(inodeKey(file)) ?? new Set<string>();
+        pathsByInode.set(inodeKey(file), paths.add(file.canonicalNfcPath.toLowerCase()));
+      }
+      if (file.imageDataHash) contents.add(file.imageDataHash);
+      if (file.headTailHash) samples.add(sampleKey(file));
+      const documentId = metadataByPath.get(file.canonicalNfcPath)?.documentId;
+      if (documentId) documentIds.add(documentId);
+    }
+
+    const readPaths = new Set(changed.map((f) => f.canonicalNfcPath));
+    for (const row of indexed) {
+      if (readPaths.has(row.canonicalNfcPath)) continue;
+      const sameInode = pathsByInode.get(inodeKey(row));
+      const isKnown =
+        sameInode !== undefined ||
+        (row.imageDataHash !== null && contents.has(row.imageDataHash)) ||
+        (row.headTailHash !== null && samples.has(sampleKey(row))) ||
+        (row.xmpDocId !== null && documentIds.has(row.xmpDocId));
+      if (!isKnown) continue;
+      // On a disk that ignores upper and lower case, the old name still answers after a change of case.
+      if (sameInode?.has(row.canonicalNfcPath.toLowerCase())) return true;
+      try {
+        const stat = await this.platform.statEntry(row.rawFsPath);
+        if (stat.stIno !== row.stIno || stat.stDev !== row.stDev) return true;
+      } catch {
+        return true; // Gone, or not to be told: a full scan answers it.
+      }
+    }
+    return false;
   }
 
   /** The embedded metadata of the scanned files that are new or differ from what is indexed. */
@@ -3713,11 +3862,18 @@ export class ArchiveService {
     }
   }
 
-  private drainCheckPass(notifyListener = false): void {
-    void this.checkPass
-      .drain()
+  private drainCheckPass(notifyListener: boolean | 'if-changed' = false): void {
+    const { db, cachedStacks: shown } = this;
+    // A running drain is waited for: asking again until it ends would give it no chance to end.
+    const drained = this.activeDrain
+      ? this.activeDrain.catch(() => undefined).then(() => this.checkPass.drain())
+      : this.checkPass.drain();
+    void drained
       .then(() => {
-        if (notifyListener && this.getVaultLinkStatus().state === 'ok') {
+        const notify =
+          notifyListener === true ||
+          (notifyListener === 'if-changed' && !showsTheSame(shown, this.cachedStacks));
+        if (notify && this.db === db && this.getVaultLinkStatus().state === 'ok') {
           this.externalChangeListener?.();
         }
         if (
@@ -3744,6 +3900,7 @@ export class ArchiveService {
       // Our own writes are kept too: reading them again with a later scan costs little.
       const number = ++this.changeNumber;
       for (const changed of changedPaths) this.changedSinceScan.set(changed, number);
+      if (this.completenessTimer) this.scheduleCompletenessScan();
       const externalPaths = changedPaths.filter((p) => !this.isRecentSelfWrite(p));
       if (externalPaths.length === 0) return;
     } else {

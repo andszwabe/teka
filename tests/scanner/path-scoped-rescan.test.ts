@@ -1,11 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ArchiveService } from '../../src/core/archive-service';
 import type { CacheDb } from '../../src/core/db/database';
 import { PersistentExifToolEngine } from '../../src/core/metadata/exiftool-adapter';
 import { generateArtworkInvNo } from '../../src/core/metadata/write-plan';
 import { createDefaultPlatformAdapter } from '../../src/core/platform';
+import { scanChangedPaths } from '../../src/core/scanner/scanner';
 import type { FileRecord } from '../../src/shared/types';
 import { cleanupTempDir, createTempDir, makeJpegBuffer } from '../fixtures/helpers';
 
@@ -18,6 +20,9 @@ interface Internals {
   checkPass: { take: () => unknown };
   notifyExternalChange: (root: string, changedPaths?: readonly string[] | null) => void;
   scanIntoIndex: (unreadable: string[]) => Promise<unknown>;
+  cachePaths: { dbPath: string };
+  activeDrain: Promise<void> | null;
+  completenessTimer: unknown;
 }
 
 describe('path-scoped rescan gives the result of a full scan', () => {
@@ -34,6 +39,7 @@ describe('path-scoped rescan gives the result of a full scan', () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     await svc.close();
   });
@@ -56,6 +62,11 @@ describe('path-scoped rescan gives the result of a full scan', () => {
     await jpeg(at('2026', 'work-a', 'work-a_master.jpg'), 600, 10);
     await jpeg(at('2026', 'work-a', 'work-a_web.jpg'), 300, 20);
     await jpeg(at('2026', 'work-b', 'work-b_master.jpg'), 500, 30);
+    await start(watch);
+  }
+
+  /** Opens the vault of this case with whatever index it has. */
+  async function start(watch = false): Promise<void> {
     svc = new ArchiveService(
       createDefaultPlatformAdapter({
         cacheBaseDirOverride: path.join(tmpRoot, `cache-${caseNo}`),
@@ -90,15 +101,47 @@ describe('path-scoped rescan gives the result of a full scan', () => {
     };
   }
 
-  /** Scans the reported paths, checks how it went about it, and that a full scan then changes nothing. */
+  /** What the window shows of each shot: its cover and its position. */
+  const shown = (): unknown =>
+    svc.listStacks({}).map((s) => [s.shotKey, s.previewFile?.fileId, s.stackOrder]);
+
+  /** Copies the index and the vault's own records; the returned function puts both back. */
+  function copyState(): () => Promise<void> {
+    const { dbPath } = inner.cachePaths;
+    const copy = path.join(tmpRoot, `state-${caseNo}-${Date.now()}`);
+    fs.mkdirSync(copy);
+    const reader = new Database(dbPath, { readonly: true });
+    reader.prepare('VACUUM INTO ?').run(path.join(copy, 'index.sqlite'));
+    reader.close();
+    fs.cpSync(at('.teka'), path.join(copy, '.teka'), { recursive: true });
+    return async () => {
+      await svc.close();
+      for (const suffix of ['', '-wal', '-shm']) fs.rmSync(`${dbPath}${suffix}`, { force: true });
+      fs.copyFileSync(path.join(copy, 'index.sqlite'), dbPath);
+      fs.rmSync(at('.teka'), { recursive: true });
+      fs.cpSync(path.join(copy, '.teka'), at('.teka'), { recursive: true });
+    };
+  }
+
+  /**
+   * Scans the reported paths, checks how it went about it, that a full scan then changes nothing, and that a
+   * full scan which starts from the same index gives the same result.
+   */
   async function expectAsFullScan(how: 'scoped' | 'full'): Promise<void> {
+    const restoreState = copyState();
     const full = vi.spyOn(inner, 'scanIntoIndex');
     await svc.rescanArchive({ changedPathsOnly: true });
     expect(full).toHaveBeenCalledTimes(how === 'full' ? 1 : 0);
     full.mockRestore();
     const after = index();
+    const shownAfter = shown();
     await svc.rescanArchive();
     expect(after).toEqual(index());
+
+    await restoreState();
+    await start();
+    expect(after).toEqual(index());
+    expect(shownAfter).toEqual(shown());
   }
 
   const names = (): string[] =>
@@ -296,6 +339,263 @@ describe('path-scoped rescan gives the result of a full scan', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     await expect(svc.rescanArchive({ changedPathsOnly: true })).rejects.toThrow('No vault is open');
     await closing;
+  });
+
+  it('lists a folder once for 10,000 paths in it', async () => {
+    await open();
+    const folder = at('2026', 'many');
+    fs.mkdirSync(folder);
+    const paths = Array.from({ length: 10_000 }, (_, i) => path.join(folder, `${i}.jpg`));
+    for (const file of paths) fs.writeFileSync(file, '');
+    const readdir = vi.spyOn(fs.promises, 'readdir');
+    const read = await scanChangedPaths(vault, createDefaultPlatformAdapter(), new Set(paths));
+    expect(read).toHaveLength(10_000);
+    expect(readdir.mock.calls.map(([dir]) => dir)).toEqual([vault, at('2026'), folder]);
+  }, 60_000);
+
+  it('reads everything once when 10,000 indexed files are incomplete', async () => {
+    await open();
+    const added = at('2026', 'work-b', 'added.jpg');
+    await jpeg(added, 100, 170);
+    report(added);
+    const rows = inner.db.getAllFiles();
+    const incomplete = Array.from({ length: 10_000 }, (_, i) => ({
+      ...rows[0],
+      isDataless: true,
+      canonicalNfcPath: at('2026', 'work-a', `online-only-${i}.jpg`),
+    }));
+    vi.spyOn(inner.db, 'getAllFiles').mockReturnValueOnce([...rows, ...incomplete]);
+    const full = vi.spyOn(inner, 'scanIntoIndex');
+    const readdir = vi.spyOn(fs.promises, 'readdir');
+    await svc.rescanArchive({ changedPathsOnly: true });
+    expect(full).toHaveBeenCalledTimes(1);
+    const listed = readdir.mock.calls.map(([dir]) => String(dir));
+    expect(listed.length).toBe(new Set(listed).size);
+    expect(names()).toContain('2026/work-b/added.jpg');
+  });
+
+  it.each([
+    ['renamed', false],
+    ['copied and then deleted', true],
+  ])('keeps id, cover and order of a folder that was %s when only the new name is reported', async (_how, copied) => {
+    await open();
+    const stack = svc.listStacks({}).find((s) => s.shotKey.includes('work-a'))!;
+    const web = stack.files.find((f) => f.fileNameNfc === 'work-a_web.jpg')!;
+    const master = stack.files.find((f) => f.fileNameNfc === 'work-a_master.jpg')!;
+    // Not the automatic pick, so that a lost choice shows.
+    const chosen = stack.previewFile?.fileId === web.fileId ? master : web;
+    svc.setShotCover(stack.shotKey, chosen.fileId);
+    await svc.setStackOrder(stack.shotKey, 7);
+
+    const moved = at('2026', 'elsewhere');
+    if (copied) {
+      fs.cpSync(at('2026', 'work-a'), moved, { recursive: true });
+      fs.rmSync(at('2026', 'work-a'), { recursive: true });
+    } else {
+      fs.renameSync(at('2026', 'work-a'), moved);
+    }
+    report(moved);
+    await expectAsFullScan('full');
+    const after = svc.listStacks({}).find((s) => s.shotKey.includes('elsewhere'))!;
+    expect(after.files.map((f) => f.fileId).sort()).toEqual([web.fileId, master.fileId].sort());
+    expect(after.previewFile?.fileId).toBe(chosen.fileId);
+    expect(after.stackOrder).toBe(7);
+    expect(names()).toHaveLength(3);
+  });
+
+  it('notices a file moved over another one when only the target is reported', async () => {
+    await open();
+    const target = at('2026', 'work-b', 'work-b_master.jpg');
+    fs.renameSync(at('2026', 'work-a', 'work-a_web.jpg'), target);
+    report(target);
+    await expectAsFullScan('full');
+    expect(names()).toHaveLength(2);
+  });
+
+  describe('repairs what the watcher did not report', () => {
+    const MINUTE = 60_000;
+    let changed: ReturnType<typeof vi.fn<() => void>>;
+    let full: ReturnType<typeof vi.spyOn>;
+
+    async function openWithFakeTimers(): Promise<void> {
+      await open();
+      changed = vi.fn<() => void>();
+      svc.setExternalChangeListener(changed);
+      full = vi.spyOn(inner, 'scanIntoIndex');
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'],
+      });
+    }
+
+    /** Waits for the background work itself; no fake time passes. */
+    async function idle(): Promise<void> {
+      do {
+        await inner.activeDrain?.catch(() => undefined);
+        await new Promise((resolve) => setImmediate(resolve));
+      } while (inner.activeDrain);
+    }
+
+    async function reportAndDrain(...paths: string[]): Promise<void> {
+      inner.notifyExternalChange(vault, paths);
+      await idle();
+    }
+
+    async function pass(ms: number): Promise<void> {
+      vi.advanceTimersByTime(ms);
+      await idle();
+    }
+
+    it('30 s after the last report, once', async () => {
+      await openWithFakeTimers();
+      const reported = at('2026', 'work-b', 'reported.jpg');
+      await jpeg(reported, 100, 180);
+      await jpeg(at('2026', 'work-b', 'dropped.jpg'), 110, 190);
+      await reportAndDrain(reported);
+      expect(names()).toContain('2026/work-b/reported.jpg');
+      expect(names()).not.toContain('2026/work-b/dropped.jpg');
+      expect(changed).toHaveBeenCalledTimes(1);
+
+      await pass(29_000);
+      expect(full).not.toHaveBeenCalled();
+      await pass(1000);
+      expect(full).toHaveBeenCalledTimes(1);
+      expect(names()).toContain('2026/work-b/dropped.jpg');
+      expect(changed).toHaveBeenCalledTimes(2);
+
+      await pass(10 * MINUTE);
+      expect(full).toHaveBeenCalledTimes(1);
+    });
+
+    it('without refreshing the window when nothing was missed', async () => {
+      await openWithFakeTimers();
+      const reported = at('2026', 'work-b', 'reported.jpg');
+      await jpeg(reported, 100, 200);
+      await reportAndDrain(reported);
+      await pass(30_000);
+      expect(full).toHaveBeenCalledTimes(1);
+      expect(changed).toHaveBeenCalledTimes(1);
+    });
+
+    it('after 5 min while reports keep coming', async () => {
+      await openWithFakeTimers();
+      const busy = at('2026', 'work-a', 'work-a_web.jpg');
+      await reportAndDrain(busy);
+      for (let elapsed = 0; elapsed < 280_000; elapsed += 20_000) {
+        await pass(20_000);
+        await reportAndDrain(busy);
+      }
+      expect(full).not.toHaveBeenCalled();
+      await pass(20_000);
+      expect(full).toHaveBeenCalledTimes(1);
+    });
+
+    it('later, when a save is running at that time', async () => {
+      await openWithFakeTimers();
+      await reportAndDrain(at('2026', 'work-a', 'work-a_web.jpg'));
+      inner.internalMutationDepth += 1;
+      await pass(30_000);
+      expect(full).not.toHaveBeenCalled();
+      inner.internalMutationDepth -= 1;
+      await pass(30_000);
+      expect(full).toHaveBeenCalledTimes(1);
+    });
+
+    it('not after the vault was closed', async () => {
+      await openWithFakeTimers();
+      await reportAndDrain(at('2026', 'work-a', 'work-a_web.jpg'));
+      expect(inner.completenessTimer).not.toBeNull();
+      await svc.closeArchive();
+      expect(inner.completenessTimer).toBeNull();
+      changed.mockClear();
+      await pass(10 * MINUTE);
+      expect(full).not.toHaveBeenCalled();
+      expect(changed).not.toHaveBeenCalled();
+    });
+
+    it('and ends quietly when the vault is closed during that scan', async () => {
+      await openWithFakeTimers();
+      await reportAndDrain(at('2026', 'work-a', 'work-a_web.jpg'));
+      changed.mockClear();
+      await jpeg(at('2026', 'work-b', 'dropped.jpg'), 110, 210);
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      let closing: Promise<void> | undefined;
+      vi.spyOn(engine, 'readRawTagsBatch').mockImplementationOnce(async () => {
+        closing = svc.closeArchive();
+        await closing;
+        return new Map();
+      });
+      await pass(30_000);
+      expect(closing).toBeDefined();
+      expect(errors).not.toHaveBeenCalled();
+      expect(changed).not.toHaveBeenCalled();
+      expect(inner.completenessTimer).toBeNull();
+
+      vi.useRealTimers();
+      await start();
+      expect(names()).toContain('2026/work-b/dropped.jpg');
+    });
+
+    it('and handles a change reported while a scan is running', async () => {
+      await openWithFakeTimers();
+      const first = at('2026', 'work-b', 'first.jpg');
+      const second = at('2026', 'work-b', 'second.jpg');
+      await jpeg(first, 100, 220);
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const readRawTags = engine.readRawTagsBatch.bind(engine);
+      vi.spyOn(engine, 'readRawTagsBatch').mockImplementationOnce(async (files) => {
+        await jpeg(second, 110, 230);
+        inner.notifyExternalChange(vault, [second]);
+        return readRawTags(files);
+      });
+      await reportAndDrain(first);
+      expect(errors.mock.calls).toEqual([]);
+      // One per drain at most, and one for the drain that found nothing left to do.
+      expect(changed.mock.calls.length).toBeLessThanOrEqual(3);
+      expect(names()).toEqual(expect.arrayContaining(['2026/work-b/first.jpg', '2026/work-b/second.jpg']));
+      expect(full).not.toHaveBeenCalled();
+    });
+
+    it('and keeps the index when it cannot be read, until a scan succeeds', async () => {
+      await openWithFakeTimers();
+      const added = at('2026', 'work-b', 'added.jpg');
+      await jpeg(added, 100, 240);
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const damaged = vi.spyOn(inner.db, 'getAllFiles').mockImplementation(() => {
+        throw new Error('database disk image is malformed');
+      });
+      await reportAndDrain(added);
+      expect(errors).toHaveBeenCalledTimes(1);
+      damaged.mockRestore();
+      expect(names()).toHaveLength(3);
+
+      await reportAndDrain(added);
+      expect(full).toHaveBeenCalledTimes(2);
+      expect(names()).toContain('2026/work-b/added.jpg');
+    });
+  });
+
+  it('starts over from a damaged index file, keeping covers and order', async () => {
+    await open();
+    const stack = svc.listStacks({}).find((s) => s.shotKey.includes('work-a'))!;
+    const chosen = stack.files.find((f) => f.fileId !== stack.previewFile?.fileId)!;
+    svc.setShotCover(stack.shotKey, chosen.fileId);
+    await svc.setStackOrder(stack.shotKey, 4);
+    const before = index();
+    const shownBefore = shown();
+    const { dbPath } = inner.cachePaths;
+    await svc.close();
+    for (const suffix of ['-wal', '-shm']) fs.rmSync(`${dbPath}${suffix}`, { force: true });
+    fs.writeFileSync(dbPath, 'this is not an index');
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await start();
+    expect(index()).toEqual(before);
+    expect(shown()).toEqual(shownBefore);
+
+    const added = at('2026', 'work-b', 'added.jpg');
+    await jpeg(added, 100, 250);
+    report(added);
+    await expectAsFullScan('scoped');
   });
 
   it('updates the index from the reports of the real watcher', async () => {

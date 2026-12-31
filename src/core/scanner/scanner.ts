@@ -379,7 +379,8 @@ export function isInScope(canonicalNfcPath: string, scopes: ReadonlySet<string>)
  * Reads only what is at `changedPaths` (NFC) now: files, and everything inside folders. The records still
  * need `assembleScanRecords` together with those of the rest of the vault. Returns null when a path does not
  * name something below the root: only a full scan answers that. A path with nothing there adds no record;
- * the caller decides what that means. Anything that cannot be read throws.
+ * the caller decides what that means. Anything that cannot be read throws. However many of the paths lead
+ * through a folder, it is listed once.
  */
 export async function scanChangedPaths(
   archiveRootRawPath: string,
@@ -388,20 +389,41 @@ export async function scanChangedPaths(
   options?: Pick<ScanArchiveOptions, 'existingFilesByPath'>,
 ): Promise<FileRecord[] | null> {
   const walker = createWalker(archiveRootRawPath, platform, warnSkippedEntry, options);
+  /** The names in each folder on the way to a path, by their NFC form. */
+  const listings = new Map<string, Map<string, string[]>>();
+  /** Folders on the way to a path that a scan goes into. */
+  const enterable = new Set<string>();
+
+  async function list(dirRaw: string): Promise<Map<string, string[]>> {
+    const known = listings.get(dirRaw);
+    if (known) return known;
+    const listing = new Map<string, string[]>();
+    try {
+      for (const name of await fs.promises.readdir(dirRaw)) {
+        const nameNfc = toNfc(name);
+        const sameName = listing.get(nameNfc);
+        if (sameName) sameName.push(name);
+        else listing.set(nameNfc, [name]);
+      }
+    } catch (err) {
+      if (!isNotThere(err) || dirRaw === walker.resolvedRootRaw) {
+        throw new ScanRefusedError(dirRaw, err);
+      }
+    }
+    listings.set(dirRaw, listing);
+    return listing;
+  }
 
   /** Follows the names down from a folder, so that a name stored decomposed on disk is still found. */
   async function follow(dirRaw: string, names: readonly string[]): Promise<void> {
     const [wanted, ...rest] = names;
-    let entries: fs.Dirent[];
-    try {
-      entries = await fs.promises.readdir(dirRaw, { withFileTypes: true });
-    } catch (err) {
-      if (isNotThere(err) && dirRaw !== walker.resolvedRootRaw) return;
-      throw new ScanRefusedError(dirRaw, err);
-    }
-    for (const entry of entries) {
-      if (toNfc(entry.name) !== wanted || !walker.isIndexable(dirRaw, entry.name)) continue;
-      const fullRawPath = path.join(dirRaw, entry.name);
+    for (const name of (await list(dirRaw)).get(wanted) ?? []) {
+      if (!walker.isIndexable(dirRaw, name)) continue;
+      const fullRawPath = path.join(dirRaw, name);
+      if (rest.length > 0 && enterable.has(fullRawPath)) {
+        await follow(fullRawPath, rest);
+        continue;
+      }
       let stat: FsEntryStat;
       try {
         stat = await platform.statEntry(fullRawPath);
@@ -410,8 +432,9 @@ export async function scanChangedPaths(
         throw new ScanRefusedError(fullRawPath, err);
       }
       if (rest.length === 0) {
-        await walker.visit(fullRawPath, entry.name, stat);
-      } else if (stat.isDirectory && !stat.isSymlink && !isSyncWorkFolder(entry.name)) {
+        await walker.visit(fullRawPath, name, stat);
+      } else if (stat.isDirectory && !stat.isSymlink && !isSyncWorkFolder(name)) {
+        enterable.add(fullRawPath);
         await follow(fullRawPath, rest);
       }
     }

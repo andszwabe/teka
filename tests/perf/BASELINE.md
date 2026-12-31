@@ -132,16 +132,21 @@ Two independent Vitest invocations (3 runs each) agreed within a few percent acr
 ### D2 — Path-Scoped Rescan (2026-12-31)
 
 A watcher report now reads only the reported paths. Median of 3, `ArchiveService.rescanArchive`
-including ExifTool, same synthetic fixture and machine. "Before" is the full rescan a report
-triggered until now. Measured with a temporary harness that is not kept in the repository.
+including ExifTool, same synthetic fixture and machine. "Full" is the rescan a report triggered before
+D2. Both start from copies of one index, and the harness checks that they end with equal ones.
 
-| Watcher report | 1k before | 1k after | 10k before | 10k after |
+```bash
+SHARP_IGNORE_GLOBAL_LIBVIPS=1 npx vitest run tests/perf/scoped-rescan.test.ts --reporter=verbose
+```
+
+| Watcher report | 1k full | 1k path-scoped | 10k full | 10k path-scoped |
 | :--- | ---: | ---: | ---: | ---: |
-| one added JPEG | 287 ms | 158 ms | 2,547 ms | 1,263 ms |
-| nothing changed | 293 ms | 39 ms | 2,533 ms | 249 ms |
+| one added JPEG | 284 ms | 151 ms | 2,626 ms | 1,368 ms |
+| nothing changed | 269 ms | 36 ms | 2,446 ms | 261 ms |
 
 An added or edited file still pays `syncScannedFiles` over every row, which is most of what is left.
-A rename, move or delete still reads the whole vault, so it is no faster.
+A rename, move or delete still reads the whole vault, so it is no faster. One full rescan also follows
+30 s after the last report, or after 5 min while reports keep coming.
 
 ### Calibration Notes
 
