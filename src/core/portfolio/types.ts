@@ -149,6 +149,11 @@ export interface Master {
   schema: number;
   order: WorkId[];
   excludedShots: ShotId[];
+  /**
+   * Works left out of every version, with all their photos, including ones added later.
+   * Absent means the file was saved before works could be left out; `[]` means nothing is left out.
+   */
+  excludedWorks?: WorkId[];
   intro: Intro;
   settings: MasterSettingsOverride;
   shotRefs?: Record<ShotId, ShotIdentityRef>;

@@ -159,6 +159,8 @@ export interface PortfolioMaster {
   schema: number;
   order: string[];
   excludedShots: string[];
+  /** Works left out of every version. Absent when the file predates leaving works out. */
+  excludedWorks?: string[];
   intro: PortfolioIntro;
   settings: PortfolioSettingsOverride;
   shotRefs?: Record<string, PortfolioShotIdentityRef>;

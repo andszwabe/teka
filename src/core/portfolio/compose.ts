@@ -6,6 +6,7 @@ import {
   stepDownTextTier,
 } from './paginate';
 import {
+  filterSnapshotExcludedWorks,
   filterVisibleShots,
   resolveIntro,
   resolveSettings,
@@ -1804,7 +1805,9 @@ function emitProjectOpener(ctx: ComposeContext, project: SnapshotProject): void 
  * Never mutates inputs; never uses randomness or timestamps; never drops or repeats a visible shot.
  */
 export function composeDeck(input: ComposeDeckInput): Deck {
-  const { snapshot, master, version } = input;
+  const { master, version } = input;
+  // Works left out in Master are gone from here on, so no intro, pin or project can reach them.
+  const snapshot = filterSnapshotExcludedWorks(input.snapshot, master.excludedWorks);
   const versionSettings = resolveVersionSettings(master, version);
   const format = versionSettings.pageFormat.value;
   const pairPhotos = versionSettings.pairPhotos.value;
@@ -1893,7 +1896,10 @@ export function composeDeck(input: ComposeDeckInput): Deck {
       usedShotIds.add(introShotEntry.shot.id);
       introUsedShotId = introShotEntry.shot.id;
     } else if (requestedIntroShotId !== undefined) {
-      const isHidden = excludedSet.has(requestedIntroShotId) || hiddenSet.has(requestedIntroShotId);
+      const isHidden =
+        excludedSet.has(requestedIntroShotId) ||
+        hiddenSet.has(requestedIntroShotId) ||
+        input.snapshot.works.some((w) => w.shots.some((s) => s.id === requestedIntroShotId));
       ctx.warnings.push({
         kind: 'missing-intro-photo',
         slideId: introSlideId,

@@ -110,7 +110,15 @@ const LAYOUT_ROLES = new Set<LayoutRole>(['opener', 'pair', 'wide']);
 const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 const MAX_PHOTOS_PER_WORK_LIMIT = 50;
 
-const MASTER_KEYS = new Set(['schema', 'order', 'excludedShots', 'intro', 'settings', 'shotRefs']);
+const MASTER_KEYS = new Set([
+  'schema',
+  'order',
+  'excludedShots',
+  'excludedWorks',
+  'intro',
+  'settings',
+  'shotRefs',
+]);
 const INTRO_KEYS = new Set(['heading', 'body', 'contact', 'shotId']);
 const SHOT_REF_KEYS = new Set(['documentIds', 'contentHashes', 'originalDocumentIds', 'pdqHashes']);
 const VERSION_KEYS = new Set([
@@ -163,6 +171,7 @@ export function createDefaultMaster(initialOrder: readonly WorkId[] = []): Maste
     schema: PORTFOLIO_SCHEMA_VERSION,
     order: [...initialOrder],
     excludedShots: [],
+    excludedWorks: [],
     intro: { heading: '', body: '', contact: '' },
     settings: {},
   };
@@ -605,6 +614,10 @@ function parseMasterInternal(raw: unknown): ParseResult<Master> {
       'excludedShots' in raw
         ? validateStringArray(raw.excludedShots, 'excludedShots', isValidShotId, 'shot id', discarded)
         : [];
+    const excludedWorks =
+      raw.excludedWorks !== undefined
+        ? validateStringArray(raw.excludedWorks, 'excludedWorks', isValidWorkId, 'work id', discarded)
+        : undefined;
     const intro = 'intro' in raw ? parseIntro(raw.intro, discarded) : { heading: '', body: '', contact: '' };
     const settings =
       'settings' in raw ? parsePortfolioSettings(raw.settings, 'settings', 'Master', discarded) : {};
@@ -613,6 +626,7 @@ function parseMasterInternal(raw: unknown): ParseResult<Master> {
       schema,
       order,
       excludedShots,
+      ...(excludedWorks !== undefined ? { excludedWorks } : {}),
       intro,
       settings,
       ...(shotRefs ? { shotRefs } : {}),
@@ -628,6 +642,10 @@ function parseMasterInternal(raw: unknown): ParseResult<Master> {
     'shot id',
     issues,
   );
+  const excludedWorks =
+    raw.excludedWorks !== undefined
+      ? validateStringArray(raw.excludedWorks, 'excludedWorks', isValidWorkId, 'work id', issues)
+      : undefined;
   const intro = parseIntro(raw.intro, issues);
   const settings = parsePortfolioSettings(raw.settings, 'settings', 'Master', issues);
   const shotRefs =
@@ -640,6 +658,7 @@ function parseMasterInternal(raw: unknown): ParseResult<Master> {
     schema,
     order,
     excludedShots,
+    ...(excludedWorks !== undefined ? { excludedWorks } : {}),
     intro,
     settings,
     ...(shotRefs !== undefined ? { shotRefs } : {}),
@@ -1014,6 +1033,7 @@ export function serializeMaster(
   out.schema = master.schema;
   out.order = [...master.order];
   out.excludedShots = [...master.excludedShots];
+  if (master.excludedWorks !== undefined) out.excludedWorks = [...master.excludedWorks];
 
   const introOut: Record<string, unknown> = {};
   copyUnknownKeys(

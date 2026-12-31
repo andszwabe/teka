@@ -55,7 +55,6 @@ import type {
   Snapshot,
   Version,
   VersionId,
-  WorkId,
 } from '../../core/portfolio/types';
 import { VaultLinkError } from '../../core/vault/root-guard';
 import { readVaultId } from '../../core/vault/vault-id';
@@ -268,18 +267,6 @@ function mapPortfolioError(err: unknown): Extract<PortfolioReply<never>, { ok: f
   };
 }
 
-function isMasterDestination(stacks: readonly ImageStack[]): Set<WorkId> {
-  const flagged = new Set<WorkId>();
-  for (const stack of stacks) {
-    const dests = stack.metadata?.destinations;
-    if (!dests?.some((d) => typeof d === 'string' && d.toLowerCase() === 'portfolio')) continue;
-    for (const art of stack.metadata?.artworks ?? []) {
-      if (art.invNo?.trim()) flagged.add(art.invNo.trim());
-    }
-  }
-  return flagged;
-}
-
 const PDQ_RASTER_EXTENSIONS = new Set([
   '.jpg',
   '.jpeg',
@@ -490,14 +477,13 @@ export class PortfolioService {
       pdqByFileId,
     });
 
-    const flaggedWorkIds = isMasterDestination(stacks);
-
+    // Every work is included. Works left out in Master stay here too, so they can be put back;
+    // `composeDeck` drops them.
     return buildPortfolioSnapshot({
       ...input,
       shotRefs: master.shotRefs,
       pdqByFileId,
-      flaggedWorkIds,
-      destination: 'portfolio',
+      destination: null,
     });
   }
 

@@ -793,6 +793,28 @@ export function filterVisibleShotIds(
 }
 
 /**
+ * Returns a snapshot without the works left out in Master, and without projects that only held
+ * those works. A photo that also belongs to an included work stays with that work.
+ * Does not mutate the input snapshot.
+ */
+export function filterSnapshotExcludedWorks(
+  snapshot: Snapshot,
+  masterExcludedWorks: readonly WorkId[] | undefined,
+): Snapshot {
+  if (!masterExcludedWorks || masterExcludedWorks.length === 0) return snapshot;
+  const leftOut = new Set(masterExcludedWorks);
+  return {
+    ...snapshot,
+    works: snapshot.works.filter((work) => !leftOut.has(work.id)),
+    projects: snapshot.projects.flatMap((project) => {
+      const workIds = project.workIds.filter((id) => !leftOut.has(id));
+      if (workIds.length === project.workIds.length) return [project];
+      return workIds.length > 0 ? [{ ...project, workIds }] : [];
+    }),
+  };
+}
+
+/**
  * Returns a snapshot with Master-excluded and Version-hidden shots removed from every work,
  * applying the same visibility rules as `composeDeck`. Does not mutate the input snapshot.
  */
