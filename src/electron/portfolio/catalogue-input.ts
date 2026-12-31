@@ -138,12 +138,13 @@ export interface CollectPortfolioVisibilityOptions {
 export interface PortfolioVisibilityRules {
   excludedShots: ShotId[];
   hiddenShots: ShotId[];
+  excludedWorks: WorkId[];
   shotRefs?: Record<ShotId, ShotIdentityRef>;
 }
 
 /**
- * Reads Portfolio visibility rules (`master.excludedShots`, `version.hiddenShots`, and
- * `master.shotRefs`) without creating or modifying any files under `.teka/portfolios/`.
+ * Reads Portfolio visibility rules (`master.excludedShots`, `master.excludedWorks`,
+ * `version.hiddenShots`, and `master.shotRefs`) without creating or modifying any files under `.teka/portfolios/`.
  * Corrupt Portfolio files propagate so callers can fail closed.
  */
 export function collectPortfolioVisibilityRules(
@@ -152,6 +153,7 @@ export function collectPortfolioVisibilityRules(
 ): PortfolioVisibilityRules {
   const masterRecord = loadMaster(vaultRoot, { createIfMissing: false });
   const excludedShots = masterRecord ? [...masterRecord.data.excludedShots] : [];
+  const excludedWorks = [...(masterRecord?.data.excludedWorks ?? [])];
   const shotRefs = masterRecord?.data.shotRefs;
 
   let hiddenShots: ShotId[];
@@ -176,6 +178,7 @@ export function collectPortfolioVisibilityRules(
   return {
     excludedShots,
     hiddenShots,
+    excludedWorks,
     ...(shotRefs ? { shotRefs } : {}),
   };
 }

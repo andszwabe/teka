@@ -8,10 +8,13 @@ import sharp from 'sharp';
 import type { ArchiveService } from '../../core/archive-service';
 import { resolveArchiveCachePaths } from '../../core/db/paths';
 import { isConflictCopy } from '../../core/identity/conflict-copy';
-import { filterSnapshotVisibleShots } from '../../core/portfolio/resolve';
+import {
+  filterSnapshotExcludedWorks,
+  filterSnapshotVisibleShots,
+} from '../../core/portfolio/resolve';
 import { PortfolioCorruptFileError, PortfolioSchemaError } from '../../core/portfolio/schema';
-import { buildPortfolioSnapshot } from '../../core/portfolio/snapshot';
-import type { ShotId, Snapshot, VersionId } from '../../core/portfolio/types';
+import { buildPortfolioSnapshot, stackHasDestination } from '../../core/portfolio/snapshot';
+import type { ShotId, VersionId, WorkId } from '../../core/portfolio/types';
 import { readVaultId } from '../../core/vault/vault-id';
 import { planWebsiteKit, renderWebsiteKit, type WebsiteImageSize } from '../../core/website/kit';
 import { WebsiteExportError, websiteKitPath, writeWebsiteKit } from '../../core/website/write';
@@ -53,17 +56,22 @@ interface ActiveVaultTarget {
   openVaultId: string | null | undefined;
 }
 
-/** A photo that exists only in the cloud would silently drop out of the kit. */
+/**
+ * A photo that exists only in the cloud would silently drop out of the kit. Only photos that would
+ * be published matter: marked for Website, not hidden, and belonging to a work that is not left out.
+ */
 function assertPhotosDownloaded(
-  snapshot: Snapshot,
+  publishableWorkIds: ReadonlySet<WorkId>,
   stacks: readonly ImageStack[],
   hiddenShotIds: ReadonlySet<ShotId>,
   resolvedShotIdByKey: ReadonlyMap<string, ShotId>,
 ): void {
-  const included = new Set(snapshot.works.map((w) => w.id));
   for (const stack of stacks) {
     if (stack.assetRole !== 'work_stack' || isConflictCopy(stack)) continue;
-    if (!stack.metadata?.artworks?.some((a) => included.has(a.invNo?.trim() ?? ''))) continue;
+    if (!stackHasDestination(stack, 'website')) continue;
+    if (!stack.metadata?.artworks?.some((a) => publishableWorkIds.has(a.invNo?.trim() ?? ''))) {
+      continue;
+    }
     const shotId = resolvedShotIdByKey.get(stack.shotKey);
     if (shotId && hiddenShotIds.has(shotId)) continue;
     const photos = stack.files.filter((f) => ['web', 'master', 'raw'].includes(f.imageRole));
@@ -190,11 +198,16 @@ export class WebsiteService {
       pdqByFileId,
       destination: 'website',
     });
-    const snapshot = filterSnapshotVisibleShots(
+    const visible = filterSnapshotVisibleShots(
       rawSnapshot,
       visibility.excludedShots,
       visibility.hiddenShots,
     );
+    // Works left out in Master, and works with no photo left to show, stay out entirely.
+    const snapshot = filterSnapshotExcludedWorks(visible, [
+      ...visibility.excludedWorks,
+      ...visible.works.filter((work) => work.shots.length === 0).map((work) => work.id),
+    ]);
     const hiddenShotIds = new Set<ShotId>([
       ...visibility.excludedShots,
       ...visibility.hiddenShots,
@@ -204,7 +217,9 @@ export class WebsiteService {
       visibility.shotRefs,
       pdqByFileId,
     );
-    assertPhotosDownloaded(snapshot, input.stacks, hiddenShotIds, resolvedShotIdByKey);
+    const publishableWorkIds = new Set(input.artworks.map((a) => a.artworkInvNo));
+    for (const id of visibility.excludedWorks) publishableWorkIds.delete(id);
+    assertPhotosDownloaded(publishableWorkIds, input.stacks, hiddenShotIds, resolvedShotIdByKey);
 
     const platform = this.archiveService.getPlatform();
     const { archiveCacheDir } = resolveArchiveCachePaths(platform.getCacheBaseDir(), vaultRoot, {

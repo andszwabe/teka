@@ -550,6 +550,16 @@ export function createPortfolioFixtureCatalogue(): BuildPortfolioSnapshotInput {
       datalessOnly: true,
       destinations: ['portfolio'],
     },
+    // w8: flagged, but no downloaded photo, so it is included with 0 renderable shots
+    {
+      key: 'w8-s1',
+      workId: WORK_IDS.w8,
+      variant: 'crop',
+      width: 1800,
+      height: 1800,
+      datalessOnly: true,
+      destinations: ['portfolio'],
+    },
     // w9: UNFLAGGED website-only in exhibition (must stay out of portfolio snapshot)
     {
       key: 'w9-s1',
@@ -858,7 +868,6 @@ export function createPortfolioFixtureCatalogue(): BuildPortfolioSnapshotInput {
     shotRefs,
     orderByFileId,
     exifOrientations,
-    flaggedWorkIds: [WORK_IDS.w8],
   };
 }
 
@@ -933,8 +942,5 @@ export function shufflePortfolioFixtureCatalogue(
     files: input.files ? shuffleArray(input.files, rng) : undefined,
     fileArtworks: input.fileArtworks ? shuffleArray(input.fileArtworks, rng) : undefined,
     artworkEvents: input.artworkEvents ? shuffleArray(input.artworkEvents, rng) : undefined,
-    flaggedWorkIds: input.flaggedWorkIds
-      ? shuffleArray(Array.from(input.flaggedWorkIds), rng)
-      : undefined,
   };
 }

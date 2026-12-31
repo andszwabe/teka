@@ -107,8 +107,10 @@ export interface BuildPortfolioSnapshotInput {
   orderByFileId?: ReadonlyMap<string, number | null> | Readonly<Record<string, number | null>>;
   coverByShotKey?: ReadonlyMap<string, string> | Readonly<Record<string, string>>;
   exifOrientations?: ReadonlyMap<string, number> | Readonly<Record<string, number>>;
-  flaggedWorkIds?: ReadonlySet<WorkId> | readonly WorkId[];
-  /** Defaults to `'portfolio'`; pass `null` to include all works, or `'website'` for Website reuse. */
+  /**
+   * Keeps only the photos carrying this mark, and only the works that have one. Defaults to
+   * `'portfolio'`; pass `null` to include all works and photos, or `'website'` for the website kit.
+   */
   destination?: RoutingDestination | null;
 }
 
@@ -354,7 +356,7 @@ function isViewStack(stack: ImageStack): boolean {
   );
 }
 
-function stackHasDestination(
+export function stackHasDestination(
   stack: ImageStack,
   targetDestination: RoutingDestination,
 ): boolean {
@@ -464,7 +466,6 @@ function buildArtist(input: BuildPortfolioSnapshotInput): SnapshotArtist {
 
 interface InternalShotCandidate {
   shot: SnapshotShot;
-  isFlagged: boolean;
   pixelArea: number;
   imageRoleRank: number;
   filenameSequenceOrder: number | null;
@@ -476,7 +477,6 @@ function buildShotCandidate(params: {
   stack: ImageStack;
   resolvedShotId: ShotId | null;
   linkVariant: string | null;
-  targetDestination: RoutingDestination | null;
   shotTexts: BuildPortfolioSnapshotInput['shotTexts'];
   orderByFileId: BuildPortfolioSnapshotInput['orderByFileId'];
   coverByShotKey: BuildPortfolioSnapshotInput['coverByShotKey'];
@@ -486,7 +486,6 @@ function buildShotCandidate(params: {
     stack,
     resolvedShotId,
     linkVariant,
-    targetDestination,
     shotTexts,
     orderByFileId,
     coverByShotKey,
@@ -555,9 +554,6 @@ function buildShotCandidate(params: {
   const variant = normalizeVariant(
     linkVariant ?? stackMeta?.shotVariant ?? stack.parsed.shotVariant,
   );
-  const isFlagged =
-    targetDestination !== null ? stackHasDestination(stack, targetDestination) : false;
-
   const customText = shotTexts?.[shotId] ?? null;
   const title = cleanSingleLine(customText?.title);
   // `shotNote` is private and is never read here.
@@ -596,7 +592,6 @@ function buildShotCandidate(params: {
 
   return {
     shot,
-    isFlagged,
     pixelArea: getPixelArea(width, height),
     imageRoleRank: FILE_TIER_PRIORITY[chosenFile.imageRole],
     filenameSequenceOrder,
@@ -608,7 +603,6 @@ function buildShotCandidate(params: {
 function compareShotMergePreference(a: InternalShotCandidate, b: InternalShotCandidate): number {
   const orderCmp = compareNullableNumberAsc(a.shot.order, b.shot.order);
   if (orderCmp !== 0) return orderCmp;
-  if (a.isFlagged !== b.isFlagged) return a.isFlagged ? -1 : 1;
   if (a.imageRoleRank !== b.imageRoleRank) return a.imageRoleRank - b.imageRoleRank;
   return compareCodePoint(a.shot.imageKey, b.shot.imageKey);
 }
@@ -627,7 +621,6 @@ function mergeShotCandidates(candidates: InternalShotCandidate[]): InternalShotC
         : [existing, candidate];
     for (const id of loser.fileIds) winner.fileIds.add(id);
     for (const key of loser.imageKeys) winner.imageKeys.add(key);
-    winner.isFlagged = winner.isFlagged || loser.isFlagged;
     if (winner.shot.order === null && loser.shot.order !== null) {
       winner.shot.order = loser.shot.order;
     }
@@ -654,7 +647,6 @@ function selectCoverShotId(
     const sorted = [...ordered].sort(
       (a, b) =>
         compareNullableNumberAsc(a.shot.order, b.shot.order) ||
-        (a.isFlagged === b.isFlagged ? 0 : a.isFlagged ? -1 : 1) ||
         variantRank(a.shot.variant) - variantRank(b.shot.variant) ||
         compareCodePoint(a.shot.id, b.shot.id),
     );
@@ -678,10 +670,7 @@ function selectCoverShotId(
     const matches = candidates.filter((c) => c.shot.variant?.toLowerCase() === variant);
     if (matches.length > 0) {
       matches.sort(
-        (a, b) =>
-          (a.isFlagged === b.isFlagged ? 0 : a.isFlagged ? -1 : 1) ||
-          b.pixelArea - a.pixelArea ||
-          compareCodePoint(a.shot.id, b.shot.id),
+        (a, b) => b.pixelArea - a.pixelArea || compareCodePoint(a.shot.id, b.shot.id),
       );
       return matches[0].shot.id;
     }
@@ -691,10 +680,7 @@ function selectCoverShotId(
   const unknownVariant = candidates.filter((c) => c.shot.variant === null);
   if (unknownVariant.length > 0) {
     unknownVariant.sort(
-      (a, b) =>
-        b.pixelArea - a.pixelArea ||
-        (a.isFlagged === b.isFlagged ? 0 : a.isFlagged ? -1 : 1) ||
-        compareCodePoint(a.shot.id, b.shot.id),
+      (a, b) => b.pixelArea - a.pixelArea || compareCodePoint(a.shot.id, b.shot.id),
     );
     return unknownVariant[0].shot.id;
   }
@@ -714,7 +700,6 @@ function sortAndFinalizeShots(
     if (a.shot.isCover !== b.shot.isCover) return a.shot.isCover ? -1 : 1;
     const orderCmp = compareNullableNumberAsc(a.shot.order, b.shot.order);
     if (orderCmp !== 0) return orderCmp;
-    if (a.isFlagged !== b.isFlagged) return a.isFlagged ? -1 : 1;
     const varDiff = variantRank(a.shot.variant) - variantRank(b.shot.variant);
     if (varDiff !== 0) return varDiff;
     const seqCmp = compareNullableNumberAsc(a.filenameSequenceOrder, b.filenameSequenceOrder);
@@ -784,13 +769,6 @@ function toRawProjectFromBrief(brief: EventBrief): RawProjectRecord {
 export function buildPortfolioSnapshot(input: BuildPortfolioSnapshotInput): Snapshot {
   const targetDestination: RoutingDestination | null =
     input.destination === undefined ? 'portfolio' : input.destination;
-
-  const flaggedWorkIdSet = new Set<WorkId>();
-  if (input.flaggedWorkIds) {
-    for (const id of input.flaggedWorkIds) {
-      if (isValidWorkId(id)) flaggedWorkIdSet.add(id);
-    }
-  }
 
   // Index files and stacks deterministically
   const fileById = new Map<string, FileRecord>();
@@ -939,14 +917,14 @@ export function buildPortfolioSnapshot(input: BuildPortfolioSnapshotInput): Snap
     }
 
     const trustedSet = new Set(trustedFiles(rawLinked.map((item) => item.stack)));
-    const linkedStacks = rawLinked.filter((item) => trustedSet.has(item.stack));
+    // A mark belongs to one photo: it never publishes the other photos of the same work.
+    const linkedStacks = rawLinked.filter(
+      (item) =>
+        trustedSet.has(item.stack) &&
+        (targetDestination === null || stackHasDestination(item.stack, targetDestination)),
+    );
 
-    const included =
-      targetDestination === null ||
-      flaggedWorkIdSet.has(workId) ||
-      linkedStacks.some((item) => stackHasDestination(item.stack, targetDestination));
-
-    if (included) {
+    if (targetDestination === null || linkedStacks.length > 0) {
       includedWorkEntries.push({ workId, artwork, linkedStacks });
     }
   }
@@ -1083,7 +1061,6 @@ export function buildPortfolioSnapshot(input: BuildPortfolioSnapshotInput): Snap
         stack: item.stack,
         resolvedShotId: resolvedShotIdByKey.get(item.stack.shotKey) ?? null,
         linkVariant: item.linkVariant,
-        targetDestination,
         shotTexts: input.shotTexts,
         orderByFileId: input.orderByFileId,
         coverByShotKey: input.coverByShotKey,

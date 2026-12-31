@@ -50,7 +50,7 @@ export const WEBSITE_SHOW_FOLDER_GENERIC_ERROR =
 
 export function formatWebsiteExportSummary(workCount: number, imageCount: number): string {
   if (workCount === 0) {
-    return 'Exported website kit (0 works, 0 photos). Mark works for Website in Browse to include them.';
+    return 'Exported website kit (0 works, 0 photos). Mark photos for Website in Browse to include them.';
   }
   const works = workCount === 1 ? '1 work' : `${workCount} works`;
   const photos = imageCount === 1 ? '1 photo' : `${imageCount} photos`;

@@ -435,7 +435,7 @@ describe('portfolio allowlisted catalogue snapshot (P2)', () => {
           }),
         ],
         stacks: [],
-        flaggedWorkIds: ['INV-WS-1'],
+        destination: null,
         workDescriptions: { 'INV-WS-1': '  \n\t ' },
       });
       expect(snapshot.works[0].title).toBe('');
@@ -499,7 +499,7 @@ describe('portfolio allowlisted catalogue snapshot (P2)', () => {
     it('supports Portfolio-neutral destination modes ("website" and null)', () => {
       const catalogue = createPortfolioFixtureCatalogue();
       const websiteSnap = buildPortfolioSnapshot({ ...catalogue, destination: 'website' });
-      expect(websiteSnap.works.map((w) => w.id)).toEqual(['INV-2025-009', 'INV-UNDATED-008']);
+      expect(websiteSnap.works.map((w) => w.id)).toEqual(['INV-2025-009']);
 
       const allSnap = buildPortfolioSnapshot({ ...catalogue, destination: null });
       expect(allSnap.works).toHaveLength(12);
@@ -653,7 +653,7 @@ describe('portfolio allowlisted catalogue snapshot (P2)', () => {
       expect(snapshot.works[0].shots[0].imageKey).toBe(deriveImageKey(realFile));
     });
 
-    it('handles missing/zero pixel dimensions deterministically and prioritizes flagged shots in ordering', () => {
+    it('handles missing/zero pixel dimensions deterministically and leaves unmarked photos out', () => {
       const zeroFile = makeSimpleFile({
         fileId: 'f-zero',
         shotKey: 'sk-zero',
@@ -669,14 +669,24 @@ describe('portfolio allowlisted catalogue snapshot (P2)', () => {
         imageDataHash: 'h-flag',
       });
       const art = { invNo: 'INV-1', title: 'W', creator: null, year: '2025', medium: null, heightCm: null, widthCm: null, depthCm: null, dimensionsRaw: null, copyright: null };
+      const unmarkedFile = makeSimpleFile({
+        fileId: 'f-unmarked',
+        shotKey: 'sk-unmarked',
+        imageDataHash: 'h-unmarked',
+      });
 
       const snapshot = buildPortfolioSnapshot({
         artworks: [makeSimpleArtwork({ artworkInvNo: 'INV-1', title: 'W' })],
         stacks: [
           makeSimpleStack({
+            shotKey: 'sk-unmarked',
+            files: [unmarkedFile],
+            meta: makeSimpleMeta({ destinations: [], shotVariant: 'detail', artworks: [art] }),
+          }),
+          makeSimpleStack({
             shotKey: 'sk-zero',
             files: [zeroFile],
-            meta: makeSimpleMeta({ destinations: [], shotVariant: 'detail', artworks: [art] }),
+            meta: makeSimpleMeta({ destinations: ['portfolio'], shotVariant: 'detail', artworks: [art] }),
           }),
           makeSimpleStack({
             shotKey: 'sk-flag',
@@ -687,13 +697,15 @@ describe('portfolio allowlisted catalogue snapshot (P2)', () => {
       });
 
       expect(snapshot.works[0].shots).toHaveLength(2);
-      // Flagged shot sorts ahead of unflagged shot when neither is cover/ordered
-      expect(snapshot.works[0].shots[0].imageKey).toBe(deriveImageKey(flaggedFile));
-      expect(snapshot.works[0].shots[1].width).toBe(0);
-      expect(snapshot.works[0].shots[1].height).toBe(0);
-      expect(snapshot.works[0].shots[1].ratio).toBe(1);
-      expect(snapshot.works[0].shots[1].orientation).toBe('square');
-      expect(Number.isFinite(snapshot.works[0].shots[1].ratio)).toBe(true);
+      const keys = snapshot.works[0].shots.map((s) => s.imageKey);
+      expect(keys).not.toContain(deriveImageKey(unmarkedFile));
+      expect(keys).toContain(deriveImageKey(flaggedFile));
+      const zeroShot = snapshot.works[0].shots.find((s) => s.imageKey === deriveImageKey(zeroFile))!;
+      expect(zeroShot.width).toBe(0);
+      expect(zeroShot.height).toBe(0);
+      expect(zeroShot.ratio).toBe(1);
+      expect(zeroShot.orientation).toBe('square');
+      expect(Number.isFinite(zeroShot.ratio)).toBe(true);
     });
 
     it('sorts projects newest first with undated strictly last and ties by id', () => {
@@ -712,7 +724,7 @@ describe('portfolio allowlisted catalogue snapshot (P2)', () => {
           }),
         ],
         stacks: [],
-        flaggedWorkIds: ['INV-1'],
+        destination: null,
       });
       expect(snapshot.projects.map((p) => p.id)).toEqual([
         'ev_2025',

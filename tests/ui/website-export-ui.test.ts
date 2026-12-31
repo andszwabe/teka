@@ -303,7 +303,7 @@ describe('C2 Export website kit UI', () => {
     await mount('master');
     await click('website-export-kit');
     expect(text('website-export-success')).toBe(
-      'Exported website kit (0 works, 0 photos). Mark works for Website in Browse to include them.',
+      'Exported website kit (0 works, 0 photos). Mark photos for Website in Browse to include them.',
     );
 
     await act(async () => {

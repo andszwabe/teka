@@ -562,15 +562,15 @@ describe('portfolio hidden/excluded photos', () => {
 
     // Default export unions hiddenShots across all saved versions.
     const defaultResult = await service.export();
-    expect(defaultResult).toMatchObject({ workCount: 2, imageCount: 1 });
+    expect(defaultResult).toMatchObject({ workCount: 1, imageCount: 1 });
     const defaultKit = readKit();
     expect(defaultKit.has(`images/${shotIdA}.jpg`)).toBe(false);
     expect(defaultKit.has(`images/${shotIdB}.jpg`)).toBe(false);
     expect(defaultKit.has(`images/${shotIdC}.jpg`)).toBe(true);
     const defaultCatalogue = JSON.parse(defaultKit.get('catalogue.json')!.toString());
-    expect(defaultCatalogue.works[0].images).toEqual([]);
-    expect(defaultKit.get('works/INV-0001.md')!.toString()).not.toContain('## Photos');
-    expect(defaultCatalogue.works[1].images.map((i: { file: string }) => i.file)).toEqual([
+    expect(defaultCatalogue.works.map((w: { id: string }) => w.id)).toEqual(['INV-0002']);
+    expect(defaultKit.has('works/INV-0001.md')).toBe(false);
+    expect(defaultCatalogue.works[0].images.map((i: { file: string }) => i.file)).toEqual([
       `images/${shotIdC}.jpg`,
     ]);
 
@@ -622,16 +622,14 @@ describe('portfolio hidden/excluded photos', () => {
     saveMaster(vault, { ...createDefaultMaster(), excludedShots: [shotIdHidden] });
 
     const result = await serviceFor(works, [hiddenCloud, visible]).export();
-    expect(result).toMatchObject({ workCount: 2, imageCount: 1 });
+    expect(result).toMatchObject({ workCount: 1, imageCount: 1 });
     const kit = readKit();
     expect(kit.has(`images/${shotIdHidden}.jpg`)).toBe(false);
     expect(kit.has(`images/${shotIdVisible}.jpg`)).toBe(true);
 
     const catalogue = JSON.parse(kit.get('catalogue.json')!.toString());
-    expect(catalogue.works[0]).toMatchObject({ id: 'INV-0001', images: [] });
-    const work1Md = kit.get('works/INV-0001.md')!.toString();
-    expect(work1Md).not.toContain('## Photos');
-    expect(work1Md).not.toContain('images/');
+    expect(catalogue.works.map((w: { id: string }) => w.id)).toEqual(['INV-0002']);
+    expect(kit.has('works/INV-0001.md')).toBe(false);
   });
 
   it('keeps retouched hidden photos excluded via Master.shotRefs originalDocumentIds and PDQ anchors', async () => {
@@ -693,15 +691,15 @@ describe('portfolio hidden/excluded photos', () => {
       [artwork(1), artwork(2)],
       [retouchedByDoc, retouchedByPdq, untouched],
     ).export();
-    expect(result).toMatchObject({ workCount: 2, imageCount: 1 });
+    expect(result).toMatchObject({ workCount: 1, imageCount: 1 });
 
     const kit = readKit();
     expect(kit.has(`images/${visibleShot}.jpg`)).toBe(true);
     expect(kit.has(`images/${origShotByDoc}.jpg`)).toBe(false);
     expect(kit.has(`images/${origShotByPdq}.jpg`)).toBe(false);
     const catalogue = JSON.parse(kit.get('catalogue.json')!.toString());
-    expect(catalogue.works[0].images).toEqual([]);
-    expect(catalogue.works[1].images.map((i: { file: string }) => i.file)).toEqual([
+    expect(catalogue.works.map((w: { id: string }) => w.id)).toEqual(['INV-0002']);
+    expect(catalogue.works[0].images.map((i: { file: string }) => i.file)).toEqual([
       `images/${visibleShot}.jpg`,
     ]);
   });
@@ -728,5 +726,73 @@ describe('portfolio hidden/excluded photos', () => {
     fs.writeFileSync(versionFile, '{also broken', 'utf8');
     await expect(service.export()).rejects.toThrow(/Portfolio settings.*damaged/i);
     expect(readKit()).toEqual(before);
+  });
+});
+
+describe('per-photo Website marks and works left out', () => {
+  const photo = (
+    invNo: string,
+    name: string,
+    marked: boolean,
+    file: Partial<FileRecord> = {},
+  ): ImageStack =>
+    photoStack(invNo, name, { destinations: marked ? ['website'] : ['portfolio'], file });
+
+  it('exports exactly the one marked photo of three', async () => {
+    const result = await serviceFor(
+      [artwork(1)],
+      [
+        photo('INV-0001', 'a', false),
+        photo('INV-0001', 'b', true),
+        photo('INV-0001', 'c', false),
+      ],
+    ).export();
+
+    expect(result).toMatchObject({ workCount: 1, imageCount: 1 });
+    const kit = readKit();
+    const shotIdB = deriveShotId([{ imageDataHash: 'hash-b' }])!;
+    expect([...kit.keys()].filter((n) => n.startsWith('images/'))).toEqual([
+      `images/${shotIdB}.jpg`,
+    ]);
+    const everything = Buffer.concat([...kit.values()]).toString('latin1');
+    expect(everything).not.toContain('View a');
+    expect(everything).not.toContain('View c');
+  });
+
+  it('removes the text and images of a left-out work on re-export', async () => {
+    const works = [artwork(1), artwork(2, 'CANARY_LEFT_OUT')];
+    const stacks = [photo('INV-0001', 'a', true), photo('INV-0002', 'b', true)];
+    await serviceFor(works, stacks).export();
+    expect(readKit().has('works/INV-0002.md')).toBe(true);
+
+    saveMaster(vault, { ...createDefaultMaster(), excludedWorks: ['INV-0002'] });
+    const result = await serviceFor(works, stacks).export();
+
+    expect(result).toMatchObject({ workCount: 1, imageCount: 1 });
+    const kit = readKit();
+    const shotIdB = deriveShotId([{ imageDataHash: 'hash-b' }])!;
+    expect(kit.has('works/INV-0002.md')).toBe(false);
+    expect(kit.has(`images/${shotIdB}.jpg`)).toBe(false);
+    expect(Buffer.concat([...kit.values()]).toString('latin1')).not.toContain('CANARY_LEFT_OUT');
+  });
+
+  it('ignores cloud-only photos that would not be published', async () => {
+    saveMaster(vault, { ...createDefaultMaster(), excludedWorks: ['INV-0002'] });
+    const result = await serviceFor(
+      [artwork(1), artwork(2)],
+      [
+        photo('INV-0001', 'a', true),
+        photo('INV-0001', 'b', false, { isDataless: true }),
+        photo('INV-0002', 'c', true, { isDataless: true }),
+      ],
+    ).export();
+
+    expect(result).toMatchObject({ workCount: 1, imageCount: 1 });
+  });
+
+  it('stops when the only marked photo of a work is cloud-only', async () => {
+    await expect(
+      serviceFor([artwork(1)], [photo('INV-0001', 'a', true, { isDataless: true })]).export(),
+    ).rejects.toThrow(/stored in the cloud/);
   });
 });
