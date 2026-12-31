@@ -52,6 +52,7 @@ import { useDateFormat } from './DateField';
 import { UpdateControls } from './UpdateControls';
 import { SaveButton } from './SaveButton';
 import { InterfaceScaleControl } from './InterfaceScaleControl';
+import { AccentPicker } from './AccentPicker';
 import { changeInterfaceScale } from '../../shared/interface-scale';
 import { DraftStore } from '../lib/draft-store';
 import { attachModalEscapeListener } from '../lib/modal-escape';
@@ -566,7 +567,14 @@ interface SettingsDrawerProps {
   /** Stays in the folder name when the name changes. */
   vaultBirthDate?: string;
   onSaveVaultName?: (input: SaveVaultNameInput) => Promise<SaveVaultNameResult>;
+  /** The open vault's accent colour; `null` is black and white. */
+  accent?: string | null;
+  /** Saves at once; absent when no vault is open. */
+  onAccentChange?: (accent: string | null) => Promise<void>;
 }
+
+export const ACCENT_SAVE_FAILED =
+  'TEKA could not save the colour, so it is unchanged. Check that the vault folder is available, then choose it again.';
 
 export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onClose,
@@ -590,7 +598,17 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   vaultNameParts,
   vaultBirthDate,
   onSaveVaultName,
+  accent = null,
+  onAccentChange,
 }) => {
+  const [accentError, setAccentError] = useState(false);
+  const changeAccent = useCallback(
+    (next: string | null) => {
+      setAccentError(false);
+      void onAccentChange?.(next).catch(() => setAccentError(true));
+    },
+    [onAccentChange],
+  );
   const [ownDrafts] = useState(() => new DraftStore<SettingsDraft>());
   const drafts = draftsProp ?? ownDrafts;
   const [opened] = useState<SettingsDraft | null>(() =>
@@ -1144,7 +1162,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 onClick={() => setActiveTab(tab.id)}
                 className="py-2 text-[12px] border-0 border-b-2 bg-transparent cursor-pointer whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                 style={{
-                  borderColor: selected ? 'var(--accent-bg)' : 'transparent',
+                  borderColor: selected ? 'var(--selected-bg)' : 'transparent',
                   color: selected ? 'var(--text-primary)' : 'var(--text-secondary)',
                   fontWeight: selected ? 500 : 400,
                 }}
@@ -1780,6 +1798,12 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               value={settings.interfaceScale}
               onChange={handleInterfaceScaleChange}
             />
+            {onAccentChange && <AccentPicker value={accent} onChange={changeAccent} />}
+            {accentError && (
+              <p role="alert" className="text-[11px] m-0" style={{ color: 'var(--alert-error)' }}>
+                {ACCENT_SAVE_FAILED}
+              </p>
+            )}
             <label
               className="flex items-center gap-2 text-[12px] cursor-pointer"
               title={SETTINGS_FIELD_TOOLTIPS.showStackIndicators}

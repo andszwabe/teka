@@ -24,6 +24,7 @@ audit test `tests/audit/storage-contract.test.ts` enforces it mechanically.*
 | Artwork files (year folders) | `<vault>/<year>/` | the archive itself | — |
 | Vault identity (`vaultId`, label, artist name) | `<vault>/.teka/vault.json` | information; survives sync | no |
 | Shot covers and shot order | `<vault>/.teka/presentation.json` | information — the artist's choices, about photos but not in them | no |
+| Accent colour (`{ schemaVersion, accent }`, `accent` is `#rrggbb` or `null` for black and white) | `<vault>/.teka/appearance.json` | information — the artist's choice; kept out of `profile.json` so older TEKA builds cannot erase it (D-171) | no |
 | Artist profile (name, bios, galleries, links, private contact) | `<vault>/.teka/artist.json` | information — the Me hub is the single source for Portfolio/CV/Website; kept out of `profile.json` so older TEKA builds cannot erase unknown fields | no |
 | Artist portrait (processed JPEG) | `<vault>/.teka/artist-portrait.jpg` | information — synced with `artist.json` across machines | no |
 | Session state, drafts | `<vault>/imports/<session>/` | information (D-96/D-97) | no |

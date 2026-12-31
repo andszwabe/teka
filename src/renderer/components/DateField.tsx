@@ -370,10 +370,10 @@ export function DateField({
                     cell.iso === value ? '' : 'bg-transparent hover:bg-[var(--state-hover)]'
                   }`}
                   style={{
-                    backgroundColor: cell.iso === value ? 'var(--accent-bg)' : undefined,
+                    backgroundColor: cell.iso === value ? 'var(--selected-bg)' : undefined,
                     color:
                       cell.iso === value
-                        ? 'var(--accent-fg)'
+                        ? 'var(--selected-fg)'
                         : cell.inMonth
                           ? 'var(--text-primary)'
                           : 'var(--text-muted)',

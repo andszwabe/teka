@@ -47,6 +47,7 @@ import type {
 } from '../shared/ipc';
 import { clampGridColumns, GRID_COLUMNS_DEFAULT, gridColumnsForZoom } from '../shared/grid-density';
 import { normalizeTheme, saveTheme, THEME_DEFAULT, type Theme } from '../shared/theme';
+import { applyAccent } from '../shared/accent';
 import {
   getActiveDateFormat,
   setActiveDateFormat,
@@ -1582,6 +1583,30 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   const activeVaultRawPath = useMemo(
     () => resolveActiveVaultRawPath(summary, vaultState),
     [summary, vaultState],
+  );
+
+  // The accent colour belongs to the vault, so it is read again whenever another one is open, and
+  // when Settings opens, in case it was changed on another computer.
+  const [accent, setAccent] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.resolve(window.teka.getVaultAccent?.())
+      .catch(() => null)
+      .then((stored) => {
+        if (!cancelled) setAccent(stored ?? null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeVaultRawPath, vaultState.activeVaultId, vaultIdentityStatus, showSettings]);
+
+  useEffect(() => applyAccent(document.documentElement, accent, theme), [accent, theme]);
+
+  const handleAccentChange = useCallback(
+    async (next: string | null) => {
+      setAccent(await window.teka.saveVaultAccent(next, vaultState.activeVaultId));
+    },
+    [vaultState.activeVaultId],
   );
 
   // D-133 Q-5: the Browse top bar carries only the stop state — the artist who exported weeks later
@@ -3427,6 +3452,8 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
             initialProfile={vaultIdentityStatus?.profile}
             initialMainLanguage={vaultIdentityStatus?.mainLanguage}
             initialSecondLanguage={vaultIdentityStatus?.secondLanguage}
+            initialAccent={accent}
+            onAccentPreview={setAccent}
             onComplete={async (profile) => {
               const status = await submitFirstRunIdentity(
                 profile,
@@ -3928,6 +3955,8 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           vaultBirthDate={vaultIdentityStatus?.birthDate}
           onSaveVaultName={handleSaveVaultName}
           onRemoveVault={handleRemoveVault}
+          accent={accent}
+          onAccentChange={vaultState.activeVaultId ? handleAccentChange : undefined}
         />
       )}
 

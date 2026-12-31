@@ -304,6 +304,8 @@ import {
   saveShotCover,
   saveShotOrders,
 } from './vault/presentation';
+import { readVaultAccent, writeVaultAccent } from './vault/appearance';
+import { normalizeAccent } from '../shared/accent';
 import {
   checkVaultFolder,
   findVaultFolders,
@@ -1781,6 +1783,14 @@ export class ArchiveService {
           }
         : {}),
     });
+    if (input.accent !== undefined) {
+      try {
+        writeVaultAccent(this.archiveRootRaw, normalizeAccent(input.accent));
+      } catch (err) {
+        // A colour is not worth refusing the whole identity over; it can be chosen again in Settings.
+        console.warn('[TEKA] The accent colour was not saved:', err);
+      }
+    }
     if (
       defaults &&
       (defaults.defaultMedia !== undefined ||
@@ -1808,6 +1818,21 @@ export class ArchiveService {
     const vp = this.readOpenVaultProfile();
     if (vp) return { mainLanguage: vp.mainLanguage, secondLanguage: vp.secondLanguage };
     return { mainLanguage: DEFAULT_MAIN_LANGUAGE, secondLanguage: null };
+  }
+
+  /** The open vault's accent colour; `null` is black and white. */
+  getVaultAccent(): string | null {
+    return this.archiveRootRaw ? readVaultAccent(this.archiveRootRaw) : null;
+  }
+
+  saveVaultAccent(accent: string | null, expectedVaultId?: string | null): string | null {
+    this.assertExpectedVaultId(expectedVaultId);
+    if (!this.archiveRootRaw) throw new Error('Open a vault before choosing its colour.');
+    const chosen = normalizeAccent(accent);
+    if (accent !== null && !chosen) throw new Error('TEKA cannot use that as a colour.');
+    this.guard?.assertWritableSync();
+    writeVaultAccent(this.archiveRootRaw, chosen);
+    return chosen;
   }
 
   getOpenVaultId(): string | null {

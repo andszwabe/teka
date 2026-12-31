@@ -29,7 +29,7 @@
   border: 0;
   padding: 0;
   background: transparent;
-  color: var(--text-primary);
+  color: var(--brand-text);
   cursor: pointer;
   font-family: var(--font-serif);
   font-size: 18px;

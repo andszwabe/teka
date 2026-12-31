@@ -533,6 +533,59 @@ try {
     densityReport = { density3, density6 };
   }
 
+  // Screenshots of the accent colour: Settings and the app in both themes, then the setup page.
+  if (process.argv.includes('--capture-accent')) {
+    const run = async (expression) => {
+      await cdp.send('Runtime.evaluate', { expression, awaitPromise: true });
+      await new Promise((r) => setTimeout(r, 500));
+    };
+    const click = (testId) => run(`document.querySelector('[data-testid="${testId}"]')?.click()`);
+    const snap = async (name) => {
+      // Let colour transitions and the setup page's fade finish.
+      await new Promise((r) => setTimeout(r, 2000));
+      const png = await cdp.send('Page.captureScreenshot', { format: 'png' });
+      fs.writeFileSync(path.join(artifactsDir, `${name}.png`), Buffer.from(png.data, 'base64'));
+    };
+    const fill = (testId, value) =>
+      run(`(() => {
+        const input = document.querySelector('[data-testid="${testId}"]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '${value}');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+
+    // The hidden display does not advance transitions, so they are switched off for these shots.
+    await run(
+      `document.head.insertAdjacentHTML('beforeend', '<style>*, *::before, *::after { transition: none !important; }</style>')`,
+    );
+    await run(`window.teka.saveVaultAccent('#2456c8')`);
+    await click('topbar-settings-btn');
+    await click('settings-tab-display');
+    await run(`document.querySelector('[data-testid="accent-picker"]')?.scrollIntoView()`);
+    await snap('accent-settings-light');
+    await click('topbar-theme-btn');
+    await snap('accent-settings-dark');
+    await click('settings-modal-close');
+    await click('artwork-card');
+    await snap('accent-app-dark');
+    await click('topbar-theme-btn');
+    await snap('accent-app-light');
+
+    await click('topbar-settings-btn');
+    await click('settings-tab-vault');
+    await click('settings-create-vault');
+    await new Promise((r) => setTimeout(r, 2000));
+    await fill('onboarding-first-name', 'Marcel');
+    await fill('onboarding-surname', 'Broodthaers');
+    await click('onboarding-next');
+    await new Promise((r) => setTimeout(r, 2000));
+    await click('onboarding-skip-birth-date');
+    await new Promise((r) => setTimeout(r, 2000));
+    await click('onboarding-role-curator');
+    await new Promise((r) => setTimeout(r, 2000));
+    await click('accent-blue');
+    await snap('accent-setup');
+  }
+
   cdp.close();
 
   const profileOk = state.wordmark === EXPECTED_DISPLAY_NAME;

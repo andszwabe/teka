@@ -157,6 +157,11 @@
   --text-muted: #6b6b6b;
   --accent-bg: #111111;
   --accent-fg: #ffffff;
+  /* A vault's colour replaces --accent-* (main buttons, progress bars) and --brand-text (the TEKA
+     name, large titles). --selected-* marks a selection and stays monochrome. */
+  --brand-text: var(--text-primary);
+  --selected-bg: #111111;
+  --selected-fg: #ffffff;
   --alert-error: #8c2323;
   --alert-success: #2e6b45;
   --text-autofill: #2e6b45;
@@ -180,6 +185,8 @@
   --text-muted: #9a9a9a;
   --accent-bg: #eeeeee;
   --accent-fg: #111111;
+  --selected-bg: #eeeeee;
+  --selected-fg: #111111;
   --alert-error: #d97777;
   --alert-success: #74b48a;
   --text-autofill: #74b48a;

@@ -508,6 +508,8 @@ export interface CompleteFirstRunIdentityInput extends FirstRunArchiveDefaults {
   /** D-143: chosen at first run; omitted keeps the vault's existing/default language. */
   mainLanguage?: string;
   secondLanguage?: string | null;
+  /** The vault's accent colour (`#rrggbb`), or `null` for black and white; omitted leaves it. */
+  accent?: string | null;
 }
 
 export type CompleteFirstRunIdentityResult =
@@ -753,6 +755,9 @@ export interface TekaApi {
     languages: VaultLanguages,
     expectedVaultId?: string | null,
   ): Promise<VaultLanguages>;
+  /** The open vault's accent colour; `null` is black and white, also with no vault open. */
+  getVaultAccent(): Promise<string | null>;
+  saveVaultAccent(accent: string | null, expectedVaultId?: string | null): Promise<string | null>;
   completeFirstRunIdentity(
     input: CompleteFirstRunIdentityInput,
   ): Promise<CompleteFirstRunIdentityResult>;

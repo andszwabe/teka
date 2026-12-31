@@ -274,6 +274,9 @@ const api: TekaApi = {
   getVaultLanguages: () => ipcRenderer.invoke('teka:getVaultLanguages'),
   saveVaultLanguages: (languages: VaultLanguages, expectedVaultId?: string | null) =>
     ipcRenderer.invoke('teka:saveVaultLanguages', languages, expectedVaultId),
+  getVaultAccent: () => ipcRenderer.invoke('teka:getVaultAccent'),
+  saveVaultAccent: (accent: string | null, expectedVaultId?: string | null) =>
+    ipcRenderer.invoke('teka:saveVaultAccent', accent, expectedVaultId),
   completeFirstRunIdentity: (input: CompleteFirstRunIdentityInput) =>
     ipcRenderer.invoke('teka:completeFirstRunIdentity', input),
   getVaultState: () => ipcRenderer.invoke('teka:getVaultState'),
