@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ArchiveService } from '../../src/core/archive-service';
 import { createDefaultPlatformAdapter } from '../../src/core/platform';
 import { websiteKitPath } from '../../src/core/website/write';
@@ -35,6 +35,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -227,4 +228,162 @@ describe('website kit export', () => {
     expect(result).toMatchObject({ workCount: 500, imageCount: 500 });
     expect(readKit().size).toBe(1002);
   }, 120_000);
+
+  it('aborts without cross-vault writes when the vault switches during assertVaultWritable', async () => {
+    const vaultIdA = '11111111-1111-4111-8111-111111111111';
+    const vaultIdB = '22222222-2222-4222-8222-222222222222';
+    const vaultB = path.join(tmp, 'vault-b');
+    fs.mkdirSync(path.join(vault, '.teka'), { recursive: true });
+    fs.writeFileSync(path.join(vault, '.teka', 'vault.json'), JSON.stringify({ vaultId: vaultIdA }));
+    fs.mkdirSync(path.join(vaultB, '.teka'), { recursive: true });
+    fs.writeFileSync(path.join(vaultB, '.teka', 'vault.json'), JSON.stringify({ vaultId: vaultIdB }));
+
+    await serviceFor([artwork(1)], [stack(1, true)]).export();
+    const beforeA = readKit();
+
+    let activeRoot = vault;
+    let activeId = vaultIdA;
+    let currentWorks = [artwork(1)];
+    let currentStacks = [stack(1, true)];
+
+    const platform = createDefaultPlatformAdapter({
+      cacheBaseDirOverride: path.join(tmp, 'cache-switch'),
+      configBaseDirOverride: path.join(tmp, 'config'),
+    });
+    const service = new WebsiteService({
+      getOpenVaultRoot: () => activeRoot,
+      getOpenVaultId: () => activeId,
+      getPlatform: () => platform,
+      assertVaultWritable: async () => {
+        activeRoot = vaultB;
+        activeId = vaultIdB;
+        currentWorks = [artwork(2, 'Vault B work')];
+        currentStacks = [stack(2, true)];
+      },
+      getExifTool: () => undefined,
+      listArtworks: () => currentWorks,
+      listEvents: () => [],
+      listStacks: () => currentStacks,
+      getArtistProfile: () => ({ artistName: 'Marcel Broodthaers' }),
+      getUserProfile: () => ({ displayName: 'Marcel Broodthaers' }),
+    } as unknown as ArchiveService);
+
+    await expect(service.export()).rejects.toThrow(/open vault changed/i);
+    expect(readKit()).toEqual(beforeA);
+    expect(fs.readdirSync(path.join(vault, '_exports'))).toEqual(['website']);
+    expect(fs.existsSync(path.join(vaultB, '_exports'))).toBe(false);
+  });
+
+  it('rolls back the previous kit if the vault switches or changes vaultId right before the final rename', async () => {
+    const vaultIdA = '11111111-1111-4111-8111-111111111111';
+    const vaultIdB = '22222222-2222-4222-8222-222222222222';
+    const vaultB = path.join(tmp, 'vault-b');
+    fs.mkdirSync(path.join(vault, '.teka'), { recursive: true });
+    fs.writeFileSync(path.join(vault, '.teka', 'vault.json'), JSON.stringify({ vaultId: vaultIdA }));
+    fs.mkdirSync(path.join(vaultB, '.teka'), { recursive: true });
+    fs.writeFileSync(path.join(vaultB, '.teka', 'vault.json'), JSON.stringify({ vaultId: vaultIdB }));
+
+    await serviceFor([artwork(1)], [stack(1, true)]).export();
+    const beforeA = readKit();
+
+    let activeRoot = vault;
+    let activeId = vaultIdA;
+    const platform = createDefaultPlatformAdapter({
+      cacheBaseDirOverride: path.join(tmp, 'cache-rename-switch'),
+      configBaseDirOverride: path.join(tmp, 'config'),
+    });
+    const makeService = () =>
+      new WebsiteService({
+        getOpenVaultRoot: () => activeRoot,
+        getOpenVaultId: () => activeId,
+        getPlatform: () => platform,
+        assertVaultWritable: async () => undefined,
+        getExifTool: () => undefined,
+        listArtworks: () => [artwork(1), artwork(2)],
+        listEvents: () => [],
+        listStacks: () => [stack(1, true), stack(2, true)],
+        getArtistProfile: () => ({ artistName: 'Marcel Broodthaers' }),
+        getUserProfile: () => ({ displayName: 'Marcel Broodthaers' }),
+      } as unknown as ArchiveService);
+
+    const realRename = fs.promises.rename.bind(fs.promises);
+    const renameSpy = vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+      await realRename(from, to);
+      if (String(to).includes('.website-previous-')) {
+        activeRoot = vaultB;
+        activeId = vaultIdB;
+      }
+    });
+
+    await expect(makeService().export()).rejects.toThrow(/open vault changed/i);
+    expect(readKit()).toEqual(beforeA);
+    expect(fs.readdirSync(path.join(vault, '_exports'))).toEqual(['website']);
+    expect(fs.existsSync(path.join(vaultB, '_exports'))).toBe(false);
+
+    // Also verify an in-place vault.json vaultId change right before the final swap rolls back.
+    activeRoot = vault;
+    activeId = vaultIdA;
+    renameSpy.mockImplementation(async (from, to) => {
+      await realRename(from, to);
+      if (String(to).includes('.website-previous-')) {
+        fs.writeFileSync(path.join(vault, '.teka', 'vault.json'), JSON.stringify({ vaultId: vaultIdB }));
+      }
+    });
+
+    await expect(makeService().export()).rejects.toThrow(/open vault changed/i);
+    expect(readKit()).toEqual(beforeA);
+    expect(fs.readdirSync(path.join(vault, '_exports'))).toEqual(['website']);
+  });
+
+  it('preserves the previous kit and cleans up staging when copyFile fails after writing begins', async () => {
+    await serviceFor([artwork(1)], [stack(1, true)]).export();
+    const before = readKit();
+
+    vi.spyOn(fs.promises, 'copyFile').mockRejectedValueOnce(
+      Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }),
+    );
+
+    await expect(
+      serviceFor([artwork(1), artwork(2)], [stack(1, true), stack(2, true)]).export(),
+    ).rejects.toThrow(/previous export is unchanged/);
+
+    expect(readKit()).toEqual(before);
+    expect(fs.readdirSync(path.join(vault, '_exports'))).toEqual(['website']);
+  });
+
+  it('rolls back the previous kit when the final rename swap fails', async () => {
+    await serviceFor([artwork(1)], [stack(1, true)]).export();
+    const before = readKit();
+
+    const realRename = fs.promises.rename.bind(fs.promises);
+    const kitDir = websiteKitPath(vault);
+    let retired = false;
+    let swapFailed = false;
+    let rolledBack = false;
+    vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+      const fromStr = String(from);
+      const toStr = String(to);
+      if (fromStr === kitDir && toStr.includes('.website-previous-')) {
+        retired = true;
+      } else if (fromStr.includes('.website-new-') && toStr === kitDir) {
+        swapFailed = true;
+        throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+      } else if (fromStr.includes('.website-previous-') && toStr === kitDir) {
+        rolledBack = true;
+      }
+      return realRename(from, to);
+    });
+
+    await expect(
+      serviceFor([artwork(1), artwork(2)], [stack(1, true), stack(2, true)]).export(),
+    ).rejects.toThrow(/previous export is unchanged/);
+
+    expect({ retired, swapFailed, rolledBack }).toEqual({
+      retired: true,
+      swapFailed: true,
+      rolledBack: true,
+    });
+    expect(readKit()).toEqual(before);
+    expect(fs.readdirSync(path.join(vault, '_exports'))).toEqual(['website']);
+  });
 });

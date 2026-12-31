@@ -8,11 +8,13 @@ import {
   isValidSlideId,
   isValidVersionId,
   isValidWorkId,
+  normalizePdqHex,
   recordShotRef,
   resolveShotId,
   resolveShotIds,
   slugifyVersionId,
 } from '../../src/core/portfolio/ids';
+import { dihedral, hexToPdq, pdqToHex } from '../../src/core/provenance/pdq';
 import type { ShotIdentityFile, ShotIdentityRef } from '../../src/core/portfolio/types';
 
 describe('portfolio IDs and rename-safe ShotId resolution', () => {
@@ -160,7 +162,85 @@ describe('portfolio IDs and rename-safe ShotId resolution', () => {
         documentIds: [],
         contentHashes: ['sample:h1'],
         originalDocumentIds: [],
+        pdqHashes: [],
       });
+    });
+
+    it('preserves ShotId via pdqHashes when document/lineage IDs are absent and pixels are edited', () => {
+      const basePdq = '0123456789abcdef'.repeat(4);
+      const flipBits = (hex: string, count: number): string => {
+        const bytes = new Uint8Array(hexToPdq(hex));
+        for (let i = 0; i < count; i += 1) {
+          bytes[i] ^= 0x01;
+        }
+        return pdqToHex(bytes);
+      };
+
+      const original: ShotIdentityFile[] = [
+        {
+          imageRole: 'web',
+          imageDataHash: 'jpeg-scan:orig-no-id',
+          xmpDocId: null,
+          originalDocumentId: null,
+          pdq: `${basePdq}:q85`,
+        },
+      ];
+      const shotId = deriveShotId(original)!;
+      const refs: Record<string, ShotIdentityRef> = {};
+      recordShotRef(refs, shotId, original);
+      expect(refs[shotId]).toEqual({
+        contentHashes: ['img:jpeg-scan:orig-no-id'],
+        pdqHashes: [basePdq],
+      });
+
+      // Same PDQ, changed imageDataHash, no document/lineage ID.
+      const recompressed: ShotIdentityFile[] = [
+        {
+          imageRole: 'web',
+          imageDataHash: 'jpeg-scan:edited-1',
+          xmpDocId: null,
+          originalDocumentId: null,
+          pdq: basePdq,
+        },
+      ];
+      expect(resolveShotId(recompressed, refs)).toBe(shotId);
+
+      // Small Hamming distance (12 bits <= 31) and dihedral rotation still match.
+      const rotated = pdqToHex(dihedral(hexToPdq(flipBits(basePdq, 12)))[1]);
+      const editedRotated: ShotIdentityFile[] = [
+        {
+          imageRole: 'web',
+          imageDataHash: 'jpeg-scan:edited-2',
+          xmpDocId: null,
+          originalDocumentId: null,
+          pdq: rotated,
+        },
+      ];
+      expect(resolveShotId(editedRotated, refs)).toBe(shotId);
+
+      // Degenerate all-zero, all-one, and low-quality PDQs are ignored.
+      expect(normalizePdqHex('0'.repeat(64))).toBeNull();
+      expect(normalizePdqHex('f'.repeat(64))).toBeNull();
+      expect(normalizePdqHex(`${basePdq}:q10`)).toBeNull();
+      expect(normalizePdqHex(`${basePdq}:q30`)).toBe(basePdq);
+
+      // Ambiguity guard: two candidates equally close to one unclaimed ref do not hijack either.
+      const nearA: ShotIdentityFile[] = [
+        { imageRole: 'web', imageDataHash: 'jpeg-scan:near-a', pdq: flipBits(basePdq, 4) },
+      ];
+      const nearB: ShotIdentityFile[] = [
+        { imageRole: 'web', imageDataHash: 'jpeg-scan:near-b', pdq: flipBits(basePdq, 6) },
+      ];
+      const ambiguous = resolveShotIds(
+        [
+          { key: 'a', files: nearA },
+          { key: 'b', files: nearB },
+        ],
+        { sh_pdqref000000000: { pdqHashes: [basePdq] } },
+      );
+      expect(ambiguous.get('a')).toBe(deriveShotId(nearA));
+      expect(ambiguous.get('b')).toBe(deriveShotId(nearB));
+      expect(ambiguous.get('a')).not.toBe(ambiguous.get('b'));
     });
 
     it('falls back to deriveShotId when no ref matches', () => {

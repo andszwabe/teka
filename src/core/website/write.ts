@@ -81,36 +81,56 @@ function assertReplaceable(kitDir: string): void {
   visit('');
 }
 
+export interface WriteWebsiteKitOptions {
+  /** Checked immediately before every filesystem write/move; throw to abort before touching disk. */
+  beforeWrite?: () => void;
+}
+
 /** Returns the folder of the finished kit. */
 export async function writeWebsiteKit(
   vaultRoot: string,
   contents: WebsiteKitContents,
+  options?: WriteWebsiteKitOptions,
 ): Promise<string> {
+  const beforeWrite = options?.beforeWrite;
   const kitDir = websiteKitPath(vaultRoot);
   const exportsDir = path.dirname(kitDir);
   // Not recursive: a vault that has just been moved away must not be created again.
-  if (!isOrdinaryFolder(exportsDir, '_exports')) await fs.promises.mkdir(exportsDir);
+  if (!isOrdinaryFolder(exportsDir, '_exports')) {
+    beforeWrite?.();
+    await fs.promises.mkdir(exportsDir);
+  }
   assertReplaceable(kitDir);
 
   const token = crypto.randomUUID();
   const staging = path.join(exportsDir, `.website-new-${token}`);
   const retired = path.join(exportsDir, `.website-previous-${token}`);
   try {
+    beforeWrite?.();
     await fs.promises.mkdir(staging);
+    beforeWrite?.();
     await fs.promises.mkdir(path.join(staging, 'works'));
+    beforeWrite?.();
     await fs.promises.mkdir(path.join(staging, 'images'));
     for (const [relative, text] of contents.texts) {
+      beforeWrite?.();
       await fs.promises.writeFile(path.join(staging, relative), text, 'utf8');
     }
     for (const [relative, source] of contents.images) {
+      beforeWrite?.();
       await fs.promises.copyFile(source, path.join(staging, relative));
     }
 
     // Checked again: files may have arrived while the new kit was being written.
+    beforeWrite?.();
     assertReplaceable(kitDir);
     const hadPrevious = fs.existsSync(kitDir);
-    if (hadPrevious) await fs.promises.rename(kitDir, retired);
+    if (hadPrevious) {
+      beforeWrite?.();
+      await fs.promises.rename(kitDir, retired);
+    }
     try {
+      beforeWrite?.();
       await fs.promises.rename(staging, kitDir);
     } catch (err) {
       if (hadPrevious) await fs.promises.rename(retired, kitDir);

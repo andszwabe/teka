@@ -30,6 +30,16 @@ export interface WebsiteExportResult {
 const FAILED =
   'TEKA could not create the website files. Your previous export is unchanged. Check that the vault folder is available, then try again.';
 
+const VAULT_CHANGED =
+  'The open vault changed while TEKA was creating the website files, so nothing was written. Open the vault you want to export, then try again.';
+
+interface ActiveVaultTarget {
+  vaultRoot: string;
+  resolvedRoot: string;
+  diskVaultId: string | null;
+  openVaultId: string | null | undefined;
+}
+
 /** A photo that exists only in the cloud would silently drop out of the kit. */
 function assertPhotosDownloaded(snapshot: Snapshot, stacks: readonly ImageStack[]): void {
   const included = new Set(snapshot.works.map((w) => w.id));
@@ -80,14 +90,45 @@ export class WebsiteService {
     return kitDir;
   }
 
-  private async exportNow(): Promise<WebsiteExportResult> {
+  private readOpenVaultId(): string | null | undefined {
+    const maybeGetter = this.archiveService as { getOpenVaultId?: () => string | null };
+    return typeof maybeGetter.getOpenVaultId === 'function'
+      ? maybeGetter.getOpenVaultId()
+      : undefined;
+  }
+
+  private captureActiveVault(): ActiveVaultTarget {
     const vaultRoot = this.archiveService.getOpenVaultRoot();
     if (!vaultRoot) {
       throw new WebsiteExportError('Open a vault first, then export the website files.');
     }
+    const resolvedRoot = path.resolve(vaultRoot);
+    return {
+      vaultRoot,
+      resolvedRoot,
+      diskVaultId: readVaultId(resolvedRoot),
+      openVaultId: this.readOpenVaultId(),
+    };
+  }
+
+  private assertSameActiveVault(expected: ActiveVaultTarget): void {
+    const currentRoot = this.archiveService.getOpenVaultRoot();
+    if (
+      !currentRoot ||
+      path.resolve(currentRoot) !== expected.resolvedRoot ||
+      readVaultId(expected.resolvedRoot) !== expected.diskVaultId ||
+      this.readOpenVaultId() !== expected.openVaultId
+    ) {
+      throw new WebsiteExportError(VAULT_CHANGED);
+    }
+  }
+
+  private async exportNow(): Promise<WebsiteExportResult> {
+    const target = this.captureActiveVault();
     try {
       await this.archiveService.assertVaultWritable();
-      return await this.build(vaultRoot);
+      this.assertSameActiveVault(target);
+      return await this.build(target);
     } catch (err) {
       if (err instanceof WebsiteExportError) throw err;
       console.warn('[TEKA] Website export failed:', err);
@@ -95,8 +136,10 @@ export class WebsiteService {
     }
   }
 
-  private async build(vaultRoot: string): Promise<WebsiteExportResult> {
+  private async build(target: ActiveVaultTarget): Promise<WebsiteExportResult> {
+    const { vaultRoot } = target;
     const input = await collectCatalogueInput(this.archiveService, vaultRoot);
+    this.assertSameActiveVault(target);
     const snapshot = buildPortfolioSnapshot({ ...input, destination: 'website' });
     assertPhotosDownloaded(snapshot, input.stacks);
 
@@ -127,6 +170,7 @@ export class WebsiteService {
               maxEdge: PORTFOLIO_EXPORT_MAX_EDGE,
             })
           : null;
+      this.assertSameActiveVault(target);
       if (prepared?.status !== 'ready') {
         const name = entry ? `“${entry.file.fileNameNfc}”` : 'One photo';
         throw new WebsiteExportError(
@@ -134,14 +178,20 @@ export class WebsiteService {
         );
       }
       const { width, height } = await sharp(prepared.path).metadata();
+      this.assertSameActiveVault(target);
       images.set(planned.file, prepared.path);
       sizes.set(planned.shotId, { width: width ?? 0, height: height ?? 0 });
     }
 
-    const kitPath = await writeWebsiteKit(vaultRoot, {
-      texts: renderWebsiteKit(snapshot, plan, sizes),
-      images,
-    });
+    this.assertSameActiveVault(target);
+    const kitPath = await writeWebsiteKit(
+      vaultRoot,
+      {
+        texts: renderWebsiteKit(snapshot, plan, sizes),
+        images,
+      },
+      { beforeWrite: () => this.assertSameActiveVault(target) },
+    );
     return { path: kitPath, workCount: snapshot.works.length, imageCount: images.size };
   }
 }

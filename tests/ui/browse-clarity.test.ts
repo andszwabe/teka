@@ -594,6 +594,65 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
     expect(selfLabelMatch?.[1]).toContain('Me');
   });
 
+  it('R5: formats sidebar person role labels consistently with PeopleView', () => {
+    const { LeftSidebar } = leftSidebarMod;
+    const person: PersonSummary = {
+      personKey: 'p:marcel',
+      name: 'Marcel Broodthaers',
+      roles: ['artist', 'curator', 'text_author'],
+      isSelf: false,
+      artworkCount: 2,
+      eventCount: 1,
+      artworkInvNos: [],
+      eventIds: [],
+    };
+
+    const html = renderToStaticMarkup(
+      React.createElement(LeftSidebar, {
+        summary: {
+          archiveRootNfc: '/vault',
+          archiveHash: 'hash',
+          totalFiles: 0,
+          totalStacks: 0,
+          unclassifiedCount: 0,
+          cloudOnlyCount: 0,
+          missingJpegCount: 0,
+          years: [],
+          mediums: [],
+          eventKinds: [],
+          indexedAt: 0,
+        },
+        viewMode: 'people',
+        onViewModeChange: () => {},
+        folderTree: [],
+        selectedFolderNfc: null,
+        onSelectFolder: () => {},
+        selectedYear: null,
+        onSelectYear: () => {},
+        artworks: [],
+        selectedArtworkInvNo: null,
+        onSelectArtwork: () => {},
+        events: [],
+        selectedEventId: null,
+        onSelectEvent: () => {},
+        venues: [],
+        people: [person],
+        selectedPersonKey: null,
+        onSelectPerson: () => {},
+        vaultState: { vaults: [], activeVaultId: null },
+        userRole: 'artist',
+        onSwitchVault: () => {},
+        onAddVault: () => {},
+      }),
+    );
+
+    const rolesMatch = html.match(
+      /<div[^>]*data-testid="sidebar-person-roles"[^>]*>([\s\S]*?)<\/div>/,
+    );
+    expect(rolesMatch).not.toBeNull();
+    expect(rolesMatch?.[1]).toBe('Artist · Curator · Text author');
+  });
+
   it('N-16: clears person filter and selection outside People browse view and syncs role selection', () => {
     const { normalizeNavigationLocation, applyPersonFilterChange } = appHelpersMod;
     const { PeopleView } = peopleViewMod;

@@ -36,6 +36,7 @@ describe('portfolio schema validation and unknown-field preservation', () => {
       shotRefs: {
         sh_0000000000000001: {
           documentIds: ['doc:1'],
+          pdqHashes: ['0123456789abcdef'.repeat(4)],
           futureRefField: true,
         },
       },
@@ -64,6 +65,10 @@ describe('portfolio schema validation and unknown-field preservation', () => {
       ((serialized.settings as Record<string, unknown>).layouts as Record<string, unknown>)
         .futureRole,
     ).toBe('custom-role');
+    expect(
+      ((serialized.shotRefs as Record<string, unknown>).sh_0000000000000001 as Record<string, unknown>)
+        .pdqHashes,
+    ).toEqual(['0123456789abcdef'.repeat(4)]);
     expect(
       ((serialized.shotRefs as Record<string, unknown>).sh_0000000000000001 as Record<string, unknown>)
         .futureRefField,

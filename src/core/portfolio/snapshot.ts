@@ -103,6 +103,7 @@ export interface BuildPortfolioSnapshotInput {
   projectDescriptions?: Readonly<Record<ProjectId, string | null | undefined>>;
   shotTexts?: Readonly<Record<ShotId, SnapshotShotTextInput | null | undefined>>;
   shotRefs?: Readonly<Record<ShotId, ShotIdentityRef>>;
+  pdqByFileId?: ReadonlyMap<string, string> | Readonly<Record<string, string>>;
   orderByFileId?: ReadonlyMap<string, number | null> | Readonly<Record<string, number | null>>;
   coverByShotKey?: ReadonlyMap<string, string> | Readonly<Record<string, string>>;
   exifOrientations?: ReadonlyMap<string, number> | Readonly<Record<string, number>>;
@@ -380,9 +381,25 @@ function stackOriginalDocId(file: FileRecord, stackMeta: Partial<DualLayerMetada
   );
 }
 
+function resolveFilePdq(
+  file: FileRecord,
+  stackMeta: Partial<DualLayerMetadata> | null,
+  pdqByFileId: BuildPortfolioSnapshotInput['pdqByFileId'],
+): string | null {
+  const fromMap = lookupEntry(pdqByFileId, file.fileId);
+  if (fromMap.found && fromMap.value) return fromMap.value;
+  return (
+    file.pdq ??
+    parseFileMetadata(file)?.provenance?.assetPdq ??
+    stackMeta?.provenance?.assetPdq ??
+    null
+  );
+}
+
 function buildShotIdentityFiles(
   stack: ImageStack,
   stackMeta: Partial<DualLayerMetadata> | null,
+  pdqByFileId?: BuildPortfolioSnapshotInput['pdqByFileId'],
 ): ShotIdentityFile[] {
   return stack.files.map((file) => ({
     imageRole: file.imageRole,
@@ -390,6 +407,7 @@ function buildShotIdentityFiles(
     headTailHash: file.headTailHash,
     xmpDocId: file.xmpDocId,
     originalDocumentId: stackOriginalDocId(file, stackMeta),
+    pdq: resolveFilePdq(file, stackMeta, pdqByFileId),
   }));
 }
 
@@ -1039,7 +1057,7 @@ export function buildPortfolioSnapshot(input: BuildPortfolioSnapshotInput): Snap
     const stackMeta = readStackMetadata(stack);
     identityCandidatesByKey.set(stack.shotKey, {
       key: stack.shotKey,
-      files: buildShotIdentityFiles(stack, stackMeta),
+      files: buildShotIdentityFiles(stack, stackMeta, input.pdqByFileId),
     });
   }
   for (const entry of includedWorkEntries) {
@@ -1048,7 +1066,7 @@ export function buildPortfolioSnapshot(input: BuildPortfolioSnapshotInput): Snap
       const stackMeta = readStackMetadata(item.stack);
       identityCandidatesByKey.set(item.stack.shotKey, {
         key: item.stack.shotKey,
-        files: buildShotIdentityFiles(item.stack, stackMeta),
+        files: buildShotIdentityFiles(item.stack, stackMeta, input.pdqByFileId),
       });
     }
   }

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({ app: { isPackaged: false }, shell: {} }));
@@ -260,6 +261,157 @@ describe('A1 private content stays out of the portfolio', () => {
         expectedRevision: loaded.master.revision,
       });
       expect(!reply.ok && reply.code).toBe('CONFLICT');
+    });
+
+    it('keeps hidden and excluded photos with no document/lineage IDs hidden after pixel edits and moves', async () => {
+      const mediaDir = path.join(tmp, 'media');
+      const movedDir = path.join(tmp, 'moved');
+      fs.mkdirSync(mediaDir, { recursive: true });
+      fs.mkdirSync(movedDir, { recursive: true });
+
+      const writePatternJpeg = async (filePath: string, seed: number): Promise<void> => {
+        const w = 256;
+        const h = 256;
+        const cells = 8;
+        const cw = w / cells;
+        const ch = h / cells;
+        let s = seed;
+        const rand = (): number => {
+          s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+          return s / 0xffffffff;
+        };
+        const grid: number[] = [];
+        for (let i = 0; i < cells * cells * 3; i += 1) {
+          grid.push(30 + Math.floor(rand() * 190));
+        }
+        const raw = Buffer.alloc(w * h * 3);
+        for (let y = 0; y < h; y += 1) {
+          for (let x = 0; x < w; x += 1) {
+            const gx = Math.min(cells - 1, Math.floor(x / cw));
+            const gy = Math.min(cells - 1, Math.floor(y / ch));
+            const g = (gy * cells + gx) * 3;
+            const idx = (y * w + x) * 3;
+            raw[idx] = grid[g];
+            raw[idx + 1] = grid[g + 1];
+            raw[idx + 2] = grid[g + 2];
+          }
+        }
+        await sharp(raw, { raw: { width: w, height: h, channels: 3 } })
+          .jpeg({ quality: 95 })
+          .toFile(filePath);
+      };
+
+      const hiddenPath = path.join(mediaDir, 'hidden_web.jpg');
+      const excludedPath = path.join(mediaDir, 'excluded_web.jpg');
+      const visiblePath = path.join(mediaDir, 'visible_web.jpg');
+      await writePatternJpeg(hiddenPath, 11);
+      await writePatternJpeg(excludedPath, 2222);
+      await writePatternJpeg(visiblePath, 333333);
+
+      const statFile = (id: string, fsPath: string, hash: string): FileRecord => {
+        const st = fs.statSync(fsPath);
+        return makeFile(id, path.dirname(fsPath), {
+          fileNameNfc: path.basename(fsPath),
+          rawFsPath: fsPath,
+          canonicalNfcPath: fsPath,
+          relativeNfcPath: path.basename(fsPath),
+          pixelWidth: 256,
+          pixelHeight: 256,
+          stSize: st.size,
+          stMtimeMs: st.mtimeMs,
+          imageDataHash: hash,
+          pdq: null,
+          xmpDocId: null,
+        });
+      };
+
+      const hiddenFile = statFile('no-id-hidden', hiddenPath, 'hash-no-id-hidden-v1');
+      const excludedFile = statFile('no-id-excluded', excludedPath, 'hash-no-id-excluded-v1');
+      const visibleFile = statFile('no-id-visible', visiblePath, 'hash-no-id-visible-v1');
+
+      works = [makeWork('W-1', mediaDir)];
+      stacks = [
+        makeStack('sk-hidden', mediaDir, [hiddenFile], 'W-1'),
+        makeStack('sk-excluded', mediaDir, [excludedFile], 'W-1'),
+        makeStack('sk-visible', mediaDir, [visibleFile], 'W-1'),
+      ];
+
+      const loaded = await load();
+      const idsBefore = loaded.snapshot.works[0].shots.map((s) => s.id);
+      expect(idsBefore).toHaveLength(3);
+
+      // Map exact ShotIds from current snapshot by matching single-stack calls.
+      const idFor = async (st: ImageStack): Promise<string> => {
+        const savedStacks = stacks;
+        stacks = [st];
+        try {
+          return (await load()).snapshot.works[0].shots[0].id;
+        } finally {
+          stacks = savedStacks;
+        }
+      };
+      const exactHiddenId = await idFor(stacks[0]);
+      const exactExcludedId = await idFor(stacks[1]);
+      const exactVisibleId = await idFor(stacks[2]);
+      expect(new Set([exactHiddenId, exactExcludedId, exactVisibleId]).size).toBe(3);
+
+      const savedVer = await service.saveVersion(
+        { ...loaded.versions[0].data, hiddenShots: [exactHiddenId] },
+        { expectedRevision: loaded.versions[0].revision },
+      );
+      expect(savedVer.ok).toBe(true);
+      const savedMaster = await service.saveMaster(
+        { ...loaded.master.data, excludedShots: [exactExcludedId] },
+        { expectedRevision: loaded.master.revision },
+      );
+      expect(savedMaster.ok).toBe(true);
+
+      const refs = loadMaster(vaultRoot)?.data.shotRefs ?? {};
+      expect(refs[exactHiddenId]?.pdqHashes).toHaveLength(1);
+      expect(refs[exactExcludedId]?.pdqHashes).toHaveLength(1);
+      expect(JSON.stringify(refs)).not.toContain(tmp);
+
+      // Edit pixels and move/rename both hidden and excluded files; keep IDs and pdq null.
+      const hiddenEditedPath = path.join(movedDir, 'renamed_hidden_edit.jpg');
+      const excludedEditedPath = path.join(movedDir, 'renamed_excluded_edit.jpg');
+      await sharp(hiddenPath)
+        .modulate({ brightness: 1.08, saturation: 1.15 })
+        .jpeg({ quality: 82 })
+        .toFile(hiddenEditedPath);
+      await sharp(excludedPath)
+        .modulate({ brightness: 0.94, saturation: 1.12 })
+        .jpeg({ quality: 80 })
+        .toFile(excludedEditedPath);
+
+      stacks = [
+        makeStack(
+          'sk-hidden-moved',
+          movedDir,
+          [statFile('no-id-hidden-2', hiddenEditedPath, 'hash-no-id-hidden-v2')],
+          'W-1',
+        ),
+        makeStack(
+          'sk-excluded-moved',
+          movedDir,
+          [statFile('no-id-excluded-2', excludedEditedPath, 'hash-no-id-excluded-v2')],
+          'W-1',
+        ),
+        makeStack('sk-visible', mediaDir, [visibleFile], 'W-1'),
+      ];
+
+      const after = await load();
+      const afterIds = after.snapshot.works[0].shots.map((s) => s.id).sort();
+      expect(afterIds).toEqual([exactHiddenId, exactExcludedId, exactVisibleId].sort());
+
+      const preview = await service.preview({ versionId: after.versions[0].data.id });
+      expect(preview.ok).toBe(true);
+      if (!preview.ok) return;
+      const slideShotIds = preview.data.deck.slides.flatMap((sl) =>
+        sl.images.map((img) => img.shotId),
+      );
+      expect(slideShotIds).toEqual([exactVisibleId]);
+      expect(preview.data.html).not.toContain(exactHiddenId);
+      expect(preview.data.html).not.toContain(exactExcludedId);
     });
   });
 

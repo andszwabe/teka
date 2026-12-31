@@ -19,7 +19,7 @@ import { extractRawEmbeddedPreview } from '../../core/imaging/raw-preview';
 import { isConflictCopy, trustedFiles } from '../../core/identity/conflict-copy';
 import type { ExifToolEngine } from '../../core/metadata/exiftool-adapter';
 import { deriveImageKey } from '../../core/portfolio/snapshot';
-import { resolveShotId } from '../../core/portfolio/ids';
+import { resolveShotIds } from '../../core/portfolio/ids';
 import type {
   Deck,
   ShotIdentityFile,
@@ -438,16 +438,44 @@ function hasRawTraversalMarkers(rawUrl: string): boolean {
   );
 }
 
+function parseFileMetadataForPdq(file: FileRecord): Partial<DualLayerMetadata> | null {
+  if (!file.metadataJson) return null;
+  try {
+    const parsed: unknown = JSON.parse(file.metadataJson);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return parsed as Partial<DualLayerMetadata>;
+  } catch {
+    return null;
+  }
+}
+
 /** A stack's durable identity files, as used to resolve and anchor its `ShotId`. */
-export function buildStackIdentityFiles(stack: ImageStack): ShotIdentityFile[] {
+export function buildStackIdentityFiles(
+  stack: ImageStack,
+  pdqByFileId?: ReadonlyMap<string, string> | Readonly<Record<string, string>>,
+): ShotIdentityFile[] {
   const stackMeta = readStackMetadata(stack);
-  return stack.files.map((file) => ({
-    imageRole: file.imageRole,
-    imageDataHash: file.imageDataHash,
-    headTailHash: file.headTailHash,
-    xmpDocId: file.xmpDocId,
-    originalDocumentId: stackOriginalDocId(file, stackMeta),
-  }));
+  return stack.files.map((file) => {
+    const mapped =
+      pdqByFileId instanceof Map
+        ? pdqByFileId.get(file.fileId)
+        : pdqByFileId && Object.prototype.hasOwnProperty.call(pdqByFileId, file.fileId)
+          ? (pdqByFileId as Readonly<Record<string, string>>)[file.fileId]
+          : undefined;
+    return {
+      imageRole: file.imageRole,
+      imageDataHash: file.imageDataHash,
+      headTailHash: file.headTailHash,
+      xmpDocId: file.xmpDocId,
+      originalDocumentId: stackOriginalDocId(file, stackMeta),
+      pdq:
+        mapped ??
+        file.pdq ??
+        parseFileMetadataForPdq(file)?.provenance?.assetPdq ??
+        stackMeta?.provenance?.assetPdq ??
+        null,
+    };
+  });
 }
 
 export interface RegisterVaultImagesParams {
@@ -455,6 +483,7 @@ export interface RegisterVaultImagesParams {
   cacheDir: string;
   exiftool?: ExifToolEngine;
   shotRefs?: Readonly<Record<string, ShotIdentityRef>>;
+  pdqByFileId?: ReadonlyMap<string, string> | Readonly<Record<string, string>>;
 }
 
 export interface ResolvedDeckImages {
@@ -532,10 +561,20 @@ export class PortfolioImageRegistry {
       }
     };
 
-    for (const stack of params.stacks) {
-      if (stack.assetRole === 'accompanying_text' || isConflictCopy(stack)) continue;
+    const eligibleStacks = params.stacks.filter(
+      (stack) => stack.assetRole !== 'accompanying_text' && !isConflictCopy(stack),
+    );
+    const resolvedIds = resolveShotIds(
+      eligibleStacks.map((stack) => ({
+        key: stack.shotKey,
+        files: buildStackIdentityFiles(stack, params.pdqByFileId),
+      })),
+      params.shotRefs,
+    );
+
+    for (const stack of eligibleStacks) {
       const stackMeta = readStackMetadata(stack);
-      const shotId = resolveShotId(buildStackIdentityFiles(stack), params.shotRefs);
+      const shotId = resolvedIds.get(stack.shotKey) ?? null;
 
       const displayable = stack.files.filter((file) => DISPLAY_IMAGE_ROLES.has(file.imageRole));
       if (displayable.length === 0) continue;

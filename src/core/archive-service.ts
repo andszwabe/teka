@@ -1677,7 +1677,7 @@ export class ArchiveService {
     return { mainLanguage: DEFAULT_MAIN_LANGUAGE, secondLanguage: null };
   }
 
-  private getOpenVaultId(): string | null {
+  getOpenVaultId(): string | null {
     const root = this.archiveRootRaw;
     const uuid = this.openVaultUuid;
     if (root === null || uuid === null) return null;

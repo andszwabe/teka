@@ -116,6 +116,7 @@ export interface ShotIdentityFile {
   headTailHash?: string | null;
   xmpDocId?: string | null;
   originalDocumentId?: string | null;
+  pdq?: string | Uint8Array | null;
 }
 
 /**
@@ -126,6 +127,7 @@ export interface ShotIdentityRef {
   documentIds?: string[];
   contentHashes?: string[];
   originalDocumentIds?: string[];
+  pdqHashes?: string[];
 }
 
 export interface Intro {

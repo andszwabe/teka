@@ -138,6 +138,7 @@ export interface PortfolioShotIdentityRef {
   documentIds?: string[];
   contentHashes?: string[];
   originalDocumentIds?: string[];
+  pdqHashes?: string[];
 }
 
 export interface PortfolioIntro {

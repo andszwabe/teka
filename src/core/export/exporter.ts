@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolveCreators } from '../../shared/creators';
 import { personNames } from '../../shared/person-names';
 import type {
   EventSummary,
@@ -111,7 +112,7 @@ export async function exportInventoryCsv(
       art?.invNo ?? '',
       art?.title ?? stack.displayTitle,
       // D-106 / R-02: the CSV must not silently drop co-authors; IPTC lists join with '; '.
-      (art?.creators && art.creators.length > 0 ? art.creators.join('; ') : art?.creator) ?? '',
+      resolveCreators(art).join('; '),
       art?.year ?? stack.year ?? '',
       art?.heightCm ?? '',
       art?.widthCm ?? '',

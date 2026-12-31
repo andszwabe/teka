@@ -5,6 +5,7 @@ import { app, shell } from 'electron';
 import type { ArchiveService } from '../../core/archive-service';
 import { resolveArchiveCachePaths } from '../../core/db/paths';
 import { isConflictCopy } from '../../core/identity/conflict-copy';
+import { runWithRasterFallback } from '../../core/imaging/decode';
 import {
   discoverCustomLayouts,
   loadBuiltInLayouts,
@@ -14,9 +15,12 @@ import type { CustomLayoutEntry, LoadedLayout, RenderMode } from '../../core/lay
 import {
   collectReferencedShotIdsFromMaster,
   collectReferencedShotIdsFromVersion,
+  extractShotIdentityTokens,
+  normalizePdqHex,
   recordShotRefsForIds,
   resolveShotIds,
 } from '../../core/portfolio/ids';
+import { computePdq, formatAssetPdq } from '../../core/provenance/pdq';
 import {
   PortfolioConflictError,
   PortfolioCorruptFileError,
@@ -276,6 +280,42 @@ function isMasterDestination(stacks: readonly ImageStack[]): Set<WorkId> {
   return flagged;
 }
 
+const PDQ_RASTER_EXTENSIONS = new Set([
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.tif',
+  '.tiff',
+  '.webp',
+  '.avif',
+]);
+const PDQ_MIN_ANCHOR_QUALITY = 30;
+const PDQ_DECODE_MAX_EDGE = 512;
+
+async function computePortfolioPdqForFile(
+  fsPath: string,
+): Promise<{ pdq: Uint8Array; quality: number } | null> {
+  try {
+    const { data, info } = await runWithRasterFallback(fsPath, {}, (input) =>
+      input
+        .rotate()
+        .resize(PDQ_DECODE_MAX_EDGE, PDQ_DECODE_MAX_EDGE, {
+          fit: 'inside',
+          withoutEnlargement: true,
+        })
+        .removeAlpha()
+        .toColorspace('srgb')
+        .raw()
+        .toBuffer({ resolveWithObject: true }),
+    );
+    if (info.width <= 0 || info.height <= 0) return null;
+    const { bits, quality } = computePdq(data, info.width, info.height);
+    return { pdq: bits, quality };
+  } catch {
+    return null;
+  }
+}
+
 /** Union of two anchor maps. Anchors are only ever added, so nothing recorded earlier is lost. */
 function mergeShotRefs(
   base: Readonly<Record<ShotId, ShotIdentityRef>> | undefined,
@@ -285,7 +325,7 @@ function mergeShotRefs(
   const out: Record<ShotId, ShotIdentityRef> = structuredClone(base ?? {});
   for (const [shotId, ref] of Object.entries(extra ?? {})) {
     const merged: ShotIdentityRef = { ...out[shotId], ...ref };
-    for (const key of ['documentIds', 'contentHashes', 'originalDocumentIds'] as const) {
+    for (const key of ['documentIds', 'contentHashes', 'originalDocumentIds', 'pdqHashes'] as const) {
       const values = new Set([...(out[shotId]?.[key] ?? []), ...(ref[key] ?? [])]);
       if (values.size > 0) merged[key] = [...values].sort();
     }
@@ -319,6 +359,7 @@ export class PortfolioService {
   private readonly showItemInFolderImpl: (filePath: string) => void;
   private readonly snapshotOverride?: (vaultRoot: string, master: Master) => Promise<Snapshot> | Snapshot;
   private readonly fitHintCache = new Map<string, FitCheckHint[]>();
+  private readonly pdqMemo = new Map<string, string | null>();
   /**
    * Master revisions this service replaced only to add photo anchors. The window does not see
    * those writes, so a save that still names the earlier revision is not a conflict.
@@ -372,6 +413,63 @@ export class PortfolioService {
     return { builtInDir, builtIns, customEntries, customLoaded, summaries };
   }
 
+  private hasPdqAnchors(
+    shotRefs: Readonly<Record<ShotId, ShotIdentityRef>> | undefined,
+  ): boolean {
+    if (!shotRefs) return false;
+    return Object.values(shotRefs).some((ref) => (ref.pdqHashes?.length ?? 0) > 0);
+  }
+
+  private stacksNeedingPdqMatch(
+    stacks: readonly ImageStack[],
+    shotRefs: Readonly<Record<ShotId, ShotIdentityRef>> | undefined,
+  ): ImageStack[] {
+    if (!shotRefs || !this.hasPdqAnchors(shotRefs)) return [];
+    const knownDocIds = new Set<string>();
+    const knownHashes = new Set<string>();
+    for (const ref of Object.values(shotRefs)) {
+      for (const d of ref.documentIds ?? []) knownDocIds.add(d);
+      for (const h of ref.contentHashes ?? []) knownHashes.add(h);
+    }
+    return stacks.filter((stack) => {
+      if (stack.assetRole === 'accompanying_text' || isConflictCopy(stack)) return false;
+      const tokens = extractShotIdentityTokens(buildStackIdentityFiles(stack));
+      if (tokens.documentIds.some((d) => knownDocIds.has(d))) return false;
+      if (tokens.contentHashes.some((h) => knownHashes.has(h))) return false;
+      return true;
+    });
+  }
+
+  private async computePdqsForStacks(
+    stacks: readonly ImageStack[],
+  ): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    for (const stack of stacks) {
+      if (stack.assetRole === 'accompanying_text' || isConflictCopy(stack)) continue;
+      for (const file of stack.files) {
+        if (file.imageRole !== 'web' && file.imageRole !== 'master') continue;
+        if (file.isDataless) continue;
+        if (!PDQ_RASTER_EXTENSIONS.has(file.extension.toLowerCase())) continue;
+        if (normalizePdqHex(file.pdq)) continue;
+        const memoKey = `${file.rawFsPath}\0${file.stSize}\0${file.stMtimeMs}`;
+        if (this.pdqMemo.has(memoKey)) {
+          const cached = this.pdqMemo.get(memoKey);
+          if (cached) out.set(file.fileId, cached);
+          continue;
+        }
+        if (!fs.existsSync(file.rawFsPath)) continue;
+        const measured = await computePortfolioPdqForFile(file.rawFsPath);
+        const normalized =
+          measured && measured.quality >= PDQ_MIN_ANCHOR_QUALITY
+            ? normalizePdqHex(formatAssetPdq(measured.pdq, measured.quality))
+            : null;
+        this.pdqMemo.set(memoKey, normalized);
+        if (normalized) out.set(file.fileId, normalized);
+      }
+    }
+    return out;
+  }
+
   private async buildSnapshotForVault(vaultRoot: string, master: Master): Promise<Snapshot> {
     if (this.snapshotOverride) {
       return this.snapshotOverride(vaultRoot, master);
@@ -379,6 +477,9 @@ export class PortfolioService {
 
     const input = await collectCatalogueInput(this.archiveService, vaultRoot);
     const { stacks } = input;
+    const pdqByFileId = this.hasPdqAnchors(master.shotRefs)
+      ? await this.computePdqsForStacks(this.stacksNeedingPdqMatch(stacks, master.shotRefs))
+      : undefined;
 
     const cacheDir = this.resolveImageCacheDir(vaultRoot);
     this.imageRegistry.registerVaultImages({
@@ -386,6 +487,7 @@ export class PortfolioService {
       cacheDir,
       exiftool: this.archiveService.getExifTool(),
       shotRefs: master.shotRefs,
+      pdqByFileId,
     });
 
     const flaggedWorkIds = isMasterDestination(stacks);
@@ -393,19 +495,47 @@ export class PortfolioService {
     return buildPortfolioSnapshot({
       ...input,
       shotRefs: master.shotRefs,
+      pdqByFileId,
       flaggedWorkIds,
       destination: 'portfolio',
     });
   }
 
   /** Identity files of every photo in the vault, keyed by the `ShotId` it currently resolves to. */
-  private collectShotFiles(
+  private async collectShotFiles(
     shotRefs: Readonly<Record<ShotId, ShotIdentityRef>> | undefined,
-  ): Map<ShotId, ShotIdentityFile[]> {
-    const candidates = this.archiveService
+    targetIds: readonly ShotId[],
+  ): Promise<Map<ShotId, ShotIdentityFile[]>> {
+    const eligibleStacks = this.archiveService
       .listStacks({})
-      .filter((s) => s.assetRole !== 'accompanying_text' && !isConflictCopy(s))
-      .map((s) => ({ key: s.shotKey, files: buildStackIdentityFiles(s) }));
+      .filter((s) => s.assetRole !== 'accompanying_text' && !isConflictCopy(s));
+    const initialCandidates = eligibleStacks.map((s) => ({
+      key: s.shotKey,
+      files: buildStackIdentityFiles(s),
+    }));
+    const initialIds = resolveShotIds(initialCandidates, shotRefs);
+    const targetSet = new Set(targetIds);
+
+    const neededByKey = new Map<string, ImageStack>();
+    for (const stack of eligibleStacks) {
+      const id = initialIds.get(stack.shotKey);
+      if (id && targetSet.has(id)) {
+        neededByKey.set(stack.shotKey, stack);
+      }
+    }
+    for (const stack of this.stacksNeedingPdqMatch(eligibleStacks, shotRefs)) {
+      neededByKey.set(stack.shotKey, stack);
+    }
+
+    const pdqByFileId =
+      neededByKey.size > 0
+        ? await this.computePdqsForStacks(Array.from(neededByKey.values()))
+        : undefined;
+
+    const candidates = eligibleStacks.map((s) => ({
+      key: s.shotKey,
+      files: buildStackIdentityFiles(s, pdqByFileId),
+    }));
     const ids = resolveShotIds(candidates, shotRefs);
     const byId = new Map<ShotId, ShotIdentityFile[]>();
     for (const candidate of candidates) {
@@ -434,7 +564,11 @@ export class PortfolioService {
    * Adds anchors to `master.shotRefs` for its own choices, every saved version's and `extraIds`.
    * A choice whose photo is gone is kept as it is and never blocks the save.
    */
-  private anchorChoices(vaultRoot: string, master: Master, extraIds: readonly ShotId[]): boolean {
+  private async anchorChoices(
+    vaultRoot: string,
+    master: Master,
+    extraIds: readonly ShotId[],
+  ): Promise<boolean> {
     const ids = [
       ...collectReferencedShotIdsFromMaster(master),
       ...this.savedVersionShotIds(vaultRoot),
@@ -442,17 +576,21 @@ export class PortfolioService {
     ];
     if (ids.length === 0) return false;
     const refs = structuredClone(master.shotRefs ?? {});
-    const changed = recordShotRefsForIds(refs, ids, this.collectShotFiles(refs));
+    const filesById = await this.collectShotFiles(refs, ids);
+    const changed = recordShotRefsForIds(refs, ids, filesById);
     if (changed) master.shotRefs = refs;
     return changed;
   }
 
   /** Writes missing anchors to the saved Master ahead of a version change. */
-  private anchorSavedMaster(vaultRoot: string, extraIds: readonly ShotId[] = []): void {
+  private async anchorSavedMaster(
+    vaultRoot: string,
+    extraIds: readonly ShotId[] = [],
+  ): Promise<void> {
     const current = loadMaster(vaultRoot, { createIfMissing: true });
     if (!current || current.readOnly) return;
     const master = structuredClone(current.data);
-    if (!this.anchorChoices(vaultRoot, master, extraIds)) return;
+    if (!(await this.anchorChoices(vaultRoot, master, extraIds))) return;
     const saved = saveMaster(vaultRoot, master, { expectedRevision: current.revision });
     this.anchorOnlyRevisions.set(current.revision, saved.revision);
   }
@@ -543,7 +681,7 @@ export class PortfolioService {
       const next = structuredClone(
         current ? this.withSavedShotRefs(current.data, master) : master,
       );
-      this.anchorChoices(vaultRoot, next, []);
+      await this.anchorChoices(vaultRoot, next, []);
       const { expectedRevision } = options;
       return saveMaster(vaultRoot, next, {
         ...options,
@@ -562,7 +700,7 @@ export class PortfolioService {
       const vaultRoot = this.requireVaultRoot();
       await this.archiveService.assertVaultWritable();
       this.fitHintCache.clear();
-      this.anchorSavedMaster(vaultRoot, collectReferencedShotIdsFromVersion(version));
+      await this.anchorSavedMaster(vaultRoot, collectReferencedShotIdsFromVersion(version));
       return saveVersion(vaultRoot, version, options);
     });
   }
@@ -571,7 +709,7 @@ export class PortfolioService {
     return this.runSafe(async () => {
       const vaultRoot = this.requireVaultRoot();
       await this.archiveService.assertVaultWritable();
-      this.anchorSavedMaster(
+      await this.anchorSavedMaster(
         vaultRoot,
         collectReferencedShotIdsFromVersion({
           hiddenShots: input.hiddenShots ?? [],
@@ -593,7 +731,7 @@ export class PortfolioService {
       const vaultRoot = this.requireVaultRoot();
       await this.archiveService.assertVaultWritable();
       // The source is already saved, so its choices are anchored with all the others.
-      this.anchorSavedMaster(vaultRoot);
+      await this.anchorSavedMaster(vaultRoot);
       return duplicateVersion(vaultRoot, sourceVersionId, newName, newId);
     });
   }

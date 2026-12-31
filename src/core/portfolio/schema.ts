@@ -112,7 +112,7 @@ const MAX_PHOTOS_PER_WORK_LIMIT = 50;
 
 const MASTER_KEYS = new Set(['schema', 'order', 'excludedShots', 'intro', 'settings', 'shotRefs']);
 const INTRO_KEYS = new Set(['heading', 'body', 'contact', 'shotId']);
-const SHOT_REF_KEYS = new Set(['documentIds', 'contentHashes', 'originalDocumentIds']);
+const SHOT_REF_KEYS = new Set(['documentIds', 'contentHashes', 'originalDocumentIds', 'pdqHashes']);
 const VERSION_KEYS = new Set([
   'schema',
   'id',
@@ -559,6 +559,13 @@ function parseShotRefs(
       ref.originalDocumentIds = validateNonEmptyStringArray(
         entry.originalDocumentIds,
         `shotRefs.${shotId}.originalDocumentIds`,
+        issues,
+      );
+    }
+    if ('pdqHashes' in entry && entry.pdqHashes !== undefined) {
+      ref.pdqHashes = validateNonEmptyStringArray(
+        entry.pdqHashes,
+        `shotRefs.${shotId}.pdqHashes`,
         issues,
       );
     }
@@ -1037,6 +1044,9 @@ export function serializeMaster(
       if (ref.contentHashes !== undefined) entryOut.contentHashes = [...ref.contentHashes];
       if (ref.originalDocumentIds !== undefined) {
         entryOut.originalDocumentIds = [...ref.originalDocumentIds];
+      }
+      if (ref.pdqHashes !== undefined) {
+        entryOut.pdqHashes = [...ref.pdqHashes];
       }
       refsOut[shotId] = entryOut;
     }

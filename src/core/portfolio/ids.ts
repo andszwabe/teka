@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { hexToPdq, minDihedralHamming, pdqToHex } from '../provenance/pdq';
 import type {
   LayoutId,
   Master,
@@ -36,6 +37,34 @@ const ROLE_PRIORITY: Record<string, number> = {
   other: 3,
   sidecar: 4,
 };
+
+const PDQ_MATCH_MAX_DISTANCE = 31;
+const PDQ_MATCH_MIN_MARGIN = 15;
+const PDQ_MIN_ANCHOR_QUALITY = 30;
+const PDQ_HASH_BITS = 256;
+const PDQ_HEX_RE = /^([0-9a-f]{64})(?::q(\d{1,3}))?$/i;
+const PDQ_DEGENERATE_ZERO = '0'.repeat(64);
+const PDQ_DEGENERATE_ONE = 'f'.repeat(64);
+
+/**
+ * Normalizes a PDQ hash (32-byte Uint8Array/Buffer, 64-hex string, or `<64hex>:qNN` string)
+ * to lowercase 64-char hex, rejecting degenerate all-zero/all-one hashes and low-quality anchors.
+ */
+export function normalizePdqHex(raw: string | Uint8Array | null | undefined): string | null {
+  if (raw instanceof Uint8Array) {
+    if (raw.byteLength !== 32) return null;
+    const view = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+    const hex = pdqToHex(view);
+    return hex === PDQ_DEGENERATE_ZERO || hex === PDQ_DEGENERATE_ONE ? null : hex;
+  }
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  const match = PDQ_HEX_RE.exec(trimmed);
+  if (!match) return null;
+  if (match[2] !== undefined && Number(match[2]) < PDQ_MIN_ANCHOR_QUALITY) return null;
+  const hex = match[1].toLowerCase();
+  return hex === PDQ_DEGENERATE_ZERO || hex === PDQ_DEGENERATE_ONE ? null : hex;
+}
 
 function shortSha256(input: string): string {
   return crypto.createHash('sha256').update(input, 'utf8').digest('hex').slice(0, 16);
@@ -153,6 +182,8 @@ function fileAnchorToken(file: ShotIdentityFile): string | null {
   if (docId) return `doc:${docId}`;
   const origId = nonEmptyTrimmed(file.originalDocumentId);
   if (origId) return `orig:${origId}`;
+  const pdqHex = normalizePdqHex(file.pdq);
+  if (pdqHex) return `pdq:${pdqHex}`;
   return null;
 }
 
@@ -168,10 +199,12 @@ export function extractShotIdentityTokens(files: readonly ShotIdentityFile[]): {
   documentIds: string[];
   contentHashes: string[];
   originalDocumentIds: string[];
+  pdqHashes: string[];
 } {
   const documentIds: string[] = [];
   const contentHashes: string[] = [];
   const originalDocumentIds: string[] = [];
+  const pdqHashes: string[] = [];
 
   for (const file of files) {
     const docId = nonEmptyTrimmed(file.xmpDocId);
@@ -182,12 +215,15 @@ export function extractShotIdentityTokens(files: readonly ShotIdentityFile[]): {
     if (sampleHash) contentHashes.push(`sample:${sampleHash}`);
     const origId = nonEmptyTrimmed(file.originalDocumentId);
     if (origId) originalDocumentIds.push(origId);
+    const pdqHex = normalizePdqHex(file.pdq);
+    if (pdqHex) pdqHashes.push(pdqHex);
   }
 
   return {
     documentIds: uniqueSorted(documentIds),
     contentHashes: uniqueSorted(contentHashes),
     originalDocumentIds: uniqueSorted(originalDocumentIds),
+    pdqHashes: uniqueSorted(pdqHashes),
   };
 }
 
@@ -253,6 +289,7 @@ export function resolveShotIds(
       docSet: new Set(tokens.documentIds),
       hashSet: new Set(tokens.contentHashes),
       origSet: new Set(tokens.originalDocumentIds),
+      pdqBits: tokens.pdqHashes.map((hex) => hexToPdq(hex)),
       resolved: false,
     };
   });
@@ -323,7 +360,89 @@ export function resolveShotIds(
     claimedRefIds.add(refId);
   }
 
-  // Pass 4: fallback to deriveShotId.
+  // Pass 4: perceptual PDQ match — strictly mutually unique with distance <= 31 and margin >= 15.
+  const unresolvedWithPdq = prepared.filter((entry) => !entry.resolved && entry.pdqBits.length > 0);
+  const unclaimedRefsWithPdq: Array<{ shotId: ShotId; bits: Uint8Array[] }> = [];
+  for (const shotId of sortedRefIds) {
+    if (claimedRefIds.has(shotId)) continue;
+    const rawHashes = shotRefs[shotId].pdqHashes;
+    if (!rawHashes || rawHashes.length === 0) continue;
+    const bits: Uint8Array[] = [];
+    for (const rawHash of rawHashes) {
+      const hex = normalizePdqHex(rawHash);
+      if (hex) bits.push(hexToPdq(hex));
+    }
+    if (bits.length > 0) unclaimedRefsWithPdq.push({ shotId, bits });
+  }
+
+  if (unresolvedWithPdq.length > 0 && unclaimedRefsWithPdq.length > 0) {
+    const bestRefForCand = new Map<string, { shotId: ShotId; dist: number; secondDist: number }>();
+    const bestCandForRef = new Map<ShotId, { key: string; dist: number; secondDist: number }>();
+
+    for (const entry of unresolvedWithPdq) {
+      let bestShotId: ShotId | null = null;
+      let bestDist = PDQ_HASH_BITS + 1;
+      let secondDist = PDQ_HASH_BITS;
+
+      for (const ref of unclaimedRefsWithPdq) {
+        let dist = PDQ_HASH_BITS;
+        for (const cb of entry.pdqBits) {
+          for (const rb of ref.bits) {
+            const d = minDihedralHamming(cb, rb);
+            if (d < dist) dist = d;
+            if (dist === 0) break;
+          }
+          if (dist === 0) break;
+        }
+
+        if (dist < bestDist) {
+          if (bestShotId !== null) secondDist = bestDist;
+          bestDist = dist;
+          bestShotId = ref.shotId;
+        } else if (dist < secondDist) {
+          secondDist = dist;
+        }
+
+        const prevRefBest = bestCandForRef.get(ref.shotId);
+        if (!prevRefBest) {
+          bestCandForRef.set(ref.shotId, {
+            key: entry.candidate.key,
+            dist,
+            secondDist: PDQ_HASH_BITS,
+          });
+        } else if (dist < prevRefBest.dist) {
+          prevRefBest.secondDist = prevRefBest.dist;
+          prevRefBest.dist = dist;
+          prevRefBest.key = entry.candidate.key;
+        } else if (dist < prevRefBest.secondDist) {
+          prevRefBest.secondDist = dist;
+        }
+      }
+
+      if (bestShotId !== null) {
+        bestRefForCand.set(entry.candidate.key, {
+          shotId: bestShotId,
+          dist: bestDist,
+          secondDist,
+        });
+      }
+    }
+
+    for (const entry of unresolvedWithPdq) {
+      const candMatch = bestRefForCand.get(entry.candidate.key);
+      if (!candMatch || candMatch.dist > PDQ_MATCH_MAX_DISTANCE) continue;
+      if (candMatch.secondDist - candMatch.dist < PDQ_MATCH_MIN_MARGIN) continue;
+      const refMatch = bestCandForRef.get(candMatch.shotId);
+      if (!refMatch || refMatch.key !== entry.candidate.key) continue;
+      if (refMatch.secondDist - refMatch.dist < PDQ_MATCH_MIN_MARGIN) continue;
+
+      result.set(entry.candidate.key, candMatch.shotId);
+      entry.resolved = true;
+      claimedRefIds.add(candMatch.shotId);
+    }
+  }
+
+  // Pass 5: fallback to deriveShotId.
   for (const entry of prepared) {
     if (entry.resolved) continue;
     result.set(entry.candidate.key, deriveShotId(entry.candidate.files));
@@ -361,11 +480,16 @@ export function recordShotRef(
     ...(existing.originalDocumentIds ?? []),
     ...incoming.originalDocumentIds,
   ]);
+  const existingPdqs = (existing.pdqHashes ?? [])
+    .map((h) => normalizePdqHex(h))
+    .filter((h): h is string => h !== null);
+  const pdqHashes = uniqueSorted([...existingPdqs, ...incoming.pdqHashes]);
 
   const merged: ShotIdentityRef = {
     ...(documentIds.length > 0 ? { documentIds } : {}),
     ...(contentHashes.length > 0 ? { contentHashes } : {}),
     ...(originalDocumentIds.length > 0 ? { originalDocumentIds } : {}),
+    ...(pdqHashes.length > 0 ? { pdqHashes } : {}),
   };
   shotRefs[shotId] = merged;
   return merged;
@@ -379,7 +503,8 @@ export function hasShotIdentityRefTokens(ref: ShotIdentityRef | undefined): bool
   return (
     (ref.documentIds?.length ?? 0) > 0 ||
     (ref.contentHashes?.length ?? 0) > 0 ||
-    (ref.originalDocumentIds?.length ?? 0) > 0
+    (ref.originalDocumentIds?.length ?? 0) > 0 ||
+    (ref.pdqHashes?.length ?? 0) > 0
   );
 }
 

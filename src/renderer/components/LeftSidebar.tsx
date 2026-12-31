@@ -11,6 +11,7 @@ import type {
   ViewMode,
 } from '../../shared/types';
 import { countWords } from '../../shared/plain-words';
+import { formatPersonRoleLabel } from './PeopleView';
 
 interface LeftSidebarProps {
   summary: ArchiveSummary | null;
@@ -590,10 +591,12 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
-                          {p.roles
-                            .map((r) => (r === 'text_author' ? 'text author' : r))
-                            .join(' · ')}
+                        <div
+                          data-testid="sidebar-person-roles"
+                          className="text-[11px] truncate"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          {p.roles.map(formatPersonRoleLabel).join(' · ')}
                         </div>
                         <div className="text-[11px] tabular-nums truncate" style={{ color: 'var(--text-muted)' }}>
                           {countWords([p.artworkCount, 'artwork'], [p.eventCount, 'event'])}
