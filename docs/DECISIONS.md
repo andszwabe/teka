@@ -22,6 +22,12 @@ A second writer must wait, not fail instantly. FULL was kept deliberately after 
 `teka:Destinations` already exists as a bag; order cannot live there without a second source of truth. Consequence for a
 future portfolio: content = destinations, order = DB rows, the export manifest carries the order.
 
+*Superseded for TEKA's Portfolio mode (2026-12-31, owner ruling):* destination/flag marks no longer decide Master
+membership — one marked photo must never publish all eligible photos of its work. The Master portfolio includes all
+eligible works and photos automatically; the owner leaves out shots or whole works in Portfolio mode (`excludedShots`,
+`excludedWorks`); versions only narrow Master; website kit publishing uses its own per-photo Website mark. XMP
+destinations remain metadata only for the master.
+
 **D-76 — Undo/redo and back/forward are two stacks with disjoint subjects.**
 Undo covers data mutations (metadata, classification, rename/move) as a command log with inverses; back/forward covers view
 state only (tab, filter, selection). They never share state, and they are placed differently in the UI so the distinction is
