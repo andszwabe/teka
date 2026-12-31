@@ -31,8 +31,8 @@ afterEach(() => {
 
 describe('FunctionalImageStore', () => {
   it('derives safe filenames via foldToLatin, keeps non-Latin fallback unique, and suffixes collisions', () => {
-    expect(buildSafeFunctionalImageStem('Bliss Gallery', 'venue', 'bliss gallery')).toBe(
-      'Bliss-Gallery',
+    expect(buildSafeFunctionalImageStem('Example Gallery', 'venue', 'example gallery')).toBe(
+      'Example-Gallery',
     );
     expect(buildSafeFunctionalImageStem('Galeria Łódzka', 'venue', 'galeria lodzka')).toBe(
       'Galeria-Lodzka',
@@ -48,11 +48,11 @@ describe('FunctionalImageStore', () => {
     expect(nonLatinA).not.toBe(nonLatinB);
 
     const existing = {
-      'bliss gallery': {
-        key: 'bliss gallery',
-        label: 'Bliss Gallery',
+      'example gallery': {
+        key: 'example gallery',
+        label: 'Example Gallery',
         slot: 'cover',
-        fileName: 'Bliss-Gallery_cover.jpg',
+        fileName: 'Example-Gallery_cover.jpg',
         origin: 'auto' as const,
         source: {},
         selectedAt: '2026-12-31T00:00:00.000Z',
@@ -62,13 +62,13 @@ describe('FunctionalImageStore', () => {
     };
     // Existing entry keeps its stable filename.
     expect(
-      allocateFunctionalImageFileName(existing, 'bliss gallery', 'Bliss Gallery Renamed', 'cover', 'venue'),
-    ).toBe('Bliss-Gallery_cover.jpg');
+      allocateFunctionalImageFileName(existing, 'example gallery', 'Example Gallery Renamed', 'cover', 'venue'),
+    ).toBe('Example-Gallery_cover.jpg');
     // Colliding distinct key gets a deterministic short suffix (case-insensitive check).
     const clash = allocateFunctionalImageFileName(
       existing,
       'bliss-gallery-alt',
-      'bliss gallery',
+      'example gallery',
       'cover',
       'venue',
     );

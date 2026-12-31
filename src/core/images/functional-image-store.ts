@@ -84,7 +84,7 @@ function shortKeyHash(key: string, length: number): string {
 
 /**
  * Derives a filesystem- and sync-safe stem from a display label using the app-wide `foldToLatin`
- * helper (D-168). Case is kept for readability (`Bliss Gallery` -> `Bliss-Gallery`,
+ * helper (D-168). Case is kept for readability (`Example Gallery` -> `Example-Gallery`,
  * `Galeria Łódzka` -> `Galeria-Lodzka`). Labels with no Latin characters fall back to a stable
  * key-based name so two distinct names never collide onto an empty stem.
  */

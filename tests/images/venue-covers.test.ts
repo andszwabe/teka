@@ -173,7 +173,7 @@ describe('Venue covers end-to-end (ArchiveService + FunctionalImageStore)', () =
         dropDir: path.join(root, 'drop-1'),
         year: '2025',
         showTitle: 'First Show',
-        venue: 'Bliss Gallery',
+        venue: 'Example Gallery',
         items: [
           { fileName: '01_narrow.jpg', color: { r: 220, g: 20, b: 20 }, visibleArtworks: [w1] },
           { fileName: '02_wide.jpg', color: { r: 20, g: 200, b: 40 }, visibleArtworks: [w1, w2, w3] },
@@ -185,12 +185,12 @@ describe('Venue covers end-to-end (ArchiveService + FunctionalImageStore)', () =
       expect(venuesDir.startsWith(archiveDir)).toBe(false);
       const index1 = JSON.parse(fs.readFileSync(path.join(venuesDir, 'index.json'), 'utf8'));
       const venue1 = svc.listVenues()[0];
-      expect(venue1.cover?.fileName).toBe('Bliss-Gallery_cover.jpg');
+      expect(venue1.cover?.fileName).toBe('Example-Gallery_cover.jpg');
       expect(venue1.cover?.origin).toBe('auto');
       expect(venue1.cover?.missing).toBe(false);
 
-      const coverPath = path.join(venuesDir, 'Bliss-Gallery_cover.jpg');
-      expect(svc.getFunctionalImageFile('venues', 'Bliss-Gallery_cover.jpg')).toEqual({
+      const coverPath = path.join(venuesDir, 'Example-Gallery_cover.jpg');
+      expect(svc.getFunctionalImageFile('venues', 'Example-Gallery_cover.jpg')).toEqual({
         status: 'ready',
         path: coverPath,
         mimeType: 'image/jpeg',
@@ -234,7 +234,7 @@ describe('Venue covers end-to-end (ArchiveService + FunctionalImageStore)', () =
         dropDir: path.join(root, 'drop-2'),
         year: '2026',
         showTitle: 'Second Show',
-        venue: 'Bliss Gallery',
+        venue: 'Example Gallery',
         items: [
           {
             fileName: '01_huge.jpg',

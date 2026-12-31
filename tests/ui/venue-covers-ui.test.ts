@@ -79,8 +79,8 @@ describe('VenuesView cover UI', () => {
   });
 
   const sampleVenue: VenueSummary = {
-    venueKey: 'bliss gallery',
-    name: 'Bliss Gallery',
+    venueKey: 'example gallery',
+    name: 'Example Gallery',
     city: 'Brussels',
     country: 'Belgium',
     eventCount: 1,
@@ -89,7 +89,7 @@ describe('VenuesView cover UI', () => {
     events: [],
     cover: {
       origin: 'auto',
-      fileName: 'Bliss-Gallery_cover.jpg',
+      fileName: 'Example-Gallery_cover.jpg',
       revision: 2,
       missing: false,
       selectedAt: '2026-12-31T10:00:00.000Z',
@@ -125,7 +125,7 @@ describe('VenuesView cover UI', () => {
 
   it('renders borderless 3:2 horizontal cover left of venue row and missing-cover fallback notice', () => {
     expect(venuesMod.resolveVenueCoverSrc(sampleVenue.cover)).toBe(
-      'thumb://image/venues/Bliss-Gallery_cover.jpg?v=2',
+      'thumb://image/venues/Example-Gallery_cover.jpg?v=2',
     );
     expect(venuesMod.resolveVenueCoverSrc(missingManualVenue.cover)).toBe(
       'thumb://asset/file-fallback-1?size=grid',
@@ -144,7 +144,7 @@ describe('VenuesView cover UI', () => {
 
     expect(listHtml).toContain('data-testid="venue-cover"');
     expect(listHtml).toContain('aspect-[3/2]');
-    expect(listHtml).toContain('thumb://image/venues/Bliss-Gallery_cover.jpg?v=2');
+    expect(listHtml).toContain('thumb://image/venues/Example-Gallery_cover.jpg?v=2');
     expect(listHtml).toContain('thumb://asset/file-fallback-1?size=grid');
     expect(listHtml).toContain('data-cover-missing="true"');
     // Cover container has no decorative border class
