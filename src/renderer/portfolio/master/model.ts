@@ -70,21 +70,34 @@ export function computeListWindow(input: {
   overscan: number;
   threshold: number;
   defaultViewport: number;
+  /** The one row that is taller than `rowHeight`, and by how much. */
+  openRow?: { index: number; extra: number };
 }): ListWindow {
   if (input.total <= input.threshold) {
     return { start: 0, end: input.total, padTop: 0, padBottom: 0, virtualized: false };
   }
   const safeViewport = input.viewportHeight > 0 ? input.viewportHeight : input.defaultViewport;
   const safeScroll = Math.max(0, input.scrollTop);
-  const firstVisible = Math.floor(safeScroll / input.rowHeight);
+  const openIndex = input.openRow && input.openRow.index >= 0 ? input.openRow.index : input.total;
+  const extra = openIndex < input.total ? (input.openRow?.extra ?? 0) : 0;
+  // Every scroll position inside the open row belongs to it; below it, rows start `extra` lower.
+  const openBottom = (openIndex + 1) * input.rowHeight + extra;
+  const firstVisible =
+    safeScroll < openIndex * input.rowHeight
+      ? Math.floor(safeScroll / input.rowHeight)
+      : safeScroll < openBottom
+        ? openIndex
+        : Math.floor((safeScroll - extra) / input.rowHeight);
   const visibleCount = Math.max(1, Math.ceil(safeViewport / input.rowHeight));
   const start = Math.max(0, firstVisible - input.overscan);
   const end = Math.min(input.total, firstVisible + visibleCount + input.overscan);
   return {
     start,
     end,
-    padTop: start * input.rowHeight,
-    padBottom: Math.max(0, (input.total - end) * input.rowHeight),
+    padTop: start * input.rowHeight + (openIndex < start ? extra : 0),
+    padBottom:
+      Math.max(0, (input.total - end) * input.rowHeight) +
+      (openIndex >= end && openIndex < input.total ? extra : 0),
     virtualized: true,
   };
 }

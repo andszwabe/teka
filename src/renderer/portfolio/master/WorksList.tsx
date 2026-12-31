@@ -4,6 +4,7 @@ import { ImageThumb } from '../../components/ImageThumb';
 import { coverShot, imageSrc, moveItem, withWorksExcluded } from '../shell/model';
 import type { PortfolioController } from '../shell/usePortfolio';
 import { computeListWindow, filterWorks, type WorksFilter } from './model';
+import { useOpenRowExtra } from './useOpenRowExtra';
 
 export const WORKS_VIRTUALIZE_THRESHOLD = 40;
 export const WORKS_ROW_HEIGHT = 76;
@@ -30,6 +31,7 @@ interface WorkRowProps {
   onDragStartWork: (workId: string) => void;
   onDropOnIndex: (index: number) => void;
   openArtwork: (invNo: string) => void;
+  rowRef?: React.Ref<HTMLLIElement>;
 }
 
 const WorkRow: React.FC<WorkRowProps> = React.memo(
@@ -50,6 +52,7 @@ const WorkRow: React.FC<WorkRowProps> = React.memo(
     onDragStartWork,
     onDropOnIndex,
     openArtwork,
+    rowRef,
   }) => {
     const cover = coverShot(work, master, excludedShotsSet);
     const meta = [work.creators.join(', '), work.year].filter(Boolean).join(' · ');
@@ -63,6 +66,7 @@ const WorkRow: React.FC<WorkRowProps> = React.memo(
 
     return (
       <li
+        ref={rowRef}
         data-testid={`portfolio-work-${work.id}`}
         data-work-id={work.id}
         data-excluded={excluded ? 'true' : 'false'}
@@ -213,6 +217,7 @@ interface Props {
 export const WorksList: React.FC<Props> = ({ portfolio, openArtwork }) => {
   const { data, order } = portfolio;
   const [openPhotos, setOpenPhotos] = useState<string | null>(null);
+  const openRow = useOpenRowExtra(openPhotos, WORKS_ROW_HEIGHT);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<WorksFilter>('all');
   const [scrollTop, setScrollTop] = useState(0);
@@ -335,6 +340,7 @@ export const WorksList: React.FC<Props> = ({ portfolio, openArtwork }) => {
     overscan: WORKS_OVERSCAN,
     threshold: WORKS_VIRTUALIZE_THRESHOLD,
     defaultViewport: WORKS_DEFAULT_VIEWPORT,
+    openRow: { index: shown.findIndex((w) => w.id === openPhotos), extra: openRow.extra },
   });
   const renderedWorks = shown.slice(win.start, win.end);
 
@@ -370,6 +376,7 @@ export const WorksList: React.FC<Props> = ({ portfolio, openArtwork }) => {
             onDragStartWork={onDragStartWork}
             onDropOnIndex={onDropOnIndex}
             openArtwork={openArtwork}
+            rowRef={openPhotos === work.id ? openRow.rowRef : undefined}
           />
         );
       })}

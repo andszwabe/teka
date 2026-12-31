@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { PortfolioMaster, PortfolioSnapshotWork, PortfolioVersion } from '../../../shared/ipc';
 import { ImageThumb } from '../../components/ImageThumb';
 import { computeListWindow } from '../master/model';
+import { useOpenRowExtra } from '../master/useOpenRowExtra';
 import { imageSrc, mergeOrder, moveItem } from '../shell/model';
 import { versionOrder, withFollow, withWorkIncluded } from './model';
 
@@ -47,6 +48,7 @@ export const VersionWorks: React.FC<Props> = ({
   change,
 }) => {
   const [openPhotos, setOpenPhotos] = useState<string | null>(null);
+  const openRow = useOpenRowExtra(openPhotos, VERSION_WORKS_ROW_HEIGHT);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(VERSION_WORKS_DEFAULT_VIEWPORT);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -102,6 +104,7 @@ export const VersionWorks: React.FC<Props> = ({
     overscan: VERSION_WORKS_OVERSCAN,
     threshold: VERSION_WORKS_VIRTUALIZE_THRESHOLD,
     defaultViewport: VERSION_WORKS_DEFAULT_VIEWPORT,
+    openRow: { index: ids.indexOf(openPhotos ?? ''), extra: openRow.extra },
   });
   const rendered = ordered.slice(win.start, win.end);
 
@@ -119,6 +122,7 @@ export const VersionWorks: React.FC<Props> = ({
         return (
           <li
             key={work.id}
+            ref={openPhotos === work.id ? openRow.rowRef : undefined}
             data-version-work-id={work.id}
             data-off-in-master={offInMaster ? 'true' : undefined}
             aria-posinset={index + 1}
