@@ -2028,11 +2028,25 @@ try {
     return list[1]?.AOTitle ?? null;
   };
 
+  // Undo/Redo live in the right panel, which the Artworks grid does not show.
+  const openArtworkCard = async (title, label) => {
+    const findCard = `Array.from(document.querySelectorAll('[data-testid="artwork-card"]')).find((c) => (c.textContent || '').includes(${JSON.stringify(title)}))`;
+    await waitUntil(activeCdp, `Boolean(${findCard})`, 10000, `${label} artwork card`);
+    await evalJs(activeCdp, `${findCard}?.click()`);
+    await waitUntil(
+      activeCdp,
+      `Boolean(document.querySelector('[data-testid="artwork-detail-view"]') && document.querySelector('[data-testid="stack-card"]'))`,
+      10000,
+      `${label} artwork detail view & stack card`,
+    );
+  };
+
   let historyWalkCheck;
   let browseClarityCheck;
   let stackOrderDragCheck;
   try {
     // 6a: Clean state after vault switch
+    await openArtworkCard('Nocny pejzaż', '6a');
     await waitUntil(
       activeCdp,
       `Boolean(document.querySelector('[data-testid="metadata-undo-btn"]') && document.querySelector('[data-testid="metadata-redo-btn"]'))`,
@@ -2060,22 +2074,6 @@ try {
     );
 
     // 6b: Single save + propagation = 1 step, A6 label, Ctrl+Z / Ctrl+Shift+Z, real ExifTool readback
-    await evalJs(
-      activeCdp,
-      `(() => {
-        const cards = Array.from(document.querySelectorAll('[data-testid="artwork-card"]'));
-        const target = cards.find((c) => (c.textContent || '').includes('Nocny pejzaż'));
-        if (!target) throw new Error('Missing Nocny pejzaż artwork card');
-        target.click();
-        return true;
-      })()`,
-    );
-    await waitUntil(
-      activeCdp,
-      `Boolean(document.querySelector('[data-testid="artwork-detail-view"]') && document.querySelector('[data-testid="stack-card"]'))`,
-      10000,
-      '6b artwork detail view & stack card',
-    );
     await evalJs(activeCdp, `document.querySelector('[data-testid="stack-card"]')?.click()`);
     await waitUntil(
       activeCdp,
@@ -2310,12 +2308,12 @@ try {
     };
 
     // 6d: Multi-select batch save = 1 undo step
-    await evalJs(activeCdp, `document.querySelector('[data-testid="view-tab-folders"]')?.click()`);
+    await evalJs(activeCdp, `document.querySelector('[data-testid="topbar-details-missing-btn"]')?.click()`);
     await waitUntil(
       activeCdp,
       `document.querySelectorAll('[data-testid="stack-card"]').length >= 2`,
       10000,
-      '6d folders view stack cards',
+      '6d details-missing stack cards',
     );
     await evalJs(
       activeCdp,
@@ -2427,6 +2425,11 @@ try {
       20000,
       '6e relaunched Second Studio archive',
     );
+    const navClearedAfterRelaunch = await evalJs(
+      activeCdp,
+      `Boolean(document.querySelector('[data-testid="nav-back-btn"]')?.disabled) && Boolean(document.querySelector('[data-testid="nav-forward-btn"]')?.disabled)`,
+    );
+    await openArtworkCard('Nocny pejzaż', '6e');
     await waitUntil(
       activeCdp,
       `Boolean(document.querySelector('[data-testid="metadata-undo-btn"]') && document.querySelector('[data-testid="metadata-redo-btn"]'))`,
@@ -2436,14 +2439,12 @@ try {
     const s6eRelaunchSurvival = await evalJs(
       activeCdp,
       `(() => {
-        const navBackDisabled = Boolean(document.querySelector('[data-testid="nav-back-btn"]')?.disabled);
-        const navForwardDisabled = Boolean(document.querySelector('[data-testid="nav-forward-btn"]')?.disabled);
         const undoBtn = document.querySelector('[data-testid="metadata-undo-btn"]');
         const redoBtn = document.querySelector('[data-testid="metadata-redo-btn"]');
         const undoText = (undoBtn?.textContent || '').trim();
         const redoText = (redoBtn?.textContent || '').trim();
         return {
-          navClearedAfterRelaunch: navBackDisabled && navForwardDisabled,
+          navClearedAfterRelaunch: ${JSON.stringify(navClearedAfterRelaunch)},
           undoSurvivedRelaunch: Boolean(undoBtn && !undoBtn.disabled && undoText === ${JSON.stringify(expectedUndoLabel6b)}),
           redoSurvivedRelaunch: Boolean(redoBtn && !redoBtn.disabled && redoText === 'Redo: Save 2 shots'),
         };
@@ -2546,6 +2547,17 @@ try {
       15000,
       '6g switched back to Warsaw Studio',
     );
+    const switchState6g = await evalJs(
+      activeCdp,
+      `(() => {
+        const label = (document.querySelector('[data-testid="vault-switcher-label"]')?.textContent || '').trim();
+        const notice = document.querySelector('[data-testid="vault-switch-history-notice"]');
+        const noticeSpan = notice?.querySelector('span');
+        const noticeText = (noticeSpan ? noticeSpan.textContent : notice?.textContent || '').trim();
+        return { label, noticeText };
+      })()`,
+    );
+    await openArtworkCard('Światło nad wodą', '6g');
     await waitUntil(
       activeCdp,
       `Boolean(document.querySelector('[data-testid="metadata-undo-btn"]') && document.querySelector('[data-testid="metadata-redo-btn"]'))`,
@@ -2555,22 +2567,19 @@ try {
     const s6gVaultSwitchClearsHistory = await evalJs(
       activeCdp,
       `(() => {
-        const label = (document.querySelector('[data-testid="vault-switcher-label"]')?.textContent || '').trim();
-        const notice = document.querySelector('[data-testid="vault-switch-history-notice"]');
-        const noticeSpan = notice?.querySelector('span');
-        const noticeText = (noticeSpan ? noticeSpan.textContent : notice?.textContent || '').trim();
         const undoDisabled = Boolean(document.querySelector('[data-testid="metadata-undo-btn"]')?.disabled);
         const redoDisabled = Boolean(document.querySelector('[data-testid="metadata-redo-btn"]')?.disabled);
         return {
           redoWasEnabledBeforeSwitch: ${JSON.stringify(redoWasEnabledBeforeSwitch)},
-          vaultSwitchedToWarsaw: label === 'Warsaw Studio',
-          noticeExact: noticeText === 'History cleared for this vault switch.',
+          vaultSwitchedToWarsaw: ${JSON.stringify(switchState6g.label === 'Warsaw Studio')},
+          noticeExact: ${JSON.stringify(switchState6g.noticeText === 'History cleared for this vault switch.')},
           bothUndoRedoDisabled: undoDisabled && redoDisabled,
         };
       })()`,
     );
 
     // 7a (N-14): Artwork detail unified Images section (no Thumbnail / Artwork shots)
+    await evalJs(activeCdp, `document.querySelector('[data-testid="nav-back-btn"]')?.click()`);
     await waitUntil(
       activeCdp,
       `document.querySelectorAll('[data-testid="artwork-card"]').length >= 1`,
@@ -2630,10 +2639,24 @@ try {
     );
 
     // 7c (N-16): People role filter resets on tab leave & TopBar select syncs panel
-    await evalJs(activeCdp, `document.querySelector('[data-testid="people-role-curator"]')?.click()`);
+    // The top-bar select is the only role filter; "Clear" renders only while a role is applied.
+    const selectCuratorRole = `(() => {
+      const sel = document.querySelector('select[aria-label="Filter people by role"]');
+      if (!sel) return false;
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, 'curator');
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`;
+    const curatorApplied = `(() => {
+      const rows = Array.from(document.querySelectorAll('[data-testid="person-row"]'));
+      return document.querySelector('select[aria-label="Filter people by role"]')?.value === 'curator' &&
+        Boolean(document.querySelector('[data-testid="clear-people-filters"]')) &&
+        rows.every((r) => (r.querySelector('[data-testid="person-roles"]')?.textContent || '').includes('Curator'));
+    })()`;
+    await evalJs(activeCdp, selectCuratorRole);
     await waitUntil(
       activeCdp,
-      `document.querySelector('select[aria-label="Filter people by role"]')?.value === 'curator' && document.querySelector('[data-testid="people-role-curator"]')?.getAttribute('aria-pressed') === 'true'`,
+      curatorApplied,
       10000,
       '7c curator filter applied',
     );
@@ -2653,7 +2676,7 @@ try {
     );
     const filterClearedOnLeave = await evalJs(
       activeCdp,
-      `document.querySelector('select[aria-label="Filter people by role"]')?.value === '' && document.querySelector('[data-testid="people-role-all"]')?.getAttribute('aria-pressed') === 'true' && document.querySelectorAll('[data-testid="person-row"]').length >= 1`,
+      `document.querySelector('select[aria-label="Filter people by role"]')?.value === '' && document.querySelector('[data-testid="clear-people-filters"]') === null && document.querySelectorAll('[data-testid="person-row"]').length >= 1`,
     );
     await evalJs(
       activeCdp,
@@ -2665,26 +2688,10 @@ try {
       10000,
       '7c person detail opened',
     );
-    await evalJs(
-      activeCdp,
-      `(() => {
-        const sel = document.querySelector('select[aria-label="Filter people by role"]');
-        if (!sel) return false;
-        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, 'curator');
-        sel.dispatchEvent(new Event('change', { bubbles: true }));
-        return true;
-      })()`,
-    );
-    await waitUntil(
-      activeCdp,
-      `!document.querySelector('[data-testid="person-detail-back"]') && document.querySelector('[data-testid="people-role-curator"]')?.getAttribute('aria-pressed') === 'true'`,
-      10000,
-      '7c top select synced panel',
-    );
-    const topSelectSyncedPanel = await evalJs(
-      activeCdp,
-      `!document.querySelector('[data-testid="person-detail-back"]') && document.querySelector('[data-testid="people-role-curator"]')?.getAttribute('aria-pressed') === 'true'`,
-    );
+    await evalJs(activeCdp, selectCuratorRole);
+    const syncedPanel = `!document.querySelector('[data-testid="person-detail-back"]') && ${curatorApplied}`;
+    await waitUntil(activeCdp, syncedPanel, 10000, '7c top select synced panel');
+    const topSelectSyncedPanel = await evalJs(activeCdp, syncedPanel);
     await evalJs(activeCdp, `document.querySelector('[data-testid="clear-people-filters"]')?.click()`);
     await waitUntil(
       activeCdp,
