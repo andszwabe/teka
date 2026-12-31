@@ -39,12 +39,13 @@ function work(id: string, title: string) {
 }
 
 /** A small stand-in for the vault: the Portfolio mark per work, and the saved Master. */
-function createVault(workIds: string[] = ['a', 'b', 'c']) {
+function createVault(workIds: string[] = ['a', 'b', 'c'], options: { legacyMaster?: boolean } = {}) {
   const marked = new Set(workIds);
   let master: PortfolioMaster = {
     schema: 1,
     order: [...workIds],
     excludedShots: [],
+    ...(options.legacyMaster ? {} : { excludedWorks: [] }),
     intro: { heading: '', body: '', contact: '' },
     settings: {},
   };
@@ -236,11 +237,12 @@ describe('U1 Portfolio shell and Master', () => {
   it('shows the empty state and goes to Browse', async () => {
     await mount(createVault([]));
     expect(find('portfolio-empty')!.textContent).toContain('No works in your portfolio yet.');
+    expect(find('portfolio-empty')!.textContent).not.toContain('Mark works for Portfolio');
     await click('portfolio-go-to-browse');
     expect(setMode).toHaveBeenCalledWith('browse');
   });
 
-  it('lists marked works and keeps a new order after loading again', async () => {
+  it('lists works and keeps a new order after loading again', async () => {
     const vault = createVault();
     await mount(vault);
     expect(workOrder()).toEqual(['a', 'b', 'c']);
@@ -253,33 +255,29 @@ describe('U1 Portfolio shell and Master', () => {
     expect(workOrder()).toEqual(['b', 'a', 'c']);
   });
 
-  it('removes a work through the metadata save, and Undo restores the mark and the place', async () => {
+  it('leaves a work out through Master without touching photo files, and includes it back in place', async () => {
     const vault = createVault();
     await mount(vault);
-    await click('portfolio-remove-b');
-    const [input] = vault.saveMetadata.mock.calls[0];
-    expect(input.items).toHaveLength(1);
-    expect(input.items[0].shotKey).toBe('shot-b');
-    expect(input.items[0].metadata.destinations).toEqual(['website']);
-    expect(workOrder()).toEqual(['a', 'c']);
-
-    // Moving the others meanwhile must not lose the removed work's place.
-    await click('portfolio-down-a');
-    await click('portfolio-undo-remove');
-    expect(vault.undoMetadataSave).toHaveBeenCalledTimes(1);
-    expect(vault.marked.has('b')).toBe(true);
-    expect(workOrder()).toEqual(['a', 'b', 'c']);
+    await click('portfolio-work-toggle-b');
+    expect(vault.saveMetadata).not.toHaveBeenCalled();
+    expect(vault.teka.listStacks).not.toHaveBeenCalled();
+    expect(vault.master().excludedWorks).toEqual(['b']);
     expect(vault.master().order).toEqual(['a', 'b', 'c']);
-  });
+    expect(find('portfolio-work-b')?.getAttribute('data-excluded')).toBe('true');
+    expect(find('portfolio-work-status-b')?.textContent).toBe('Left out');
+    expect(find('portfolio-work-toggle-b')?.textContent).toBe('Include');
 
-  it('does not undo a different, later change', async () => {
-    const vault = createVault();
+    // Reloading keeps the work left out.
     await mount(vault);
-    await click('portfolio-remove-b');
-    vault.teka.getMetadataHistoryStatus.mockResolvedValue({ undoCommand: { txId: 'tx-other' } });
-    await click('portfolio-undo-remove');
-    expect(vault.undoMetadataSave).not.toHaveBeenCalled();
-    expect(find('portfolio-notice')!.textContent).toContain('TEKA did not undo');
+    expect(find('portfolio-work-b')?.getAttribute('data-excluded')).toBe('true');
+    expect(workOrder()).toEqual(['a', 'b', 'c']);
+
+    // Including it back restores it in its original place without touching photo files.
+    await click('portfolio-work-toggle-b');
+    expect(vault.saveMetadata).not.toHaveBeenCalled();
+    expect(vault.master().excludedWorks).toEqual([]);
+    expect(find('portfolio-work-b')?.getAttribute('data-excluded')).toBe('false');
+    expect(find('portfolio-work-toggle-b')?.textContent).toBe('Leave out');
   });
 
   it('saves defaults and photo choices with the revision, and reports a conflict plainly', async () => {

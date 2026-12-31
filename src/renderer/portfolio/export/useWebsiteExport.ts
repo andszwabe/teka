@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { WebsiteExportKitResult, WebsiteReply } from '../../../shared/ipc';
 import { websiteExportFailureMessage, websiteShowFolderFailureMessage } from './model';
 
 export type WebsiteExportState =
@@ -16,6 +17,8 @@ export type WebsiteExportState =
     };
 
 const IDLE_STATE: WebsiteExportState = { status: 'idle' };
+const UNSAVED_MESSAGE =
+  'A change could not be saved, so TEKA did not create the website kit. Check the change, then export again.';
 
 export interface WebsiteExportController {
   state: WebsiteExportState;
@@ -28,7 +31,10 @@ export interface WebsiteExportController {
  * Tracks website kit export state for the open vault so double-clicks are ignored and stale
  * completions after dismissing or switching vaults never overwrite newer state.
  */
-export function useWebsiteExport(vaultKey?: string | null): WebsiteExportController {
+export function useWebsiteExport(
+  vaultKey?: string | null,
+  runExport?: () => Promise<WebsiteReply<WebsiteExportKitResult> | null>,
+): WebsiteExportController {
   const [state, setState] = useState<WebsiteExportState>(IDLE_STATE);
   const stateRef = useRef<WebsiteExportState>(IDLE_STATE);
   const requestIdRef = useRef(0);
@@ -59,9 +65,11 @@ export function useWebsiteExport(vaultKey?: string | null): WebsiteExportControl
     updateState({ status: 'exporting' });
 
     try {
-      const reply = await window.teka.websiteExportKit();
+      const reply = runExport ? await runExport() : await window.teka.websiteExportKit();
       if (requestIdRef.current !== reqId) return;
-      if (reply?.ok) {
+      if (reply === null) {
+        updateState({ status: 'error', message: UNSAVED_MESSAGE });
+      } else if (reply?.ok) {
         updateState({
           status: 'success',
           workCount: reply.data.workCount,
@@ -85,7 +93,7 @@ export function useWebsiteExport(vaultKey?: string | null): WebsiteExportControl
         inFlightRef.current = false;
       }
     }
-  }, [updateState]);
+  }, [runExport, updateState]);
 
   const showFolder = useCallback(async () => {
     const current = stateRef.current;

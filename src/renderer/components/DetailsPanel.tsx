@@ -3344,6 +3344,11 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                     <button
                       key={d}
                       type="button"
+                      title={
+                        d === 'portfolio'
+                          ? 'Marks this photo for Portfolio export packs. Portfolio mode includes all works automatically.'
+                          : undefined
+                      }
                       onClick={() => toggleDestination(d)}
                       className={`h-6 px-2 border-0 rounded-[5px] capitalize cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
                         active

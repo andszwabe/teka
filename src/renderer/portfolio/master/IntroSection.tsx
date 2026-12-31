@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { ImageThumb } from '../../components/ImageThumb';
 import { imageSrc } from '../shell/model';
 import type { PortfolioController } from '../shell/usePortfolio';
@@ -17,14 +17,27 @@ export const IntroSection: React.FC<{ portfolio: PortfolioController }> = ({ por
   const [drafts, setDrafts] = useState<Partial<Record<TextKey, string>>>({});
   const [picking, setPicking] = useState(false);
   const photoBtnRef = useRef<HTMLButtonElement | null>(null);
-  if (!data) return null;
+  const intro = data?.master.data.intro;
+  const readOnly = data?.master.readOnly ?? true;
+  const works = data?.snapshot.works;
+  const excludedWorks = data?.master.data.excludedWorks;
+  const excludedShots = data?.master.data.excludedShots;
 
-  const intro = data.master.data.intro;
-  const readOnly = data.master.readOnly;
-  const photos = data.snapshot.works.flatMap((w) =>
-    w.shots.map((shot) => ({ shot, title: w.title || 'Untitled' })),
+  const allPhotos = useMemo(
+    () =>
+      (works ?? []).flatMap((w) =>
+        w.shots.map((shot) => ({ shot, workId: w.id, title: w.title || 'Untitled' })),
+      ),
+    [works],
   );
-  const chosen = photos.find((p) => p.shot.id === intro.shotId);
+  const pickablePhotos = useMemo(() => {
+    const leftOutWorks = new Set(excludedWorks ?? []);
+    const leftOutShots = new Set(excludedShots ?? []);
+    return allPhotos.filter((p) => !leftOutWorks.has(p.workId) && !leftOutShots.has(p.shot.id));
+  }, [allPhotos, excludedWorks, excludedShots]);
+
+  if (!data || !intro) return null;
+  const chosen = allPhotos.find((p) => p.shot.id === intro.shotId);
 
   const commit = async (key: TextKey, value: string | undefined) => {
     if (value === undefined) return;
@@ -119,7 +132,7 @@ export const IntroSection: React.FC<{ portfolio: PortfolioController }> = ({ por
           }}
           className="flex flex-wrap gap-3"
         >
-          {photos.length === 0 ? (
+          {pickablePhotos.length === 0 ? (
             <p
               data-testid="portfolio-intro-picker-empty"
               className="text-[12px]"
@@ -128,7 +141,7 @@ export const IntroSection: React.FC<{ portfolio: PortfolioController }> = ({ por
               No photos available to choose from.
             </p>
           ) : (
-            photos.map(({ shot, title }, n) => {
+            pickablePhotos.map(({ shot, title }, n) => {
               const selected = intro.shotId === shot.id;
               return (
                 <button

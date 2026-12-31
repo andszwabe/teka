@@ -6,6 +6,8 @@ import type {
   PortfolioMaster,
   PortfolioReply,
   PortfolioVersion,
+  WebsiteExportKitResult,
+  WebsiteReply,
 } from '../../../shared/ipc';
 import type { ModeRenderContext } from '../../modes';
 import {
@@ -13,20 +15,7 @@ import {
   displayOrder,
   failureMessage,
   mergeOrder,
-  planRemoval,
 } from './model';
-
-export interface RemovalUndo {
-  txId: string;
-  workId: string;
-  title: string;
-  order: string[];
-}
-
-export interface PendingRemoval {
-  workId: string;
-  alsoRemoved: string[];
-}
 
 export interface PortfolioController {
   data: PortfolioLoadResult | null;
@@ -36,8 +25,6 @@ export interface PortfolioController {
   saving: boolean;
   loadError: string | null;
   notice: string | null;
-  removalUndo: RemovalUndo | null;
-  pendingRemoval: PendingRemoval | null;
   reload: () => Promise<void>;
   saveMaster: (change: (master: PortfolioMaster) => PortfolioMaster) => Promise<boolean>;
   reorder: (visible: string[]) => Promise<boolean>;
@@ -56,11 +43,10 @@ export interface PortfolioController {
   customizeLayout: (
     input: PortfolioCustomizeLayoutInput,
   ) => Promise<{ ok: true; id: string } | { ok: false; message: string }>;
-  removeWork: (workId: string, confirmed?: boolean) => Promise<void>;
-  cancelRemoval: () => void;
-  undoRemoval: () => Promise<void>;
   /** Waits for every change still being saved. Null, and no PDF, when one of them was not saved. */
   exportPdf: (versionId: string) => Promise<PortfolioReply<PortfolioExportPdfResult> | null>;
+  /** Waits for every change still being saved. Null, and no website kit, when one of them was not saved. */
+  exportWebsiteKit: () => Promise<WebsiteReply<WebsiteExportKitResult> | null>;
 }
 
 const GENERIC_ERROR = failureMessage({ code: 'IO_ERROR' });
@@ -68,9 +54,10 @@ const GENERIC_ERROR = failureMessage({ code: 'IO_ERROR' });
 /** The engine's own default order, read back from the slides it would make. */
 async function engineOrder(data: PortfolioLoadResult): Promise<string[]> {
   const workIds = data.snapshot.works.map((w) => w.id);
-  if (workIds.every((id) => data.master.data.order.includes(id))) return workIds;
+  const orderSet = new Set(data.master.data.order);
+  if (workIds.every((id) => orderSet.has(id))) return workIds;
   const reply = await window.teka.portfolioPreview({
-    masterOverride: { ...data.master.data, order: [], excludedShots: [] },
+    masterOverride: { ...data.master.data, order: [], excludedShots: [], excludedWorks: [] },
     versionOverride: {
       schema: 1,
       id: 'full-portfolio',
@@ -103,8 +90,6 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
   const [savingCount, setSavingCount] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [removalUndo, setRemovalUndo] = useState<RemovalUndo | null>(null);
-  const [pendingRemoval, setPendingRemoval] = useState<PendingRemoval | null>(null);
   const [loadCount, setLoadCount] = useState(0);
 
   const dataRef = useRef<PortfolioLoadResult | null>(null);
@@ -112,14 +97,9 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
   const queueRef = useRef<Promise<unknown>>(Promise.resolve());
   /** Bumped on a conflict so changes made against the old copy are dropped. */
   const generationRef = useRef(0);
-  const removingRef = useRef(false);
-  /** Settles when a removal or its undo, which also save outside the queue, is over. */
-  const removalRef = useRef<Promise<void>>(Promise.resolve());
   /** Changes that were not saved, and how many of them an export has already stopped for. */
   const failedSavesRef = useRef(0);
   const reportedFailuresRef = useRef(0);
-  const ctxRef = useRef(ctx);
-  ctxRef.current = ctx;
 
   const enqueue = useCallback(<T,>(job: () => Promise<T>): Promise<T> => {
     const next = queueRef.current.then(job, job);
@@ -160,7 +140,11 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
       const current = dataRef.current;
       if (!current || current.master.readOnly) return false;
       try {
-        const reply = await window.teka.portfolioSaveMaster(change(current.master.data), {
+        const updated = change(current.master.data);
+        // Any save from the UI brings a legacy Master (no excludedWorks key) onto the new format.
+        const toSave =
+          updated.excludedWorks === undefined ? { ...updated, excludedWorks: [] } : updated;
+        const reply = await window.teka.portfolioSaveMaster(toSave, {
           expectedRevision: current.master.revision,
         });
         if (!reply.ok) {
@@ -363,103 +347,29 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
     }
   }, [reload]);
 
-  const removeWork = useCallback(
-    async (workId: string, confirmed = false) => {
-      const save = ctxRef.current.saveMetadata;
-      if (!save || removingRef.current || dataRef.current?.master.readOnly) return;
-      removingRef.current = true;
-      let finished = () => {};
-      removalRef.current = new Promise<void>((resolve) => (finished = resolve));
-      setSavingCount((n) => n + 1);
-      try {
-        const plan = planRemoval(await window.teka.listStacks({}), workId);
-        if (plan.items.length === 0) {
-          setNotice(
-            'TEKA could not find the Portfolio mark for this work. Nothing was changed. Open the work in Browse and turn Portfolio off there.',
-          );
-          return;
-        }
-        if (plan.alsoRemoved.length > 0 && !confirmed) {
-          setPendingRemoval({ workId, alsoRemoved: plan.alsoRemoved });
-          return;
-        }
-        setPendingRemoval(null);
-        const before = [...orderRef.current];
-        // Keep every place on record first, so Undo can put the work back where it was.
-        if (!(await saveMaster((m) => ({ ...m, order: mergeOrder(m.order, before) })))) return;
-        const title =
-          dataRef.current?.snapshot.works.find((w) => w.id === workId)?.title || 'The work';
-        const res = await save({ items: plan.items, label: 'Remove from portfolio' });
-        if (!res.ok) {
-          failedSavesRef.current += 1;
-          setNotice(res.message);
-          return;
-        }
-        setRemovalUndo({ txId: res.data.txId, workId, title, order: before });
-        await reload();
-      } catch {
-        failedSavesRef.current += 1;
-        setNotice(GENERIC_ERROR);
-        await reload();
-      } finally {
-        finished();
-        removingRef.current = false;
-        setSavingCount((n) => n - 1);
-      }
-    },
-    [reload, saveMaster],
-  );
-
-  const undoRemoval = useCallback(async () => {
-    const undo = ctxRef.current.undoMetadataSave;
-    if (!undo || !removalUndo || removingRef.current) return;
-    removingRef.current = true;
-    let finished = () => {};
-    removalRef.current = new Promise<void>((resolve) => (finished = resolve));
-    setSavingCount((n) => n + 1);
-    try {
-      const status = await window.teka.getMetadataHistoryStatus();
-      if (status.undoCommand?.txId !== removalUndo.txId) {
-        setNotice(
-          'Something else was changed after this, so TEKA did not undo it. To put the work back, turn Portfolio on for it in Browse.',
-        );
-        setRemovalUndo(null);
-        return;
-      }
-      const res = await undo();
-      if (!res?.ok) {
-        failedSavesRef.current += 1;
-        setNotice(res?.message ?? 'TEKA could not undo just now. Nothing was changed. Try again.');
-        return;
-      }
-      setRemovalUndo(null);
-      await reload();
-      const restored = displayOrder(removalUndo.order, orderRef.current);
-      if (restored.join('\n') !== orderRef.current.join('\n')) await reorder(restored);
-    } catch {
-      failedSavesRef.current += 1;
-      setNotice(GENERIC_ERROR);
-    } finally {
-      finished();
-      removingRef.current = false;
-      setSavingCount((n) => n - 1);
-    }
-  }, [removalUndo, reload, reorder]);
-
   const exportPdf = useCallback(
-    async (versionId: string) => {
-      // A removal adds its own saves to the queue, so it is waited for before taking a place in it.
-      await removalRef.current;
-      return enqueue(async () => {
+    async (versionId: string) =>
+      enqueue(async () => {
         if (failedSavesRef.current > reportedFailuresRef.current) {
           reportedFailuresRef.current = failedSavesRef.current;
           return null;
         }
         return window.teka.portfolioExportPdf({ versionId });
-      });
-    },
+      }),
     [enqueue],
   );
+
+  const exportWebsiteKit = useCallback(async () => {
+    const ready = await enqueue(async () => {
+      if (failedSavesRef.current > reportedFailuresRef.current) {
+        reportedFailuresRef.current = failedSavesRef.current;
+        return false;
+      }
+      return true;
+    });
+    if (!ready) return null;
+    return window.teka.websiteExportKit();
+  }, [enqueue]);
 
   return {
     data,
@@ -468,8 +378,6 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
     saving: savingCount > 0,
     loadError,
     notice,
-    removalUndo,
-    pendingRemoval,
     reload,
     saveMaster,
     reorder,
@@ -481,9 +389,7 @@ export function usePortfolio(ctx: ModeRenderContext): PortfolioController {
     deleteVersion,
     reloadLayouts,
     customizeLayout,
-    removeWork,
-    cancelRemoval: () => setPendingRemoval(null),
-    undoRemoval,
     exportPdf,
+    exportWebsiteKit,
   };
 }

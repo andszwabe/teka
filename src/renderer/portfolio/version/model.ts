@@ -74,10 +74,12 @@ export function versionOrder(masterOrder: readonly string[], own?: readonly stri
   if (!own) return master;
   const available = new Set(master);
   const result = [...new Set(own)].filter((id) => available.has(id));
+  const resultSet = new Set(result);
   master.forEach((id, index) => {
-    if (result.includes(id)) return;
+    if (resultSet.has(id)) return;
     const before = index > 0 ? result.indexOf(master[index - 1]) : -1;
     result.splice(before + 1, 0, id);
+    resultSet.add(id);
   });
   return result;
 }

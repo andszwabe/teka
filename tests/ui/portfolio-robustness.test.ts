@@ -419,7 +419,7 @@ describe('A3 Portfolio interface robustness', () => {
 
     // WorksList accessible labels.
     expect(find('portfolio-photos-a')!.getAttribute('aria-label')).toBe('1 photo for Work A');
-    expect(find('portfolio-remove-a')!.getAttribute('aria-label')).toBe('Remove Work A from portfolio');
+    expect(find('portfolio-work-toggle-a')!.getAttribute('aria-label')).toBe('Leave Work A out');
     await click('portfolio-photos-a');
     expect(find('portfolio-photo-sh_a')!.getAttribute('aria-label')).toBe('Include Work A, photo 1');
 

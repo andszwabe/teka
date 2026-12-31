@@ -419,4 +419,30 @@ describe('U2 version workspace', () => {
     expect(text('portfolio-preview-error')).toContain('TEKA could not');
     expect(text('portfolio-preview-error')).not.toContain('/secret');
   });
+
+  it('shows left-out Master works as Off in Master and leaves them out of counts', async () => {
+    saveMaster(vaultRoot, { ...vault.master(), excludedWorks: ['b'] });
+    await mount();
+
+    expect(text('portfolio-version-count')).toContain('2');
+    expect(text('portfolio-version-off-b')).toBe('Off in Master');
+    const bCheckbox = find('portfolio-version-include-b')!;
+    expect((bCheckbox as unknown as { checked: boolean }).checked).toBe(false);
+    expect(bCheckbox.getAttribute('disabled')).not.toBeNull();
+
+    await click('portfolio-version-photos-b');
+    expect(find('portfolio-version-photo-sh_b')?.getAttribute('disabled')).not.toBeNull();
+    const workRowLabels = dom.container
+      .querySelector('[data-version-work-id="b"]')
+      ?.querySelectorAll('label');
+    expect(workRowLabels?.[0]?.textContent).toContain('Off in Master');
+
+    // Switching to chosen mode must also keep b out of counts and selection.ids.
+    await click('portfolio-version-follow', false);
+    expect(vault.version('full-portfolio')!.selection).toEqual({
+      mode: 'chosen',
+      ids: ['a', 'c'],
+    });
+    expect(text('portfolio-version-count')).toContain('2');
+  });
 });

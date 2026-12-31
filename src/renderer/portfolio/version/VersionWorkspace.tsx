@@ -249,7 +249,7 @@ export const VersionWorkspace: React.FC<Props> = ({
           </nav>
           {level === 'version' && (
             <p data-testid="portfolio-version-count" style={muted}>
-              Works in this version: {versionWorkCount(version, portfolio.order)}
+              Works in this version: {versionWorkCount(version, portfolio.order, master.excludedWorks)}
             </p>
           )}
           {readOnly && <p data-testid="portfolio-version-read-only">{READ_ONLY_MESSAGE}</p>}

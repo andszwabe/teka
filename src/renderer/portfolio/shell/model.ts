@@ -1,8 +1,5 @@
 /** Pure helpers for the Portfolio screens: wording and list order. No engine rules live here. */
 import type {
-  ImageStack,
-} from '../../../shared/types';
-import type {
   PortfolioMaster,
   PortfolioReply,
   PortfolioSnapshotWork,
@@ -49,11 +46,13 @@ export function displayOrder(saved: readonly string[], fallback: readonly string
 /** Saves a new visible order without forgetting the place of works that are not showing now. */
 export function mergeOrder(saved: readonly string[], visible: readonly string[]): string[] {
   const result = [...visible];
+  const resultSet = new Set(result);
   const previous = unique(saved);
   previous.forEach((id, index) => {
-    if (result.includes(id)) return;
+    if (resultSet.has(id)) return;
     const before = index > 0 ? result.indexOf(previous[index - 1]) : -1;
     result.splice(before + 1, 0, id);
+    resultSet.add(id);
   });
   return result;
 }
@@ -66,51 +65,57 @@ export function moveItem(ids: readonly string[], from: number, to: number): stri
   return next;
 }
 
-export function versionWorkCount(version: PortfolioVersion, workIds: readonly string[]): number {
+export function versionWorkCount(
+  version: PortfolioVersion,
+  workIds: readonly string[],
+  excludedWorks?: readonly string[],
+): number {
+  const leftOut = new Set(excludedWorks ?? []);
   const listed = new Set(version.selection.ids);
   const follow = version.selection.mode === 'follow';
-  return workIds.filter((id) => (follow ? !listed.has(id) : listed.has(id))).length;
+  return workIds.filter(
+    (id) => !leftOut.has(id) && (follow ? !listed.has(id) : listed.has(id)),
+  ).length;
 }
 
 export function imageSrc(imageKey: string): string {
   return `teka-portfolio://img/${encodeURIComponent(imageKey)}?size=preview`;
 }
 
-export function coverShot(work: PortfolioSnapshotWork, master: PortfolioMaster) {
-  const shown = work.shots.filter((s) => !master.excludedShots.includes(s.id));
+export function coverShot(
+  work: PortfolioSnapshotWork,
+  master: PortfolioMaster,
+  excludedShotsSet?: ReadonlySet<string>,
+) {
+  const excluded = excludedShotsSet ?? new Set(master.excludedShots);
+  const shown = work.shots.filter((s) => !excluded.has(s.id));
   return shown.find((s) => s.isCover) ?? shown[0] ?? null;
 }
 
-const isMarked = (stack: ImageStack): boolean =>
-  Boolean(stack.metadata?.destinations.includes('portfolio'));
+export function isWorkExcluded(master: PortfolioMaster, workId: string): boolean {
+  return master.excludedWorks?.includes(workId) ?? false;
+}
 
-const workIdsOf = (stack: ImageStack): string[] =>
-  (stack.metadata?.artworks ?? []).flatMap((a) => (a.invNo?.trim() ? [a.invNo.trim()] : []));
+export function withWorksExcluded(
+  master: PortfolioMaster,
+  workIds: readonly string[],
+  excluded: boolean,
+): PortfolioMaster {
+  const current = master.excludedWorks ?? [];
+  if (workIds.length === 0) {
+    return master.excludedWorks === undefined ? { ...master, excludedWorks: [] } : master;
+  }
+  const target = new Set(workIds);
+  const remaining = current.filter((id) => !target.has(id));
+  const next = excluded ? [...remaining, ...unique(workIds)] : remaining;
+  return { ...master, excludedWorks: next };
+}
 
-/**
- * Which photos carry the Portfolio mark for a work, and which other works would leave the
- * portfolio with it because their only mark is on one of those shared photos.
- */
-export function planRemoval(stacks: readonly ImageStack[], workId: string) {
-  const affected = stacks.filter((s) => isMarked(s) && workIdsOf(s).includes(workId));
-  const stillMarked = new Set(
-    stacks.filter((s) => isMarked(s) && !affected.includes(s)).flatMap(workIdsOf),
-  );
-  const alsoRemoved = unique(affected.flatMap(workIdsOf)).filter(
-    (id) => id !== workId && !stillMarked.has(id),
-  );
-  const items = affected.map((stack) => {
-    const metadata = stack.metadata!;
-    return {
-      shotKey: stack.shotKey,
-      metadata: {
-        ...metadata,
-        destinations: metadata.destinations.filter((d) => d !== 'portfolio'),
-        ...(metadata.keywords
-          ? { keywords: metadata.keywords.filter((k) => k.toLowerCase() !== 'dest:portfolio') }
-          : {}),
-      },
-    };
-  });
-  return { items, alsoRemoved };
+export function unmatchedShotIds(
+  shotIds: readonly string[],
+  works: readonly PortfolioSnapshotWork[],
+): string[] {
+  if (shotIds.length === 0) return [];
+  const known = new Set(works.flatMap((w) => w.shots.map((s) => s.id)));
+  return unique(shotIds).filter((id) => !known.has(id));
 }

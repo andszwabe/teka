@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { hasOpenDialog } from '../../components/TopBar';
 import type { PortfolioLayoutRole, PortfolioSettingsOverride } from '../../../shared/ipc';
 import type { ModeRenderContext } from '../../modes';
@@ -12,7 +12,7 @@ import { IntroSection } from '../master/IntroSection';
 import { WorksList } from '../master/WorksList';
 import { VersionWorkspace } from '../version/VersionWorkspace';
 import { withRoleLayout } from '../version/model';
-import { READ_ONLY_MESSAGE } from './model';
+import { READ_ONLY_MESSAGE, unmatchedShotIds } from './model';
 import { usePortfolio } from './usePortfolio';
 
 const MASTER_TAB = 'master';
@@ -37,7 +37,7 @@ export function resolvePortfolioTabShortcut(
 export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
   const portfolio = usePortfolio(ctx);
   const pdfExport = usePortfolioExport(portfolio.exportPdf);
-  const websiteExport = useWebsiteExport(ctx.activeVaultRawPath);
+  const websiteExport = useWebsiteExport(ctx.activeVaultRawPath, portfolio.exportWebsiteKit);
   const websiteExportBtnRef = useRef<HTMLButtonElement | null>(null);
   const [layoutsOpen, setLayoutsOpen] = useState(false);
   const { data } = portfolio;
@@ -45,6 +45,16 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
   const tabs = [MASTER_TAB, ...(data?.versions.map((v) => `v:${v.data.id}`) ?? [])];
   const stored = typeof ctx.modeState.tab === 'string' ? ctx.modeState.tab : MASTER_TAB;
   const active = tabs.includes(stored) ? stored : MASTER_TAB;
+  const version = data?.versions.find((v) => `v:${v.data.id}` === active);
+
+  const unmatchedMasterShots = useMemo(
+    () => (data ? unmatchedShotIds(data.master.data.excludedShots, data.snapshot.works) : []),
+    [data],
+  );
+  const unmatchedVersionShots = useMemo(
+    () => (data && version ? unmatchedShotIds(version.data.hiddenShots, data.snapshot.works) : []),
+    [data, version],
+  );
   const selectTab = (tab: string) => ctx.setModeState((prev) => ({ ...prev, tab }));
   const slideByVersion = (ctx.modeState.slides ?? {}) as Record<string, string | null>;
   const rememberSlide = (versionId: string, slideId: string | null) =>
@@ -130,8 +140,8 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
     );
   }
 
-  const version = data.versions.find((v) => `v:${v.data.id}` === active);
   const readOnly = data.master.readOnly;
+  const showUpgradeNotice = !readOnly && data.master.data.excludedWorks === undefined;
   const empty = data.snapshot.works.length === 0;
   const exportState = version ? pdfExport.stateFor(version.data.id) : null;
   const assignedLayouts: Partial<Record<PortfolioLayoutRole, string>> = version
@@ -161,13 +171,94 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
   };
   const notice = portfolio.notice ?? portfolio.loadError;
   const notices = (readOnly ||
+    showUpgradeNotice ||
+    unmatchedMasterShots.length > 0 ||
+    (version && unmatchedVersionShots.length > 0) ||
     notice ||
-    data.corruptVersions.length > 0 ||
-    portfolio.removalUndo) && (
+    data.corruptVersions.length > 0) && (
     <div className="flex flex-col gap-1 text-[13px]">
       {readOnly && (
         <p role="status" data-testid="portfolio-read-only">
           {READ_ONLY_MESSAGE}
+        </p>
+      )}
+      {showUpgradeNotice && (
+        <p role="status" data-testid="portfolio-upgrade-notice">
+          Master now includes all works in your vault. Leave out any works you do not want in your
+          portfolio.{' '}
+          <button
+            type="button"
+            data-testid="portfolio-upgrade-dismiss"
+            className={textButton}
+            disabled={portfolio.saving}
+            onClick={() =>
+              void portfolio.saveMaster((m) => ({ ...m, excludedWorks: m.excludedWorks ?? [] }))
+            }
+          >
+            Dismiss
+          </button>
+        </p>
+      )}
+      {unmatchedMasterShots.length > 0 && (
+        <p
+          role="alert"
+          data-testid="portfolio-unmatched-excluded-shots"
+          style={{ color: 'var(--alert-error)' }}
+        >
+          {unmatchedMasterShots.length === 1
+            ? '1 photo you left out in Master could not be matched to a photo in your vault. Check that it was not replaced by a new copy, or clear the old entry.'
+            : `${unmatchedMasterShots.length} photos you left out in Master could not be matched to photos in your vault. Check that they were not replaced by new copies, or clear the old entries.`}
+          {!readOnly && (
+            <>
+              {' '}
+              <button
+                type="button"
+                data-testid="portfolio-clear-unmatched-shots"
+                className={textButton}
+                style={{ color: 'var(--text-primary)' }}
+                onClick={() => {
+                  const unmatched = new Set(unmatchedMasterShots);
+                  void portfolio.saveMaster((m) => ({
+                    ...m,
+                    excludedShots: m.excludedShots.filter((id) => !unmatched.has(id)),
+                  }));
+                }}
+              >
+                {unmatchedMasterShots.length === 1 ? 'Clear old entry' : 'Clear old entries'}
+              </button>
+            </>
+          )}
+        </p>
+      )}
+      {version && unmatchedVersionShots.length > 0 && (
+        <p
+          role="alert"
+          data-testid="portfolio-unmatched-hidden-shots"
+          style={{ color: 'var(--alert-error)' }}
+        >
+          {unmatchedVersionShots.length === 1
+            ? '1 photo hidden in this version could not be matched to a photo in your vault. Check that it was not replaced by a new copy, or clear the old entry.'
+            : `${unmatchedVersionShots.length} photos hidden in this version could not be matched to photos in your vault. Check that they were not replaced by new copies, or clear the old entries.`}
+          {!version.readOnly && (
+            <>
+              {' '}
+              <button
+                type="button"
+                data-testid="portfolio-clear-unmatched-version-shots"
+                className={textButton}
+                style={{ color: 'var(--text-primary)' }}
+                onClick={() => {
+                  const unmatched = new Set(unmatchedVersionShots);
+                  void portfolio.saveVersion(version.data.id, (v) => ({
+                    ...v,
+                    hiddenShots: v.hiddenShots.filter((id) => !unmatched.has(id)),
+                  }));
+                }}
+              >
+                {unmatchedVersionShots.length === 1 ? 'Clear old entry' : 'Clear old entries'}
+              </button>
+            </>
+          )}
         </p>
       )}
       {notice && (
@@ -200,20 +291,6 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
           an earlier copy from your backup or sync history.
         </p>
       ))}
-      {portfolio.removalUndo && (
-        <p role="status" data-testid="portfolio-removed">
-          {portfolio.removalUndo.title} was removed from the portfolio.{' '}
-          <button
-            type="button"
-            data-testid="portfolio-undo-remove"
-            className={textButton}
-            disabled={portfolio.saving}
-            onClick={() => void portfolio.undoRemoval()}
-          >
-            Undo
-          </button>
-        </p>
-      )}
     </div>
   );
 
@@ -422,7 +499,7 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
 
             {empty ? (
               <div data-testid="portfolio-empty" className="py-16 flex flex-col items-center gap-3 text-[13px]">
-                <p>No works in your portfolio yet. Mark works for Portfolio in Browse.</p>
+                <p>No works in your portfolio yet. Import or classify artworks in Browse and they will appear here automatically.</p>
                 <button
                   type="button"
                   data-testid="portfolio-go-to-browse"
