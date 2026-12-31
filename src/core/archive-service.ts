@@ -2215,6 +2215,18 @@ export class ArchiveService {
     expectedRevision?: string,
     expectedVaultId?: string | null,
   ): Promise<ArtistPortraitActionResult> {
+    // Serialize with other metadata commands so a vault switch cannot interleave with
+    // the awaited image processing below.
+    return this.enqueueMetadataCommand(() =>
+      this.setArtistPortraitFromDiskInner(sourceFilePath, expectedRevision, expectedVaultId),
+    );
+  }
+
+  private async setArtistPortraitFromDiskInner(
+    sourceFilePath: string,
+    expectedRevision?: string,
+    expectedVaultId?: string | null,
+  ): Promise<ArtistPortraitActionResult> {
     this.assertExpectedVaultId(expectedVaultId);
     const root = this.archiveRootRaw;
     if (!root) {
@@ -2246,6 +2258,8 @@ export class ArchiveService {
       };
     }
 
+    // Resolve the base profile before the first await, from this vault's stored profile.
+    const baseInfo = stored?.info ?? artistInfoFromProfile(this.getArtistProfile());
     const baseName = path.basename(sourceFilePath);
     let stat;
     try {
@@ -2296,6 +2310,29 @@ export class ArchiveService {
       };
     }
 
+    if (this.archiveRootRaw !== root) {
+      await fs.promises.rm(processed.tmpPath, { force: true }).catch(() => undefined);
+      return {
+        ok: false,
+        reason: 'VAULT_CLOSED',
+        message: 'The vault changed before the portrait could be saved. Choose the portrait again.',
+      };
+    }
+    try {
+      this.assertExpectedVaultId(expectedVaultId);
+      this.guard?.assertWritableSync();
+    } catch (err) {
+      await fs.promises.rm(processed.tmpPath, { force: true }).catch(() => undefined);
+      return {
+        ok: false,
+        reason: 'VAULT_CLOSED',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'The vault is no longer writable. Choose the portrait again.',
+      };
+    }
+
     let previousBytes: Buffer | null;
     try {
       previousBytes = commitArtistPortraitFile(root, processed.tmpPath);
@@ -2311,7 +2348,6 @@ export class ArchiveService {
       };
     }
 
-    const baseInfo = stored?.info ?? artistInfoFromProfile(this.getArtistProfile());
     try {
       writeArtistInfo(
         root,
@@ -2387,7 +2423,11 @@ export class ArchiveService {
       };
     }
 
-    removeStoredArtistPortraitFile(root, previousRelativePath);
+    try {
+      removeStoredArtistPortraitFile(root, previousRelativePath);
+    } catch (err) {
+      console.warn('[teka] portrait removed from profile but file cleanup failed:', err);
+    }
     return { ok: true, doc: this.getArtistInfo() };
   }
 

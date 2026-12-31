@@ -113,7 +113,9 @@ class VenueCoverQueue {
     if (!this.autoRunning) {
       this.autoRunning = true;
       const initialHints = renamedVenue ? [renamedVenue] : [];
-      return this.runAutoLoop(fn, initialHints);
+      return new Promise<void>((resolve, reject) => {
+        void this.runAutoLoop(fn, initialHints, { resolve, reject });
+      });
     }
 
     if (renamedVenue) {
@@ -132,14 +134,14 @@ class VenueCoverQueue {
   private async runAutoLoop(
     firstFn: (renamedVenues: RenamedVenueHint[]) => Promise<void>,
     firstHints: RenamedVenueHint[],
+    firstWaiter?: { resolve: () => void; reject: (reason?: unknown) => void },
   ): Promise<void> {
-    let firstError: unknown;
-    let firstFailed = false;
+    // The first caller settles after its own pass; later queued passes must not delay it.
     try {
       await firstFn(firstHints);
+      firstWaiter?.resolve();
     } catch (err) {
-      firstError = err;
-      firstFailed = true;
+      firstWaiter?.reject(err);
     }
 
     while (this.autoPending !== null) {
@@ -157,10 +159,6 @@ class VenueCoverQueue {
 
     this.autoRunning = false;
     if (this.isIdle) this.onIdle();
-
-    if (firstFailed) {
-      throw firstError;
-    }
   }
 
   private enqueueSerial<T>(target: QueuedTask[], fn: () => Promise<T> | T): Promise<T> {
