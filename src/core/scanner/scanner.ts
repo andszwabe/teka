@@ -5,7 +5,7 @@ import { probeImageDimensions } from '../imaging/dimensions';
 import { driveConflictMarker, extractBaseStemNfc } from '../naming/patterns';
 import { hasArgfileUnsafeChar } from '../metadata/exiftool-adapter';
 import { normalizePathNfc, toNfc } from '../naming/unicode';
-import type { PlatformAdapter } from '../platform/types';
+import type { FsEntryStat, PlatformAdapter } from '../platform/types';
 import { deriveFileId, hashImageData, hashSample } from '../identity';
 import {
   classifyAssetRole,
@@ -71,31 +71,143 @@ const isNotThere = (err: unknown): boolean => (err as NodeJS.ErrnoException).cod
 const isNotAllowed = (err: unknown): boolean =>
   ['EACCES', 'EPERM'].includes((err as NodeJS.ErrnoException).code ?? '');
 
-/**
- * Recursively scans an archive root using non-materializing lstat() via PlatformAdapter.
- * - Throws `ScanRefusedError` when the root or anything below it cannot be read; an entry that was removed
- *   while the scan ran is simply gone. See `onUnreadableFolder` for the one exception.
- * - Never follows symlinks.
- * - Skips files and folders whose name contains a line break and reports each to `onSkippedEntry`:
- *   such a path cannot be passed to ExifTool as one argument.
- * - Never opens or reads SF_DATALESS cloud-only files (marks isDataless = true).
- * - Preserves rawFsPath for OS calls while storing NFC canonicalNfcPath for indexing & stacking.
- * - Groups same-canonical-stem files inside the same folder (never across folders), then assigns
- *   Master / Derivative roles strictly by measured pixel area (byte-size tie-break).
- * - Reuses stored hashes and dimensions when `(stSize, stMtimeMs, stDev, stIno)` are unchanged.
- */
-export async function scanArchiveDirectory(
+/** What reading a file says about it, as opposed to what follows from its path. */
+type FileFacts = Pick<
+  FileRecord,
+  | 'pixelWidth'
+  | 'pixelHeight'
+  | 'stDev'
+  | 'stIno'
+  | 'stSize'
+  | 'stMtimeMs'
+  | 'isDataless'
+  | 'imageDataHash'
+  | 'headTailHash'
+>;
+
+/** A record from the file's path and the given facts. */
+function buildRecord(
+  fullRawPath: string,
+  archiveRootNfc: string,
+  indexedAt: number,
+  facts: FileFacts,
+): FileRecord {
+  const canonicalNfcPath = normalizePathNfc(fullRawPath);
+  const relativeNfcPath = toNfc(
+    path.relative(archiveRootNfc, canonicalNfcPath).replace(/\\/g, '/'),
+  );
+  const parentDirNfc = normalizePathNfc(path.dirname(fullRawPath));
+  const fileNameNfc = toNfc(path.basename(fullRawPath));
+
+  const { baseStemNfc, extension, isSidecar } = extractBaseStemNfc(fileNameNfc);
+  const mediaFamily = classifyMediaFamily(extension, isSidecar);
+  const logicalParentDirNfc = resolveLogicalParentDir(parentDirNfc, archiveRootNfc);
+  const logicalRelativeDirNfc = toNfc(
+    path.relative(archiveRootNfc, logicalParentDirNfc).replace(/\\/g, '/'),
+  );
+
+  const assetRole = classifyAssetRole({
+    baseStemNfc,
+    extension,
+    mediaFamily,
+    logicalFolderNameNfc: path.basename(logicalParentDirNfc),
+    relativeFolderNfc: logicalRelativeDirNfc,
+  });
+
+  return {
+    ...facts,
+    fileId: deriveFileId(
+      facts.imageDataHash,
+      canonicalNfcPath,
+      0,
+      driveConflictMarker(fileNameNfc),
+    ),
+    rawFsPath: fullRawPath,
+    canonicalNfcPath,
+    relativeNfcPath,
+    parentDirNfc,
+    logicalParentDirNfc,
+    fileNameNfc,
+    extension,
+    shotKey: buildShotKey(logicalRelativeDirNfc, baseStemNfc, {
+      preserveParenConflict: assetRole === 'sync_conflict',
+    }),
+    assetRole,
+    imageRole: classifyImageRole(extension, isSidecar),
+    mediaFamily,
+    pdq: null,
+    xmpDocId: null,
+    xmpInstanceId: null,
+    metadataJson: null,
+    indexedAt,
+  };
+}
+
+/** Reads one file that is there now. */
+async function readFileFacts(
+  fullRawPath: string,
+  stat: FsEntryStat,
+  prev: ExistingScannedFileHint | undefined,
+): Promise<FileFacts> {
+  const { extension, isSidecar } = extractBaseStemNfc(toNfc(path.basename(fullRawPath)));
+  const mediaFamily = classifyMediaFamily(extension, isSidecar);
+
+  const statUnchanged = Boolean(
+    !stat.isDataless &&
+      prev &&
+      prev.stSize === stat.stSize &&
+      prev.stMtimeMs === stat.stMtimeMs &&
+      prev.stDev === stat.stDev &&
+      prev.stIno === stat.stIno,
+  );
+
+  // The 64 KB head/tail fingerprint is cheap and is the change detector: it is always recomputed for a
+  // materialized local file because a tool can rewrite headers while preserving size and mtime (AUD-RESCAN-METADATA).
+  // Only the expensive decode-driven values (dimensions, imageDataHash) ride the `(size, mtime, dev, ino, headTailHash)`
+  // fast path so a rescan after unrelated changes does not decode every raster in the archive (P-9).
+  const headTailHash = stat.isDataless ? null : await hashSample(fullRawPath).catch(() => null);
+  const contentUnchanged = Boolean(
+    statUnchanged && headTailHash !== null && headTailHash === prev!.headTailHash,
+  );
+  const dims =
+    contentUnchanged && prev!.pixelWidth !== null && prev!.pixelHeight !== null
+      ? { width: prev!.pixelWidth, height: prev!.pixelHeight }
+      : await probeImageDimensions(fullRawPath, { isDataless: stat.isDataless, mediaFamily });
+
+  // P-2 / A-02 / P-9: the content key — reused when `(size, mtime, dev, ino, headTailHash)` are unchanged.
+  const imageDataHash =
+    !stat.isDataless && mediaFamily === 'raster'
+      ? contentUnchanged && prev!.imageDataHash !== null
+        ? prev!.imageDataHash
+        : await hashImageData(fullRawPath, mediaFamily).catch(() => null)
+      : null;
+
+  return {
+    pixelWidth: dims.width,
+    pixelHeight: dims.height,
+    stDev: stat.stDev,
+    stIno: stat.stIno,
+    stSize: stat.stSize,
+    stMtimeMs: stat.stMtimeMs,
+    isDataless: stat.isDataless,
+    imageDataHash,
+    headTailHash,
+  };
+}
+
+/** The reads shared by a full scan and a path-scoped one, so that both skip and refuse the same entries. */
+function createWalker(
   archiveRootRawPath: string,
   platform: PlatformAdapter,
-  onSkippedEntry: (rawPath: string) => void = warnSkippedEntry,
-  options?: ScanArchiveOptions,
-): Promise<FileRecord[]> {
+  onSkippedEntry: (rawPath: string) => void,
+  options: ScanArchiveOptions | undefined,
+) {
   platform.disableDatalessMaterializationForThread();
 
   const resolvedRootRaw = path.resolve(archiveRootRawPath);
   const archiveRootNfc = normalizePathNfc(resolvedRootRaw);
   const indexedAt = Date.now();
-  const rawRecords: FileRecord[] = [];
+  const records: FileRecord[] = [];
 
   async function rootIdentity(): Promise<string> {
     try {
@@ -111,12 +223,47 @@ export async function scanArchiveDirectory(
     if (!options?.onUnreadableFolder || folderRaw === resolvedRootRaw || !isNotAllowed(err)) {
       throw new ScanRefusedError(folderRaw, err);
     }
-    rawRecords.length = recordsBefore;
+    records.length = recordsBefore;
     options.onUnreadableFolder(folderRaw);
   }
 
+  /** False for names that are never indexed. */
+  function isIndexable(dirRaw: string, name: string): boolean {
+    if (shouldIgnoreFsEntry(name)) return false;
+    if (hasArgfileUnsafeChar(name)) {
+      onSkippedEntry(path.join(dirRaw, name));
+      return false;
+    }
+    // Never index the default top-level _exports, .teka, or import session directories inside a vault
+    const lower = name.toLowerCase();
+    return !(
+      dirRaw === resolvedRootRaw &&
+      (lower === '_exports' ||
+        name === '.teka' ||
+        lower === 'imports' ||
+        lower.startsWith('imports-'))
+    );
+  }
+
+  /** Records one entry of a folder, going into it when it is a folder itself. */
+  async function visit(fullRawPath: string, name: string, stat: FsEntryStat): Promise<void> {
+    // Never traverse symlinks
+    if (stat.isSymlink) return;
+
+    if (stat.isDirectory) {
+      if (!isSyncWorkFolder(name)) await walk(fullRawPath);
+      return;
+    }
+
+    if (!stat.isFile || isTemporaryFile(name)) return;
+
+    const prev = options?.existingFilesByPath?.get(normalizePathNfc(fullRawPath));
+    const facts = await readFileFacts(fullRawPath, stat, prev);
+    records.push(buildRecord(fullRawPath, archiveRootNfc, indexedAt, facts));
+  }
+
   async function walk(currentDirRaw: string): Promise<void> {
-    const recordsBefore = rawRecords.length;
+    const recordsBefore = records.length;
     let entries: fs.Dirent[];
     try {
       entries = await fs.promises.readdir(currentDirRaw, { withFileTypes: true });
@@ -126,25 +273,10 @@ export async function scanArchiveDirectory(
     }
 
     for (const entry of entries) {
-      if (shouldIgnoreFsEntry(entry.name)) continue;
-      if (hasArgfileUnsafeChar(entry.name)) {
-        onSkippedEntry(path.join(currentDirRaw, entry.name));
-        continue;
-      }
-      // Never index the default top-level _exports, .teka, or import session directories inside a vault
-      if (
-        currentDirRaw === resolvedRootRaw &&
-        (entry.name.toLowerCase() === '_exports' ||
-          entry.name === '.teka' ||
-          entry.name.toLowerCase() === 'imports' ||
-          entry.name.toLowerCase() === 'imports' ||
-          entry.name.toLowerCase().startsWith('imports-'))
-      ) {
-        continue;
-      }
+      if (!isIndexable(currentDirRaw, entry.name)) continue;
 
       const fullRawPath = path.join(currentDirRaw, entry.name);
-      let stat;
+      let stat: FsEntryStat;
       try {
         stat = await platform.statEntry(fullRawPath);
       } catch (err) {
@@ -154,117 +286,19 @@ export async function scanArchiveDirectory(
         throw new ScanRefusedError(fullRawPath, err);
       }
 
-      // Never traverse symlinks
-      if (stat.isSymlink) continue;
-
-      if (stat.isDirectory) {
-        if (isSyncWorkFolder(entry.name)) continue;
-        await walk(fullRawPath);
-        continue;
-      }
-
-      if (!stat.isFile || isTemporaryFile(entry.name)) continue;
-
-      const canonicalNfcPath = normalizePathNfc(fullRawPath);
-      const relativeNfcPath = toNfc(
-        path.relative(archiveRootNfc, canonicalNfcPath).replace(/\\/g, '/'),
-      );
-      const parentDirNfc = normalizePathNfc(path.dirname(fullRawPath));
-      const fileNameNfc = toNfc(entry.name);
-
-      const { baseStemNfc, extension, isSidecar } = extractBaseStemNfc(fileNameNfc);
-      const mediaFamily = classifyMediaFamily(extension, isSidecar);
-      const initialTier = classifyImageRole(extension, isSidecar);
-      const logicalParentDirNfc = resolveLogicalParentDir(parentDirNfc, archiveRootNfc);
-      const logicalRelativeDirNfc = toNfc(
-        path.relative(archiveRootNfc, logicalParentDirNfc).replace(/\\/g, '/'),
-      );
-      const logicalFolderNameNfc = path.basename(logicalParentDirNfc);
-
-      const assetRole = classifyAssetRole({
-        baseStemNfc,
-        extension,
-        mediaFamily,
-        logicalFolderNameNfc,
-        relativeFolderNfc: logicalRelativeDirNfc,
-      });
-
-      const shotKey = buildShotKey(logicalRelativeDirNfc, baseStemNfc, {
-        preserveParenConflict: assetRole === 'sync_conflict',
-      });
-
-      const prev = options?.existingFilesByPath?.get(canonicalNfcPath);
-      const statUnchanged = Boolean(
-        !stat.isDataless &&
-          prev &&
-          prev.stSize === stat.stSize &&
-          prev.stMtimeMs === stat.stMtimeMs &&
-          prev.stDev === stat.stDev &&
-          prev.stIno === stat.stIno,
-      );
-
-      // The 64 KB head/tail fingerprint is cheap and is the change detector: it is always recomputed for a
-      // materialized local file because a tool can rewrite headers while preserving size and mtime (AUD-RESCAN-METADATA).
-      // Only the expensive decode-driven values (dimensions, imageDataHash) ride the `(size, mtime, dev, ino, headTailHash)`
-      // fast path so a rescan after unrelated changes does not decode every raster in the archive (P-9).
-      const headTailHash = stat.isDataless
-        ? null
-        : await hashSample(fullRawPath).catch(() => null);
-      const contentUnchanged = Boolean(
-        statUnchanged && headTailHash !== null && headTailHash === prev!.headTailHash,
-      );
-      const dims =
-        contentUnchanged && prev!.pixelWidth !== null && prev!.pixelHeight !== null
-          ? { width: prev!.pixelWidth, height: prev!.pixelHeight }
-          : await probeImageDimensions(fullRawPath, {
-              isDataless: stat.isDataless,
-              mediaFamily,
-            });
-
-      // P-2 / A-02 / P-9: the content key — reused when `(size, mtime, dev, ino, headTailHash)` are unchanged.
-      const imageDataHash =
-        !stat.isDataless && mediaFamily === 'raster'
-          ? contentUnchanged && prev!.imageDataHash !== null
-            ? prev!.imageDataHash
-            : await hashImageData(fullRawPath, mediaFamily).catch(() => null)
-          : null;
-
-      rawRecords.push({
-        fileId: deriveFileId(imageDataHash, canonicalNfcPath, 0, driveConflictMarker(fileNameNfc)),
-        rawFsPath: fullRawPath,
-        canonicalNfcPath,
-        relativeNfcPath,
-        parentDirNfc,
-        logicalParentDirNfc,
-        fileNameNfc,
-        extension,
-        shotKey,
-        assetRole,
-        imageRole: initialTier,
-        mediaFamily,
-        pixelWidth: dims.width,
-        pixelHeight: dims.height,
-        stDev: stat.stDev,
-        stIno: stat.stIno,
-        stSize: stat.stSize,
-        stMtimeMs: stat.stMtimeMs,
-        isDataless: stat.isDataless,
-        imageDataHash,
-        pdq: null,
-        headTailHash,
-        xmpDocId: null,
-        xmpInstanceId: null,
-        metadataJson: null,
-        indexedAt,
-      });
+      await visit(fullRawPath, entry.name, stat);
     }
   }
 
-  const rootBefore = await rootIdentity();
-  await walk(resolvedRootRaw);
-  // Entries that were "gone" one by one may mean that the whole folder went away or was replaced.
-  if ((await rootIdentity()) !== rootBefore) throw new ScanRefusedError(resolvedRootRaw);
+  return { resolvedRootRaw, archiveRootNfc, records, rootIdentity, isIndexable, visit, walk };
+}
 
+/**
+ * Turns what was read into the records a scan reports: roles by measured size inside each stack, and
+ * ordinals for files with the same content. A stack and its duplicates can span folders, so this always
+ * takes the records of the whole vault.
+ */
+export function assembleScanRecords(rawRecords: readonly FileRecord[]): FileRecord[] {
   // Assign format-agnostic Master / Derivative roles per folder-scoped stack by measured pixel area
   const byStack = new Map<string, FileRecord[]>();
   for (const rec of rawRecords) {
@@ -302,4 +336,113 @@ export async function scanArchiveDirectory(
   }
 
   return assignedRecords;
+}
+
+/**
+ * Recursively scans an archive root using non-materializing lstat() via PlatformAdapter.
+ * - Throws `ScanRefusedError` when the root or anything below it cannot be read; an entry that was removed
+ *   while the scan ran is simply gone. See `onUnreadableFolder` for the one exception.
+ * - Never follows symlinks.
+ * - Skips files and folders whose name contains a line break and reports each to `onSkippedEntry`:
+ *   such a path cannot be passed to ExifTool as one argument.
+ * - Never opens or reads SF_DATALESS cloud-only files (marks isDataless = true).
+ * - Preserves rawFsPath for OS calls while storing NFC canonicalNfcPath for indexing & stacking.
+ * - Groups same-canonical-stem files inside the same folder (never across folders), then assigns
+ *   Master / Derivative roles strictly by measured pixel area (byte-size tie-break).
+ * - Reuses stored hashes and dimensions when `(stSize, stMtimeMs, stDev, stIno)` are unchanged.
+ */
+export async function scanArchiveDirectory(
+  archiveRootRawPath: string,
+  platform: PlatformAdapter,
+  onSkippedEntry: (rawPath: string) => void = warnSkippedEntry,
+  options?: ScanArchiveOptions,
+): Promise<FileRecord[]> {
+  const walker = createWalker(archiveRootRawPath, platform, onSkippedEntry, options);
+  const rootBefore = await walker.rootIdentity();
+  await walker.walk(walker.resolvedRootRaw);
+  // Entries that were "gone" one by one may mean that the whole folder went away or was replaced.
+  if ((await walker.rootIdentity()) !== rootBefore) {
+    throw new ScanRefusedError(walker.resolvedRootRaw);
+  }
+  return assembleScanRecords(walker.records);
+}
+
+/** True when `canonicalNfcPath` is one of `scopes` or inside one of them. */
+export function isInScope(canonicalNfcPath: string, scopes: ReadonlySet<string>): boolean {
+  for (let current = canonicalNfcPath; ; current = path.dirname(current)) {
+    if (scopes.has(current)) return true;
+    if (current === path.dirname(current)) return false;
+  }
+}
+
+/**
+ * Reads only what is at `changedPaths` (NFC) now: files, and everything inside folders. The records still
+ * need `assembleScanRecords` together with those of the rest of the vault. Returns null when a path does not
+ * name something below the root: only a full scan answers that. A path with nothing there adds no record;
+ * the caller decides what that means. Anything that cannot be read throws.
+ */
+export async function scanChangedPaths(
+  archiveRootRawPath: string,
+  platform: PlatformAdapter,
+  changedPaths: ReadonlySet<string>,
+  options?: Pick<ScanArchiveOptions, 'existingFilesByPath'>,
+): Promise<FileRecord[] | null> {
+  const walker = createWalker(archiveRootRawPath, platform, warnSkippedEntry, options);
+
+  /** Follows the names down from a folder, so that a name stored decomposed on disk is still found. */
+  async function follow(dirRaw: string, names: readonly string[]): Promise<void> {
+    const [wanted, ...rest] = names;
+    let entries: fs.Dirent[];
+    try {
+      entries = await fs.promises.readdir(dirRaw, { withFileTypes: true });
+    } catch (err) {
+      if (isNotThere(err) && dirRaw !== walker.resolvedRootRaw) return;
+      throw new ScanRefusedError(dirRaw, err);
+    }
+    for (const entry of entries) {
+      if (toNfc(entry.name) !== wanted || !walker.isIndexable(dirRaw, entry.name)) continue;
+      const fullRawPath = path.join(dirRaw, entry.name);
+      let stat: FsEntryStat;
+      try {
+        stat = await platform.statEntry(fullRawPath);
+      } catch (err) {
+        if (isNotThere(err)) continue;
+        throw new ScanRefusedError(fullRawPath, err);
+      }
+      if (rest.length === 0) {
+        await walker.visit(fullRawPath, entry.name, stat);
+      } else if (stat.isDirectory && !stat.isSymlink && !isSyncWorkFolder(entry.name)) {
+        await follow(fullRawPath, rest);
+      }
+    }
+  }
+
+  const rootBefore = await walker.rootIdentity();
+  for (const changed of changedPaths) {
+    const relative = path.relative(walker.archiveRootNfc, changed);
+    const names = relative.split(path.sep);
+    if (relative === '' || names[0] === '..' || path.isAbsolute(relative)) return null;
+    // A folder that is itself reported already covers this path.
+    if (isInScope(path.dirname(changed), changedPaths)) continue;
+    await follow(walker.resolvedRootRaw, names);
+  }
+  if ((await walker.rootIdentity()) !== rootBefore) {
+    throw new ScanRefusedError(walker.resolvedRootRaw);
+  }
+  return walker.records;
+}
+
+/** The record a scan would report for an indexed file nobody reported as changed, without reading it. */
+export function carryIndexedRecord(row: FileRecord, archiveRootNfc: string): FileRecord {
+  return buildRecord(row.rawFsPath, archiveRootNfc, Date.now(), {
+    pixelWidth: row.pixelWidth ?? null,
+    pixelHeight: row.pixelHeight ?? null,
+    stDev: row.stDev,
+    stIno: row.stIno,
+    stSize: row.stSize,
+    stMtimeMs: row.stMtimeMs,
+    isDataless: row.isDataless,
+    imageDataHash: row.imageDataHash,
+    headTailHash: row.headTailHash,
+  });
 }

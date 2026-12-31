@@ -112,7 +112,7 @@ export async function checkExternalEditConflict(
 /**
  * Archive watcher with graceful handling of Linux inotify watch limits (ENOSPC). It reports after a quiet
  * period (750 ms), and during steady syncing at the latest 5 s after the first change not yet reported:
- * a report leads to a scan of the whole vault, so a shorter limit would mean scanning almost without a pause.
+ * a report can lead to a scan of the whole vault, so a shorter limit would mean scanning almost without a pause.
  */
 export class ArchiveWatcher {
   private watcher: fs.FSWatcher | null = null;
@@ -172,6 +172,8 @@ export class ArchiveWatcher {
         }, Math.min(this.debounceMs, untilLatest));
       });
       this.watcher.on('error', (err: NodeJS.ErrnoException) => {
+        // Changes may have gone unreported, so the next report cannot name all of them.
+        this.hasWildcard = true;
         if (err.code === 'ENOSPC' || err.code === 'EMFILE') {
           this.watchLimitReached = true;
           this.watchLimitReason = err.code === 'ENOSPC' ? 'watch-limit' : 'too-many-open-files';
