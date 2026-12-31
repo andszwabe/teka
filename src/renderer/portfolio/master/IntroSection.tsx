@@ -3,6 +3,7 @@ import { ImageThumb } from '../../components/ImageThumb';
 import { imageSrc } from '../shell/model';
 import type { PortfolioController } from '../shell/usePortfolio';
 import { IntroLinks } from './IntroLinks';
+import { createNearViewWatch, NearViewThumb } from './NearViewThumb';
 
 type TextKey = 'heading' | 'body' | 'contact';
 
@@ -37,6 +38,7 @@ export const IntroSection: React.FC<{ portfolio: PortfolioController }> = ({ por
   const [drafts, setDrafts] = useState<Partial<Record<TextKey, string>>>({});
   const [picking, setPicking] = useState(false);
   const photoBtnRef = useRef<HTMLButtonElement | null>(null);
+  const [watchNearView] = useState(createNearViewWatch);
   const intro = data?.master.data.intro;
   const readOnly = data?.master.readOnly ?? true;
   const works = data?.snapshot.works;
@@ -192,7 +194,7 @@ export const IntroSection: React.FC<{ portfolio: PortfolioController }> = ({ por
                   className={`w-20 p-0.5 rounded-[5px] ${selected ? 'bg-[var(--state-selected)]' : 'hover:bg-[var(--state-hover)]'}`}
                   onClick={() => choosePhoto(shot.id)}
                 >
-                  <ImageThumb src={imageSrc(shot.imageKey)} alt={title} size="sm" />
+                  <NearViewThumb src={imageSrc(shot.imageKey)} alt={title} watch={watchNearView} />
                 </button>
               );
             })
