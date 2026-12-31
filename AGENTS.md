@@ -110,6 +110,10 @@ decision and a communicated migration plan.
 7. **Nothing visible may be stale.** Derived values are computed by strategy, not by habit: covers and flags on write,
    counts and "needs a web file" on read, thumbnails and hashes eventually. Events mark dirty and one coalescing scheduler
    drains — never a full recheck per click, never a timer deciding what the user sees. See `docs/68_CHECK-PASS.md`.
+8. **Graceful, hierarchy-based fallback.** When something is missing, TEKA uses the next best choice from one fixed,
+   tested order, shows what it chose and lets the person change it, but never guesses identity, names, private details
+   or where to write. One resolver per concept; no duplicate "next best" logic. Full rule:
+   `docs/67_PHILOSOPHY-AND-PITFALLS.md` §10.
 
 Full model: `docs/66_OBJECT-MODEL.md`. Rules and pitfalls in depth: `docs/67_PHILOSOPHY-AND-PITFALLS.md`.
 

@@ -198,3 +198,22 @@ Sentences used in more than one place are in `src/shared/plain-words.ts`.
   the artist's edits.
 - **Recomputing a name from new evidence.** An untitled artwork's date is frozen at creation; a later, earlier-dated shot
   does not rename the folder.
+
+## 10. Graceful, hierarchy-based fallback
+
+**The rule (owner, 2026-12-31), app-wide.** When something is missing, TEKA uses the next best choice from one fixed,
+tested order, shows what it chose and lets the person change it, but never guesses identity, names, private details or
+where to write.
+
+- **One resolver, one order.** Every fallback lives in a single named function with an explicit, documented order; two
+  callers must not invent different "next best" choices.
+- **Prefer, never dead-end.** Try the preferred source, then the next in the hierarchy, and only then an honest empty
+  state or a question. A missing value is a branch, not a crash or a blank field.
+- **Show the choice and the override.** The person sees which fallback TEKA picked and can replace it; an override is
+  remembered and is not silently replaced when a preferred source appears later.
+- **Never guess what must be true.** Identity, names, private contact details, permissions and write locations are
+  never filled by heuristic fallback. The rule covers presentation/default choices, not facts.
+- **Examples:** Master's default link selection from the Me hub (own website → Instagram → first other public profile →
+  first gallery website; own email → first gallery email; Instagram if unused; at most three, no duplicates, skipping
+  missing slots); missing images rebuild from the vault only where the chosen file was not a manual choice; a saved
+  folder location that no longer exists opens Artworks instead of an error.
