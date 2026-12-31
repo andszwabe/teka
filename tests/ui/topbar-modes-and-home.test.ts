@@ -545,7 +545,7 @@ describe('T1 top-bar modes, registry, shortcuts, and wordmark Home', () => {
     ).toBeNull();
   });
 
-  it('renders 1fr auto 1fr TopBar with accessible wordmark button, vault name, and borderless modes CSS', () => {
+  it('renders 1fr auto 1fr TopBar with accessible wordmark button, no duplicate vault name, and borderless modes CSS', () => {
     const html = renderToStaticMarkup(
       React.createElement(
         topBarMod.TopBar,
@@ -559,8 +559,8 @@ describe('T1 top-bar modes, registry, shortcuts, and wordmark Home', () => {
     expect(html).toContain('class="teka-topbar-primary"');
     expect(html).toMatch(/<button[^>]*type="button"[^>]*data-testid="topbar-wordmark"[^>]*>/);
     expect(html).toContain('aria-label="TEKA — Home"');
-    expect(html).toContain('data-testid="topbar-vault-name"');
-    expect(html).toContain('Example Gallery Vault');
+    expect(html).not.toContain('data-testid="topbar-vault-name"');
+    expect(html).not.toContain('Example Gallery Vault');
     expect(html).toContain('<nav aria-label="Modes" data-testid="topbar-modes"');
 
     const css = fs.readFileSync(
@@ -572,8 +572,7 @@ describe('T1 top-bar modes, registry, shortcuts, and wordmark Home', () => {
     expect(css).toMatch(/\.teka-topbar-mode-btn[\s\S]*border:\s*0/);
     expect(css).toMatch(/\.teka-topbar-mode-btn[\s\S]*background:\s*transparent/);
     expect(css).toContain('@media (max-width: 900px)');
-    expect(css).toMatch(/@media \(max-width: 900px\)[\s\S]*\.teka-topbar-vault-name[\s\S]*max-width:/);
-    expect(css).toContain('text-overflow: ellipsis');
+    expect(css).not.toContain('.teka-topbar-vault-name');
   });
 
   it('restores Browse place across mode switches, ignores active Browse click, and resets on Wordmark Home while preserving Import and zoom', async () => {
@@ -686,7 +685,7 @@ describe('T1 top-bar modes, registry, shortcuts, and wordmark Home', () => {
       }),
     ).toBeNull();
 
-    // Category shortcuts in Browse and Import.
+    // Category shortcuts in Browse and Import: Ctrl+Tab stays free; Ctrl+Shift+Tab cycles forward.
     const mods = { altKey: false, ctrlKey: true, metaKey: false, shiftKey: false };
     expect(
       appMod.resolveGlobalCategoryTabShortcut({
@@ -694,6 +693,15 @@ describe('T1 top-bar modes, registry, shortcuts, and wordmark Home', () => {
         viewMode: 'artworks',
         key: 'Tab',
         modifiers: mods,
+        modalOpen: false,
+      }),
+    ).toBeNull();
+    expect(
+      appMod.resolveGlobalCategoryTabShortcut({
+        activeMode: 'browse',
+        viewMode: 'artworks',
+        key: 'Tab',
+        modifiers: { ...mods, shiftKey: true },
         modalOpen: false,
       }),
     ).toEqual({ mode: 'browse', viewMode: 'events' });

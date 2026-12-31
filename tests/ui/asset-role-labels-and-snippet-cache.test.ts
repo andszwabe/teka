@@ -293,12 +293,12 @@ describe('REL-1: canonical asset-role labels and text snippet cache invalidation
       }
     });
 
-    it('TopBar renders the canonical short label for every AssetRole in the type filter', () => {
+    it('TopBar renders the Only in Google Drive toggle in Other files and omits removed Folders filters', () => {
       const html = renderToStaticMarkup(
         React.createElement(topBarMod.TopBar, {
           stage: 'browse',
           onStageChange: () => {},
-          viewMode: 'folders',
+          viewMode: 'other_files',
           summary: makeSummary(),
           search: '',
           onSearchChange: () => {},
@@ -321,15 +321,8 @@ describe('REL-1: canonical asset-role labels and text snippet cache invalidation
           loading: false,
         }),
       );
-      const selectMatch = html.match(/<select[^>]*aria-label="Filter by type"[^>]*>([\s\S]*?)<\/select>/);
-      expect(selectMatch).not.toBeNull();
-      const selectBody = selectMatch?.[1] ?? '';
-      expect(selectBody).toMatch(/<option value="all"[^>]*>All Types<\/option>/);
-      for (const role of ASSET_ROLE_ORDER) {
-        expect(selectBody).toContain(
-          `<option value="${role}">${formatAssetRoleLabel(role, 'short')}</option>`,
-        );
-      }
+      expect(html).not.toContain('aria-label="Filter by type"');
+      expect(html).toContain('Only in Google Drive');
     });
 
     it('ImageStack renders canonical short badges and Accompanying Text fallback', () => {

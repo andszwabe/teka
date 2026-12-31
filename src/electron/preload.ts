@@ -237,6 +237,8 @@ const api: TekaApi = {
   unlinkArtworkFromEvent: (artworkInvNo: string, eventId: string) =>
     ipcRenderer.invoke('teka:unlinkArtworkFromEvent', artworkInvNo, eventId),
   readTextSnippet: (fileId: string) => ipcRenderer.invoke('teka:readTextSnippet', fileId),
+  showFolderInFileManager: (folderPath: string) =>
+    ipcRenderer.invoke('teka:showFolderInFileManager', folderPath),
   getDiagnostics: () => ipcRenderer.invoke('teka:getDiagnostics'),
   getPreferencesPath: () => ipcRenderer.invoke('teka:getPreferencesPath'),
   getLastArchivePath: () => ipcRenderer.invoke('teka:getLastArchivePath'),

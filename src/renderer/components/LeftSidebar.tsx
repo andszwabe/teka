@@ -17,9 +17,9 @@ interface LeftSidebarProps {
   summary: ArchiveSummary | null;
   viewMode: ViewMode;
   onViewModeChange: (mode: ViewMode) => void;
-  folderTree: FolderNode[];
-  selectedFolderNfc: string | null;
-  onSelectFolder: (pathNfc: string | null) => void;
+  folderTree?: FolderNode[];
+  selectedFolderNfc?: string | null;
+  onSelectFolder?: (pathNfc: string | null) => void;
   selectedYear: string | null;
   onSelectYear: (year: string | null) => void;
   artworks: ArtworkSummary[];
@@ -47,24 +47,6 @@ interface LeftSidebarProps {
   onShowVaults?: () => void;
 }
 
-function collectAncestorRelativePaths(nodes: FolderNode[], targetPathNfc: string): string[] {
-  const ancestors: string[] = [];
-  const walk = (list: FolderNode[], trail: string[]): boolean => {
-    for (const node of list) {
-      if (node.pathNfc === targetPathNfc) {
-        ancestors.push(...trail);
-        return true;
-      }
-      if (node.children.length > 0 && walk(node.children, [...trail, node.relativePathNfc])) {
-        return true;
-      }
-    }
-    return false;
-  };
-  walk(nodes, []);
-  return ancestors;
-}
-
 function sidebarRowClass(active: boolean): string {
   return active
     ? 'bg-[var(--state-selected)] text-[var(--text-primary)]'
@@ -81,9 +63,6 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   summary,
   viewMode,
   onViewModeChange,
-  folderTree,
-  selectedFolderNfc,
-  onSelectFolder,
   selectedYear,
   onSelectYear,
   artworks,
@@ -107,7 +86,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onRemoveVault,
   onShowVaults,
 }) => {
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [collapsedYears, setCollapsedYears] = useState<Record<string, boolean>>({});
   const [vaultPopoverOpen, setVaultPopoverOpen] = useState(false);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [railWidth, setRailWidth] = useState(256);
@@ -130,21 +109,12 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   };
 
   useEffect(() => {
-    if (!selectedFolderNfc || folderTree.length === 0) return;
-    const ancestors = collectAncestorRelativePaths(folderTree, selectedFolderNfc);
-    if (ancestors.length === 0) return;
-    setCollapsed((prev) => {
-      let changed = false;
-      const next = { ...prev };
-      for (const rel of ancestors) {
-        if (next[rel]) {
-          next[rel] = false;
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
-    });
-  }, [selectedFolderNfc, folderTree]);
+    if (!selectedArtworkInvNo) return;
+    const match = artworks.find((a) => a.artworkInvNo === selectedArtworkInvNo);
+    if (!match) return;
+    const yr = match.year && match.year.trim() ? match.year.trim() : 'Undated';
+    setCollapsedYears((prev) => (prev[yr] ? { ...prev, [yr]: false } : prev));
+  }, [selectedArtworkInvNo, artworks]);
 
   useEffect(() => {
     if (!vaultPopoverOpen) return;
@@ -172,21 +142,6 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
     [vaultState],
   );
 
-  const artworkYearEntries = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const a of artworks) {
-      const y = a.year && a.year.trim() ? a.year.trim() : 'Undated';
-      counts.set(y, (counts.get(y) ?? 0) + 1);
-    }
-    return Array.from(counts.entries())
-      .sort(([a], [b]) => {
-        if (a === 'Undated') return 1;
-        if (b === 'Undated') return -1;
-        return b.localeCompare(a);
-      })
-      .map(([yr, count]) => ({ year: yr, count }));
-  }, [artworks]);
-
   const artworksByYear = useMemo(() => {
     const map = new Map<string, ArtworkSummary[]>();
     for (const w of artworks) {
@@ -202,69 +157,11 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
     });
   }, [artworks]);
 
-  const toggleNode = (relPath: string) => {
-    setCollapsed((prev) => ({ ...prev, [relPath]: !prev[relPath] }));
+  const toggleYear = (yr: string) => {
+    setCollapsedYears((prev) => ({ ...prev, [yr]: !prev[yr] }));
   };
 
-  const renderFolderNode = (node: FolderNode, depth: number) => {
-    const isSelected = selectedFolderNfc === node.pathNfc;
-    const isCollapsed = Boolean(collapsed[node.relativePathNfc]);
-    const hasChildren = node.children.length > 0;
-
-    return (
-      <div key={node.relativePathNfc}>
-        <div
-          data-testid="folder-tree-node"
-          data-folder-path={node.pathNfc}
-          data-selected={isSelected ? 'true' : 'false'}
-          className={`flex items-center justify-between pr-2 py-1.5 rounded-[5px] cursor-pointer select-none transition-colors ${sidebarRowClass(isSelected)}`}
-          style={{
-            paddingLeft: `${8 + depth * 14}px`,
-            ...sidebarRowStyle(isSelected),
-          }}
-          onClick={() => onSelectFolder(node.pathNfc)}
-        >
-          <div className="flex items-center gap-1.5 min-w-0">
-            {hasChildren ? (
-              <button
-                type="button"
-                aria-label={isCollapsed ? 'Expand folder' : 'Collapse folder'}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleNode(node.relativePathNfc);
-                }}
-                className="w-4 h-4 flex items-center justify-center text-[10px] shrink-0 border-0 bg-transparent rounded-[4px] cursor-pointer hover:text-[var(--text-primary)]"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                {isCollapsed ? '▸' : '▾'}
-              </button>
-            ) : (
-              <span className="w-4 inline-block shrink-0" />
-            )}
-            <span
-              className={`truncate ${
-                node.isYearFolder
-                  ? 'font-editorial text-[16px] font-medium'
-                  : 'text-[13px]'
-              }`}
-              style={{ color: isSelected || node.isYearFolder ? 'var(--text-primary)' : undefined }}
-            >
-              {node.name}
-            </span>
-          </div>
-          <span
-            className="text-[11px] tabular-nums ml-2 shrink-0"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            {node.stackCount}
-          </span>
-        </div>
-        {hasChildren && !isCollapsed && (
-          <div>{node.children.map((child) => renderFolderNode(child, depth + 1))}</div>
-        )}
-      </div>
-    );
-  };
+  const otherFilesCount = summary?.otherFilesCount ?? 0;
 
   return (
     <aside
@@ -283,53 +180,14 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         className="absolute top-0 right-0 bottom-0 w-1 cursor-col-resize z-10 hover:bg-[var(--border-strong)] transition-colors"
       />
 
-      {/* Secondary Folders toggle */}
-      <div className="px-1.5 pt-2 pb-1 flex flex-col shrink-0">
-        <button
-          type="button"
-          data-testid="view-tab-folders"
-          aria-pressed={viewMode === 'folders'}
-          onClick={() => onViewModeChange('folders')}
-          className={`w-full h-7 px-2 text-[12px] border-0 rounded-[5px] cursor-pointer flex items-center justify-between transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
-            viewMode === 'folders'
-              ? 'bg-[var(--state-selected)] text-[var(--text-primary)] font-medium'
-              : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
-          }`}
-          style={sidebarRowStyle(viewMode === 'folders')}
-        >
-          <span>Folders</span>
-          {summary && (
-            <span className="tabular-nums text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              {summary.totalStacks}
-            </span>
-          )}
-        </button>
-      </div>
-
       {/* Tree / List Content */}
-      <div className="flex-1 overflow-y-auto px-1.5 py-1.5">
+      <div className="flex-1 overflow-y-auto px-1.5 py-2">
         {!summary ? (
           <div className="px-3 py-6 text-[12px]" style={{ color: 'var(--text-muted)' }}>
             Open a vault to browse your collection.
           </div>
-        ) : viewMode === 'folders' ? (
-          <div className="space-y-0.5">
-            <div
-              className={`flex items-center justify-between px-2 py-1.5 rounded-[5px] cursor-pointer mb-1 transition-colors ${sidebarRowClass(selectedFolderNfc === null)}`}
-              style={sidebarRowStyle(selectedFolderNfc === null)}
-              onClick={() => onSelectFolder(null)}
-            >
-              <span className="text-[12px] font-medium uppercase tracking-[0.06em]">
-                All Folders
-              </span>
-              <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                {summary.totalStacks}
-              </span>
-            </div>
-            {folderTree.map((node) => renderFolderNode(node, 0))}
-          </div>
         ) : viewMode === 'artworks' ? (
-          <div>
+          <div data-testid="artworks-year-tree">
             {(() => {
               const allActive = selectedArtworkInvNo === null && selectedYear === null;
               return (
@@ -349,95 +207,142 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
               );
             })()}
 
-            {artworkYearEntries.length > 0 && (
-              <div className="mb-3 pt-1.5 space-y-0.5">
-                <div
-                  className="px-2 py-1 text-[10px] uppercase tracking-[0.08em]"
-                  style={{ color: 'var(--text-muted)' }}
-                >
-                  Years
-                </div>
-                {artworkYearEntries.map(({ year: y, count }) => {
-                  const isUndated = y === 'Undated';
-                  const active = !isUndated && selectedYear === y && selectedArtworkInvNo === null;
-                  return (
-                    <button
-                      key={y}
-                      type="button"
-                      disabled={isUndated}
-                      onClick={() => {
-                        if (isUndated) return;
-                        onSelectYear(selectedYear === y ? null : y);
-                      }}
-                      className={`w-full text-left flex items-baseline justify-between px-2 py-1 border-0 rounded-[5px] cursor-pointer disabled:cursor-default transition-colors ${
-                        active
-                          ? 'bg-[var(--state-selected)] text-[var(--text-primary)]'
-                          : isUndated
-                            ? 'bg-transparent text-[var(--text-secondary)]'
-                            : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
-                      }`}
-                      style={sidebarRowStyle(active)}
-                    >
-                      <span className="font-editorial text-[15px]">{y}</span>
-                      <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                        {count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="pt-1.5">
+            <div className="pt-1">
               {artworks.length === 0 ? (
                 <div className="px-2 py-3 text-[12px]" style={{ color: 'var(--text-muted)' }}>
                   {summary.totalStacks === 0 ? 'Your vault is empty.' : 'No artworks to show.'}
                 </div>
               ) : (
-                artworksByYear.map(([yr, group]) => (
-                  <div key={yr}>
+                artworksByYear.map(([yr, group], idx) => {
+                  const isUndated = yr === 'Undated';
+                  const isYearCollapsed = Boolean(collapsedYears[yr]);
+                  const yearActive = !isUndated && selectedYear === yr && selectedArtworkInvNo === null;
+                  return (
                     <div
-                      className="px-2 pt-2.5 pb-1 text-[11px] flex items-baseline justify-between"
-                      style={{ color: 'var(--text-muted)' }}
+                      key={yr}
+                      data-testid="artwork-year-section"
+                      data-year={yr}
+                      className={idx > 0 ? 'border-t mt-2 pt-2' : 'pt-1'}
+                      style={idx > 0 ? { borderColor: 'var(--border-hairline)' } : undefined}
                     >
-                      <span className="font-editorial text-[14px]" style={{ color: 'var(--text-primary)' }}>
-                        {yr}
-                      </span>
-                      <span className="tabular-nums">{group.length}</span>
-                    </div>
-                    <div className="space-y-0.5">
-                      {group.map((work) => {
-                        const active = selectedArtworkInvNo === work.artworkInvNo;
-                        return (
-                          <button
-                            key={work.artworkInvNo}
-                            type="button"
-                            onClick={() => onSelectArtwork(active ? null : work.artworkInvNo)}
-                            className={`w-full text-left px-2 py-1.5 flex items-baseline justify-between gap-2 cursor-pointer border-0 rounded-[5px] transition-colors ${sidebarRowClass(active)}`}
-                            style={sidebarRowStyle(active)}
+                      <div
+                        data-testid="artwork-year-row"
+                        className="flex items-center gap-0.5"
+                      >
+                        <button
+                          type="button"
+                          data-testid="artwork-year-toggle"
+                          aria-expanded={!isYearCollapsed}
+                          aria-label={isYearCollapsed ? `Expand ${yr}` : `Collapse ${yr}`}
+                          onClick={() => toggleYear(yr)}
+                          className="w-5 h-6 flex items-center justify-center text-[10px] shrink-0 border-0 bg-transparent rounded-[4px] cursor-pointer hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          {isYearCollapsed ? '▸' : '▾'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isUndated) toggleYear(yr);
+                            else onSelectYear(selectedYear === yr ? null : yr);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'ArrowLeft' && !isYearCollapsed) {
+                              e.preventDefault();
+                              setCollapsedYears((prev) => ({ ...prev, [yr]: true }));
+                            } else if (e.key === 'ArrowRight' && isYearCollapsed) {
+                              e.preventDefault();
+                              setCollapsedYears((prev) => ({ ...prev, [yr]: false }));
+                            }
+                          }}
+                          className={`flex-1 min-w-0 text-left flex items-baseline justify-between px-1.5 py-1 border-0 rounded-[5px] cursor-pointer transition-colors ${sidebarRowClass(yearActive)}`}
+                          style={sidebarRowStyle(yearActive)}
+                        >
+                          <span
+                            className="font-editorial text-[15px]"
+                            style={{ color: 'var(--text-primary)' }}
                           >
-                            <div className="min-w-0">
-                              <div
-                                className="font-editorial text-[15px] truncate"
-                                style={{ color: 'var(--text-primary)' }}
-                              >
-                                {work.title}
+                            {yr}
+                          </span>
+                          <span
+                            className="text-[11px] tabular-nums shrink-0"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            {group.length}
+                          </span>
+                        </button>
+                      </div>
+
+                      {!isYearCollapsed && (
+                        <div
+                          data-testid="artwork-year-children"
+                          className="relative ml-2.5 pl-3.5 flex flex-col gap-0.5 pt-0.5"
+                        >
+                          {group.map((work, workIdx) => {
+                            const active = selectedArtworkInvNo === work.artworkInvNo;
+                            const isLast = workIdx === group.length - 1;
+                            return (
+                              <div key={work.artworkInvNo} className="relative">
+                                <span
+                                  aria-hidden="true"
+                                  data-testid="artwork-tree-guide-v"
+                                  className={`pointer-events-none absolute -left-3.5 top-0 w-px ${isLast ? 'h-[15px]' : 'bottom-0'}`}
+                                  style={{ backgroundColor: 'var(--border-hairline)' }}
+                                />
+                                <span
+                                  aria-hidden="true"
+                                  data-testid="artwork-tree-guide-h"
+                                  className="pointer-events-none absolute -left-3.5 top-[15px] w-2.5 h-px"
+                                  style={{ backgroundColor: 'var(--border-hairline)' }}
+                                />
+                                <button
+                                  type="button"
+                                  data-testid="sidebar-artwork-row"
+                                  onClick={() => onSelectArtwork(active ? null : work.artworkInvNo)}
+                                  className={`w-full text-left px-2 py-1.5 flex items-baseline justify-between gap-2 cursor-pointer border-0 rounded-[5px] transition-colors ${sidebarRowClass(active)}`}
+                                  style={sidebarRowStyle(active)}
+                                >
+                                  <div className="min-w-0">
+                                    <div
+                                      className="font-editorial text-[14px] truncate"
+                                      style={{ color: 'var(--text-primary)' }}
+                                    >
+                                      {work.title}
+                                    </div>
+                                    {work.dimensionsRaw && (
+                                      <div
+                                        className="text-[11px] tabular-nums truncate"
+                                        style={{ color: 'var(--text-muted)' }}
+                                      >
+                                        {work.dimensionsRaw}
+                                      </div>
+                                    )}
+                                  </div>
+                                  <span
+                                    className="text-[11px] tabular-nums shrink-0"
+                                    style={{ color: 'var(--text-muted)' }}
+                                  >
+                                    {work.stackSummary?.totalStacks ?? work.stackCount}
+                                  </span>
+                                </button>
                               </div>
-                              <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                                {[work.year, work.dimensionsRaw].filter(Boolean).join(' · ') || 'Artwork'}
-                              </div>
-                            </div>
-                            <span className="text-[11px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
-                              {work.stackSummary?.totalStacks ?? work.stackCount}
-                            </span>
-                          </button>
-                        );
-                      })}
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
+          </div>
+        ) : viewMode === 'details_missing' ? (
+          <div className="px-2.5 py-2 text-[12px]" style={{ color: 'var(--text-muted)' }}>
+            Photos missing required details.
+          </div>
+        ) : viewMode === 'other_files' ? (
+          <div className="px-2.5 py-2 text-[12px]" style={{ color: 'var(--text-muted)' }}>
+            Files not belonging to an artwork or event.
           </div>
         ) : viewMode === 'events' ? (
           <div>
@@ -611,6 +516,29 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         )}
       </div>
 
+      {/* Pinned Other files row (hidden when N = 0) */}
+      {summary && otherFilesCount > 0 && (
+        <div
+          className="px-1.5 py-1.5 border-t shrink-0"
+          style={{ borderColor: 'var(--border-hairline)' }}
+        >
+          <button
+            type="button"
+            data-testid="sidebar-other-files"
+            aria-current={viewMode === 'other_files' ? 'page' : undefined}
+            onClick={() => onViewModeChange('other_files')}
+            className={`w-full h-7 px-2 text-[12px] border-0 rounded-[5px] cursor-pointer flex items-center justify-between gap-2 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
+              viewMode === 'other_files'
+                ? 'bg-[var(--state-selected)] text-[var(--text-primary)] font-medium'
+                : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)]'
+            }`}
+            style={sidebarRowStyle(viewMode === 'other_files')}
+          >
+            <span className="truncate">Other files ({otherFilesCount})</span>
+          </button>
+        </div>
+      )}
+
       {/* Bottom-left Obsidian-style Vault Switcher */}
       <div className="border-t shrink-0" style={{ borderColor: 'var(--border-hairline)' }}>
         {/* The popover anchors here, so it opens above its trigger. */}
@@ -661,12 +589,22 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                           className="px-2 py-1.5 rounded-[5px] flex flex-col gap-1.5"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span
-                              className="text-[12px] truncate"
-                              style={{ color: 'var(--text-secondary)' }}
-                            >
-                              {vault.label}
-                            </span>
+                            <div className="min-w-0 flex flex-col">
+                              <span
+                                className="text-[12px] truncate"
+                                style={{ color: 'var(--text-secondary)' }}
+                              >
+                                {vault.label}
+                              </span>
+                              <span
+                                data-testid="vault-switcher-path"
+                                title={vault.path}
+                                className="text-[10px] font-mono truncate"
+                                style={{ color: 'var(--text-muted)' }}
+                              >
+                                {vault.path}
+                              </span>
+                            </div>
                             <span
                               className="text-[10px] uppercase tracking-[0.06em] shrink-0"
                               style={{ color: 'var(--text-muted)' }}
@@ -702,6 +640,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                         role="menuitem"
                         data-testid="vault-switcher-item"
                         data-vault-id={vault.id}
+                        title={vault.path}
                         onClick={() => {
                           setVaultPopoverOpen(false);
                           if (!isActive) onSwitchVault(vault.id);
@@ -725,6 +664,14 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                               {vault.artistName}
                             </span>
                           )}
+                          <span
+                            data-testid="vault-switcher-path"
+                            title={vault.path}
+                            className="text-[10px] font-mono truncate"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            {vault.path}
+                          </span>
                         </div>
                         {isActive && (
                           <span

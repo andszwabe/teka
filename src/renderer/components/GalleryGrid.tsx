@@ -247,9 +247,11 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
           <h1 className="font-editorial text-[24px] font-normal leading-tight truncate m-0">
             {headingTitle}
           </h1>
-          <p className="text-[12px] mt-0.5 mb-0 truncate" style={{ color: 'var(--text-secondary)' }}>
-            {headingSubtitle}
-          </p>
+          {headingSubtitle.trim().length > 0 && (
+            <p className="text-[12px] mt-0.5 mb-0 truncate" style={{ color: 'var(--text-secondary)' }}>
+              {headingSubtitle}
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-3 shrink-0">
           <GridDensityControls

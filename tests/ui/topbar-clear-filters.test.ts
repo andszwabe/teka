@@ -301,7 +301,7 @@ describe('FIX-5: TopBar Clear clears jointEffortOnly artwork filter', () => {
     expect(activeBtn).not.toBeNull();
     expect(activeBtn![0]).toContain('aria-pressed="true"');
 
-    for (const mode of ['events', 'venues', 'people', 'folders'] as const) {
+    for (const mode of ['events', 'venues', 'people', 'details_missing', 'other_files'] as const) {
       expect(renderTopBar({}, mode)).not.toContain('data-testid="filter-joint-effort-btn"');
     }
   });
@@ -454,27 +454,19 @@ describe('FIX-5: TopBar Clear clears jointEffortOnly artwork filter', () => {
     expect(roleActive).toContain('data-filter-active="true"');
     expect(roleActive).toContain('var(--state-selected)');
 
-    const foldersActiveHtml = renderToStaticMarkup(
+    const otherFilesActiveHtml = renderToStaticMarkup(
       React.createElement(
         topBarMod.TopBar,
         makeTopBarProps({
-          viewMode: 'folders',
-          assetRole: 'work_stack',
-          missingJpegOnly: true,
+          viewMode: 'other_files',
           cloudOnly: true,
         }),
       ),
     );
-    const typeActive =
-      foldersActiveHtml.match(/<select[^>]*aria-label="Filter by type"[^>]*>/)?.[0] ?? '';
-    expect(typeActive).toContain('data-filter-active="true"');
-    expect(typeActive).toContain('var(--state-selected)');
-    const missingBtn =
-      foldersActiveHtml.match(/<button[^>]*>Missing web JPEG<\/button>/)?.[0] ?? '';
-    expect(missingBtn).toContain('aria-pressed="true"');
-    expect(missingBtn).toContain('var(--state-selected)');
+    expect(otherFilesActiveHtml).not.toContain('aria-label="Filter by type"');
+    expect(otherFilesActiveHtml).not.toContain('Missing web JPEG');
     const cloudBtn =
-      foldersActiveHtml.match(/<button[^>]*>Only in Google Drive<\/button>/)?.[0] ?? '';
+      otherFilesActiveHtml.match(/<button[^>]*>Only in Google Drive<\/button>/)?.[0] ?? '';
     expect(cloudBtn).toContain('aria-pressed="true"');
     expect(cloudBtn).toContain('var(--state-selected)');
   });

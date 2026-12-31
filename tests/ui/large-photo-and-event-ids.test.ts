@@ -317,8 +317,7 @@ describe('the large photo and the event page (D3)', () => {
   }
 
   it('the details panel has a button for the large photo', async () => {
-    // The People view has no photo grid, which the minimal DOM cannot lay out.
-    await mountApp({ viewMode: 'people', focusedShotKey: SHOT_KEY });
+    await mountApp({ viewMode: 'other_files', focusedShotKey: SHOT_KEY });
     const button = find('details-show-large-photo')!;
     expect(button.textContent).toBe('Show large');
     await act(async () => button.focus());

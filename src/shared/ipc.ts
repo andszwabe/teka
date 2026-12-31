@@ -696,6 +696,8 @@ export interface TekaApi {
   correctEvent(eventId: string, correction: EventCorrection): Promise<CorrectEventReply>;
   unlinkArtworkFromEvent(artworkInvNo: string, eventId: string): Promise<boolean>;
   readTextSnippet(fileId: string): Promise<TextSnippetResult | null>;
+  /** Opens a folder inside the open vault in the OS file manager; refuses paths outside the vault. */
+  showFolderInFileManager(folderPath: string): Promise<ShowInFileManagerResult>;
   getDiagnostics(): Promise<DatabaseDiagnostics | null>;
   getPreferencesPath(): Promise<string>;
   getLastArchivePath(): Promise<string | null>;
@@ -858,6 +860,8 @@ export interface TekaApi {
   websiteExportKit(): Promise<WebsiteReply<WebsiteExportKitResult>>;
   websiteShowExportedFolder(): Promise<WebsiteReply<{ shown: boolean }>>;
 }
+
+export type ShowInFileManagerResult = { ok: true } | { ok: false; message: string };
 
 declare global {
   interface Window {

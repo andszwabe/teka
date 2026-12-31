@@ -259,7 +259,8 @@ describe('T2 Browse search and filter row under category tabs', () => {
       ['events', 'Search events'],
       ['venues', 'Search venues'],
       ['people', 'Search people'],
-      ['folders', 'Search folders'],
+      ['details_missing', 'Search missing details'],
+      ['other_files', 'Search other files'],
     ];
 
     for (const [viewMode, placeholder] of expectedPlaceholders) {
@@ -291,11 +292,15 @@ describe('T2 Browse search and filter row under category tabs', () => {
       expect(tabsStart).toBeGreaterThan(primaryStart);
       expect(filterBarStart).toBeGreaterThan(tabsStart);
       expect(searchStart).toBeGreaterThan(filterBarStart);
-      expect(filtersStart).toBeGreaterThan(searchStart);
+      if (viewMode === 'details_missing') {
+        expect(filtersStart).toBe(-1);
+      } else {
+        expect(filtersStart).toBeGreaterThan(searchStart);
+      }
 
       const primarySlice = html.slice(primaryStart, tabsStart);
       expect(primarySlice).toContain('data-testid="topbar-wordmark"');
-      expect(primarySlice).toContain('data-testid="topbar-vault-name"');
+      expect(primarySlice).not.toContain('data-testid="topbar-vault-name"');
       expect(primarySlice).toContain('data-testid="nav-history-controls"');
       expect(primarySlice).toContain('data-testid="topbar-modes"');
       expect(primarySlice).toContain('data-testid="topbar-export-btn"');
@@ -541,13 +546,6 @@ describe('T2 Browse search and filter row under category tabs', () => {
       await typeInto(find('topbar-search-input') as FakeDomElement, 'Marcel');
       expect(listPeople.mock.calls.at(-1)?.[0]).toMatchObject({ search: 'Marcel' });
 
-      // Folders query
-      await click('view-tab-folders');
-      expect((find('topbar-search-input') as FakeDomElement).value).toBe('');
-      expect((find('topbar-search-input') as FakeDomElement).getAttribute('placeholder')).toBe('Search folders');
-      await typeInto(find('topbar-search-input') as FakeDomElement, '2026');
-      expect(listStacks.mock.calls.at(-1)?.[0]).toMatchObject({ viewMode: 'folders', search: '2026' });
-
       // Restore Events query
       await click('view-tab-events');
       expect((find('topbar-search-input') as FakeDomElement).value).toBe('Brussels');
@@ -576,7 +574,7 @@ describe('T2 Browse search and filter row under category tabs', () => {
       // Wordmark Home clears every category's saved search
       await click('topbar-wordmark');
       expect((find('topbar-search-input') as FakeDomElement).value).toBe('');
-      for (const tab of ['view-tab-events', 'view-tab-venues', 'view-tab-people', 'view-tab-folders']) {
+      for (const tab of ['view-tab-events', 'view-tab-venues', 'view-tab-people']) {
         await click(tab);
         expect((find('topbar-search-input') as FakeDomElement).value).toBe('');
       }

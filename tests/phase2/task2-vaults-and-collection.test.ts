@@ -128,14 +128,19 @@ describe('Phase 2 Tasks 2 & 3: Vaults, safe switching, and vault-wide collection
       expect(fs.existsSync(fileB)).toBe(true);
       expect(fs.existsSync(fileA)).toBe(true);
 
-      // Artist replaceExisting mode replaces the list cleanly without touching disk
+      // Opening another vault keeps previously remembered vaults on this computer (even with replaceExisting: true)
       const replaced = await svc.addVault({
         path: vaultB,
         label: 'Solo Replacement',
         replaceExisting: true,
       });
-      expect(replaced.state.vaults).toHaveLength(1);
-      expect(replaced.state.vaults[0].label).toBe('Solo Replacement');
+      expect(replaced.state.vaults).toHaveLength(3);
+      expect(replaced.state.vaults.map((v) => v.label)).toEqual([
+        'Alpha Archive',
+        'Ghost Vault',
+        'Solo Replacement',
+      ]);
+      expect(replaced.state.activeVaultId).toBe(replaced.vault.id);
       expect(fs.existsSync(fileA)).toBe(true);
     } finally {
       await svc.close();
@@ -248,10 +253,12 @@ describe('Phase 2 Tasks 2 & 3: Vaults, safe switching, and vault-wide collection
       expect(svc.listStacks({ viewMode: 'artworks', eventKind: 'gallery' })).toHaveLength(1);
       expect(svc.listStacks({ viewMode: 'artworks', missingJpegOnly: true })).toHaveLength(1);
 
-      // Folders view still scopes strictly to selected folder
-      const folderScoped = svc.listStacks({ viewMode: 'folders', folderPathNfc: w2026 });
-      expect(folderScoped).toHaveLength(1);
-      expect(folderScoped[0].baseName).toBe('26_poranek_100x120cm_crop');
+      // Explicit folderPathNfc still scopes strictly when viewMode is not 'artworks'
+      const folderScoped = svc.listStacks({ viewMode: 'other_files', folderPathNfc: w2026 });
+      expect(folderScoped).toHaveLength(0);
+      const allScoped = svc.listStacks({ folderPathNfc: w2026 });
+      expect(allScoped).toHaveLength(1);
+      expect(allScoped[0].baseName).toBe('26_poranek_100x120cm_crop');
     } finally {
       await svc.close();
     }

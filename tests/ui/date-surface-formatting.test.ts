@@ -64,15 +64,6 @@ function makeEvent(openingDate: string, closingDate: string): EventSummary {
   };
 }
 
-function makeDetail(openingDate: string, closingDate: string): EventDetail {
-  return {
-    event: makeEvent(openingDate, closingDate),
-    views: [],
-    artworks: [],
-    texts: [],
-  };
-}
-
 function makeSession(
   id: string,
   createdAt: string,
@@ -140,11 +131,11 @@ describe('S3-S5b: Events window and Import resume banner read the active date pr
     await server?.close();
   });
 
-  const renderEventsDetail = (openingDate: string, closingDate: string): string =>
+  const renderEventsList = (openingDate: string, closingDate: string): string =>
     renderToStaticMarkup(
       React.createElement(eventsViewMod!.EventsView, {
         events: [makeEvent(openingDate, closingDate)],
-        detail: makeDetail(openingDate, closingDate),
+        detail: null,
         selectedShotKeys: [],
         onSelectEvent: () => undefined,
         onOpenArtwork: () => undefined,
@@ -157,11 +148,9 @@ describe('S3-S5b: Events window and Import resume banner read the active date pr
 
   it('renders the event date range in DD-MM-YYYY when that preference is active', () => {
     dateFormatMod!.setActiveDateFormat('DD-MM-YYYY');
-    const html = renderEventsDetail('2026-12-04', '2027-01-18');
+    const html = renderEventsList('2026-12-04', '2027-01-18');
 
-    const datesEl = /<p\b[^>]*data-testid="event-detail-dates"[^>]*>([\s\S]*?)<\/p>/.exec(html);
-    expect(datesEl).not.toBeNull();
-    expect(elementText(datesEl![0])).toBe('04-12-2026 – 18-01-2027');
+    expect(html).toContain('04-12-2026 – 18-01-2027');
   });
 
   it('renders the resume banner created date in DD-MM-YYYY when that preference is active', () => {
@@ -190,11 +179,9 @@ describe('S3-S5b: Events window and Import resume banner read the active date pr
     dateFormatMod!.setActiveSystemLocale(Intl.DateTimeFormat().resolvedOptions().locale);
     const opening = dateFormatMod!.formatIsoDate('2026-12-04', 'system');
     const closing = dateFormatMod!.formatIsoDate('2027-01-18', 'system');
-    const html = renderEventsDetail('2026-12-04', '2027-01-18');
+    const html = renderEventsList('2026-12-04', '2027-01-18');
 
-    const datesEl = /<p\b[^>]*data-testid="event-detail-dates"[^>]*>([\s\S]*?)<\/p>/.exec(html);
-    expect(datesEl).not.toBeNull();
-    expect(elementText(datesEl![0])).toBe(`${opening} – ${closing}`);
+    expect(html).toContain(`${opening} – ${closing}`);
 
     expect(dateNumbers(opening)).toEqual(
       dateNumbers(new Date(2026, 11, 4, 12).toLocaleDateString()),

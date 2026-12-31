@@ -62,11 +62,13 @@ function valuesEqual(left: unknown, right: unknown): boolean {
 }
 
 function cloneLocation(location: NavigationLocation): NavigationLocation {
+  const isLegacyFolders = (location.viewMode as string) === 'folders';
   return {
     stage: location.stage,
-    viewMode: location.viewMode,
+    viewMode: isLegacyFolders ? 'artworks' : location.viewMode,
     selection: {
       ...location.selection,
+      folderPathNfc: isLegacyFolders ? null : location.selection.folderPathNfc,
       shotKeys: [...location.selection.shotKeys],
     },
     filters: {

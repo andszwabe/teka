@@ -44,7 +44,13 @@ export type AssetRole =
  */
 export type AssetType = 'artwork' | 'view' | 'other';
 
-export type ViewMode = 'artworks' | 'events' | 'venues' | 'people' | 'folders';
+export type ViewMode =
+  | 'artworks'
+  | 'events'
+  | 'venues'
+  | 'people'
+  | 'details_missing'
+  | 'other_files';
 
 export type PersonRole = 'artist' | 'curator' | 'text_author';
 
@@ -459,6 +465,8 @@ export interface ArchiveSummary {
   missingJpegCount: number;
   /** Vault-wide number of pictures that still lack a required detail. */
   needsDetailsCount?: number;
+  /** Vault-wide number of indexed stacks not reachable through any artwork or event. */
+  otherFilesCount?: number;
   /**
    * Whether external changes are still being watched. When the OS cannot watch this many paths, changes made outside
    * the app stop appearing and nothing else would say so (A-P2-6).

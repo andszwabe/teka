@@ -32,6 +32,7 @@ import {
 import { describeEventCorrectionRefusal } from '../core/events/event-correction';
 import { normalizePathNfc } from '../core/naming/unicode';
 import { CreateVaultError, SaveVaultNameError } from '../core/profile/vault-profile';
+import { resolveOpenableVaultFolder } from '../core/vault/paths';
 import { VaultLinkError } from '../core/vault/root-guard';
 import type {
   ImportCreateInput,
@@ -105,11 +106,12 @@ function requireNonEmptyString(val: unknown, label: string): string {
 
 const VALID_NAVIGATION_STAGES = new Set<NavigationStage>(['browse', 'ingest']);
 const VALID_NAVIGATION_VIEW_MODES = new Set<NavigationViewMode>([
-  'folders',
   'artworks',
   'events',
   'venues',
   'people',
+  'details_missing',
+  'other_files',
 ]);
 const VALID_NAVIGATION_ASSET_ROLES = new Set<AssetRole | 'all'>([
   'all',
@@ -229,9 +231,11 @@ function validateNavigationLocation(raw: unknown): NavigationLocation {
   if (typeof raw.stage !== 'string' || !VALID_NAVIGATION_STAGES.has(raw.stage as NavigationStage)) {
     throw new Error('Invalid IPC argument: location.stage is invalid');
   }
+  const isLegacyFolders = raw.viewMode === 'folders';
   if (
-    typeof raw.viewMode !== 'string' ||
-    !VALID_NAVIGATION_VIEW_MODES.has(raw.viewMode as NavigationViewMode)
+    !isLegacyFolders &&
+    (typeof raw.viewMode !== 'string' ||
+      !VALID_NAVIGATION_VIEW_MODES.has(raw.viewMode as NavigationViewMode))
   ) {
     throw new Error('Invalid IPC argument: location.viewMode is invalid');
   }
@@ -285,12 +289,14 @@ function validateNavigationLocation(raw: unknown): NavigationLocation {
 
   return {
     stage: raw.stage as NavigationStage,
-    viewMode: raw.viewMode as NavigationViewMode,
+    viewMode: isLegacyFolders ? 'artworks' : (raw.viewMode as NavigationViewMode),
     selection: {
-      folderPathNfc: requireNullableString(
-        rawSelection.folderPathNfc,
-        'location.selection.folderPathNfc',
-      ),
+      folderPathNfc: isLegacyFolders
+        ? null
+        : requireNullableString(
+            rawSelection.folderPathNfc,
+            'location.selection.folderPathNfc',
+          ),
       artworkInvNo: requireNullableString(
         rawSelection.artworkInvNo,
         'location.selection.artworkInvNo',
@@ -1251,6 +1257,24 @@ export function registerIpcHandlers(
 
   handleSafe('teka:readTextSnippet', async (_event, fileId: string) => {
     return archiveService.readTextSnippet(requireNonEmptyString(fileId, 'fileId'));
+  });
+
+  handleSafe('teka:showFolderInFileManager', async (_event, folderPath: string) => {
+    const requested = requireNonEmptyString(folderPath, 'folderPath');
+    const openVault = archiveService.getOpenVaultRoot();
+    if (!openVault) {
+      return { ok: false, message: 'Open a vault first before opening a folder.' };
+    }
+    const resolved = resolveOpenableVaultFolder(openVault, requested);
+    if (!resolved.ok) return resolved;
+    const openError = await shell.openPath(resolved.fsPath);
+    if (openError) {
+      return {
+        ok: false,
+        message: `The file manager could not open this folder: ${openError}`,
+      };
+    }
+    return { ok: true };
   });
 
   handleSafe('teka:getDiagnostics', async () => {

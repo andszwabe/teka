@@ -39,8 +39,82 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
 
   const displayedVenues = selectedVenue ? [selectedVenue] : venues;
 
+  const selectedVenueSummary = selectedVenue
+    ? [
+        selectedVenue.years.length > 0 ? selectedVenue.years.join(', ') : null,
+        countWords([selectedVenue.eventCount, 'event'], [selectedVenue.artworkCount, 'artwork']),
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
+
   const toggleExpanded = (key: string) => {
     setExpandedKeys((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const renderVenueEvents = (venue: VenueSummary, indented: boolean) => {
+    if (venue.events.length === 0) {
+      return !indented ? (
+        <div className="py-12 text-center text-[13px]" style={{ color: 'var(--text-muted)' }}>
+          No events recorded at this venue.
+        </div>
+      ) : null;
+    }
+    return (
+      <div
+        data-testid="venue-events"
+        className={indented ? 'pl-4 pr-1 pt-1 pb-2 flex flex-col gap-1' : 'flex flex-col gap-1'}
+      >
+        {venue.events.map((ev) => {
+          const isCloud = Boolean(ev.previewFile?.isDataless);
+          const thumbUrl =
+            ev.previewFile && !isCloud
+              ? `thumb://asset/${encodeURIComponent(ev.previewFile.fileId)}?size=grid`
+              : null;
+          return (
+            <button
+              key={ev.eventId}
+              type="button"
+              data-testid="venue-event-link"
+              onClick={() => onOpenEvent(ev.eventId)}
+              className="w-full text-left px-3 py-2 border-0 rounded-[5px] bg-transparent flex items-center justify-between gap-3 cursor-pointer transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div data-testid="venue-event-thumbnail" className="w-9 h-9 shrink-0">
+                  <ImageThumb
+                    src={thumbUrl}
+                    alt={ev.title}
+                    isCloudOnly={isCloud}
+                    size="sm"
+                    emptyLabel="No view"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <div
+                    className="font-editorial text-[14px] leading-snug break-words"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    {ev.title}
+                  </div>
+                  <div className="text-[11px] tabular-nums truncate" style={{ color: 'var(--text-muted)' }}>
+                    {[
+                      ev.kind ? formatKindLabel(ev.kind) : null,
+                      ev.year,
+                      ev.curators[0] ? `Curator: ${ev.curators[0]}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || 'Event'}
+                  </div>
+                </div>
+              </div>
+              <span className="text-[11px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
+                {countWords([ev.artworkCount, 'artwork'], [ev.viewCount, 'view'])}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    );
   };
 
   return (
@@ -76,9 +150,11 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
               )}
             </div>
           </div>
-          <div className="text-[12px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
-            {displayedVenues.length} {displayedVenues.length === 1 ? 'venue' : 'venues'}
-          </div>
+          {selectedVenueSummary && (
+            <div className="text-[12px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
+              {selectedVenueSummary}
+            </div>
+          )}
         </div>
       ) : (
         <div
@@ -93,7 +169,9 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
       )}
 
       <div className="flex-1 overflow-y-auto px-6 py-4">
-        {displayedVenues.length === 0 ? (
+        {selectedVenue ? (
+          renderVenueEvents(selectedVenue, false)
+        ) : displayedVenues.length === 0 ? (
           <div className="py-16 text-center text-[13px]" style={{ color: 'var(--text-muted)' }}>
             No venues match the current filters.
           </div>
@@ -115,7 +193,7 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
 
             <div className="flex flex-col gap-1 pt-2">
             {displayedVenues.map((venue) => {
-              const isOpen = Boolean(selectedVenue) || Boolean(expandedKeys[venue.venueKey]);
+              const isOpen = Boolean(expandedKeys[venue.venueKey]);
               const location = [venue.city, venue.country].filter(Boolean).join(', ');
               return (
                 <div key={venue.venueKey}>
@@ -124,13 +202,7 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
                     data-testid="venue-row"
                     data-venue-key={venue.venueKey}
                     aria-expanded={isOpen}
-                    onClick={() => {
-                      if (selectedVenue) {
-                        onSelectVenue(null);
-                      } else {
-                        toggleExpanded(venue.venueKey);
-                      }
-                    }}
+                    onClick={() => toggleExpanded(venue.venueKey)}
                     className={`w-full text-left grid ${VENUE_LIST_GRID_COLS} gap-3 px-3 py-2.5 items-center border-0 rounded-[5px] cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] ${
                       isOpen
                         ? 'bg-[var(--state-selected)]'
@@ -164,61 +236,7 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
                     </div>
                   </button>
 
-                  {isOpen && venue.events.length > 0 && (
-                    <div
-                      data-testid="venue-events"
-                      className="pl-4 pr-1 pt-1 pb-2 flex flex-col gap-1"
-                    >
-                      {venue.events.map((ev) => {
-                        const isCloud = Boolean(ev.previewFile?.isDataless);
-                        const thumbUrl =
-                          ev.previewFile && !isCloud
-                            ? `thumb://asset/${encodeURIComponent(ev.previewFile.fileId)}?size=grid`
-                            : null;
-                        return (
-                          <button
-                            key={ev.eventId}
-                            type="button"
-                            data-testid="venue-event-link"
-                            onClick={() => onOpenEvent(ev.eventId)}
-                            className="w-full text-left px-3 py-2 border-0 rounded-[5px] bg-transparent flex items-center justify-between gap-3 cursor-pointer transition-colors hover:bg-[var(--state-hover)] active:bg-[var(--state-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <div data-testid="venue-event-thumbnail" className="w-9 h-9 shrink-0">
-                                <ImageThumb
-                                  src={thumbUrl}
-                                  alt={ev.title}
-                                  isCloudOnly={isCloud}
-                                  size="sm"
-                                  emptyLabel="No view"
-                                />
-                              </div>
-                              <div className="min-w-0">
-                                <div
-                                  className="font-editorial text-[14px] leading-snug break-words"
-                                  style={{ color: 'var(--text-primary)' }}
-                                >
-                                  {ev.title}
-                                </div>
-                                <div className="text-[11px] tabular-nums truncate" style={{ color: 'var(--text-muted)' }}>
-                                  {[
-                                    ev.kind ? formatKindLabel(ev.kind) : null,
-                                    ev.year,
-                                    ev.curators[0] ? `Curator: ${ev.curators[0]}` : null,
-                                  ]
-                                    .filter(Boolean)
-                                    .join(' · ') || 'Event'}
-                                </div>
-                              </div>
-                            </div>
-                            <span className="text-[11px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
-                              {countWords([ev.artworkCount, 'artwork'], [ev.viewCount, 'view'])}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                  {isOpen && renderVenueEvents(venue, true)}
                 </div>
               );
             })}

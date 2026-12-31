@@ -10,7 +10,7 @@ const OTHER_SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   {
     title: 'Browse',
     keys: [
-      ['Ctrl + Tab / Ctrl + Shift + Tab', 'Next or previous tab (Artworks, Events, Venues, People)'],
+      ['Ctrl + Shift + Tab', 'Next tab (Artworks, Events, Venues, People)'],
       ['Ctrl + 1 … Ctrl + 4', 'Artworks, Events, Venues or People'],
       ['← → ↑ ↓', 'Go to another artwork, event or photo'],
       ['Enter', 'Open it'],

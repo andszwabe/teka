@@ -153,6 +153,7 @@ import {
   filterEvents,
   filterPeople,
   filterVenues,
+  partitionIndexedFilesByReachability,
 } from './db/queries';
 import {
   exportDestinationPack,
@@ -1167,7 +1168,7 @@ export class ArchiveService {
 
     // A vault that was found again goes on with its own history; D-76's boundary is for switching vaults.
     const historyMode =
-      moved || (existing && this.archiveRootRaw === null && !input.replaceExisting)
+      moved || (existing && this.archiveRootRaw === null)
         ? 'resume'
         : 'reset';
     // Open it first: if that fails, the previous vault stays open and preferences stay untouched.
@@ -1188,7 +1189,7 @@ export class ArchiveService {
           : (existing?.artistName ?? null),
       ...(previousPaths.length > 0 ? { previousPaths } : {}),
     };
-    this.rememberOpenVault(input.replaceExisting ? [] : listed, vault, existing?.id ?? null);
+    this.rememberOpenVault(listed, vault, existing?.id ?? null);
     if (existing && moved) {
       this.writePreferences({
         exportDestinations: this.exportDestinationsAfterMove(existing.path, target),
@@ -7271,6 +7272,7 @@ export class ArchiveService {
       cloudOnlyCount: this.cachedStacks.filter((s) => s.hasCloudOnlyFiles).length,
       missingJpegCount: this.cachedStacks.filter((s) => s.hasMaster && !s.hasJpeg).length,
       needsDetailsCount: this.stacksNeedingDetails(this.cachedStacks).length,
+      otherFilesCount: this.getOtherFileStacks().length,
       watch: {
         degraded: this.watcher.isWatchLimitReached(),
         reason: this.watcher.getWatchLimitReason(),
@@ -7294,6 +7296,19 @@ export class ArchiveService {
   private stacksNeedingDetails(stacks: ImageStack[]): ImageStack[] {
     const { requiredFields } = this.getIngestDefaults();
     return stacks.filter((s) => getMissingRequiredFieldsForStack(s, requiredFields).length > 0);
+  }
+
+  /** Indexed stacks not reachable through any artwork or event (computed as exact remainder). */
+  getOtherFileStacks(): ImageStack[] {
+    if (!this.db) return [];
+    return partitionIndexedFilesByReachability({
+      artworkRows: this.db.getAllArtworkRows(),
+      eventRows: this.db.getAllEventRows(),
+      files: this.db.getAllFiles(),
+      stacks: this.cachedStacks,
+      fileArtworks: this.db.getAllFileArtworkLinks(),
+      fileEvents: this.db.getAllFileEventLinks(),
+    }).otherStacks;
   }
 
   getDatabaseDiagnostics(): DatabaseDiagnostics {
@@ -7368,7 +7383,12 @@ export class ArchiveService {
   }
 
   listStacks(filter: FilterQuery = {}): ImageStack[] {
-    let items = this.cachedStacks;
+    let items =
+      filter.viewMode === 'other_files'
+        ? this.getOtherFileStacks()
+        : filter.viewMode === 'details_missing'
+          ? this.stacksNeedingDetails(this.cachedStacks)
+          : this.cachedStacks;
     if (!this.eventShotCounts) {
       // One pass over the cache: count event views visibly containing each artwork (by invNo and normalized title).
       const byInv = new Map<string, number>();

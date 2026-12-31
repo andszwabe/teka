@@ -382,7 +382,7 @@ describe('NavigationHistory reset', () => {
     nav.back();
     nav.commit(makeLocation({ filters: { search: 'x' } }), { coalesceKey: 'search' });
 
-    const replacement = makeLocation({ stage: 'ingest', viewMode: 'folders' });
+    const replacement = makeLocation({ stage: 'ingest', viewMode: 'other_files' });
     nav.reset(replacement);
 
     const status = nav.status();

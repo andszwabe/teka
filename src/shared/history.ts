@@ -21,7 +21,13 @@ import type { LockPatch } from '../core/metadata/field-locks';
 
 export type NavigationStage = 'browse' | 'ingest';
 
-export type NavigationViewMode = 'folders' | 'artworks' | 'events' | 'venues' | 'people';
+export type NavigationViewMode =
+  | 'artworks'
+  | 'events'
+  | 'venues'
+  | 'people'
+  | 'details_missing'
+  | 'other_files';
 
 export interface NavigationSelection {
   folderPathNfc: string | null;

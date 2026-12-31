@@ -73,11 +73,12 @@ interface AppModule {
   resolveRightPanel: (input: {
     stage: AppStage;
     viewMode: NavigationViewMode;
+    artworkInvNo?: string | null;
     eventId: string | null;
     checkedCount: number;
     focusedShotKey: string | null;
     visibleShotKeys: readonly string[];
-  }) => 'photo' | 'event';
+  }) => 'photo' | 'event' | 'none';
   describeDraftsBlockingEvent: (
     detail: unknown,
     eventId: string,
@@ -670,7 +671,7 @@ describe('Shot focus vs checkbox selection mode (S3-S13 / #32)', () => {
     expect(resolvePanelShotKey({ ...open, focusedShotKey: 'elsewhere' })).toBe('shot-a');
     // The detail of the artwork open before must not supply a photo while the new one loads.
     expect(resolvePanelShotKey({ ...open, artworkInvNo: 'inv-other', focusedShotKey: null })).toBeNull();
-    expect(resolvePanelShotKey({ ...open, viewMode: 'folders', focusedShotKey: null })).toBeNull();
+    expect(resolvePanelShotKey({ ...open, viewMode: 'other_files', focusedShotKey: null })).toBeNull();
 
     const html = renderApp({
       summary: makeSummary(),
@@ -684,11 +685,12 @@ describe('Shot focus vs checkbox selection mode (S3-S13 / #32)', () => {
     expect(html).toContain('data-testid="details-save-btn"');
   });
 
-  it('91 s2: an open event shows its own details until a photo on its page is clicked or checked', () => {
+  it('91 s2: right panel shows only for open event, open artwork, checked photos, details_missing, or focused other file', () => {
     const { resolveRightPanel } = appMod;
     const open = {
       stage: 'browse' as const,
       viewMode: 'events' as const,
+      artworkInvNo: null,
       eventId: 'ev-1',
       checkedCount: 0,
       focusedShotKey: null,
@@ -698,8 +700,21 @@ describe('Shot focus vs checkbox selection mode (S3-S13 / #32)', () => {
     expect(resolveRightPanel({ ...open, focusedShotKey: 'shot-a' })).toBe('photo');
     expect(resolveRightPanel({ ...open, focusedShotKey: 'elsewhere' })).toBe('event');
     expect(resolveRightPanel({ ...open, checkedCount: 2 })).toBe('photo');
-    expect(resolveRightPanel({ ...open, eventId: null })).toBe('photo');
-    expect(resolveRightPanel({ ...open, viewMode: 'artworks' })).toBe('photo');
+    expect(resolveRightPanel({ ...open, eventId: null })).toBe('none');
+    expect(resolveRightPanel({ ...open, viewMode: 'artworks' })).toBe('none');
+    expect(resolveRightPanel({ ...open, viewMode: 'artworks', artworkInvNo: 'inv-1' })).toBe('photo');
+    expect(resolveRightPanel({ ...open, viewMode: 'details_missing', eventId: null })).toBe('photo');
+    expect(resolveRightPanel({ ...open, viewMode: 'venues', eventId: null })).toBe('none');
+    expect(resolveRightPanel({ ...open, viewMode: 'people', eventId: null })).toBe('none');
+    expect(resolveRightPanel({ ...open, viewMode: 'other_files', eventId: null })).toBe('none');
+    expect(
+      resolveRightPanel({
+        ...open,
+        viewMode: 'other_files',
+        eventId: null,
+        focusedShotKey: 'shot-a',
+      }),
+    ).toBe('photo');
   });
 
   it('91 s2: saving an event is held back by unsaved text on one of its photos, which is named', () => {
@@ -755,7 +770,8 @@ describe('Shot focus vs checkbox selection mode (S3-S13 / #32)', () => {
     expect(keys(artwork, list)).toEqual([]);
     expect(keys(list, at('events', { eventId: 'ev-1' }))).toEqual([]);
     expect(keys(artwork, artwork)).toEqual(['shot-a']);
-    expect(keys(artwork, at('folders', { folderPathNfc: '/vault/2026/blue-field' }))).toEqual(['shot-a']);
+    expect(keys(artwork, at('other_files', {}))).toEqual([]);
+    expect(keys(artwork, at('venues', {}))).toEqual(['shot-a']);
   });
 
   it('EventsView wires focusedShotKey and selectedShotKeys across installation views and texts', () => {

@@ -611,12 +611,11 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
                           focusFill
                           metaLine={
                             [
-                              art.year,
                               art.dimensionsRaw,
                               joinMultiValues(resolveEntryMedia(art)) || null,
                             ]
                               .filter(Boolean)
-                              .join(' · ') || 'Artwork'
+                              .join(' · ') || undefined
                           }
                           subLine={
                             !compact

@@ -170,13 +170,19 @@ describe('CategoryFolderTabs (plan 93 slice 2)', () => {
     }
   });
 
-  it('resolves browser-style Ctrl+Tab cycling and Ctrl+1..4 selection without touching Alt', () => {
+  it('resolves browser-style Ctrl+Shift+Tab forward cycling and Ctrl+1..4 selection while leaving Ctrl+Tab and Alt free', () => {
     const mods = { altKey: false, ctrlKey: true, metaKey: false, shiftKey: false };
-    expect(tabsMod.categoryTabShortcutTarget('artworks', 'Tab', mods)).toBe('events');
-    expect(tabsMod.categoryTabShortcutTarget('people', 'Tab', mods)).toBe('artworks');
-    expect(tabsMod.categoryTabShortcutTarget('artworks', 'Tab', { ...mods, shiftKey: true })).toBe('people');
-    expect(tabsMod.categoryTabShortcutTarget('folders', 'Tab', mods)).toBe('artworks');
-    expect(tabsMod.categoryTabShortcutTarget('folders', 'Tab', { ...mods, shiftKey: true })).toBe('people');
+    const shiftMods = { ...mods, shiftKey: true };
+    // Ctrl+Tab stays free for future app tabs.
+    expect(tabsMod.categoryTabShortcutTarget('artworks', 'Tab', mods)).toBeNull();
+    expect(tabsMod.categoryTabShortcutTarget('people', 'Tab', mods)).toBeNull();
+    // Ctrl+Shift+Tab cycles Artworks -> Events -> Venues -> People -> Artworks.
+    expect(tabsMod.categoryTabShortcutTarget('artworks', 'Tab', shiftMods)).toBe('events');
+    expect(tabsMod.categoryTabShortcutTarget('events', 'Tab', shiftMods)).toBe('venues');
+    expect(tabsMod.categoryTabShortcutTarget('venues', 'Tab', shiftMods)).toBe('people');
+    expect(tabsMod.categoryTabShortcutTarget('people', 'Tab', shiftMods)).toBe('artworks');
+    expect(tabsMod.categoryTabShortcutTarget('other_files', 'Tab', shiftMods)).toBe('artworks');
+    expect(tabsMod.categoryTabShortcutTarget('details_missing', 'Tab', shiftMods)).toBe('artworks');
     for (const [key, expected] of [['1', 'artworks'], ['2', 'events'], ['3', 'venues'], ['4', 'people']] as const) {
       expect(tabsMod.categoryTabShortcutTarget('events', key, mods)).toBe(expected);
       expect(tabsMod.categoryTabShortcutTarget('events', key, { altKey: false, ctrlKey: false, metaKey: true, shiftKey: false })).toBe(expected);
@@ -187,10 +193,10 @@ describe('CategoryFolderTabs (plan 93 slice 2)', () => {
     expect(tabsMod.categoryTabShortcutTarget('events', 'Tab', { altKey: false, ctrlKey: false, metaKey: false, shiftKey: false })).toBeNull();
   });
 
-  it('marks no tab selected in Folders view and keeps Artworks as the single tab stop', () => {
+  it('marks no tab selected in Other files view and keeps Artworks as the single tab stop', () => {
     const html = renderToStaticMarkup(
       React.createElement(tabsMod.CategoryFolderTabs, {
-        viewMode: 'folders',
+        viewMode: 'other_files',
         onViewModeChange: () => {},
       }),
     );
@@ -331,13 +337,13 @@ describe('CategoryFolderTabs (plan 93 slice 2)', () => {
     expect(artworksHtml).not.toContain('data-testid="artworks-creator-filter-bar"');
     expect(artworksHtml).toContain('data-testid="filter-joint-effort-btn"');
 
-    const foldersHtml = renderToStaticMarkup(
+    const otherFilesHtml = renderToStaticMarkup(
       React.createElement(appMod.App, {
-        initialState: { ...baseState, stage: 'browse', viewMode: 'folders' },
+        initialState: { ...baseState, stage: 'browse', viewMode: 'other_files' },
       }),
     );
-    expect(foldersHtml).toContain('data-testid="view-tab-artworks"');
-    expect(foldersHtml).not.toContain(`id="${tabsMod.CATEGORY_TABPANEL_ID}"`);
+    expect(otherFilesHtml).toContain('data-testid="view-tab-artworks"');
+    expect(otherFilesHtml).not.toContain(`id="${tabsMod.CATEGORY_TABPANEL_ID}"`);
 
     const ingestHtml = renderToStaticMarkup(
       React.createElement(appMod.App, {

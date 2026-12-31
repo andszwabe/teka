@@ -74,3 +74,77 @@ export function isReallyInside(root: string, target: string): boolean {
     return false; // A dangling link leads nowhere that can be proven to be inside.
   }
 }
+
+export type OpenableVaultFolderResult =
+  | { ok: true; fsPath: string }
+  | { ok: false; message: string };
+
+function isSameOrBelow(root: string, target: string): boolean {
+  const rootSegments = segmentsOf(root);
+  const targetSegments = segmentsOf(target);
+  if (targetSegments.length < rootSegments.length) return false;
+  return rootSegments.every((segment, index) => toNfc(segment) === toNfc(targetSegments[index]));
+}
+
+/**
+ * Validates that `targetFolder` is an existing directory inside `vaultRoot` (or `vaultRoot` itself)
+ * and does not escape via `..` or symlinks before opening it in the OS file manager.
+ */
+export function resolveOpenableVaultFolder(
+  vaultRoot: string,
+  targetFolder: string,
+): OpenableVaultFolderResult {
+  let realRoot: string;
+  try {
+    realRoot = fs.realpathSync(vaultRoot);
+  } catch {
+    return {
+      ok: false,
+      message: 'The open vault folder could not be found on disk.',
+    };
+  }
+
+  const candidate = path.isAbsolute(targetFolder)
+    ? path.resolve(targetFolder)
+    : path.resolve(vaultRoot, targetFolder);
+  if (!isSameOrBelow(vaultRoot, candidate)) {
+    return {
+      ok: false,
+      message: 'This folder is outside the open vault, so TEKA did not open it.',
+    };
+  }
+
+  let stats: fs.Stats;
+  try {
+    stats = fs.statSync(candidate);
+  } catch {
+    return {
+      ok: false,
+      message: 'This folder could not be found on disk.',
+    };
+  }
+  if (!stats.isDirectory()) {
+    return {
+      ok: false,
+      message: 'This folder could not be found on disk.',
+    };
+  }
+
+  let realTarget: string;
+  try {
+    realTarget = fs.realpathSync(candidate);
+  } catch {
+    return {
+      ok: false,
+      message: 'This folder could not be found on disk.',
+    };
+  }
+  if (!isSameOrBelow(realRoot, realTarget)) {
+    return {
+      ok: false,
+      message: 'This folder points outside the open vault, so TEKA did not open it.',
+    };
+  }
+
+  return { ok: true, fsPath: realTarget };
+}

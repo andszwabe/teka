@@ -604,6 +604,8 @@ describe('EventsView layout & column grids (S3-S12)', () => {
     expect(backBtn).not.toContain('border-color:');
     expect(editBtn).toContain('border-0');
     expect(editBtn).not.toContain('border-color:');
-    expect(detailHtml).toContain('Gallery · Solo');
+    expect(detailHtml).toContain('Solo');
+    expect(detailHtml).not.toContain('Gallery · Solo');
+    expect(detailHtml).not.toContain('data-testid="event-detail-dates"');
   });
 });

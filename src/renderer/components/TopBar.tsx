@@ -1,5 +1,4 @@
 import React, { useRef, useEffect } from 'react';
-import { ASSET_ROLE_ORDER, formatAssetRoleLabel } from '../../shared/asset-roles';
 import type {
   AppStage,
   ArchiveSummary,
@@ -29,8 +28,18 @@ export interface TopBarProps {
   onModeChange?: (modeId: ModeId) => void;
   /** Called when the wordmark is clicked (Home reset). Falls back to switching to Browse. */
   onHome?: () => void;
-  /** Optional vault label shown next to the wordmark and truncated first below 900px. */
+  /** Optional vault label (no longer rendered in the top bar; shown bottom-left in the switcher). */
   vaultName?: string;
+  /** Compact Undo/Redo controls shown only when no right panel is open and history exists. */
+  undoRedo?: {
+    canUndo: boolean;
+    canRedo: boolean;
+    undoLabel: string | null;
+    redoLabel: string | null;
+    busy: boolean;
+    onUndo: () => void;
+    onRedo: () => void;
+  } | null;
   viewMode: ViewMode;
   displayName?: string;
   summary: ArchiveSummary | null;
@@ -151,8 +160,10 @@ export function getBrowseSearchPlaceholder(viewMode: ViewMode): string {
       return 'Search venues';
     case 'people':
       return 'Search people';
-    case 'folders':
-      return 'Search folders';
+    case 'details_missing':
+      return 'Search missing details';
+    case 'other_files':
+      return 'Search other files';
     case 'artworks':
     default:
       return 'Search artworks';
@@ -371,7 +382,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   modes,
   onModeChange,
   onHome,
-  vaultName,
+  undoRedo = null,
   viewMode,
   displayName,
   summary,
@@ -392,12 +403,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   onVenueFilterChange,
   personFilter = {},
   onPersonFilterChange,
-  year,
-  onYearChange,
-  assetRole,
-  onAssetRoleChange,
-  missingJpegOnly,
-  onToggleMissingJpeg,
   cloudOnly,
   onToggleCloudOnly,
   needsDetailsOnly = false,
@@ -424,7 +429,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   const isBrowseMode = resolvedMode === BROWSE_MODE.id;
   const searchPlaceholder = getBrowseSearchPlaceholder(viewMode);
   const wordmarkLabel = displayName?.trim() || 'TEKA';
-  const trimmedVaultName = vaultName?.trim() || '';
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const stageRef = useRef<AppStage>(effectiveStage);
@@ -496,10 +500,10 @@ export const TopBar: React.FC<TopBarProps> = ({
         borderColor: 'var(--border-hairline)',
       }}
     >
-      {/* Primary Row: 1fr auto 1fr grid — wordmark/vault left, centred modes, actions right. */}
+      {/* Primary Row: 1fr auto 1fr grid — wordmark left, centred modes, actions right. */}
       <div data-testid="topbar-primary-row" className="teka-topbar-primary">
         <div className="teka-topbar-left">
-          {/* Wordmark (Home) & Vault Name */}
+          {/* Wordmark (Home) */}
           <div className="teka-topbar-brand">
             <button
               type="button"
@@ -511,15 +515,6 @@ export const TopBar: React.FC<TopBarProps> = ({
             >
               {wordmarkLabel}
             </button>
-            {trimmedVaultName && trimmedVaultName !== wordmarkLabel && (
-              <span
-                data-testid="topbar-vault-name"
-                title={trimmedVaultName}
-                className="teka-topbar-vault-name"
-              >
-                {trimmedVaultName}
-              </span>
-            )}
           </div>
 
           {/* Navigation History (Back · Forward) */}
@@ -552,6 +547,46 @@ export const TopBar: React.FC<TopBarProps> = ({
               →
             </button>
           </div>
+
+          {undoRedo && (undoRedo.canUndo || undoRedo.canRedo) && (
+            <div
+              role="group"
+              aria-label="Edit history"
+              data-testid="topbar-history-controls"
+              className="flex items-center gap-0.5 shrink-0"
+            >
+              <button
+                type="button"
+                data-testid="topbar-undo-btn"
+                aria-label={undoRedo.undoLabel ?? 'Undo'}
+                title={
+                  undoRedo.undoLabel
+                    ? `${undoRedo.undoLabel} (Ctrl+Z)`
+                    : 'Nothing to undo (Ctrl+Z)'
+                }
+                disabled={!undoRedo.canUndo || undoRedo.busy}
+                onClick={undoRedo.onUndo}
+                className="h-7 px-2 flex items-center justify-center text-[11px] leading-none border-0 rounded-[5px] bg-transparent text-[var(--text-secondary)] cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+              >
+                Undo
+              </button>
+              <button
+                type="button"
+                data-testid="topbar-redo-btn"
+                aria-label={undoRedo.redoLabel ?? 'Redo'}
+                title={
+                  undoRedo.redoLabel
+                    ? `${undoRedo.redoLabel} (Ctrl+Shift+Z)`
+                    : 'Nothing to redo (Ctrl+Shift+Z)'
+                }
+                disabled={!undoRedo.canRedo || undoRedo.busy}
+                onClick={undoRedo.onRedo}
+                className="h-7 px-2 flex items-center justify-center text-[11px] leading-none border-0 rounded-[5px] bg-transparent text-[var(--text-secondary)] cursor-pointer transition-colors hover:bg-[var(--state-hover)] hover:text-[var(--text-primary)] active:bg-[var(--state-selected)] disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+              >
+                Redo
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Centred Mode Switcher */}
@@ -1068,62 +1103,18 @@ export const TopBar: React.FC<TopBarProps> = ({
               )}
             </>
           );
-        } else if (viewMode === 'folders') {
+        } else if (viewMode === 'other_files') {
           filterControls = (
-            <>
-              <FilterSelect
-                ariaLabel="Filter by year"
-                value={year ?? ''}
-                active={Boolean(year)}
-                onChange={(e) => onYearChange(e.target.value || null)}
-                disabled={!summary}
-                className="tabular-nums"
-              >
-                <option value="">All Years</option>
-                {summary?.years.map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-              </FilterSelect>
-
-              <FilterSelect
-                ariaLabel="Filter by type"
-                value={assetRole}
-                active={assetRole !== 'all'}
-                onChange={(e) => onAssetRoleChange(e.target.value as AssetRole | 'all')}
-                disabled={!summary}
-              >
-                <option value="all">All Types</option>
-                {ASSET_ROLE_ORDER.map((role) => (
-                  <option key={role} value={role}>
-                    {formatAssetRoleLabel(role, 'short')}
-                  </option>
-                ))}
-              </FilterSelect>
-
-              <button
-                type="button"
-                aria-pressed={missingJpegOnly}
-                onClick={onToggleMissingJpeg}
-                disabled={!summary}
-                className={filterToggleClass(missingJpegOnly)}
-                style={filterToggleStyle(missingJpegOnly)}
-              >
-                Missing web JPEG
-              </button>
-
-              <button
-                type="button"
-                aria-pressed={cloudOnly}
-                onClick={onToggleCloudOnly}
-                disabled={!summary}
-                className={filterToggleClass(cloudOnly)}
-                style={filterToggleStyle(cloudOnly)}
-              >
-                {ONLY_IN_DRIVE_LABEL}
-              </button>
-            </>
+            <button
+              type="button"
+              aria-pressed={cloudOnly}
+              onClick={onToggleCloudOnly}
+              disabled={!summary}
+              className={filterToggleClass(cloudOnly)}
+              style={filterToggleStyle(cloudOnly)}
+            >
+              {ONLY_IN_DRIVE_LABEL}
+            </button>
           );
         }
 

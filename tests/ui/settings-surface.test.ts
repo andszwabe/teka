@@ -2627,8 +2627,7 @@ describe('SettingsDrawer surface & defaults', () => {
     function mountWithShot(strict = false, teka: Record<string, unknown> = {}) {
       const shot = makeShot();
       return mountApp(
-        // The People view has no photo grid, which the minimal DOM cannot lay out.
-        { viewMode: 'people', stacks: [shot], focusedShotKey: shot.shotKey },
+        { viewMode: 'other_files', stacks: [shot], focusedShotKey: shot.shotKey },
         { teka: { listStacks: async () => [shot], ...teka }, strict },
       );
     }
@@ -2760,7 +2759,7 @@ describe('SettingsDrawer surface & defaults', () => {
             'Unsaved changes: “Edited in Browse”.',
           );
 
-          await app.pressStageShortcut('1');
+          await app.pressStageShortcut('b');
           expect(app.find('details-title-input')!.value).toBe('Edited in Browse');
           expect(app.find('external-dirty-notice')).toBeNull();
         } finally {
@@ -2777,7 +2776,7 @@ describe('SettingsDrawer surface & defaults', () => {
       try {
         await app.click(toggle);
         await app.type(input, 'New name');
-        for (const key of ['2', 'i', '1']) await app.pressStageShortcut(key);
+        for (const key of ['i', 'b']) await app.pressStageShortcut(key);
         expect(app.find(input)!.value).toBe('New name');
         expect(app.find('rename-unsaved-note')!.textContent).toContain("isn't in use yet");
         expect(await app.closeWindowAsks()).toBe(true);
@@ -2821,7 +2820,7 @@ describe('SettingsDrawer surface & defaults', () => {
     it('creates no draft and shows no warning when nothing was typed, or it was typed back', async () => {
       const app = await mountWithShot();
       try {
-        for (const key of ['2', 'i', '1']) await app.pressStageShortcut(key);
+        for (const key of ['i', 'b']) await app.pressStageShortcut(key);
         expect(app.find('details-title-input')!.value).toBe('Original');
         expect(app.find('metadata-dirty-draft-notice')).toBeNull();
         expect(await app.closeWindowAsks()).toBe(false);
@@ -2938,7 +2937,7 @@ describe('SettingsDrawer surface & defaults', () => {
     });
   });
 
-  it('asks before another vault replaces the open one; Cancel and Esc change nothing (S6-30)', async () => {
+  it('opens an unlisted vault directly without a Switch? confirmation modal and keeps existing vaults remembered', async () => {
     const artist: UserProfile = { displayName: 'Marcel Broodthaers', role: 'artist' };
     const folder = '/vaults/other-studio';
     const addVault = vi.fn(async (_input: Record<string, unknown>) => {
@@ -2955,31 +2954,11 @@ describe('SettingsDrawer surface & defaults', () => {
         },
       },
     );
-    const choose = async () => {
+    try {
       await app.click('vault-switcher-trigger');
       await app.click('vault-switcher-add');
-      expect(app.find('artist-replace-vault-modal')).not.toBeNull();
-    };
-    try {
-      await choose();
-      const text = app.find('artist-replace-vault-modal')!.textContent;
-      expect(text).toContain('Switch to another vault?');
-      expect(text).toContain('TEKA will show other-studio instead of vault-a');
-      expect(text).toContain('Its folder and files stay where they are');
-      expect(text).toContain(folder);
-      expect(app.focusedTestId()).toBe('artist-replace-cancel');
-
-      await app.click('artist-replace-cancel');
       expect(app.find('artist-replace-vault-modal')).toBeNull();
-      await choose();
-      await app.press('Escape');
-      expect(app.find('artist-replace-vault-modal')).toBeNull();
-      expect(addVault).not.toHaveBeenCalled();
-
-      await choose();
-      await app.click('artist-replace-confirm');
-      expect(app.find('artist-replace-vault-modal')).toBeNull();
-      expect(addVault).toHaveBeenCalledExactlyOnceWith({ path: folder, replaceExisting: true });
+      expect(addVault).toHaveBeenCalledExactlyOnceWith({ path: folder, replaceExisting: false });
       expect(app.container.textContent).toContain('The folder could not be opened.');
     } finally {
       await app.unmount();

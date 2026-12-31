@@ -173,21 +173,12 @@ export const EventsView: React.FC<EventsViewProps> = ({
 
   if (detail) {
     const { event, views, artworks, texts } = detail;
-    const kindLine = formatEventKindLine(event.kind, event.composition);
-    const dateRange = formatEventDateRange(event.openingDate, event.closingDate, dateFormat);
+    const compositionLabel = formatCompositionLabel(event.composition);
     const headerThumbCloud = Boolean(event.previewFile?.isDataless);
     const headerThumb =
       event.previewFile && !headerThumbCloud
         ? `thumb://asset/${encodeURIComponent(event.previewFile.fileId)}?size=grid`
         : null;
-    const metaLine = [
-      event.year,
-      event.venue,
-      [event.city, event.country].filter(Boolean).join(', ') || null,
-      event.curators[0] ? `Curator: ${event.curators[0]}` : null,
-    ]
-      .filter(Boolean)
-      .join(' · ');
 
     return (
       <main data-testid="event-detail-view" className="flex-1 flex flex-col min-w-0 min-h-0">
@@ -229,9 +220,9 @@ export const EventsView: React.FC<EventsViewProps> = ({
                   Edit event
                 </button>
               )}
-              {kindLine && (
+              {compositionLabel && (
                 <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                  {kindLine}
+                  {compositionLabel}
                 </span>
               )}
               {event.unconfirmed && <UnconfirmedLabel />}
@@ -239,20 +230,6 @@ export const EventsView: React.FC<EventsViewProps> = ({
             <h1 className="font-editorial text-[26px] font-normal leading-tight truncate m-0">
               {event.title}
             </h1>
-            {metaLine && (
-              <p className="text-[12px] m-0 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                {metaLine}
-              </p>
-            )}
-            {dateRange && (
-              <p
-                data-testid="event-detail-dates"
-                className="text-[11px] m-0 tabular-nums"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                {dateRange}
-              </p>
-            )}
             {event.participants && event.participants.length > 0 && (
               <p className="text-[11px] m-0" style={{ color: 'var(--text-muted)' }}>
                 With artists: {event.participants.map((p) => p.name).join(', ')}

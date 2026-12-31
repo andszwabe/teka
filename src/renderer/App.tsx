@@ -12,7 +12,6 @@ import type {
   EventDetail,
   EventFilter,
   EventSummary,
-  FolderNode,
   PendingTransactionInfo,
   PersonFilter,
   PersonSummary,
@@ -64,9 +63,11 @@ import {
   EMPTY_METADATA_HISTORY_STATUS,
   MetadataHistoryContext,
   createDetailsDrafts,
+  isRetirableRefusal,
   unsavedShotKeys,
   type MetadataHistoryUiContext,
 } from './components/DetailsPanel';
+import { SKIP_CHANGE_LABEL } from '../shared/plain-words';
 import { EmptyState } from './components/EmptyState';
 import { FirstRunIdentityGate } from './components/FirstRunIdentityGate';
 import { LocateVault } from './components/LocateVault';
@@ -98,6 +99,7 @@ import { clearTextSnippetCache } from './components/ImageStack';
 import { IngestWizard } from './components/IngestWizard';
 import { LeftSidebar } from './components/LeftSidebar';
 import { LoupeOverlay } from './components/LoupeOverlay';
+import { OtherFilesView } from './components/OtherFilesView';
 import { PeopleView } from './components/PeopleView';
 import {
   restoreFocusToElement,
@@ -114,7 +116,6 @@ import {
   resolveActiveEditableElement,
   type EscapeDocumentLike,
 } from './lib/keyboard-focus';
-import { useModalEscape } from './lib/modal-escape';
 import { TopBar, hasOpenDialog } from './components/TopBar';
 import { VenuesView } from './components/VenuesView';
 import { UpdateNotice } from './components/UpdateNotice';
@@ -195,7 +196,8 @@ export function createEmptyCategorySearchMap(): CategorySearchMap {
     events: '',
     venues: '',
     people: '',
-    folders: '',
+    details_missing: '',
+    other_files: '',
   };
 }
 
@@ -361,26 +363,33 @@ export function resolveInspectorShotKeys(
 }
 
 export function normalizeNavigationLocation(location: NavigationLocation): NavigationLocation {
-  const inPeopleView = location.stage === 'browse' && location.viewMode === 'people';
+  const isLegacyFolders = (location.viewMode as string) === 'folders';
+  const viewMode: NavigationViewMode = isLegacyFolders ? 'artworks' : location.viewMode;
+  const inPeopleView = location.stage === 'browse' && viewMode === 'people';
+  const onStandaloneList = viewMode === 'details_missing' || viewMode === 'other_files';
   const focusedKey = getFocusedShotKeyFromLocation(location);
   const { needsDetailsOnly, ...filters } = location.filters;
-  // The missing-details list is every photo of the vault; opening anything else leaves it.
-  const onAllPhotos =
-    location.viewMode === 'folders' &&
+  // The missing-details list is its own Browse view; opening anything else leaves it.
+  const onDetailsMissing =
+    viewMode === 'details_missing' &&
     !location.selection.folderPathNfc &&
     !location.selection.artworkInvNo &&
     !location.selection.eventId;
   return {
     stage: location.stage,
-    viewMode: location.viewMode,
+    viewMode,
     selection: {
       ...location.selection,
+      folderPathNfc: isLegacyFolders || onStandaloneList ? null : location.selection.folderPathNfc,
+      artworkInvNo: onStandaloneList ? null : location.selection.artworkInvNo,
+      eventId: onStandaloneList ? null : location.selection.eventId,
+      venueKey: onStandaloneList ? null : location.selection.venueKey,
       personKey: inPeopleView ? location.selection.personKey : null,
       shotKeys: focusedKey ? [focusedKey] : [],
     },
     filters: {
       ...filters,
-      ...(needsDetailsOnly && onAllPhotos ? { needsDetailsOnly: true } : {}),
+      ...(needsDetailsOnly && onDetailsMissing ? { needsDetailsOnly: true } : {}),
       artwork: cleanFilter(location.filters.artwork),
       event: cleanFilter(location.filters.event),
       venue: cleanFilter(location.filters.venue),
@@ -391,19 +400,20 @@ export function normalizeNavigationLocation(location: NavigationLocation): Navig
 
 /**
  * Shows the photos that miss required details, with every other filter cleared so the list matches the number on
- * the button. Used a second time, it shows all photos again.
+ * the button. Used a second time, it returns to Artworks.
  */
 export function toggleNeedsDetailsFilter(prev: NavigationLocation): NavigationLocation {
-  if (prev.filters.needsDetailsOnly) {
+  if (prev.viewMode === 'details_missing' || prev.filters.needsDetailsOnly) {
     return normalizeNavigationLocation({
       ...prev,
+      viewMode: 'artworks',
       filters: { ...prev.filters, needsDetailsOnly: false },
     });
   }
   const cleared = createDefaultNavigationLocation();
   return normalizeNavigationLocation({
     ...cleared,
-    viewMode: 'folders',
+    viewMode: 'details_missing',
     filters: { ...cleared.filters, needsDetailsOnly: true },
   });
 }
@@ -497,7 +507,11 @@ export function clearFocusOnRecordChange(
 ): NavigationLocation {
   const changed = (key: 'artworkInvNo' | 'eventId', listView: NavigationViewMode) =>
     next.selection[key] !== prev.selection[key] &&
-    (next.selection[key] !== null || (next.stage === 'browse' && next.viewMode === listView));
+    (next.selection[key] !== null ||
+      (next.stage === 'browse' &&
+        (next.viewMode === listView ||
+          next.viewMode === 'details_missing' ||
+          next.viewMode === 'other_files')));
   if (!changed('artworkInvNo', 'artworks') && !changed('eventId', 'events')) return next;
   return { ...next, selection: { ...next.selection, shotKeys: [] } };
 }
@@ -566,21 +580,44 @@ export function describeDraftsBlockingEvent(
     : null;
 }
 
+export type RightPanelMode = 'photo' | 'event' | 'none';
+
 /**
- * Which panel stands on the right: a checked or clicked photo comes first, then the open event.
- * A photo counts only while the open event's page shows it.
+ * Which panel stands on the right:
+ * - Default Browse lists (Artworks grid, Events list, Venues, People, resting Other files) show none.
+ * - Open artwork, checked photos, Details missing (always reserves space), or a focused Other file show photo details.
+ * - Open event shows event details until a photo on its page is focused or checked.
  */
 export function resolveRightPanel(input: {
   stage: NavigationStage;
   viewMode: NavigationViewMode;
+  artworkInvNo?: string | null;
   eventId: string | null;
   checkedCount: number;
   focusedShotKey: string | null;
   visibleShotKeys: readonly string[];
-}): 'photo' | 'event' {
-  const { stage, viewMode, eventId, checkedCount, focusedShotKey, visibleShotKeys } = input;
-  if (stage !== 'browse' || viewMode !== 'events' || !eventId || checkedCount > 0) return 'photo';
-  return focusedShotKey && visibleShotKeys.includes(focusedShotKey) ? 'photo' : 'event';
+}): RightPanelMode {
+  const {
+    stage,
+    viewMode,
+    artworkInvNo = null,
+    eventId,
+    checkedCount,
+    focusedShotKey,
+    visibleShotKeys,
+  } = input;
+  if (stage !== 'browse') return 'none';
+  if (checkedCount > 0) return 'photo';
+  if (viewMode === 'details_missing') return 'photo';
+  if (viewMode === 'artworks') return artworkInvNo ? 'photo' : 'none';
+  if (viewMode === 'events') {
+    if (!eventId) return 'none';
+    return focusedShotKey && visibleShotKeys.includes(focusedShotKey) ? 'photo' : 'event';
+  }
+  if (viewMode === 'other_files') {
+    return focusedShotKey && visibleShotKeys.includes(focusedShotKey) ? 'photo' : 'none';
+  }
+  return 'none';
 }
 
 export interface MetadataShortcutInput {
@@ -830,7 +867,8 @@ export function attachStageShortcutListener(
 
 /**
  * Resolves browser-style category tab shortcuts across modes:
- * - In Browse: `Ctrl/Cmd+Tab`, `Ctrl/Cmd+Shift+Tab`, and `Ctrl/Cmd+1..4` cycle/select categories.
+ * - In Browse: `Ctrl/Cmd+Shift+Tab` cycles categories forward (looping), and `Ctrl/Cmd+1..4` select categories.
+ *   `Ctrl/Cmd+Tab` stays free for future application tabs.
  * - In Import: only `Ctrl/Cmd+1..4` switch to Browse and open that category (`Ctrl+Tab` stays shot cycling).
  * - In other modes (e.g. Portfolio in U1): returns null so each mode owns its own tab shortcuts.
  * - `Alt+1..9` is reserved and always ignored here.
@@ -1033,8 +1071,10 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     initialState ? (initialState.startup ?? 'app') : 'checking',
   );
   const [summary, setSummary] = useState<ArchiveSummary | null>(initialState?.summary ?? null);
-  const [folderTree, setFolderTree] = useState<FolderNode[]>([]);
   const [stacks, setStacks] = useState<ImageStack[]>(() => initialState?.stacks ?? []);
+  const [stacksLoading, setStacksLoading] = useState(false);
+  const [stacksError, setStacksError] = useState<string | null>(null);
+  const stacksReqSeqRef = useRef(0);
   const [artworks, setArtworks] = useState<ArtworkSummary[]>([]);
   const [events, setEvents] = useState<EventSummary[]>([]);
   const [venues, setVenues] = useState<VenueSummary[]>([]);
@@ -1047,7 +1087,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
 
   const [navLocation, setNavLocation] = useState<NavigationLocation>(() => {
     const base = createDefaultNavigationLocation();
-    return {
+    return normalizeNavigationLocation({
       ...base,
       ...(initialState?.stage ? { stage: initialState.stage } : {}),
       ...(initialState?.viewMode ? { viewMode: initialState.viewMode } : {}),
@@ -1056,7 +1096,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         artworkInvNo: initialState?.artworkInvNo ?? null,
         shotKeys: initialState?.focusedShotKey ? [initialState.focusedShotKey] : [],
       },
-    };
+    });
   });
   const navLocationRef = useRef<NavigationLocation>(navLocation);
   const [navStatus, setNavStatus] = useState<{ canBack: boolean; canForward: boolean }>({
@@ -1077,7 +1117,6 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
 
   const { stage, viewMode } = navLocation;
   const {
-    folderPathNfc: selectedFolderNfc,
     artworkInvNo: selectedArtworkInvNo,
     eventId: selectedEventId,
     venueKey: selectedVenueKey,
@@ -1163,7 +1202,6 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     initialState?.vaultState ?? { vaults: [], activeVaultId: null },
   );
   const openedPathRef = useRef<string | null>(null);
-  const [pendingArtistReplacePath, setPendingArtistReplacePath] = useState<string | null>(null);
   const [pendingVaultCopy, setPendingVaultCopy] = useState<{
     original: VaultEntry;
     copyPath: string;
@@ -1193,7 +1231,8 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   const [eventDrafts] = useState(() => new DraftStore<EventDraft>());
   /** Permanent id → the guessed id it replaced at its first save, so undo and redo find the event. */
   const confirmedEventIdsRef = useRef(new Map<string, string>());
-  const photoPanelShownRef = useRef(true);
+  const photoPanelShownRef = useRef(false);
+  const rightPanelRef = useRef<RightPanelMode>('none');
   const historyEpochRef = useRef(0);
   const [registeredModes, setRegisteredModes] = useState<readonly ModeDefinition[]>(() =>
     modeRegistry.list(),
@@ -1262,6 +1301,10 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       // Keep current status on transient error
     }
   }, []);
+
+  useEffect(() => {
+    if (summary) void refreshMetadataHistoryStatus();
+  }, [summary, refreshMetadataHistoryStatus]);
 
   const handleDirtyChange = useCallback((dirty: boolean) => {
     detailsDirtyRef.current = dirty;
@@ -1497,7 +1540,6 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     showSettings ||
     showShortcuts ||
     needsFirstRunIdentity ||
-    Boolean(pendingArtistReplacePath) ||
     pendingVaultCopy !== null ||
     pendingNewVaultPath !== null ||
     offeredRecovery.length > 0;
@@ -1524,7 +1566,6 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   }, []);
 
   useEffect(() => attachEscapeBlurListener(window), []);
-  useModalEscape(Boolean(pendingArtistReplacePath), () => setPendingArtistReplacePath(null));
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -1671,10 +1712,9 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   const refreshArchiveViews = useCallback(async () => {
     const activeArtworkInvNo = navLocationRef.current.selection.artworkInvNo;
     const activeEventId = navLocationRef.current.selection.eventId;
-    const [nextSummary, tree, works, evs, vens, ppl, nextArtDetail, nextEventDetail, nextDisagreements] =
+    const [nextSummary, works, evs, vens, ppl, nextArtDetail, nextEventDetail, nextDisagreements] =
       await Promise.all([
         window.teka.getSummary(),
-        window.teka.getFolderTree(),
         window.teka.listArtworks(effectiveArtworkFilter),
         window.teka.listEvents(effectiveEventFilter),
         window.teka.listVenues(effectiveVenueFilter),
@@ -1691,7 +1731,6 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       summaryRef.current = nextSummary;
       setSummary(nextSummary);
     }
-    setFolderTree(tree);
     setArtworks(works);
     setEvents(evs);
     setVenues(vens);
@@ -1773,24 +1812,45 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
 
   const refreshStacks = useCallback(async () => {
     if (!summary) return;
-    const list = await window.teka.listStacks({
-      viewMode,
-      folderPathNfc: viewMode === 'folders' ? selectedFolderNfc : null,
-      artworkInvNo: selectedArtworkInvNo,
-      eventId: selectedEventId,
-      search: viewMode === 'folders' ? search : '',
-      year,
-      assetRole,
-      missingJpegOnly,
-      needsDetailsOnly,
-      cloudOnly,
-    });
-    setStacks(list);
-    return list;
+    const seq = ++stacksReqSeqRef.current;
+    const wantsStandaloneList = viewMode === 'details_missing' || viewMode === 'other_files';
+    if (wantsStandaloneList) {
+      setStacksLoading(true);
+      setStacksError(null);
+    }
+    try {
+      const list = await window.teka.listStacks({
+        viewMode,
+        folderPathNfc: null,
+        artworkInvNo: selectedArtworkInvNo,
+        eventId: selectedEventId,
+        search: wantsStandaloneList ? search : '',
+        year,
+        assetRole,
+        missingJpegOnly,
+        needsDetailsOnly: viewMode === 'details_missing' || needsDetailsOnly,
+        cloudOnly: viewMode === 'other_files' ? cloudOnly : false,
+      });
+      if (seq !== stacksReqSeqRef.current) return;
+      setStacks(list);
+      setStacksError(null);
+      return list;
+    } catch (err) {
+      if (seq !== stacksReqSeqRef.current) return;
+      setStacksError(
+        err instanceof Error
+          ? err.message
+          : 'Could not read files in this view. Try again.',
+      );
+      return undefined;
+    } finally {
+      if (seq === stacksReqSeqRef.current && wantsStandaloneList) {
+        setStacksLoading(false);
+      }
+    }
   }, [
     summary,
     viewMode,
-    selectedFolderNfc,
     selectedArtworkInvNo,
     selectedEventId,
     search,
@@ -1863,14 +1923,12 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           (options?.showHistoryClearedNotice ? VAULT_SWITCH_HISTORY_NOTICE : null),
       );
 
-      const [tree, works, evs, vens, ppl] = await Promise.all([
-        window.teka.getFolderTree(),
+      const [works, evs, vens, ppl] = await Promise.all([
         window.teka.listArtworks({}),
         window.teka.listEvents({}),
         window.teka.listVenues({}),
         window.teka.listPeople({}),
       ]);
-      setFolderTree(tree);
       setArtworks(works);
       setEvents(evs);
       setVenues(vens);
@@ -2035,7 +2093,6 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           openedPathRef.current = null;
           setSummary(null);
           setVaultIdentityStatus(null);
-          setFolderTree([]);
           setStacks([]);
           setArtworks([]);
           setEvents([]);
@@ -2127,16 +2184,6 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     }
     if (check.status === 'not-a-vault' && !options?.createHere) {
       setPendingNewVaultPath(folderPath);
-      return;
-    }
-    // A missing vault is not replaced: it may only be on a drive that is not connected.
-    const replaces =
-      startup === 'app' &&
-      userProfile.role === 'artist' &&
-      check.vault === undefined &&
-      vaultState.vaults.some((v) => !v.missing);
-    if (replaces) {
-      setPendingArtistReplacePath(folderPath);
       return;
     }
     await openVaultAtPath(folderPath, false, {
@@ -2588,6 +2635,9 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         if (res.ok) {
           setHistoryRefusal(null);
           setDirtyDraftNotice(null);
+          if (rightPanelRef.current === 'none') {
+            setHistoryNotice(direction === 'undo' ? 'Undid last save.' : 'Redid save.');
+          }
           // Undoing many files at once says so and offers Redo; it does not ask first (D-170).
           setLargeUndo(
             direction === 'undo' && res.data.fileOpsReversed > LARGE_UNDO_FILE_OPS
@@ -2818,11 +2868,13 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   const rightPanel = resolveRightPanel({
     stage,
     viewMode,
+    artworkInvNo: selectedArtworkInvNo,
     eventId: selectedEventId,
     checkedCount: checkedStacks.length,
     focusedShotKey,
     visibleShotKeys,
   });
+  rightPanelRef.current = rightPanel;
   photoPanelShownRef.current = rightPanel === 'photo';
   // The same panel stays while a guessed event receives its permanent id, typed text included.
   const eventPanelKey = `${summary?.archiveHash ?? ''}:${
@@ -2831,34 +2883,31 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
 
   const heading = useMemo(() => {
     if (!summary) return { title: 'Vault', subtitle: '' };
-    if (viewMode === 'folders' && selectedFolderNfc) {
-      const rel = selectedFolderNfc.startsWith(summary.archiveRootNfc)
-        ? selectedFolderNfc.slice(summary.archiveRootNfc.length).replace(/^[/\\]+/, '')
-        : selectedFolderNfc;
-      const parts = rel.split('/').filter(Boolean);
-      return {
-        title: parts[parts.length - 1] ?? 'Folders',
-        subtitle: rel || summary.archiveRootNfc,
-      };
-    }
     const labels: Record<string, string> = {
-      folders: 'All Folders',
       artworks: 'Artworks',
       events: 'Events',
       venues: 'Venues',
       people: 'People',
+      details_missing: 'Details missing',
+      other_files: 'Other files',
     };
     return {
       title: needsDetailsOnly ? 'Details missing' : (labels[viewMode] ?? 'Artworks'),
-      subtitle: activeVault ? activeVault.label : summary.archiveRootNfc,
+      subtitle: '',
     };
-  }, [summary, activeVault, selectedFolderNfc, viewMode, needsDetailsOnly]);
+  }, [summary, viewMode, needsDetailsOnly]);
 
-  const pendingReplaceLabel = useMemo(() => {
-    if (!pendingArtistReplacePath) return '';
-    const segments = pendingArtistReplacePath.replace(/[\\/]+$/, '').split(/[\\/]/);
-    return segments[segments.length - 1] || pendingArtistReplacePath;
-  }, [pendingArtistReplacePath]);
+  const handleShowFolderInFileManager = useCallback(async (folderPathNfc: string) => {
+    if (typeof window.teka.showFolderInFileManager !== 'function') return;
+    try {
+      const res = await window.teka.showFolderInFileManager(folderPathNfc);
+      if (!res.ok) setErrorMessage(res.message);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'The file manager could not open this folder.',
+      );
+    }
+  }, []);
 
   const openArtworkFromAnywhere = (invNo: string) => {
     activeModeRef.current = 'browse';
@@ -3029,7 +3078,23 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         modes={registeredModes}
         onModeChange={handleModeChange}
         onHome={() => void handleHome()}
-        vaultName={activeVault?.label}
+        undoRedo={
+          activeMode === 'browse' &&
+          rightPanel === 'none' &&
+          vaultLinked &&
+          !metadataHistoryStatus.blockedReason &&
+          (metadataHistoryStatus.canUndo || metadataHistoryStatus.canRedo)
+            ? {
+                canUndo: metadataHistoryStatus.canUndo,
+                canRedo: metadataHistoryStatus.canRedo,
+                undoLabel: metadataHistoryStatus.undoLabel,
+                redoLabel: metadataHistoryStatus.redoLabel,
+                busy: historyBusy,
+                onUndo: () => void handleUndoMetadataSave(),
+                onRedo: () => void handleRedoMetadataSave(),
+              }
+            : null
+        }
         updateNotice={
           activeMode === 'browse' && !needsFirstRunIdentity ? (
             <UpdateNotice onOpenSettings={handleOpenSettings} />
@@ -3166,6 +3231,138 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         </div>
       )}
 
+      {!needsFirstRunIdentity &&
+        activeMode === 'browse' &&
+        rightPanel === 'none' &&
+        (() => {
+          const displayedRefusal =
+            historyRefusal?.code === 'RENAME_CONFIRMATION_REQUIRED' ? null : historyRefusal;
+          const blockedOrRefusal =
+            displayedRefusal !== null || metadataHistoryStatus.blockedReason !== null;
+          const displayMessage = displayedRefusal?.message ?? metadataHistoryStatus.blockedMessage;
+          const displayNextSteps = displayedRefusal?.nextSteps ?? metadataHistoryStatus.nextSteps;
+          const largeUndone =
+            largeUndo && largeUndo.redoTxId === metadataHistoryStatus.redoCommand?.txId
+              ? largeUndo
+              : null;
+          if (!blockedOrRefusal && !dirtyDraftNotice && !largeUndone) return null;
+          return (
+            <div
+              data-testid="app-history-notice"
+              className="px-4 py-2 text-[12px] border-b flex flex-col gap-1.5 shrink-0"
+              style={{
+                color: 'var(--text-primary)',
+                borderColor: 'var(--border-hairline)',
+                backgroundColor: 'var(--surface-panel)',
+              }}
+            >
+              {dirtyDraftNotice && (
+                <div role="status" className="flex items-center justify-between gap-3">
+                  <span style={{ color: 'var(--text-secondary)' }}>{dirtyDraftNotice}</span>
+                  <button
+                    type="button"
+                    onClick={onDismissDirtyNotice}
+                    className="text-[11px] px-2 py-0.5 border-0 rounded-[5px] bg-transparent cursor-pointer hover:bg-[var(--state-hover)]"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+              {largeUndone && (
+                <div
+                  data-testid="large-undo-notice"
+                  role="status"
+                  className="flex items-center justify-between gap-3"
+                >
+                  <span>
+                    {`${largeUndone.fileCount} files are back to their previous names. Links to them — an image placed in InDesign, a file opened from Photoshop — will break again.`}
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="large-undo-redo"
+                    disabled={!metadataHistoryStatus.canRedo || historyBusy}
+                    onClick={() => void handleRedoMetadataSave()}
+                    className="text-[11px] px-2 py-0.5 border-0 rounded-[5px] bg-transparent cursor-pointer hover:bg-[var(--state-hover)] disabled:opacity-40 shrink-0"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    Redo
+                  </button>
+                </div>
+              )}
+              {blockedOrRefusal && (
+                <div
+                  data-testid="metadata-history-refusal"
+                  role="alert"
+                  className="pl-2.5 border-0 border-l-2 flex flex-col gap-1"
+                  style={{ borderColor: 'var(--alert-error)' }}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex flex-col gap-0.5">
+                      {displayMessage && (
+                        <div style={{ color: 'var(--alert-error)' }}>{displayMessage}</div>
+                      )}
+                      {displayNextSteps && (
+                        <div style={{ color: 'var(--text-secondary)' }}>{displayNextSteps}</div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isRetirableRefusal(displayedRefusal) &&
+                        metadataHistoryStatus.blockedReason === null && (
+                          <button
+                            type="button"
+                            data-testid="metadata-retire-conflict-btn"
+                            disabled={historyBusy}
+                            onClick={() =>
+                              void handleRetireMetadataHistoryCommand(
+                                displayedRefusal.commandTxId,
+                                displayedRefusal.code,
+                              )
+                            }
+                            className="h-6 px-2 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer hover:bg-[var(--state-hover)] disabled:opacity-40"
+                            style={{ color: 'var(--text-primary)' }}
+                          >
+                            {SKIP_CHANGE_LABEL}
+                          </button>
+                        )}
+                      {displayedRefusal !== null && (
+                        <button
+                          type="button"
+                          data-testid="metadata-refusal-dismiss-btn"
+                          onClick={onDismissRefusal}
+                          className="h-6 px-2 text-[11px] border-0 rounded-[5px] bg-transparent cursor-pointer hover:bg-[var(--state-hover)]"
+                          style={{ color: 'var(--text-secondary)' }}
+                        >
+                          Dismiss
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {displayedRefusal?.affectedPaths && displayedRefusal.affectedPaths.length > 0 && (
+                    <ul
+                      data-testid="metadata-refusal-paths"
+                      className="m-0 pl-4 flex flex-col gap-0.5 text-[10px] font-mono"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      {displayedRefusal.affectedPaths.map((p) => (
+                        <li key={p} className="break-all">
+                          {p}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {displayedRefusal?.details && (
+                    <details className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
+                      <summary className="cursor-pointer">Details</summary>
+                      <div className="break-all">{displayedRefusal.details}</div>
+                    </details>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
       {!needsFirstRunIdentity && activeMode === 'browse' && resumableImports.length > 0 && (
         <div className="px-4 pt-2">
           <ResumeBanner
@@ -3247,22 +3444,6 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
               summary={summary}
               viewMode={viewMode}
               onViewModeChange={handleViewModeChange}
-              folderTree={folderTree}
-              selectedFolderNfc={selectedFolderNfc}
-              onSelectFolder={(pathNfc) => {
-                commitNavigation((prev) => ({
-                  ...prev,
-                  viewMode: 'folders',
-                  selection: {
-                    ...prev.selection,
-                    folderPathNfc: pathNfc,
-                    artworkInvNo: null,
-                    eventId: null,
-                    venueKey: null,
-                    personKey: null,
-                  },
-                }));
-              }}
               selectedYear={artworkFilter.year ?? null}
               onSelectYear={(yr) => {
                 commitNavigation((prev) =>
@@ -3466,6 +3647,26 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
                 headingTitle={heading.title}
                 headingSubtitle={heading.subtitle}
               />
+            ) : viewMode === 'other_files' ? (
+              <OtherFilesView
+                stacks={stacks}
+                loading={stacksLoading}
+                error={stacksError}
+                filtered={Boolean(search.trim() || cloudOnly)}
+                focusedShotKey={focusedShotKey}
+                selectedShotKeys={selectedShotKeys}
+                onSelectStack={handleClickShot}
+                onFocusStack={handleFocusShot}
+                onToggleSelectStack={handleToggleShotSelection}
+                onOpenLoupe={handleOpenLoupe}
+                onShowInFileManager={(folderPathNfc) =>
+                  void handleShowFolderInFileManager(folderPathNfc)
+                }
+                onRetry={() => void refreshStacks()}
+                gridColumns={gridColumns}
+                onAdjustGridColumns={handleAdjustGridColumns}
+                showStackIndicators={appSettings?.showStackIndicators ?? false}
+              />
             ) : needsDetailsOnly && summary.needsDetailsCount === 0 ? (
               <main className="flex-1 flex items-center justify-center min-w-0 px-6">
                 <p className="text-[13px]" style={{ color: 'var(--text-muted)' }}>
@@ -3501,7 +3702,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
                 onTitleFocused={handleEventTitleFocused}
                 onSave={handleCorrectEvent}
               />
-            ) : (
+            ) : rightPanel === 'photo' ? (
             <DetailsPanel
               onBackToEvent={
                 viewMode === 'events' &&
@@ -3527,19 +3728,10 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
               onEditEvent={handleEditEvent}
               onCorrectEvent={handleCorrectEventFromNotice}
               onRevealFolder={(folderPathNfc) => {
-                commitNavigation((prev) => ({
-                  ...prev,
-                  viewMode: 'folders',
-                  selection: {
-                    ...prev.selection,
-                    folderPathNfc,
-                    artworkInvNo: null,
-                    eventId: null,
-                  },
-                }));
+                void handleShowFolderInFileManager(folderPathNfc);
               }}
             />
-            )}
+            ) : null}
           </>
         )}
 
@@ -3699,66 +3891,6 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           onSaveVaultName={handleSaveVaultName}
           onRemoveVault={handleRemoveVault}
         />
-      )}
-
-      {pendingArtistReplacePath && (
-        <div
-          data-testid="artist-replace-vault-modal"
-          className="fixed inset-0 z-50 flex items-center justify-center p-6"
-          style={{ backgroundColor: 'rgba(20, 20, 20, 0.5)' }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="w-full max-w-md border p-6 flex flex-col gap-4"
-            style={{
-              backgroundColor: 'var(--surface-panel)',
-              borderColor: 'var(--border-strong)',
-            }}
-          >
-            <h2 className="font-editorial text-[20px] font-normal m-0">Switch to another vault?</h2>
-            <p className="text-[12px] m-0 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              TEKA will show <strong>{pendingReplaceLabel}</strong> instead of{' '}
-              <strong>{activeVault?.label ?? vaultState.vaults[0]?.label ?? 'the current vault'}</strong>
-              , which leaves the list of vaults. Its folder and files stay where they are, and you can
-              open it again at any time.
-            </p>
-            <div className="text-[11px] font-mono break-all p-2 border" style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}>
-              {pendingArtistReplacePath}
-            </div>
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                autoFocus
-                data-testid="artist-replace-cancel"
-                onClick={() => setPendingArtistReplacePath(null)}
-                className="h-8 px-3 text-[12px] border cursor-pointer"
-                style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-secondary)' }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                data-testid="artist-replace-confirm"
-                onClick={() => {
-                  const target = pendingArtistReplacePath;
-                  setPendingArtistReplacePath(null);
-                  void openVaultAtPath(target, true, {
-                    announceHistoryCleared: openedPathRef.current !== null,
-                  });
-                }}
-                className="h-8 px-4 text-[12px] font-medium border cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--accent-bg)',
-                  color: 'var(--accent-fg)',
-                  borderColor: 'var(--accent-bg)',
-                }}
-              >
-                Switch vault
-              </button>
-            </div>
-          </div>
-        </div>
       )}
 
       {vaultCopyDialog}

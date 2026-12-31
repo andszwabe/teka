@@ -42,16 +42,18 @@ export type CategoryTabShortcut =
   | { kind: 'cycle'; delta: 1 | -1 };
 
 /**
- * Browser-style category tab keys, active in Browse: Ctrl/Cmd+Tab and Ctrl/Cmd+Shift+Tab cycle
- * the tabs, Ctrl/Cmd+1..4 pick Artworks, Events, Venues and People. Alt is left for future
- * application tabs, so it never triggers this.
+ * Browser-style category tab keys, active in Browse: Ctrl/Cmd+Shift+Tab cycles the tabs forward
+ * (left to right, looping), and Ctrl/Cmd+1..4 pick Artworks, Events, Venues and People.
+ * Ctrl/Cmd+Tab is left free for future application tabs, and Alt is left alone too.
  */
 export function resolveCategoryTabShortcut(
   key: string,
   modifiers: CategoryTabShortcutModifiers,
 ): CategoryTabShortcut | null {
   if ((!modifiers.ctrlKey && !modifiers.metaKey) || modifiers.altKey) return null;
-  if (key === 'Tab') return { kind: 'cycle', delta: modifiers.shiftKey ? -1 : 1 };
+  if (key === 'Tab') {
+    return modifiers.shiftKey ? { kind: 'cycle', delta: 1 } : null;
+  }
   if (modifiers.shiftKey) return null;
   const n = Number(key);
   if (Number.isInteger(n) && n >= 1 && n <= PRIMARY_TABS.length) {

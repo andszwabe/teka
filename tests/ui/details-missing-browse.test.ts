@@ -75,7 +75,7 @@ describe('Details missing in Browse', () => {
     renderToStaticMarkup(
       React.createElement(topBar.TopBar, {
         stage: 'browse',
-        viewMode: 'folders',
+        viewMode: 'details_missing',
         summary: { needsDetailsCount, years: [], mediums: [], eventKinds: [] },
         search: '',
         artworkFilter: {},
@@ -95,7 +95,7 @@ describe('Details missing in Browse', () => {
 
   it('lists all photos with every other filter cleared, and toggles off again', () => {
     const on = app.toggleNeedsDetailsFilter(busyLocation());
-    expect(on.viewMode).toBe('folders');
+    expect(on.viewMode).toBe('details_missing');
     expect(on.selection.eventId).toBeNull();
     expect(on.selection.shotKeys).toEqual([]);
     expect(on.filters).toMatchObject({
@@ -108,7 +108,9 @@ describe('Details missing in Browse', () => {
       artwork: {},
       event: {},
     });
-    expect(app.toggleNeedsDetailsFilter(on).filters.needsDetailsOnly).toBeUndefined();
+    const off = app.toggleNeedsDetailsFilter(on);
+    expect(off.viewMode).toBe('artworks');
+    expect(off.filters.needsDetailsOnly).toBeUndefined();
   });
 
   it('keeps the filter while focusing photos and drops it when something else is opened', () => {

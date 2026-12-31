@@ -2408,39 +2408,13 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
         </form>
       ) : !selectedStack ? (
         <div className="p-5 flex flex-col gap-4">
-          <div className="font-editorial text-[20px]">Vault Overview</div>
-          {summary ? (
-            <dl className="grid grid-cols-2 gap-y-3 gap-x-2 text-[12px] m-0">
-              <div>
-                <dt style={{ color: 'var(--text-muted)' }}>Shots</dt>
-                <dd className="m-0 mt-0.5 text-[15px] tabular-nums font-medium">
-                  {summary.totalStacks}
-                </dd>
-              </div>
-              <div>
-                <dt style={{ color: 'var(--text-muted)' }}>Files</dt>
-                <dd className="m-0 mt-0.5 text-[15px] tabular-nums font-medium">
-                  {summary.totalFiles}
-                </dd>
-              </div>
-              <div>
-                <dt style={{ color: 'var(--text-muted)' }}>Unclassified</dt>
-                <dd className="m-0 mt-0.5 text-[15px] tabular-nums font-medium">
-                  {summary.unclassifiedCount}
-                </dd>
-              </div>
-              <div>
-                <dt style={{ color: 'var(--text-muted)' }}>Missing web JPEG</dt>
-                <dd className="m-0 mt-0.5 text-[15px] tabular-nums font-medium">
-                  {summary.missingJpegCount}
-                </dd>
-              </div>
-            </dl>
-          ) : (
-            <p className="text-[12px] m-0" style={{ color: 'var(--text-muted)' }}>
-              Select a shot to see and edit its details. Hold Ctrl/Cmd to select several.
-            </p>
-          )}
+          <p
+            data-testid="details-empty-prompt"
+            className="text-[12px] m-0"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            Select a photo to see and edit its details. Hold Ctrl/Cmd to select several.
+          </p>
           {renderHistoryControls()}
         </div>
       ) : (
@@ -2512,7 +2486,8 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   type="button"
                   data-testid="details-folder-link"
                   onClick={() => onRevealFolder?.(selectedStack.logicalParentDirNfc)}
-                  title="Reveal folder in Folders tree"
+                  title="Show in file manager"
+                  aria-label={`Show ${selectedStack.relativeFolderNfc} in file manager`}
                   className="text-[11px] font-mono truncate text-left underline cursor-pointer bg-transparent border-0 p-0 rounded-[4px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
                   style={{ color: 'var(--text-secondary)' }}
                 >

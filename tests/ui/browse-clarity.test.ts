@@ -495,16 +495,8 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
       }),
     );
 
-    for (const testId of [
-      'people-role-all',
-      'people-role-artist',
-      'people-role-curator',
-      'people-role-text_author',
-    ]) {
-      const btnMatch = html.match(new RegExp(`<button[^>]*data-testid="${testId}"[^>]*>`));
-      expect(btnMatch, `Expected filter button ${testId}`).not.toBeNull();
-      expect(btnMatch?.[0]).toContain('aria-pressed=');
-    }
+    expect(html).not.toContain('data-testid="people-role-all"');
+    expect(html).not.toContain('data-testid="people-role-artist"');
 
     const rolesMatch = html.match(/<div data-testid="person-roles"[^>]*>([\s\S]*?)<\/div>/);
     expect(rolesMatch).not.toBeNull();
@@ -686,7 +678,7 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
     expect(stayedInPeople.selection.personKey).toBe('p:katarzyna');
     expect(stayedInPeople.filters.person).toEqual({ role: 'curator' });
 
-    for (const viewMode of ['artworks', 'events', 'venues', 'folders'] as const) {
+    for (const viewMode of ['artworks', 'events', 'venues', 'details_missing', 'other_files'] as const) {
       const switched = normalizeNavigationLocation({ ...inPeople, viewMode });
       expect(switched.filters.person).toEqual({});
       expect(switched.selection.personKey).toBeNull();
@@ -724,9 +716,7 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
       }),
     );
 
-    const curatorBtn = html.match(/<button[^>]*data-testid="people-role-curator"[^>]*>/);
-    expect(curatorBtn).not.toBeNull();
-    expect(curatorBtn?.[0]).toContain('aria-pressed="true"');
+    expect(html).not.toContain('data-testid="people-role-curator"');
   });
 
   describe('N-19: .txt/.md preview in cards and ArchiveService.readTextSnippet', () => {
@@ -933,7 +923,6 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
       await svc.openArchive(vaultDir);
 
       const stacks = svc.listStacks({
-        viewMode: 'folders',
         folderPathNfc: null,
         artworkInvNo: null,
         eventId: null,
@@ -1092,7 +1081,8 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
     expect(sidebarHtml).not.toContain('aria-label="Browse modes"');
     expect(sidebarHtml).not.toContain('data-testid="view-tab-artworks"');
     expect(sidebarHtml).not.toContain('Artworks (0)');
-    expect(sidebarHtml).toContain('data-testid="view-tab-folders"');
+    expect(sidebarHtml).not.toContain('data-testid="view-tab-folders"');
+    expect(sidebarHtml).not.toContain('data-testid="sidebar-other-files"');
     expect(sidebarHtml).toContain('All Artworks');
   });
 
@@ -1191,7 +1181,7 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
     );
     expect(peopleListHtml).toContain('<h1 class="sr-only">People</h1>');
     expect(peopleListHtml).not.toContain('Vault Subtitle');
-    expect(peopleListHtml).toContain('data-testid="people-role-all"');
+    expect(peopleListHtml).not.toContain('data-testid="people-role-all"');
     expect(peopleListHtml).not.toContain('data-testid="person-detail-back"');
 
     const personDetailHtml = renderToStaticMarkup(
@@ -1279,10 +1269,7 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
     expect(artworksSidebarHtml).toMatch(/<div[^>]*class="[^"]*\bborder-t\b[^"]*shrink-0"/);
     expect(artworksSidebarHtml).not.toContain('border-l-2');
 
-    const foldersBtnRest =
-      artworksSidebarHtml.match(/<button[^>]*data-testid="view-tab-folders"[^>]*>/)?.[0] ?? '';
-    expect(foldersBtnRest).toContain('border-0');
-    expect(foldersBtnRest).not.toContain('background-color:transparent');
+    expect(artworksSidebarHtml).not.toContain('data-testid="view-tab-folders"');
 
     const allArtworksBtn =
       artworksSidebarHtml.match(/<button[^>]*>[\s\S]*?All Artworks[\s\S]*?<\/button>/)?.[0] ?? '';
@@ -1290,15 +1277,15 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
     expect(allArtworksBtn).not.toContain('background-color:transparent');
 
     const selectedArtworkBtn =
-      artworksSidebarHtml.match(/<button[^>]*>[\s\S]*?Composition[\s\S]*?<\/button>/)?.[0] ?? '';
+      artworksSidebarHtml.match(/<button[^>]*data-testid="sidebar-artwork-row"[^>]*>/)?.[0] ?? '';
     expect(selectedArtworkBtn).toContain('border-0');
     expect(selectedArtworkBtn).not.toContain('border-b');
     expect(selectedArtworkBtn).toContain('var(--state-selected)');
 
-    const foldersSidebarHtml = renderToStaticMarkup(
+    const otherFilesSidebarHtml = renderToStaticMarkup(
       React.createElement(leftSidebarMod.LeftSidebar, {
-        summary,
-        viewMode: 'folders' as unknown as 'people',
+        summary: { ...summary, otherFilesCount: 3 },
+        viewMode: 'other_files' as unknown as 'people',
         onViewModeChange: () => {},
         folderTree: [],
         selectedFolderNfc: null,
@@ -1321,10 +1308,10 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
         onAddVault: () => {},
       }),
     );
-    const foldersBtnActive =
-      foldersSidebarHtml.match(/<button[^>]*data-testid="view-tab-folders"[^>]*>/)?.[0] ?? '';
-    expect(foldersBtnActive).toContain('border-0');
-    expect(foldersBtnActive).toContain('var(--state-selected)');
+    const otherFilesBtnActive =
+      otherFilesSidebarHtml.match(/<button[^>]*data-testid="sidebar-other-files"[^>]*>/)?.[0] ?? '';
+    expect(otherFilesBtnActive).toContain('border-0');
+    expect(otherFilesBtnActive).toContain('var(--state-selected)');
 
     const gridHtml = renderToStaticMarkup(
       React.createElement(artworksViewMod.ArtworksView, {
@@ -1491,15 +1478,8 @@ describe('P6-1 browse clarity UI & core snippet reader', () => {
     for (const col of ['Name', 'Roles', 'In your vault']) {
       expect(peopleHeader).toContain(col);
     }
-    const curatorBtn =
-      peopleListHtml.match(/<button[^>]*data-testid="people-role-curator"[^>]*>/)?.[0] ?? '';
-    expect(curatorBtn).toContain('border-0');
-    expect(curatorBtn).toContain('var(--state-selected)');
-    expect(curatorBtn).not.toContain('var(--accent-bg)');
-    const allRoleBtn =
-      peopleListHtml.match(/<button[^>]*data-testid="people-role-all"[^>]*>/)?.[0] ?? '';
-    expect(allRoleBtn).toContain('border-0');
-    expect(allRoleBtn).toContain('hover:bg-[var(--state-hover)]');
+    expect(peopleListHtml).not.toContain('data-testid="people-role-curator"');
+    expect(peopleListHtml).not.toContain('data-testid="people-role-all"');
     const personRow =
       peopleListHtml.match(/<button[^>]*data-testid="person-row"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? '';
     const personRowOpen = personRow.slice(0, personRow.indexOf('>') + 1);

@@ -294,6 +294,104 @@ function parseJsonArray(raw: string | null | undefined): string[] {
   }
 }
 
+export interface ReachabilityPartition {
+  artworkFileIds: Set<string>;
+  eventFileIds: Set<string>;
+  otherFileIds: Set<string>;
+  otherStacks: ImageStack[];
+}
+
+/**
+ * Partitions all indexed files by reachability:
+ * - reachable via artworks: any stack linked in `file_artworks` to an existing artwork row
+ * - reachable via events: any view stack linked in `file_events` to an existing event row,
+ *   plus any `accompanying_text` stack under an event's `default_folder_path`
+ * - remainder (Other files): every indexed stack/file reachable via neither artworks nor events.
+ *
+ * Never filters by file extension.
+ */
+export function partitionIndexedFilesByReachability(params: {
+  artworkRows: readonly ArtworkRow[];
+  eventRows: readonly EventRow[];
+  files: readonly FileRecord[];
+  stacks: readonly ImageStack[];
+  fileArtworks: readonly FileArtworkRow[];
+  fileEvents: readonly FileEventRow[];
+}): ReachabilityPartition {
+  const artworkIds = new Set(params.artworkRows.map((a) => a.artwork_inv_no));
+  const eventIds = new Set(params.eventRows.map((e) => e.event_id));
+  const fileById = new Map(params.files.map((f) => [f.fileId, f]));
+  const stackByKey = new Map(params.stacks.map((s) => [s.shotKey, s]));
+
+  const artworkShotKeys = new Set<string>();
+  const artworkFileIds = new Set<string>();
+  for (const fa of params.fileArtworks) {
+    if (!artworkIds.has(fa.artwork_inv_no)) continue;
+    const file = fileById.get(fa.file_id);
+    if (!file) continue;
+    artworkFileIds.add(file.fileId);
+    const stack = stackByKey.get(file.shotKey);
+    if (!stack) continue;
+    artworkShotKeys.add(stack.shotKey);
+    for (const member of stack.files) {
+      artworkFileIds.add(member.fileId);
+    }
+  }
+
+  const eventShotKeys = new Set<string>();
+  const eventFileIds = new Set<string>();
+  for (const fe of params.fileEvents) {
+    if (!eventIds.has(fe.event_id)) continue;
+    const file = fileById.get(fe.file_id);
+    if (!file) continue;
+    const stack = stackByKey.get(file.shotKey);
+    if (!stack || !isViewStack(stack)) continue;
+    eventShotKeys.add(stack.shotKey);
+    for (const member of stack.files) {
+      eventFileIds.add(member.fileId);
+    }
+  }
+
+  for (const ev of params.eventRows) {
+    if (!ev.default_folder_path) continue;
+    for (const stack of params.stacks) {
+      if (
+        stack.assetRole === 'accompanying_text' &&
+        isUnderDir(stack.logicalParentDirNfc, ev.default_folder_path)
+      ) {
+        eventShotKeys.add(stack.shotKey);
+        for (const member of stack.files) {
+          eventFileIds.add(member.fileId);
+        }
+      }
+    }
+  }
+
+  const otherFileIds = new Set<string>();
+  const otherStacks: ImageStack[] = [];
+  for (const stack of params.stacks) {
+    if (artworkShotKeys.has(stack.shotKey) || eventShotKeys.has(stack.shotKey)) continue;
+    otherStacks.push(stack);
+    for (const member of stack.files) {
+      otherFileIds.add(member.fileId);
+    }
+  }
+
+  // Defensive pass: any indexed file row not present in `stacks` and not reachable via artworks/events.
+  for (const file of params.files) {
+    if (!artworkFileIds.has(file.fileId) && !eventFileIds.has(file.fileId)) {
+      otherFileIds.add(file.fileId);
+    }
+  }
+
+  return {
+    artworkFileIds,
+    eventFileIds,
+    otherFileIds,
+    otherStacks,
+  };
+}
+
 export function buildArtworkSummaries(params: {
   artworkRows: readonly ArtworkRow[];
   files: readonly FileRecord[];
