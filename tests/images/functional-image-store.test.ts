@@ -67,13 +67,13 @@ describe('FunctionalImageStore', () => {
     // Colliding distinct key gets a deterministic short suffix (case-insensitive check).
     const clash = allocateFunctionalImageFileName(
       existing,
-      'bliss-gallery-alt',
+      'example-gallery-alt',
       'example gallery',
       'cover',
       'venue',
     );
-    expect(clash).toMatch(/^bliss-gallery-[0-9a-f]{6}_cover\.jpg$/);
-    expect(clash.toLowerCase()).not.toBe('bliss-gallery_cover.jpg');
+    expect(clash).toMatch(/^example-gallery-[0-9a-f]{6}_cover\.jpg$/);
+    expect(clash.toLowerCase()).not.toBe('example-gallery_cover.jpg');
   });
 
   it('processes images to 900x600 JPEG with alpha flattened and all metadata stripped', async () => {
