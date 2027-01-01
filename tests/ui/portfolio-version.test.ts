@@ -307,6 +307,21 @@ describe('U2 version workspace', () => {
     expect(frame()).toContain('saved inherited');
   });
 
+  it('follows TEKA’s title colour until this version is given its own', async () => {
+    await mount();
+    expect(text('portfolio-inherited-accent')).toContain('From Master');
+    expect(find('portfolio-version-accent-picker')).toBeNull();
+
+    await click('portfolio-version-accent-follow', false);
+    await click('portfolio-version-accent-blue');
+    expect(vault.version('full-portfolio')!.settings).toEqual({ accent: '#2456c8' });
+    expect(vault.master().settings.accent).toBe('teka');
+
+    await click('portfolio-version-reset-accent');
+    expect(vault.version('full-portfolio')!.settings).toEqual({});
+    expect(find('portfolio-version-accent-picker')).toBeNull();
+  });
+
   it('chooses and orders works and photos for this version only, keeping them after reload', async () => {
     createVersion(vaultRoot, { name: 'Short' });
     await mount();

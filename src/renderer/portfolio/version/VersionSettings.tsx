@@ -5,6 +5,7 @@ import { resolveThemeChoice, type AddedFont } from '../../../shared/portfolio-th
 import { InheritedSetting } from '../InheritedSetting';
 import { roleAssignmentStatus } from '../layouts/model';
 import { ThemePicker } from '../ThemePicker';
+import { TitleColourField } from '../TitleColourField';
 import type { ThemeSample } from '../ThemePreview';
 import {
   BUILT_IN_SETTINGS,
@@ -146,6 +147,17 @@ export const VersionSettings: React.FC<Props> = ({
             className="w-6 h-6 bg-transparent"
           />
         </div>,
+      )}
+      {inherited(
+        'accent',
+        'Title colour',
+        shown('accent').own,
+        <TitleColourField
+          idPrefix="portfolio-version-accent"
+          disabled={readOnly}
+          value={shown('accent').value}
+          onChange={(accent) => set('accent', accent)}
+        />,
       )}
       {SELECTS.map((item) => {
         const current = shown(item.key);

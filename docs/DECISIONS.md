@@ -991,6 +991,15 @@ medium risk mostly in release workflows and two-feed selection.
   contrast against its surfaces and its button text (`src/shared/accent.ts`).
 - **Storage:** `<vault>/.teka/appearance.json` (docs/71). Missing, damaged or unrecognised data gives black and white.
 
+## D-173 · The accent colour in Portfolio (on a branch, awaiting owner review)
+
+- **Request (F-002).** Portfolio follows TEKA's accent colour by default, or takes its own.
+- **Where it shows:** the title of the first slide only. Body text, captions, photos, the website kit and status colours
+  stay as they were.
+- **Choice:** `accent` in portfolio settings, on Master and on each Version: `teka` (follow), `none` or `#rrggbb`.
+- **Existing portfolios:** nothing stored means no colour. Only new portfolios start on `teka`.
+- **Readability:** the title is darkened or lightened against the slide's own background to at least 4.5:1.
+
 ## Open questions
 
 - Where profile and app preference data live, and exactly what they include.

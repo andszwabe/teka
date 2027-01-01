@@ -560,6 +560,7 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
               key={version.data.id}
               portfolio={portfolio}
               record={version}
+              vaultAccent={ctx.vaultAccent}
               openVersion={(id) => selectTab(id ? `v:${id}` : MASTER_TAB)}
               openArtwork={ctx.openArtworkInBrowse}
               nameDrafts={nameDrafts}
