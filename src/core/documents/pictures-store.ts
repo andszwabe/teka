@@ -1,11 +1,13 @@
 /**
- * Which works in a vault were picked out of a PDF, one record each in
+ * Which pictures in a vault were picked out of a PDF, one record per work number in
  * `<vault>/.teka/pdf-pictures/<id>.json`: the PDF and page they came from. They are material about
- * another artist, so the vault owner's portfolio and website leave them out.
+ * another artist, so the vault owner's portfolio and website leave them out, whatever their details
+ * are later changed to.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ArtworkSummary, ImageStack } from '../../shared/types';
+import { trustedFiles } from '../identity/conflict-copy';
 import { readJson, writeJsonAtomic } from '../import-session/atomic-json';
 import { ensureDirInVault } from '../vault/root-guard';
 
@@ -21,6 +23,8 @@ export interface PickedPictureRecord {
   width: number;
   height: number;
   addedAt: string;
+  /** Content keys of the saved files, as the index holds them. Absent in older records. */
+  imageDataHashes?: string[];
 }
 
 const recordsDir = (vaultRoot: string): string =>
@@ -51,12 +55,22 @@ export function readPickedPictures(vaultRoot: string): PickedPictureRecord[] {
   return records;
 }
 
+const hashesOf = (record: PickedPictureRecord): string[] =>
+  Array.isArray(record.imageDataHashes) ? record.imageDataHashes : [];
+
+/** Writes a record, keeping the content keys already recorded under the same work number. */
 export function writePickedPicture(vaultRoot: string, record: PickedPictureRecord): void {
   const dir = recordsDir(vaultRoot);
   ensureDirInVault(vaultRoot, dir);
-  writeJsonAtomic(path.join(dir, `${record.artworkInvNo.replace(/[^\w-]/g, '-')}.json`), record, {
-    createDir: false,
-  });
+  // A number can be given out again once no file carries it; the earlier picture stays picked.
+  const earlier = readPickedPictures(vaultRoot)
+    .filter((r) => r.artworkInvNo === record.artworkInvNo)
+    .flatMap(hashesOf);
+  writeJsonAtomic(
+    path.join(dir, `${record.artworkInvNo.replace(/[^\w-]/g, '-')}.json`),
+    { ...record, imageDataHashes: [...new Set([...earlier, ...hashesOf(record)])] },
+    { createDir: false },
+  );
 }
 
 /** Takes picked pictures out of what Portfolio and the website are built from. */
@@ -64,15 +78,37 @@ export function withoutPickedPictures<T extends { artworks: ArtworkSummary[]; st
   vaultRoot: string,
   input: T,
 ): T {
-  const picked = new Set(readPickedPictures(vaultRoot).map((r) => r.artworkInvNo));
-  if (picked.size === 0) return input;
+  const records = readPickedPictures(vaultRoot);
+  if (records.length === 0) return input;
+  const picked = new Set(records.map((r) => r.artworkInvNo));
+  const pickedContent = new Set(records.flatMap(hashesOf));
+  const isPickedPicture = (stack: ImageStack): boolean =>
+    trustedFiles(stack.files).some(
+      (f) => f.imageDataHash !== null && pickedContent.has(f.imageDataHash),
+    );
+  const worksOf = (stack: ImageStack): string[] =>
+    (stack.metadata?.artworks ?? []).map((w) => w.invNo?.trim() ?? '');
+
+  const stacks: ImageStack[] = [];
+  /** Works a picked picture was moved to, and works that still have another picture. */
+  const movedTo = new Set<string>();
+  const stillShown = new Set<string>();
+  for (const stack of input.stacks) {
+    const works = worksOf(stack);
+    if (isPickedPicture(stack)) {
+      for (const invNo of works) movedTo.add(invNo);
+    } else if (works.length === 0 || !works.every((invNo) => picked.has(invNo))) {
+      // A view that also shows one of the owner's works stays.
+      stacks.push(stack);
+      for (const invNo of works) stillShown.add(invNo);
+    }
+  }
   return {
     ...input,
-    artworks: input.artworks.filter((a) => !picked.has(a.artworkInvNo)),
-    stacks: input.stacks.filter((stack) => {
-      const works = stack.metadata?.artworks ?? [];
-      // A view that also shows one of the owner's works stays.
-      return works.length === 0 || !works.every((w) => picked.has(w.invNo?.trim() ?? ''));
-    }),
+    artworks: input.artworks.filter(
+      ({ artworkInvNo: invNo }) =>
+        !picked.has(invNo) && (!movedTo.has(invNo) || stillShown.has(invNo)),
+    ),
+    stacks,
   };
 }

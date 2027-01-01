@@ -6,10 +6,12 @@ import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ArchiveService } from '../../src/core/archive-service';
 import { asShown, runPdfPictureJob } from '../../src/core/documents/pictures';
+import { withoutPickedPictures } from '../../src/core/documents/pictures-store';
 import { createDefaultPlatformAdapter } from '../../src/core/platform';
 import type { PlatformAdapter } from '../../src/core/platform/types';
 import { collectCatalogueInput } from '../../src/electron/portfolio/catalogue-input';
 import { emptyExhibitionDetails } from '../../src/shared/exhibitions';
+import type { DualLayerMetadata, ImageStack } from '../../src/shared/types';
 import { syntheticPicturePdf } from '../helpers/synthetic-picture-pdf';
 
 const sha = (file: string): string =>
@@ -175,6 +177,83 @@ describe('picking pictures from a PDF (F-022)', () => {
     });
     expect(service.listExhibitions().exhibitions[0].attachmentStates).toMatchObject([
       { found: true },
+    ]);
+  });
+
+  /** The normal metadata save, on the master and on the web copy, which are stacks of their own. */
+  const changePicked = async (change: (meta: DualLayerMetadata) => DualLayerMetadata) => {
+    for (const { shotKey, metadata } of service.listStacks({})) {
+      await service.saveStackMetadata(shotKey, change(metadata!));
+    }
+  };
+  const toView = (meta: DualLayerMetadata): DualLayerMetadata => ({
+    ...meta,
+    assetType: 'view',
+    artworks: [],
+  });
+  const toOtherWork = (meta: DualLayerMetadata): DualLayerMetadata => ({
+    ...meta,
+    artworks: [{ ...meta.artworks[0], invNo: 'EXAMPLE-OTHER-1' }],
+  });
+  const worksShown = (): string[] =>
+    service.listStacks({}).flatMap((s) => s.metadata?.artworks.map((a) => a.invNo) ?? []);
+
+  it.each([
+    ['an exhibition view with no works', toView, []],
+    ['a picture of another work', toOtherWork, ['EXAMPLE-OTHER-1']],
+  ])('keeps a picked picture out after it becomes %s', async (_name, change, invNos) => {
+    await save([{ page: 1, index: 0 }]);
+    await changePicked(change);
+    expect([...new Set(worksShown())]).toEqual(invNos);
+
+    const expectKeptOut = async () => {
+      const catalogue = await collectCatalogueInput(service, curator);
+      expect(catalogue.stacks).toEqual([]);
+      expect(catalogue.files).toEqual([]);
+      expect(catalogue.artworks).toEqual([]);
+    };
+    await expectKeptOut();
+    await service.close();
+    service = newService('curator-machine');
+    await service.openArchive(curator);
+    await service.rescanArchive();
+    await expectKeptOut();
+  });
+
+  it('still filters by work number when a record has no file identity', async () => {
+    await save([{ page: 1, index: 0 }]);
+    const dir = path.join(curator, '.teka', 'pdf-pictures');
+    const file = path.join(dir, fs.readdirSync(dir)[0]);
+    const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+    delete record.imageDataHashes;
+    fs.writeFileSync(file, JSON.stringify(record));
+    const catalogue = await collectCatalogueInput(service, curator);
+    expect(catalogue.stacks).toEqual([]);
+    expect(catalogue.artworks).toEqual([]);
+  });
+
+  it("keeps the owner's own photo that also shows a picked work", async () => {
+    await save([{ page: 1, index: 0 }]);
+    const [picked] = service.listStacks({});
+    const own: ImageStack = {
+      ...picked,
+      shotKey: 'own-view',
+      files: picked.files.map((f) => ({ ...f, imageDataHash: 'own-content' })),
+    };
+    const input = { artworks: service.listArtworks(), stacks: [picked, own] };
+    expect(withoutPickedPictures(curator, input).stacks).toEqual([]);
+    const shared: ImageStack = {
+      ...own,
+      metadata: {
+        ...own.metadata!,
+        artworks: [
+          ...own.metadata!.artworks,
+          { ...own.metadata!.artworks[0], invNo: 'EXAMPLE-OWN-1' },
+        ],
+      },
+    };
+    expect(withoutPickedPictures(curator, { ...input, stacks: [picked, shared] }).stacks).toEqual([
+      shared,
     ]);
   });
 

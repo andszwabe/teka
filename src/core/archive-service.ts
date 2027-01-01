@@ -349,7 +349,11 @@ import {
   runPdfPictureJob,
   type PdfPictureRunner,
 } from './documents/pictures';
-import { readPickedPictures, writePickedPicture } from './documents/pictures-store';
+import {
+  readPickedPictures,
+  writePickedPicture,
+  type PickedPictureRecord,
+} from './documents/pictures-store';
 
 const MAX_VIEWED_PDF_BYTES = 500 * 1024 * 1024;
 import type {
@@ -1473,13 +1477,14 @@ export class ArchiveService {
         throw new Error('TEKA could not prepare these pictures for your vault. Nothing was saved.');
       }
       // Recorded before the files are written, so they are never taken for the owner's own work.
+      const records: Array<[cardId: string, record: PickedPictureRecord]> = [];
       for (const card of cards) {
         const op = plan.operations.find((o) => o.cardId === card.cardId && o.metadata);
         const invNo = op?.metadata?.artworks[0]?.invNo;
         const entry = byName.get(card.baseName);
         const pick = entry?.[1];
         if (!invNo || !entry || !pick) continue;
-        writePickedPicture(home, {
+        const record: PickedPictureRecord = {
           schemaVersion: 1,
           artistName: artist,
           documentId: input.documentId,
@@ -1490,9 +1495,23 @@ export class ArchiveService {
           width: pick.width,
           height: pick.height,
           addedAt: new Date().toISOString(),
-        });
+          // Embedding details leaves this unchanged, so it still names the saved master.
+          imageDataHashes: [
+            await hashImageData(path.join(staging, `${card.baseName}.png`), 'raster'),
+          ],
+        };
+        writePickedPicture(home, record);
+        records.push([card.cardId, record]);
       }
       const done = await this.executeIngest(handle.planId);
+      // The web copies only exist now; they must stay recognised if they part from their master.
+      for (const [cardId, record] of records) {
+        for (const op of plan.operations) {
+          if (op.cardId !== cardId || op.imageRole !== 'web') continue;
+          const hash = await hashImageData(op.targetPath, 'raster').catch(() => null);
+          if (hash) writePickedPicture(home, { ...record, imageDataHashes: [hash] });
+        }
+      }
       if (done.failedCards?.length) {
         console.warn('[TEKA] Saving picked pictures failed:', done);
         throw new Error(
