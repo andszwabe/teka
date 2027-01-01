@@ -21,6 +21,7 @@ import { confirmImport } from './copy';
 import { listPastImports } from './past-imports';
 import { planImport, readPersistedAppSettings } from './plan';
 import { probeSource } from './probe';
+import { suggestShotClassifications } from './suggest';
 import { createDefaultPlatformAdapter } from '../platform';
 import {
   ImportRefusalError,
@@ -203,6 +204,12 @@ async function execute(
       });
     case 'cards':
       return deriveSessionCards(importsRootOf(args), sessionIdOf(args));
+    case 'suggestClassifications':
+      return suggestShotClassifications(
+        importsRootOf(args),
+        sessionIdOf(args),
+        Array.isArray(args.cardIds) ? args.cardIds.map((entry) => String(entry)) : undefined,
+      );
     case 'nextStudioName':
       return nextStudioNameForVault(
         stringArg(args, 'vault'),
@@ -253,7 +260,7 @@ async function execute(
         'UNKNOWN_VERB',
         `Unknown import command "${verb}".`,
         [
-          'Known verbs: create, get, getWithContext, status, list, listResumable, listPast, setStage, setRaws, probe, setSource, confirm, cards, nextStudioName, decideShot, splitShot, joinShots, pickMaster, describeShot, abandon, plan, commit, cleanupEdited.',
+          'Known verbs: create, get, getWithContext, status, list, listResumable, listPast, setStage, setRaws, probe, setSource, confirm, cards, suggestClassifications, nextStudioName, decideShot, splitShot, joinShots, pickMaster, describeShot, abandon, plan, commit, cleanupEdited.',
         ],
       );
   }

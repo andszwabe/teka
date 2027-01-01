@@ -107,6 +107,7 @@ import type {
 } from './history';
 import type {
   ImportCommitResult,
+  ImportShotSuggestion,
   ImportCopyProgress,
   ImportCopySummary,
   ImportCreateInput,
@@ -692,6 +693,12 @@ export interface TekaApi {
   openImportRawFolder(importsRoot: string, id: string): Promise<ImportReply<ImportOpenFolderResult>>;
   /** The session's derived cards, with its recorded overrides already applied (spec §10.1). */
   getImportCards(importsRoot: string, id: string): Promise<ImportReply<IngestCard[]>>;
+  /** Suggests Artwork or View for shots nobody has classified yet; reads only, records nothing. */
+  suggestImportClassifications(
+    importsRoot: string,
+    id: string,
+    cardIds?: string[],
+  ): Promise<ImportReply<ImportShotSuggestion[]>>;
   /** Persist one classify decision against the session record; `null` takes the decision back. */
   decideImportShot(
     importsRoot: string,

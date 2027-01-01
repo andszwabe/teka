@@ -57,7 +57,7 @@ const PRE_COPY_MUTATION_STAGES: ReadonlySet<ImportStage> = new Set<ImportStage>(
   'raws',
   'summary',
 ]);
-const SHOT_MUTATION_FORBIDDEN_STAGES: ReadonlySet<ImportStage> = new Set<ImportStage>([
+export const SHOT_MUTATION_FORBIDDEN_STAGES: ReadonlySet<ImportStage> = new Set<ImportStage>([
   'copy',
   'commit',
   'committed',

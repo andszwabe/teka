@@ -161,6 +161,8 @@ const api: TekaApi = {
     ipcRenderer.invoke('teka:nextStudioImportName', vault),
   getImportCards: (importsRoot: string, id: string) =>
     ipcRenderer.invoke('teka:getImportCards', importsRoot, id),
+  suggestImportClassifications: (importsRoot: string, id: string, cardIds?: string[]) =>
+    ipcRenderer.invoke('teka:suggestImportClassifications', importsRoot, id, cardIds),
   decideImportShot: (
     importsRoot: string,
     id: string,

@@ -14,7 +14,9 @@ import {
   cardState,
   fileVerdictWords,
   largestCardImage,
+  suggestionLine,
 } from '../../../shared/ingest-cards';
+import type { ImportShotSuggestion } from '../../../shared/import-session';
 import { formatPixelDimensions } from '../../../shared/media-format';
 import { IN_VAULT_LABEL, REJECT_HELP, SHOT_IN_VAULT_NOTICE } from '../../../shared/plain-words';
 import { useResizablePanelWidth } from '../../hooks/useResizablePanelWidth';
@@ -30,6 +32,8 @@ export interface ClassifyStageProps {
   captureType: BatchIngestDefaults['captureType'];
   /** The last master swap, named in words; null before the first `M`. */
   masterNotice: string | null;
+  /** Suggestions TEKA pre-selected, by card id. */
+  suggestions?: Readonly<Record<string, ImportShotSuggestion>>;
   /** How many shots the last "All remaining" classified, while it can still be taken back. */
   bulkCount?: number | null;
   onClassifyRemaining?: () => void;
@@ -216,6 +220,7 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
   activeCardIdx,
   captureType,
   masterNotice,
+  suggestions,
   bulkCount = null,
   onClassifyRemaining,
   onUndoBulk,
@@ -245,6 +250,10 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
   const isArchived = Boolean(activeCard) && !canEditShot(activeDraft);
   const classification = classificationOf(activeDraft);
   const isStudio = captureType === 'studio';
+  const suggested =
+    activeCard && !isArchived && !isStudio
+      ? suggestionLine(suggestions?.[activeCard.cardId], classification)
+      : null;
 
   const classified = cards.filter(
     (card) => classificationOf(drafts[card.cardId]) !== 'unassigned',
@@ -449,6 +458,11 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
               }}
             >
               {SHOT_IN_VAULT_NOTICE}
+            </div>
+          )}
+          {suggested && (
+            <div data-testid="classify-suggestion" style={{ color: 'var(--text-primary)' }}>
+              {suggested}
             </div>
           )}
           <div className="tabular-nums">

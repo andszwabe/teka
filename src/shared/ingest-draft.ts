@@ -9,6 +9,7 @@ import { deriveEventComposition } from './event-participants';
 import { personNames } from './person-names';
 import { isDefaultUserDisplayName } from './profile';
 import { resolveCopyrightTemplate } from './credit';
+import type { ImportShotSuggestion } from './import-session';
 import type { WorkDraft } from './work-draft';
 import {
   DEFAULT_REQUIRED_FIELDS,
@@ -609,6 +610,47 @@ export function updateCardDraft(
       dirtyFields: nextDirty,
     },
   };
+}
+
+/** One classification on one draft, with what follows from it. A missing draft changes nothing. */
+export function classifyCardDraft(
+  drafts: Record<string, CardDraft>,
+  card: IngestCard | undefined,
+  cardId: string,
+  classification: IngestClassification,
+  captureType: BatchIngestDefaults['captureType'],
+): Record<string, CardDraft> {
+  const next = updateCardDraft(drafts, cardId, {
+    classification,
+    ...(classification === 'view' && captureType === 'mixed'
+      ? { cardBranch: 'exhibition' as CardCaptureBranch }
+      : {}),
+  });
+  return next[cardId] ? { ...next, [cardId]: prefillViewWorks(next[cardId], card) } : next;
+}
+
+/**
+ * Pre-selects suggested classifications. Only shots that are still undecided and not in the vault take
+ * one, so a decision made while the pictures were being looked at stays. `applied` lists what changed.
+ */
+export function applyShotSuggestions(
+  drafts: Record<string, CardDraft>,
+  cards: readonly IngestCard[],
+  suggestions: readonly ImportShotSuggestion[],
+  captureType: BatchIngestDefaults['captureType'],
+): { drafts: Record<string, CardDraft>; applied: ImportShotSuggestion[] } {
+  const applied: ImportShotSuggestion[] = [];
+  if (captureType === 'studio') return { drafts, applied };
+  const open = new Set(remainingToClassify(cards, drafts));
+  let next = drafts;
+  for (const suggestion of suggestions) {
+    const { cardId, classification } = suggestion;
+    if (!open.has(cardId) || (classification !== 'artwork' && classification !== 'view')) continue;
+    const card = cards.find((entry) => entry.cardId === cardId);
+    next = classifyCardDraft(next, card, cardId, classification, captureType);
+    applied.push(suggestion);
+  }
+  return { drafts: next, applied };
 }
 
 export function applyCandidateToDraft(draft: CardDraft, candidate: TitleCandidate): CardDraft {

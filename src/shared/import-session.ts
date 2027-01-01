@@ -51,6 +51,17 @@ export interface ImportShotView {
   committedAt?: string;
 }
 
+/** What a photo seems to show. There is no "reject": TEKA never suggests leaving a photo out. */
+export type ShotSuggestionLabel = 'artwork' | 'view' | 'unclassified';
+
+/** A suggestion for one shot nobody has classified yet; `decideShot` records what is accepted. */
+export interface ImportShotSuggestion {
+  cardId: string;
+  classification: ShotSuggestionLabel;
+  /** Plain words, written to follow "Suggested: Artwork — ". */
+  reason: string;
+}
+
 export interface ImportSessionRecordView extends ImportSessionSnapshot {
   shots: Record<string, ImportShotView>;
   splits: Array<{ baseCardId: string; cardId: string; fsPaths: string[] }>;

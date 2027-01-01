@@ -31,6 +31,7 @@ import {
   setStage,
   splitShot,
 } from '../core/import-session/service';
+import { suggestShotClassifications } from '../core/import-session/suggest';
 import {
   IMPORT_SESSIONS_DIR,
   ImportRefusalError,
@@ -119,6 +120,7 @@ const IMPORT_WRITE_CHANNELS = new Set([
   'teka:setImportRawsDecision',
   'teka:confirmImportCopy',
   'teka:getImportCards',
+  'teka:suggestImportClassifications',
   'teka:decideImportShot',
   'teka:describeImportShot',
   'teka:pickImportMaster',
@@ -1094,6 +1096,23 @@ export function registerIpcHandlers(
       return deriveSessionCards(root, sessionId);
     });
   });
+
+  handleSafe(
+    'teka:suggestImportClassifications',
+    async (_event, importsRoot: string, id: string, cardIds?: string[]) => {
+      const rawRoot = requireNonEmptyString(importsRoot, 'importsRoot');
+      const sessionId = requireNonEmptyString(id, 'id');
+      if (
+        cardIds !== undefined &&
+        (!Array.isArray(cardIds) || cardIds.some((cardId) => typeof cardId !== 'string'))
+      ) {
+        throw new Error('Invalid IPC argument: cardIds must be an array of strings');
+      }
+      return importReply(() =>
+        suggestShotClassifications(resolveOpenVaultImportsRoot(rawRoot), sessionId, cardIds),
+      );
+    },
+  );
 
   handleSafe(
     'teka:decideImportShot',

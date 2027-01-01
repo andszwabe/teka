@@ -1,4 +1,5 @@
-import type { IngestCard, IngestCardFile } from './types';
+import type { ImportShotSuggestion } from './import-session';
+import type { IngestCard, IngestCardFile, IngestClassification } from './types';
 
 /**
  * Presentation helpers for the classify screen. They read the derived card only: a candidate
@@ -81,6 +82,16 @@ export function cardState(
 ): CardState {
   if (cardFlagWords(card).length > 0) return 'flagged';
   return classification === 'unassigned' ? 'undecided' : 'decided';
+}
+
+/** The line that explains a pre-selected label; null once the shot carries another one. */
+export function suggestionLine(
+  suggestion: ImportShotSuggestion | undefined,
+  classification: IngestClassification,
+): string | null {
+  if (!suggestion || suggestion.classification !== classification) return null;
+  const label = classification === 'view' ? 'Exhibition view' : 'Artwork';
+  return `Suggested: ${label} — ${suggestion.reason}. Change it if it is wrong.`;
 }
 
 /** A local role swap so the screen names the new master before the next derivation confirms it. */

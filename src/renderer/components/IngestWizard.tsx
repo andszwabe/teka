@@ -3,8 +3,10 @@ import { DEFAULT_CREDIT_TEMPLATE, resolveCredit } from '../../shared/credit';
 import { resolveCreditArtistName } from '../../shared/profile';
 import {
   applyCandidateToDraft,
+  applyShotSuggestions,
   buildTitleCandidates,
   canEditShot,
+  classifyCardDraft,
   countUndecidedCards,
   createDefaultBatchDefaults,
   createInitialCardDraft,
@@ -82,6 +84,7 @@ import {
   isImportRefusal,
   type ImportCommitResult,
   type ImportPlanHandle,
+  type ImportShotSuggestion,
   type ImportStageName,
   type PlanSummary,
 } from '../../shared/import-session';
@@ -92,7 +95,6 @@ import {
 } from '../../shared/card-draft-session';
 import {
   cardEmbeddedFields,
-  prefillViewWorks,
   syncEventFieldsWithFile,
 } from '../../shared/embedded-fields';
 import { cardMasterCandidates, swapCardMaster } from '../../shared/ingest-cards';
@@ -774,6 +776,8 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
   const batchDefaultsRef = useRef<BatchIngestDefaults>(createDefaultBatchDefaults());
   const stepRef = useRef<IngestWizardStep>('prestage');
   const activeCardIdxRef = useRef(0);
+  // Bumped when a session opens or the wizard goes away: a late answer must not touch newer decisions.
+  const suggestionRunRef = useRef(0);
   const describeOrderRef = useRef<number[]>([]);
   // The work a shot was linked to before its title was retyped: typing clears the link.
   const unlinkedRef = useRef<{ cardId: string; invNo: string } | null>(null);
@@ -806,6 +810,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
   // Ctrl+Z in a text field takes back typing, unless a change to many shots came after the typing.
   const undoInFieldRef = useRef(false);
   const applyLastToAllShotsRef = useRef<() => boolean>(() => false);
+  const [suggestions, setSuggestions] = useState<Record<string, ImportShotSuggestion>>({});
   const [masterNotice, setMasterNotice] = useState<string | null>(null);
   const [splitOpen, setSplitOpen] = useState(false);
 
@@ -943,6 +948,63 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
       ).catch((err) => setError(err instanceof Error ? err.message : String(err)));
     },
     [trackWrite],
+  );
+
+  /** The works a view takes from its file are works of this session, like the ones typed into it. */
+  const addDraftWorks = useCallback((added: readonly CardDraft[]) => {
+    const works = added.flatMap((draft) => draft.createdWorks ?? []);
+    setSessionWorks((prev) => {
+      const next = [...prev];
+      for (const work of works) {
+        if (!next.some((known) => known.invNo === work.invNo)) next.push(work);
+      }
+      return next.length > prev.length ? next : prev;
+    });
+  }, []);
+
+  /**
+   * Pre-selects Artwork or View on shots nobody has classified, where the picture is clear. Each one is
+   * an ordinary decision on the session record. It is not an undo step: it lands while the user works,
+   * and Ctrl+Z must take back what the user did last. The selected shot stays selected.
+   */
+  const suggestClassifications = useCallback(
+    async (cardIds: string[]): Promise<void> => {
+      const sessionId = sessionIdRef.current;
+      const root = importsRootRef.current;
+      if (!sessionId || !root || cardIds.length === 0) return;
+      if (batchDefaultsRef.current.captureType === 'studio') return;
+      if (typeof window.teka.suggestImportClassifications !== 'function') return;
+      const run = suggestionRunRef.current;
+      // Suggestions only save time: without them every shot is classified by hand.
+      const reply = await window.teka
+        .suggestImportClassifications(root, sessionId, cardIds)
+        .catch(() => null);
+      if (!reply || isImportRefusal(reply)) return;
+      if (run !== suggestionRunRef.current || stepRef.current !== 'classify') return;
+      const { drafts: after, applied } = applyShotSuggestions(
+        draftsRef.current,
+        cardsRef.current,
+        reply.data,
+        batchDefaultsRef.current.captureType,
+      );
+      if (applied.length === 0) return;
+      draftsRef.current = after;
+      setDrafts(after);
+      addDraftWorks(applied.map(({ cardId }) => after[cardId]));
+      setSuggestions((prev) => ({
+        ...prev,
+        ...Object.fromEntries(applied.map((entry) => [entry.cardId, entry])),
+      }));
+      for (const { cardId } of applied) persistClassification(cardId, after[cardId].classification);
+    },
+    [addDraftWorks, persistClassification],
+  );
+
+  useEffect(
+    () => () => {
+      suggestionRunRef.current += 1;
+    },
+    [],
   );
 
   const changeDraftHistory = useCallback((next: DraftHistory) => {
@@ -1112,11 +1174,12 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
         setActiveCardIdx(idx);
         setSplitOpen(false);
         setMasterNotice(null);
+        void suggestClassifications([newCardId]);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       }
     },
-    [flushAndWait, trackWrite],
+    [flushAndWait, suggestClassifications, trackWrite],
   );
 
   // Persist at most 300 ms after the artist stops editing a card.
@@ -1273,30 +1336,16 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
   const decideCard = useCallback(
     (cardId: string, classification: IngestClassification) => {
       if (!canEditShot(draftsRef.current[cardId])) return;
-      const patch: Partial<CardDraft> = {
-        classification,
-        ...(classification === 'view' && batchDefaultsRef.current.captureType === 'mixed'
-          ? { cardBranch: 'exhibition' as CardCaptureBranch }
-          : {}),
-      };
       const card = cardsRef.current.find((entry) => entry.cardId === cardId);
-      const classify = (prev: Record<string, CardDraft>): Record<string, CardDraft> => {
-        const next = updateCardDraft(prev, cardId, patch);
-        return next[cardId] ? { ...next, [cardId]: prefillViewWorks(next[cardId], card) } : next;
-      };
+      const { captureType } = batchDefaultsRef.current;
+      const classify = (prev: Record<string, CardDraft>): Record<string, CardDraft> =>
+        classifyCardDraft(prev, card, cardId, classification, captureType);
       const before = draftsRef.current;
       const prospective = classify(before);
       if (stepRef.current === 'classify') recordDraftStep('classify', before, prospective);
       draftsRef.current = prospective;
       setDrafts(classify);
-      // The works a view takes from its file are works of this session, like the ones typed into it.
-      const draftWorks = prospective[cardId]?.createdWorks ?? [];
-      setSessionWorks((prev) => {
-        const added = draftWorks.filter(
-          (work) => !prev.some((known) => known.invNo === work.invNo),
-        );
-        return added.length > 0 ? [...prev, ...added] : prev;
-      });
+      if (prospective[cardId]) addDraftWorks([prospective[cardId]]);
       persistClassification(cardId, classification);
 
       if (stepRef.current !== 'classify' || classification === 'unassigned') return;
@@ -1305,7 +1354,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
       const nextIdx = nextUndecidedCardIndex(cardsRef.current, prospective, from);
       if (nextIdx !== from) setActiveCardIdx(nextIdx);
     },
-    [persistClassification, recordDraftStep],
+    [addDraftWorks, persistClassification, recordDraftStep],
   );
 
   /** `A`: every shot nobody has classified yet becomes an Artwork, as one step to undo. */
@@ -1464,6 +1513,8 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
     setError(null);
     setSourceError(null);
     hydratedRef.current = false;
+    suggestionRunRef.current += 1;
+    setSuggestions({});
     if (flushTimerRef.current) {
       clearTimeout(flushTimerRef.current);
       flushTimerRef.current = null;
@@ -1553,6 +1604,13 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
       hydratedRef.current = true;
 
       setStep(alreadyDescribing ? 'describe' : 'classify');
+      if (!alreadyDescribing) {
+        // These refs follow the next render; the request and a quick answer need them now.
+        sessionIdRef.current = record.id;
+        batchDefaultsRef.current = effectiveDefaults;
+        stepRef.current = 'classify';
+        void suggestClassifications(remainingToClassify(cardsReply.data, hydrated));
+      }
     } catch (err) {
       sessionStageRef.current = null;
       setCards([]);
@@ -2217,6 +2275,7 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
             activeCardIdx={activeCardIdx}
             captureType={batchDefaults.captureType}
             masterNotice={masterNotice}
+            suggestions={suggestions}
             bulkCount={draftHistory.classify.undo.at(-1)?.bulkCount ?? null}
             onClassifyRemaining={classifyRemaining}
             onUndoBulk={() => runDraftStep('classify', 'undo')}
