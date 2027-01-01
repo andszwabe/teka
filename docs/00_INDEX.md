@@ -24,7 +24,7 @@ is actually a superseded decision.
 | `69_IMPORT-PREPROCESS.md` | Camera originals first, exports second; the D-98 notification | import flow |
 | `71_STORAGE-CONTRACT.md` | Where every kind of TEKA data lives: photos, `.teka/` files, index, recovery record | storing anything new |
 | `DECISIONS.md` | The decision log (D-72 onward), each with its reason and what it superseded | every design question |
-| `../AGENTS.md` | Project stage (**TESTING**), gates, and what must never be done | before committing anything |
+| `../AGENTS.md` | Project stage (**PRE-1.0**, D-162), gates, and what must never be done | before committing anything |
 
 **Rule that overrides everything else:** where a document and the code disagree, the code is what a user experiences, but the
 *decision* is usually right and the code is the defect. Say which one you think is wrong and why.
@@ -50,7 +50,7 @@ words in code, it is a regression — `tests/audit/vocabulary-guard.test.ts` exi
    lives in `<work>_master/`), and metadata carries identity (inventory number, `xmpMM:OriginalDocumentID`, content hashes).
    What belongs to the vault but not in a photo (shot covers, shot order, vocabulary) is readable JSON in `.teka/`
    (`71_STORAGE-CONTRACT.md`).
-2. **The cache** — SQLite (better-sqlite3), fully disposable during TESTING (D-87): it is rebuilt by scanning. Never reason
+2. **The cache** — SQLite (better-sqlite3), fully disposable during the pre-1.0 stage (D-87, D-162): it is rebuilt by scanning. Never reason
    from the cache as if it were durable.
 
 **The two flows that matter:**
