@@ -198,8 +198,8 @@ describe('blocks', () => {
     });
   });
 
-  it('does not read a WGW number as a camera number', () => {
-    expect(pair('WGW1583.jpg', 'WGW1584.jpg')).toMatchObject({ decision: 'ask', blockedBy: [] });
+  it('does not read an event-series number as a camera number', () => {
+    expect(pair('EVT1583.jpg', 'EVT1584.jpg')).toMatchObject({ decision: 'ask', blockedBy: [] });
   });
 
   it('lets an identical copy through', () => {

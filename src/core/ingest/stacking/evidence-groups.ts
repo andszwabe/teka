@@ -32,8 +32,8 @@ import {
 export const VERY_CLOSE_MAX_HAMMING = 12;
 export const PROVEN_MIN_MATCH = 0.95;
 
-/** Naming prefixes of event series, which are not camera numbers. WGW is Warsaw Gallery Weekend. */
-const EVENT_SERIES_PREFIXES: ReadonlySet<string> = new Set(['WGW']);
+/** Naming prefixes of event series, which are not camera numbers (e.g. invented event codes). */
+const EVENT_SERIES_PREFIXES: ReadonlySet<string> = new Set(['EVT']);
 
 /** 16 bands: two hashes at most 12 bits apart always share at least one band exactly. */
 const BAND_HEX = 4;
