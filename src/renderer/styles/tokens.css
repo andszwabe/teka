@@ -160,6 +160,8 @@
   --alert-error: #8c2323;
   --alert-success: #2e6b45;
   --text-autofill: #2e6b45;
+  /* A value TEKA judged by itself and may have wrong; the tooltip says what it saw. */
+  --text-auto-judged: #805500;
   --btn-success-bg: #2e6b45;
   --btn-success-fg: #ffffff;
   --thumb-radius: 4px;
@@ -183,6 +185,7 @@
   --alert-error: #d97777;
   --alert-success: #74b48a;
   --text-autofill: #74b48a;
+  --text-auto-judged: #e0b34d;
   --btn-success-bg: #357a51;
   --btn-success-fg: #ffffff;
   --thumb-radius: 4px;

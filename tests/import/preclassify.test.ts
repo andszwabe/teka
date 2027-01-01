@@ -22,8 +22,6 @@ import {
   singleArtwork,
 } from '../fixtures/synthetic-scenes';
 
-const NO_NAME = { artwork: false, view: false, eventFolder: false };
-
 describe('pre-classifier: what one picture shows', () => {
   let dir: string;
   let counter = 0;
@@ -33,15 +31,12 @@ describe('pre-classifier: what one picture shows', () => {
   });
   afterAll(() => cleanupTempDir(dir));
 
-  async function classify(
-    image: Buffer,
-    fileName = 'DSC01234.jpg',
-    folderName = '',
-  ): Promise<PreclassifyResult> {
+  async function classify(image: Buffer, name?: string): Promise<PreclassifyResult> {
     counter += 1;
-    const fsPath = path.join(dir, `${counter}.jpg`);
+    const fsPath = path.join(dir, name ?? `${counter}.jpg`);
+    fs.mkdirSync(path.dirname(fsPath), { recursive: true });
     fs.writeFileSync(fsPath, image);
-    return preclassifyImage({ fsPath, fileName, folderName });
+    return preclassifyImage(fsPath);
   }
 
   it('sees an exhibition view: light wall, floor, several pictures', async () => {
@@ -58,15 +53,8 @@ describe('pre-classifier: what one picture shows', () => {
     expect(result.reason).toBe('one work with an even border around it');
   });
 
-  it('calls a full-frame work an artwork only when the name says so', async () => {
-    const image = await fullFrameArtwork();
-    expect((await classify(image)).classification).toBe('unclassified');
-    const named = await classify(image, 'harbour_100x120cm.jpg');
-    expect(named.classification).toBe('artwork');
-    expect(named.reason).toBe('the name looks like an artwork name');
-  });
-
   it.each([
+    ['a full-frame work', fullFrameArtwork],
     ['a blank wall', blankWall],
     ['a painting of a room', paintingOfARoom],
     ['a dark, low-contrast room', darkRoom],
@@ -78,30 +66,18 @@ describe('pre-classifier: what one picture shows', () => {
     expect((await classify(await draw())).classification).toBe('unclassified');
   });
 
-  it('is not sure when the name and the picture disagree', async () => {
-    const view = await exhibitionView();
-    expect((await classify(view, 'harbour_100x120cm.jpg')).classification).toBe('unclassified');
-    const artwork = await singleArtwork();
-    expect((await classify(artwork, 'quiet-room_install_01.jpg')).classification).toBe(
-      'unclassified',
-    );
-  });
-
-  it('needs a room in the picture before a view name counts', async () => {
-    expect((await classify(await fullFrameArtwork(), 'open_space.jpg')).classification).toBe(
-      'unclassified',
-    );
-    const named = await classify(await diptychInRoom(), 'quiet-room_install_01.jpg');
-    expect(named.classification).toBe('view');
-    expect(named.reason).toContain('the file name says so');
-  });
-
-  it('does not let an event folder alone make a view', async () => {
-    const result = await classify(await singleArtwork(), 'DSC01234.jpg', '26_gallery_quiet-room');
-    expect(result.classification).toBe('artwork');
-    expect(
-      (await classify(await blankWall(), 'DSC01234.jpg', '26_gallery_quiet-room')).classification,
-    ).toBe('unclassified');
+  it('judges the picture, whatever the file and its folder are called', async () => {
+    const scenes = [
+      [await exhibitionView(), 'view'],
+      [await singleArtwork(), 'artwork'],
+      [await fullFrameArtwork(), 'unclassified'],
+    ] as const;
+    const names = ['harbour_100x120cm.jpg', '26_gallery_quiet-room/quiet-room_install_01.jpg'];
+    for (const [image, expected] of scenes) {
+      for (const name of names) {
+        expect((await classify(image, name)).classification, name).toBe(expected);
+      }
+    }
   });
 
   it('reads see-through, grey and 16-bit files', async () => {
@@ -114,21 +90,18 @@ describe('pre-classifier: what one picture shows', () => {
     for (const [name, buffer] of Object.entries(files)) {
       const fsPath = path.join(dir, name);
       fs.writeFileSync(fsPath, buffer);
-      const result = await preclassifyImage({ fsPath, fileName: name });
+      const result = await preclassifyImage(fsPath);
       expect(result.classification, name).toBe('artwork');
     }
   });
 
   it('gives no label, and no error, for a file it cannot open', async () => {
-    const broken = await classify(Buffer.from('not a picture'), 'harbour_100x120cm.jpg');
+    const broken = await classify(Buffer.from('not a picture'));
     expect(broken).toEqual({
       classification: 'unclassified',
       reason: 'this picture could not be opened',
     });
-    const missing = await preclassifyImage({
-      fsPath: path.join(dir, 'missing.jpg'),
-      fileName: 'missing.jpg',
-    });
+    const missing = await preclassifyImage(path.join(dir, 'missing.jpg'));
     expect(missing.classification).toBe('unclassified');
   });
 
@@ -136,15 +109,14 @@ describe('pre-classifier: what one picture shows', () => {
     const fsPath = path.join(dir, 'same.jpg');
     const image = await exhibitionView();
     fs.writeFileSync(fsPath, image);
-    const input = { fsPath, fileName: 'same.jpg' };
-    expect(await preclassifyImage(input)).toEqual(await preclassifyImage(input));
+    expect(await preclassifyImage(fsPath)).toEqual(await preclassifyImage(fsPath));
     expect(fs.readFileSync(fsPath).equals(image)).toBe(true);
   });
 
   it('never suggests a reject, whatever the cues', () => {
-    const seen = new Set<string>();
+    const seen = new Set<string>([scoreCues(null).classification]);
     // Each bit of `bits` is one yes/no cue, so every combination is tried.
-    for (let bits = 0; bits < 2 ** 7; bits += 1) {
+    for (let bits = 0; bits < 2 ** 5; bits += 1) {
       const on = (bit: number): boolean => ((bits >> bit) & 1) === 1;
       for (const objects of [0, 1, 2, 3]) {
         for (const fill of [0.1, 0.5]) {
@@ -159,8 +131,7 @@ describe('pre-classifier: what one picture shows', () => {
             evenMargin: on(3),
             roomLines: on(4),
           };
-          const name = { ...NO_NAME, artwork: on(5), view: on(6) };
-          seen.add(scoreCues(cues, name).classification);
+          seen.add(scoreCues(cues).classification);
         }
       }
     }

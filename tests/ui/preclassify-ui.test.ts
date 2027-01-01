@@ -9,11 +9,17 @@ import type {
   ImportShotSuggestion,
   ImportShotView,
 } from '../../src/shared/import-session';
-import { suggestionLine } from '../../src/shared/ingest-cards';
+import {
+  cardDraftFromSession,
+  cardDraftToDescribePatch,
+} from '../../src/shared/card-draft-session';
+import { autoJudgedHelp } from '../../src/shared/ingest-cards';
 import {
   applyShotSuggestions,
+  classifyCardDraft,
   createDefaultBatchDefaults,
   createInitialCardDraft,
+  isAutoJudged,
   type CardDraft,
 } from '../../src/shared/ingest-draft';
 import type { IngestCard } from '../../src/shared/types';
@@ -122,13 +128,35 @@ describe('pre-selecting suggestions on the drafts', () => {
     expect(mixed['card-1']).toMatchObject({ classification: 'view', cardBranch: 'exhibition' });
   });
 
-  it('explains the label only while the shot still carries it', () => {
-    expect(suggestionLine(SUGGESTIONS[0], 'view')).toBe(
-      'Suggested: Exhibition view — a floor and several pictures on the wall. Change it if it is wrong.',
+  it('marks a label as judged until a person chooses one, the same one included', () => {
+    const { drafts: after } = applyShotSuggestions(drafts(), CARDS, SUGGESTIONS, 'exhibition');
+    expect(CARDS.map((card) => isAutoJudged(after[card.cardId]))).toEqual([
+      true,
+      true,
+      false,
+      true,
+    ]);
+    const chosen = classifyCardDraft(after, CARDS[0], 'card-1', 'view', 'exhibition')['card-1'];
+    expect(chosen.classification).toBe('view');
+    expect(isAutoJudged(chosen)).toBe(false);
+  });
+
+  it('keeps the mark when the import is closed and opened again', () => {
+    const { drafts: after } = applyShotSuggestions(drafts(), CARDS, SUGGESTIONS, 'exhibition');
+    const describe = cardDraftToDescribePatch(after['card-1']);
+    const reopened = (classification: 'view' | 'reject'): CardDraft =>
+      cardDraftFromSession(defaults, { classification, describe }, CARDS[0]);
+    expect(isAutoJudged(reopened('view'))).toBe(true);
+    expect(isAutoJudged(reopened('reject'))).toBe(false);
+  });
+
+  it('says what TEKA saw, when that is still known', () => {
+    expect(autoJudgedHelp(SUGGESTIONS[0], 'view')).toBe(
+      'Automatically judged from the picture: a floor and several pictures on the wall. Change it if it is wrong.',
     );
-    expect(suggestionLine(SUGGESTIONS[0], 'artwork')).toBeNull();
-    expect(suggestionLine(SUGGESTIONS[2], 'unassigned')).toBeNull();
-    expect(suggestionLine(undefined, 'view')).toBeNull();
+    const plain = 'Automatically judged from the picture. Change it if it is wrong.';
+    expect(autoJudgedHelp(undefined, 'view')).toBe(plain);
+    expect(autoJudgedHelp(SUGGESTIONS[0], 'artwork')).toBe(plain);
   });
 });
 
@@ -178,6 +206,19 @@ describe('suggestions on the classify screen', () => {
     act(async () => {
       dom.container.querySelector(`[data-card-id="${cardId}"]`)!.click();
     });
+  const colorOf = (element: unknown): string | undefined =>
+    (element as { style: Record<string, string> } | null)?.style.color;
+  /** The quiet cue on a classification button: its colour and its tooltip. */
+  const cue = (testId: string) => ({
+    auto: find(testId)?.getAttribute('data-auto-judged') ?? null,
+    title: find(testId)?.getAttribute('title') ?? null,
+    color: colorOf(find(testId)),
+  });
+  const railLabels = () =>
+    dom.container
+      .querySelectorAll('[data-testid="classify-card-label"]')
+      .map((label) => [label.textContent, colorOf(label)]);
+  const NO_CUE = { auto: null, title: null, color: 'var(--text-primary)' };
   const activeCard = () =>
     CARDS.map((card) => card.cardId).find(
       (cardId) =>
@@ -295,7 +336,7 @@ describe('suggestions on the classify screen', () => {
     };
   }
 
-  it('pre-selects the label, says why, keeps the selected shot and lets the user change it', async () => {
+  it('pre-selects the label in yellow, explains it in the tooltip, and lets the user change it', async () => {
     const { suggestImportClassifications, decisions, answer } = await openClassify();
     expect(suggestImportClassifications.mock.calls[0][2]).toEqual([
       'card-1',
@@ -303,14 +344,25 @@ describe('suggestions on the classify screen', () => {
       'card-3',
       'card-4',
     ]);
-    expect(find('classify-suggestion')).toBeNull();
 
     await answer();
     expect(activeCard()).toBe('card-1');
     expect(pressed('classify-view')).toBe('true');
-    expect(find('classify-suggestion')?.textContent).toBe(
-      `Suggested: Exhibition view — ${FLOOR}. Change it if it is wrong.`,
-    );
+    expect(cue('classify-view')).toEqual({
+      auto: 'true',
+      title: `Automatically judged from the picture: ${FLOOR}. Change it if it is wrong.`,
+      color: 'var(--text-auto-judged)',
+    });
+    expect(cue('classify-artwork')).toMatchObject({ auto: null, title: null });
+    expect(railLabels()).toEqual([
+      ['view', 'var(--text-auto-judged)'],
+      ['artwork', 'var(--text-auto-judged)'],
+      ['not classified', 'var(--text-muted)'],
+      ['view', 'var(--text-auto-judged)'],
+    ]);
+    // The explanation is in the tooltip only; no line on the screen repeats it.
+    expect(dom.container.textContent).not.toContain(FLOOR);
+    expect(dom.container.textContent).not.toMatch(/suggested|automatically/i);
     expect(decisions()).toEqual([
       ['card-1', 'view'],
       ['card-2', 'artwork'],
@@ -320,16 +372,59 @@ describe('suggestions on the classify screen', () => {
 
     await click('classify-artwork');
     expect(decisions().at(-1)).toEqual(['card-1', 'artwork']);
-    // The sweep goes on to the one shot without a label, which shows no made-up suggestion.
-    expect(activeCard()).toBe('card-3');
-    expect(find('classify-suggestion')).toBeNull();
-    for (const button of ['artwork', 'view', 'other', 'exclude']) {
-      expect(pressed(`classify-${button}`), button).toBe('false');
-    }
+    // The next shot is pre-selected already, and it is still the next shot.
+    expect(activeCard()).toBe('card-2');
+    expect(cue('classify-artwork')).toMatchObject({ auto: 'true' });
 
     await selectCard('card-1');
     expect(pressed('classify-artwork')).toBe('true');
-    expect(find('classify-suggestion')).toBeNull();
+    expect(cue('classify-artwork')).toEqual(NO_CUE);
+  });
+
+  it('walks every shot in order, and choosing the judged label makes it the user’s own', async () => {
+    const { decisions, answer } = await openClassify();
+    await answer();
+
+    await click('classify-view');
+    expect(activeCard()).toBe('card-2');
+    await click('classify-artwork');
+    expect(activeCard()).toBe('card-3');
+    for (const button of ['artwork', 'view', 'other', 'exclude']) {
+      expect(pressed(`classify-${button}`), button).toBe('false');
+    }
+    await click('classify-other');
+    expect(activeCard()).toBe('card-4');
+    await click('classify-view');
+    // The last shot stays selected, as with the arrow keys.
+    expect(activeCard()).toBe('card-4');
+
+    expect(decisions().slice(3)).toEqual([
+      ['card-1', 'view'],
+      ['card-2', 'artwork'],
+      ['card-3', 'other'],
+      ['card-4', 'view'],
+    ]);
+    expect(cue('classify-view')).toEqual(NO_CUE);
+    expect(railLabels().every(([, color]) => color === 'var(--text-muted)')).toBe(true);
+    expect(find('classify-progress')?.textContent).toContain('4 of 4 shots classified');
+  });
+
+  it('brings the yellow label back when the choice is undone', async () => {
+    const { decisions, answer } = await openClassify();
+    await answer();
+    await click('classify-artwork');
+    const { KeyboardEvent: KeyEvent } = globalThis as unknown as {
+      KeyboardEvent: new (type: string, init: Record<string, unknown>) => object;
+    };
+    await act(async () => {
+      dom.win.dispatchEvent(
+        new KeyEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }),
+      );
+    });
+    expect(activeCard()).toBe('card-1');
+    expect(decisions().at(-1)).toEqual(['card-1', 'view']);
+    expect(cue('classify-view')).toMatchObject({ auto: 'true' });
+    expect(cue('classify-view').title).toContain(FLOOR);
   });
 
   it('keeps a saved decision, and one made while the pictures were being looked at', async () => {
@@ -353,7 +448,8 @@ describe('suggestions on the classify screen', () => {
     ]);
     await selectCard('card-4');
     expect(pressed('classify-exclude')).toBe('true');
-    expect(find('classify-suggestion')).toBeNull();
+    expect(cue('classify-exclude').auto).toBeNull();
+    expect(cue('classify-exclude').color).toBe('var(--text-primary)');
   });
 
   it('ignores an answer that comes after the wizard closed', async () => {
@@ -368,6 +464,6 @@ describe('suggestions on the classify screen', () => {
     const { suggestImportClassifications } = await openClassify({ context: STUDIO });
     expect(suggestImportClassifications).not.toHaveBeenCalled();
     expect(find('classify-view')).toBeNull();
-    expect(find('classify-suggestion')).toBeNull();
+    expect(cue('classify-artwork').auto).toBeNull();
   });
 });

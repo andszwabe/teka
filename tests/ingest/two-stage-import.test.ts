@@ -7,7 +7,7 @@ import {
   createInitialCardDraft,
   describeGroupLabel,
   isClassifyComplete,
-  nextUndecidedCardIndex,
+  nextEditableCardIndex,
   orderCardsForDescribe,
   updateCardDraft,
 } from '../../src/shared/ingest-draft';
@@ -76,22 +76,23 @@ describe('two-stage import: classify before describe', () => {
     expect(isClassifyComplete(cards, drafts)).toBe(true);
   });
 
-  it('advances to the next undecided card and wraps once', () => {
+  it('advances to the next shot in order, classified or not, and stops at the last', () => {
     const cards = [makeCard('c1', 'IMG_001'), makeCard('c2', 'IMG_002'), makeCard('c3', 'IMG_003')];
     let drafts: Record<string, ReturnType<typeof createInitialCardDraft>> = {};
     for (const card of cards) drafts[card.cardId] = createInitialCardDraft(defaults);
 
-    // From c1 after deciding it: next undecided is c2.
-    drafts = updateCardDraft(drafts, 'c1', { classification: 'artwork' });
-    expect(nextUndecidedCardIndex(cards, drafts, 0)).toBe(1);
+    // c2 has a label already and is still the next shot.
+    drafts = updateCardDraft(drafts, 'c2', { classification: 'view' });
+    expect(nextEditableCardIndex(cards, drafts, 0)).toBe(1);
 
-    // From the last card, wrap to the first one still undecided.
-    expect(nextUndecidedCardIndex(cards, drafts, 2)).toBe(1);
+    // A shot in the vault cannot be changed, so it is passed over.
+    drafts = updateCardDraft(drafts, 'c2', { committedAt: '2026-12-28T12:00:00.000Z' });
+    expect(nextEditableCardIndex(cards, drafts, 0)).toBe(2);
 
-    // Nothing left: stays where it is.
-    drafts = updateCardDraft(drafts, 'c2', { classification: 'artwork' });
-    drafts = updateCardDraft(drafts, 'c3', { classification: 'view' });
-    expect(nextUndecidedCardIndex(cards, drafts, 2)).toBe(2);
+    // The last shot, a single shot, and a last shot followed only by vault shots stay selected.
+    expect(nextEditableCardIndex(cards, drafts, 2)).toBe(2);
+    expect(nextEditableCardIndex(cards.slice(0, 1), drafts, 0)).toBe(0);
+    expect(nextEditableCardIndex(cards.slice(0, 2), drafts, 0)).toBe(0);
   });
 
   it('describes artworks before views, and rejects last', () => {

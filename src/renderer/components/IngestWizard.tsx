@@ -14,11 +14,12 @@ import {
   firstDescribeCardIndex,
   isClassifyComplete,
   formatDimensionsRaw,
-  nextUndecidedCardIndex,
+  nextEditableCardIndex,
   orderCardsForDescribe,
   parseNumOrNull,
   sessionArtworksFromDrafts,
   updateCardDraft,
+  withAutoJudged,
   applyFieldToOtherShots,
   otherShotsToChange,
   SESSION_WIDE_FIELDS,
@@ -1096,7 +1097,9 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
         return {
           ...next,
           [cardId]: syncEventFieldsWithFile(
-            next[cardId],
+            classification === current?.classification
+              ? next[cardId]
+              : withAutoJudged(next[cardId], false),
             cardEmbeddedFields(card),
             batchDefaultsRef.current,
           ),
@@ -1330,8 +1333,8 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
 
   /**
    * One classification decision. The session verb records it; on the classify pass the selection
-   * then moves to the next undecided card, because the pass is a sweep over the delivery. On
-   * describe it stays put, because there it is an edit.
+   * then moves to the next shot in order, pre-selected ones included, because each still needs a look.
+   * On describe it stays put, because there it is an edit.
    */
   const decideCard = useCallback(
     (cardId: string, classification: IngestClassification) => {
@@ -1351,10 +1354,10 @@ export const IngestWizard: React.FC<IngestWizardProps> = ({
       if (stepRef.current !== 'classify' || classification === 'unassigned') return;
       const from = cardsRef.current.findIndex((card) => card.cardId === cardId);
       if (from < 0) return;
-      const nextIdx = nextUndecidedCardIndex(cardsRef.current, prospective, from);
-      if (nextIdx !== from) setActiveCardIdx(nextIdx);
+      const nextIdx = nextEditableCardIndex(cardsRef.current, prospective, from);
+      if (nextIdx !== from) selectCard(nextIdx);
     },
-    [addDraftWorks, persistClassification, recordDraftStep],
+    [addDraftWorks, persistClassification, recordDraftStep, selectCard],
   );
 
   /** `A`: every shot nobody has classified yet becomes an Artwork, as one step to undo. */

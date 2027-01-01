@@ -412,17 +412,17 @@ export function isClassifyComplete(
 }
 
 /**
- * The next card still waiting for a decision, searching forward and wrapping once.
- * Returns `from` when nothing is left, so the caller keeps the selection where it is.
+ * The shot after this one in delivery order, whether or not it has a label already. Shots in the vault
+ * are passed over, because nothing on them can change. After the last shot the selection stays where
+ * it is, as it does with the arrow keys.
  */
-export function nextUndecidedCardIndex(
+export function nextEditableCardIndex(
   cards: readonly IngestCard[],
-  drafts: Record<string, CardDraft>,
+  drafts: Readonly<Record<string, CardDraft>>,
   from: number,
 ): number {
-  for (let step = 1; step <= cards.length; step += 1) {
-    const idx = (from + step) % cards.length;
-    if ((drafts[cards[idx].cardId]?.classification ?? 'unassigned') === 'unassigned') return idx;
+  for (let idx = from + 1; idx < cards.length; idx += 1) {
+    if (canEditShot(drafts[cards[idx].cardId])) return idx;
   }
   return from;
 }
@@ -612,13 +612,34 @@ export function updateCardDraft(
   };
 }
 
-/** One classification on one draft, with what follows from it. A missing draft changes nothing. */
+/** TEKA judged this shot's label from the picture and nobody has chosen one since. */
+export function isAutoJudged(draft: CardDraft | undefined): boolean {
+  return (
+    Boolean(draft?.autofilledFields?.classification) &&
+    (draft?.classification === 'artwork' || draft?.classification === 'view')
+  );
+}
+
+/** Sets or clears the mark behind `isAutoJudged`; it is saved and undone with the other fields' marks. */
+export function withAutoJudged(draft: CardDraft, auto: boolean): CardDraft {
+  if (Boolean(draft.autofilledFields?.classification) === auto) return draft;
+  const autofilledFields = { ...(draft.autofilledFields ?? {}) };
+  if (auto) autofilledFields.classification = true;
+  else delete autofilledFields.classification;
+  return { ...draft, autofilledFields };
+}
+
+/**
+ * One classification on one draft, with what follows from it. A missing draft changes nothing. Unless
+ * `auto` is set this is a person's choice, which ends the automatic mark even when the label is the same.
+ */
 export function classifyCardDraft(
   drafts: Record<string, CardDraft>,
   card: IngestCard | undefined,
   cardId: string,
   classification: IngestClassification,
   captureType: BatchIngestDefaults['captureType'],
+  auto = false,
 ): Record<string, CardDraft> {
   const next = updateCardDraft(drafts, cardId, {
     classification,
@@ -626,7 +647,8 @@ export function classifyCardDraft(
       ? { cardBranch: 'exhibition' as CardCaptureBranch }
       : {}),
   });
-  return next[cardId] ? { ...next, [cardId]: prefillViewWorks(next[cardId], card) } : next;
+  if (!next[cardId]) return next;
+  return { ...next, [cardId]: withAutoJudged(prefillViewWorks(next[cardId], card), auto) };
 }
 
 /**
@@ -647,7 +669,7 @@ export function applyShotSuggestions(
     const { cardId, classification } = suggestion;
     if (!open.has(cardId) || (classification !== 'artwork' && classification !== 'view')) continue;
     const card = cards.find((entry) => entry.cardId === cardId);
-    next = classifyCardDraft(next, card, cardId, classification, captureType);
+    next = classifyCardDraft(next, card, cardId, classification, captureType, true);
     applied.push(suggestion);
   }
   return { drafts: next, applied };

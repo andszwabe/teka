@@ -84,14 +84,16 @@ export function cardState(
   return classification === 'unassigned' ? 'undecided' : 'decided';
 }
 
-/** The line that explains a pre-selected label; null once the shot carries another one. */
-export function suggestionLine(
+/**
+ * The tooltip on a label TEKA judged from the picture. What it saw is known only while the import stays
+ * open; an import opened again keeps the mark, and the tooltip leaves that part out.
+ */
+export function autoJudgedHelp(
   suggestion: ImportShotSuggestion | undefined,
   classification: IngestClassification,
-): string | null {
-  if (!suggestion || suggestion.classification !== classification) return null;
-  const label = classification === 'view' ? 'Exhibition view' : 'Artwork';
-  return `Suggested: ${label} — ${suggestion.reason}. Change it if it is wrong.`;
+): string {
+  const seen = suggestion?.classification === classification ? `: ${suggestion.reason}` : '';
+  return `Automatically judged from the picture${seen}. Change it if it is wrong.`;
 }
 
 /** A local role swap so the screen names the new master before the next derivation confirms it. */

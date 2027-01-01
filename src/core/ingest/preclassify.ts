@@ -1,16 +1,11 @@
 import type { ShotSuggestionLabel } from '../../shared/import-session';
 import { runWithRasterFallback } from '../imaging/decode';
-import {
-  extractBaseStemNfc,
-  looksLikeArtworkName,
-  looksLikeExhibitionViewName,
-} from '../naming/patterns';
 
 /**
  * A local, rule-based guess at what a photo shows: one artwork, an exhibition view, or "not sure".
- * It measures a small copy of the picture (wall, floor, separate pictures, one dominant object, room
- * lines) and adds what the file name says. It reads one file and writes nothing. It never suggests
- * rejecting a photo, and anything ambiguous is `unclassified`.
+ * It judges the picture only, never its name or folder: wall, floor, separate pictures, one dominant
+ * object and room lines, measured on a small copy. It reads one file and writes nothing. It never
+ * suggests rejecting a photo, and anything ambiguous is `unclassified`.
  *
  * A white wall alone decides nothing: a single painting photographed on a wall has one too.
  */
@@ -43,27 +38,12 @@ export interface PictureCues {
   roomLines: boolean;
 }
 
-export interface NameCues {
-  artwork: boolean;
-  view: boolean;
-  /** Only the folder looks like an event; weak, because artwork photos sit in such folders too. */
-  eventFolder: boolean;
-}
-
 export interface PreclassifyResult {
   classification: ShotSuggestionLabel;
-  /** Plain words for the artist, written to follow "Suggested: Artwork — ". */
+  /** Plain words for the artist, written to follow "Automatically judged from the picture: ". */
   reason: string;
   scores?: { artwork: number; view: number };
   cues?: PictureCues;
-}
-
-export interface PreclassifyInput {
-  fsPath: string;
-  /** The delivered file name; its words are supporting evidence only. */
-  fileName: string;
-  /** The name of the folder the file was delivered in; blank when there is none. */
-  folderName?: string;
 }
 
 function median(values: number[]): number {
@@ -339,85 +319,55 @@ export function measurePicture(rgb: Uint8Array, width: number, height: number): 
   };
 }
 
-export function readNameCues(fileName: string, folderName = ''): NameCues {
-  const { baseStemNfc } = extractBaseStemNfc(fileName);
-  return {
-    artwork: looksLikeArtworkName(baseStemNfc, folderName),
-    view: looksLikeExhibitionViewName(baseStemNfc, ''),
-    eventFolder: looksLikeExhibitionViewName('', folderName),
-  };
-}
+/** Weighs the cues. A label needs its own picture evidence and a clear lead over the other one. */
+export function scoreCues(cues: PictureCues | null): PreclassifyResult {
+  const unsure = 'the picture does not show clearly which it is';
+  if (!cues) return { classification: 'unclassified', reason: unsure };
 
-/** Weighs the cues. A label needs a clear lead; a picture and a name that disagree give none. */
-export function scoreCues(cues: PictureCues | null, name: NameCues): PreclassifyResult {
-  const several = cues !== null && cues.objects >= 2 && !cues.closePanels;
-  const dominant = cues !== null && cues.largestFill >= DOMINANT_FILL;
+  const several = cues.objects >= 2 && !cues.closePanels;
+  const dominant = cues.largestFill >= DOMINANT_FILL;
   const scores = {
     view:
-      (cues?.floor ? 3 : 0) +
+      (cues.floor ? 3 : 0) +
       (several ? 2 : 0) +
-      (cues && cues.objects > 0 && cues.largestFill < 0.2 ? 1 : 0) +
-      (cues?.roomLines ? 1 : 0) +
-      (name.view ? 3 : 0) +
-      (name.eventFolder ? 1 : 0),
-    artwork:
-      (dominant ? 3 : 0) +
-      (dominant && cues.evenMargin ? 2 : 0) +
-      (dominant && !cues.floor ? 1 : 0) +
-      (dominant && cues.objects === 1 ? 1 : 0) +
-      (name.artwork ? 5 : 0),
+      (cues.objects > 0 && cues.largestFill < 0.2 ? 1 : 0) +
+      (cues.roomLines ? 1 : 0),
+    artwork: dominant
+      ? 3 + (cues.evenMargin ? 2 : 0) + (cues.floor ? 0 : 1) + (cues.objects === 1 ? 1 : 0)
+      : 0,
   };
   const result = (classification: ShotSuggestionLabel, reason: string): PreclassifyResult => ({
     classification,
     reason,
     scores,
-    ...(cues ? { cues } : {}),
+    cues,
   });
 
-  // What the picture must show when the name says nothing. A painting of a room has a painted wall and
-  // floor as well, so a view also needs a light, neutral wall and separate rectangular pictures on it.
+  // A painting of a room has a painted wall and floor as well, so a view also needs a light, neutral
+  // wall and separate rectangular pictures on it.
   const showsView =
-    cues !== null &&
     cues.galleryWall &&
     !cues.closePanels &&
     ((cues.floor && cues.pictures >= 2) || (cues.roomLines && cues.pictures >= 3));
-  const roomCue = cues !== null && (cues.floor || several || cues.roomLines);
   const showsArtwork = dominant && cues.evenMargin && cues.objects === 1;
 
-  if (
-    scores.view >= 4 &&
-    scores.view - scores.artwork >= 3 &&
-    !dominant &&
-    !name.artwork &&
-    (showsView || (name.view && roomCue))
-  ) {
-    if (showsView) {
-      return result(
-        'view',
-        cues.floor ? 'a floor and several pictures on the wall' : 'several pictures in a room',
-      );
-    }
-    return result('view', 'the file name says so, and the picture looks like a room');
-  }
-  if (
-    scores.artwork >= 5 &&
-    scores.artwork - scores.view >= 3 &&
-    !name.view &&
-    (showsArtwork || name.artwork)
-  ) {
+  if (showsView && !dominant && scores.view >= 4 && scores.view - scores.artwork >= 3) {
     return result(
-      'artwork',
-      showsArtwork ? 'one work with an even border around it' : 'the name looks like an artwork name',
+      'view',
+      cues.floor ? 'a floor and several pictures on the wall' : 'several pictures in a room',
     );
   }
-  return result('unclassified', 'the picture does not show clearly which it is');
+  if (showsArtwork && scores.artwork >= 5 && scores.artwork - scores.view >= 3) {
+    return result('artwork', 'one work with an even border around it');
+  }
+  return result('unclassified', unsure);
 }
 
 /** Suggests what one photo shows. A file that cannot be read is `unclassified`, never an error. */
-export async function preclassifyImage(input: PreclassifyInput): Promise<PreclassifyResult> {
+export async function preclassifyImage(fsPath: string): Promise<PreclassifyResult> {
   try {
     const { data, info } = await runWithRasterFallback(
-      input.fsPath,
+      fsPath,
       { failOn: 'none', sequentialRead: true, limitInputPixels: false },
       (image) =>
         image
@@ -430,10 +380,7 @@ export async function preclassifyImage(input: PreclassifyInput): Promise<Preclas
     );
     // A strip a few pixels wide has no wall or floor to measure.
     const measurable = info.channels === 3 && info.width >= 32 && info.height >= 32;
-    return scoreCues(
-      measurable ? measurePicture(data, info.width, info.height) : null,
-      readNameCues(input.fileName, input.folderName),
-    );
+    return scoreCues(measurable ? measurePicture(data, info.width, info.height) : null);
   } catch {
     return { classification: 'unclassified', reason: 'this picture could not be opened' };
   }

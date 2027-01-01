@@ -58,7 +58,7 @@ export type ShotSuggestionLabel = 'artwork' | 'view' | 'unclassified';
 export interface ImportShotSuggestion {
   cardId: string;
   classification: ShotSuggestionLabel;
-  /** Plain words, written to follow "Suggested: Artwork — ". */
+  /** Plain words, written to follow "Automatically judged from the picture: ". */
   reason: string;
 }
 

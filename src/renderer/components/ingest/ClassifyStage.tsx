@@ -5,16 +5,21 @@ import type {
   IngestCardFile,
   IngestClassification,
 } from '../../../shared/types';
-import { canEditShot, remainingToClassify, type CardDraft } from '../../../shared/ingest-draft';
+import {
+  canEditShot,
+  isAutoJudged,
+  remainingToClassify,
+  type CardDraft,
+} from '../../../shared/ingest-draft';
 import {
   archivedFileCount,
+  autoJudgedHelp,
   cardFlagWords,
   cardMasterCandidates,
   cardPrimaryFileName,
   cardState,
   fileVerdictWords,
   largestCardImage,
-  suggestionLine,
 } from '../../../shared/ingest-cards';
 import type { ImportShotSuggestion } from '../../../shared/import-session';
 import { formatPixelDimensions } from '../../../shared/media-format';
@@ -32,7 +37,7 @@ export interface ClassifyStageProps {
   captureType: BatchIngestDefaults['captureType'];
   /** The last master swap, named in words; null before the first `M`. */
   masterNotice: string | null;
-  /** Suggestions TEKA pre-selected, by card id. */
+  /** What TEKA saw on the shots it pre-selected, by card id; shown in the tooltip. */
   suggestions?: Readonly<Record<string, ImportShotSuggestion>>;
   /** How many shots the last "All remaining" classified, while it can still be taken back. */
   bulkCount?: number | null;
@@ -84,8 +89,9 @@ const ClassifyRail: React.FC<{
   cards: readonly IngestCard[];
   drafts: Record<string, CardDraft>;
   activeCardIdx: number;
+  suggestions: ClassifyStageProps['suggestions'];
   onSelect: (idx: number) => void;
-}> = ({ cards, drafts, activeCardIdx, onSelect }) => {
+}> = ({ cards, drafts, activeCardIdx, suggestions, onSelect }) => {
   const { width, isDragging, handleProps } = useResizablePanelWidth({
     defaultWidth: CLASSIFY_RAIL_DEFAULT_WIDTH,
     minWidth: CLASSIFY_RAIL_MIN_WIDTH,
@@ -123,6 +129,7 @@ const ClassifyRail: React.FC<{
           const draft = drafts[card.cardId];
           const isArchived = !canEditShot(draft);
           const classification = classificationOf(draft);
+          const autoJudged = isAutoJudged(draft);
           const state = cardState(card, classification);
           const flags = cardFlagWords(card);
           const isSelected = idx === activeCardIdx;
@@ -180,8 +187,17 @@ const ClassifyRail: React.FC<{
                     </span>
                   ) : (
                     <span
+                      data-testid="classify-card-label"
+                      data-auto-judged={autoJudged ? 'true' : undefined}
+                      title={
+                        autoJudged
+                          ? autoJudgedHelp(suggestions?.[card.cardId], classification)
+                          : undefined
+                      }
                       className="text-[10px] shrink-0"
-                      style={{ color: 'var(--text-muted)' }}
+                      style={{
+                        color: autoJudged ? 'var(--text-auto-judged)' : 'var(--text-muted)',
+                      }}
                     >
                       {classification === 'unassigned'
                         ? 'not classified'
@@ -250,10 +266,11 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
   const isArchived = Boolean(activeCard) && !canEditShot(activeDraft);
   const classification = classificationOf(activeDraft);
   const isStudio = captureType === 'studio';
-  const suggested =
-    activeCard && !isArchived && !isStudio
-      ? suggestionLine(suggestions?.[activeCard.cardId], classification)
-      : null;
+  const autoJudged =
+    activeCard && !isArchived && isAutoJudged(activeDraft)
+      ? autoJudgedHelp(suggestions?.[activeCard.cardId], classification)
+      : undefined;
+  const selectedColour = autoJudged ? 'var(--text-auto-judged)' : 'var(--text-primary)';
 
   const classified = cards.filter(
     (card) => classificationOf(drafts[card.cardId]) !== 'unassigned',
@@ -277,6 +294,7 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
           cards={cards}
           drafts={drafts}
           activeCardIdx={activeCardIdx}
+          suggestions={suggestions}
           onSelect={onSelect}
         />
 
@@ -460,11 +478,6 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
               {SHOT_IN_VAULT_NOTICE}
             </div>
           )}
-          {suggested && (
-            <div data-testid="classify-suggestion" style={{ color: 'var(--text-primary)' }}>
-              {suggested}
-            </div>
-          )}
           <div className="tabular-nums">
             {classified} of {cards.length} shots classified
           </div>
@@ -539,6 +552,8 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
           type="button"
           data-testid="classify-artwork"
           aria-pressed={classification === 'artwork'}
+          data-auto-judged={classification === 'artwork' && autoJudged ? 'true' : undefined}
+          title={classification === 'artwork' ? autoJudged : undefined}
           disabled={!activeCard || isArchived}
           onClick={() => activeCard && !isArchived && onClassify(activeCard.cardId, 'artwork')}
           className={`h-8 px-3 text-[12px] border-0 rounded-[5px] cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent ${
@@ -546,7 +561,7 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
           }`}
           style={{
             backgroundColor: classification === 'artwork' ? 'var(--state-selected)' : 'transparent',
-            color: classification === 'artwork' ? 'var(--text-primary)' : 'var(--text-secondary)',
+            color: classification === 'artwork' ? selectedColour : 'var(--text-secondary)',
           }}
         >
           <span className="tabular-nums mr-1.5">1</span>Artwork
@@ -556,6 +571,8 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
             type="button"
             data-testid="classify-view"
             aria-pressed={classification === 'view'}
+            data-auto-judged={classification === 'view' && autoJudged ? 'true' : undefined}
+            title={classification === 'view' ? autoJudged : undefined}
             disabled={!activeCard || isArchived}
             onClick={() => activeCard && !isArchived && onClassify(activeCard.cardId, 'view')}
             className={`h-8 px-3 text-[12px] border-0 rounded-[5px] cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent ${
@@ -563,7 +580,7 @@ export const ClassifyStage: React.FC<ClassifyStageProps> = ({
             }`}
             style={{
               backgroundColor: classification === 'view' ? 'var(--state-selected)' : 'transparent',
-              color: classification === 'view' ? 'var(--text-primary)' : 'var(--text-secondary)',
+              color: classification === 'view' ? selectedColour : 'var(--text-secondary)',
             }}
           >
             <span className="tabular-nums mr-1.5">2</span>View
