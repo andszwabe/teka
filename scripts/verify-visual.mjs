@@ -425,6 +425,23 @@ fs.writeFileSync(
 
 await buildFixtureArchive(fixtureArchive);
 
+/** `--curator-start` captures a curator's start view instead of running the artist checks. */
+const curatorStart = process.argv.includes('--curator-start');
+
+if (curatorStart) {
+  const preferencesPath = path.join(tekaConfigDir, 'preferences.json');
+  const preferences = JSON.parse(fs.readFileSync(preferencesPath, 'utf8'));
+  preferences.userProfile.role = 'curator';
+  fs.writeFileSync(preferencesPath, JSON.stringify(preferences, null, 2), 'utf8');
+  writeFixtureFile(
+    path.join(fixtureArchive, '.teka', 'archives', `${crypto.randomUUID()}.json`),
+    JSON.stringify({
+      name: 'Marcel Broodthaers',
+      vault: { vaultId: crypto.randomUUID(), path: path.join(tmpDir, 'artist-archive') },
+    }),
+  );
+}
+
 // One linked artist with one synthetic PDF, to drive the viewer in the built app (file://, real CSP).
 function writeFixtureDocument(root) {
   const artistVaultId = crypto.randomUUID();
@@ -455,7 +472,92 @@ function writeFixtureDocument(root) {
     size: bytes.length,
   });
 }
-writeFixtureDocument(fixtureArchive);
+if (!curatorStart) writeFixtureDocument(fixtureArchive);
+
+/** Returns an exit code. The exhibitions are made through the app's own calls. */
+async function captureCuratorStart(cdp) {
+  const evaluate = async (expression) =>
+    (await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }))
+      .result.value;
+  const waitFor = async (expression) => {
+    const start = Date.now();
+    while (Date.now() - start < 20000) {
+      if (await evaluate(expression)) return true;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    return false;
+  };
+  const click = (testId) => evaluate(`document.querySelector('[data-testid="${testId}"]')?.click()`);
+  const capture = async (name) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(artifactsDir, name), Buffer.from(shot.data, 'base64'));
+  };
+  const fail = async (step) => {
+    const text = await evaluate(`document.body.innerText.slice(0, 600)`);
+    console.error(`verify:visual FAILED (curator start): ${step}. The window shows:\n${text}`);
+    return 1;
+  };
+
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: 1440,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  if (!(await waitFor(`!!document.querySelector('[data-testid="curator-start-view"]')`))) {
+    return fail('the start view did not open');
+  }
+  // The hidden display does not advance transitions, so they are switched off for these shots.
+  await evaluate(
+    `document.head.insertAdjacentHTML('beforeend', '<style>*, *::before, *::after { transition: none !important; }</style>')`,
+  );
+  for (const [title, startDate] of [
+    ['The Eagle from the Oligocene to the Present', '1972-05-16'],
+    ['Décor', '1975-06-11'],
+  ]) {
+    const details = JSON.stringify({
+      title,
+      status: 'past',
+      startDate,
+      endDate: '',
+      venue: 'Example Gallery',
+      city: '',
+      coCurators: [],
+      text: '',
+      artists: [],
+      attachments: [],
+    });
+    const made = await evaluate(
+      `window.teka.createExhibition(${details}, null).then((r) => r.ok || r.message)`,
+    );
+    if (made !== true) return fail(`an exhibition was not saved: ${made}`);
+  }
+  // Home reads the list again.
+  await click('topbar-wordmark');
+  if (
+    !(await waitFor(
+      `document.querySelectorAll('[data-testid="curator-start-exhibition"]').length === 2 &&
+       !!document.querySelector('[data-testid="curator-start-archive"]')`,
+    ))
+  ) {
+    return fail('the archive and exhibitions were not listed');
+  }
+  await capture('curator-start.png');
+  await click('topbar-theme-btn');
+  if (!(await waitFor(`document.documentElement.dataset.theme === 'dark'`))) {
+    return fail('the dark theme did not apply');
+  }
+  await capture('curator-start-dark.png');
+  console.log(
+    JSON.stringify({
+      ok: true,
+      screenshot: 'artifacts/curator-start.png',
+      screenshotDark: 'artifacts/curator-start-dark.png',
+    }),
+  );
+  return 0;
+}
 
 const cdpPort = 9235;
 // `--packaged <binary>` runs the same checks against a packed app instead of the built folder.
@@ -504,11 +606,17 @@ child.stdout.on('data', (chunk) => outputLines.push(String(chunk)));
 
 let exitCode = 0;
 
-try {
+run: try {
   const wsUrl = await waitForCdpTarget(cdpPort, 25000);
   const cdp = await createCdpClient(wsUrl);
   await cdp.send('Page.enable');
   await cdp.send('Runtime.enable');
+
+  if (curatorStart) {
+    exitCode = await captureCuratorStart(cdp);
+    cdp.close();
+    break run;
+  }
 
   const start = Date.now();
   let state = {
