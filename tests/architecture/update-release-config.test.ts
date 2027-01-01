@@ -265,8 +265,9 @@ describe('update release configuration', () => {
       expect(text).toContain('withdraw-release.yml');
       expect(text).toContain('--latest=false');
       expect(text).toContain('npm run pack:linux');
-      expect(text).toMatch(/no\s+(?:separate\s+unsigned\s+test\s+build|test-build\s+concept)/);
     }
+    expect(agents).toMatch(/never\s+tagged,\s+uploaded\s+or\s+given\s+to\s+a\s+tester/);
+    expect(d161).toMatch(/no\s+separate\s+unsigned\s+test\s+build/);
     expect(d161).toContain('### Per-OS update lookup');
     expect(d161).toMatch(/first release containing the\s+per-OS lookup must be `both`/);
   });

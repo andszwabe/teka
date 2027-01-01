@@ -39,9 +39,10 @@ decision and a communicated migration plan.
 - **Versioning:** TEKA versions are `n.n.NN`. "Cut the next sub-version" means increase the last number by one: 0.2.2 → 0.2.3;
   0.2.9 → 0.2.10. The capitals mark which number changes, not two digits: never write 0.2.03 (semver forbids leading zeros
   and the updater rejects it). Change the first or second number only when the owner explicitly asks.
-- **Release-only builds:** (D-161) release only on the owner's call; there is no test-build concept, updates-off build or
-  test channel. A quick Linux check is `npm run pack:linux` (no tag, no release); anything a tester installs, and any
-  update test, is a real signed release. Never build per slice or push; batch, keep one release in progress, and release
+- **Release-only builds:** (D-161, D-171) release only on the owner's call; no updates-off build or test channel. One
+  exception: local Linux test builds labelled `X.Y.Z-dev.N`, for the owner's own machine only, never tagged, uploaded or
+  given to a tester. A quick Linux check is `npm run pack:linux` (no tag, no release); anything a tester installs, and
+  any update test, is a real signed release. Never build per slice or push; batch, keep one release in progress, and release
   when it is worth a tester's time, with local checks in between.
   - One version sequence; a release is `linux`, `mac` or `both`, and an OS may skip versions. Only `both` gets GitHub's
     "latest" badge and the README download links; platform-only releases publish with `--latest=false`.
