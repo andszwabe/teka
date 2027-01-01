@@ -7,6 +7,7 @@ import { PersistentExifToolEngine, type RawTagRecord } from '../../metadata/exif
 import { embeddedFileFields } from '../../metadata/embedded-fields';
 import type { PlatformAdapter } from '../../platform/types';
 import { RAW_EXTENSIONS, RASTER_EXTENSIONS, shouldIgnoreFsEntry } from '../../scanner/classify';
+import { captureEvidenceFrom } from './capture-evidence';
 import { computeDeliveryStats, flagOutliers } from './outliers';
 import { assignRoles } from './pairing';
 import { openPdqCache, type PdqCache } from './pdq-cache';
@@ -92,12 +93,20 @@ function applyRecord(
     toDimension(readTag(record, 'ImageHeight')) ?? toDimension(readTag(record, 'ExifImageHeight'));
   if (width !== null) file.width = width;
   if (height !== null) file.height = height;
+  // The same tag the decoder's auto-rotate follows; 5–8 are the sideways orientations.
+  const orientation = String(record['IFD0:Orientation'] ?? '');
+  if (/rotate (90|270)|^[5-8]$/i.test(orientation)) file.quarterTurned = true;
 
   const make = toText(readTag(record, 'Make'));
   const model = toText(readTag(record, 'Model'));
   if (make !== null || model !== null) {
     file.device = { make, model };
   }
+
+  file.capture = captureEvidenceFrom(
+    record,
+    width !== null && height !== null ? { width, height } : null,
+  );
 
   // Camera originals are never archived, so only the images have values an import could replace.
   const embedded =

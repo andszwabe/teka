@@ -4,6 +4,7 @@ import type {
   MediaFamily,
   OutlierFlag,
 } from '../../../shared/types';
+import type { CaptureEvidence } from './capture-evidence';
 
 export type { ContentVerdict, OutlierCode, OutlierFlag } from '../../../shared/types';
 
@@ -36,8 +37,12 @@ export interface StackFile {
   mtimeMs: number;
   width: number | null;
   height: number | null;
+  /** The orientation tag shows the stored frame turned by 90° or 270°; `width`/`height` stay as stored. */
+  quarterTurned?: boolean;
   dataless: boolean;
   device: StackFileDevice | null;
+  /** How the file says it was taken and edited; absent when its tags were not read. */
+  capture?: CaptureEvidence;
   /** What the file already carries for the import form; absent when it carries nothing. */
   embedded?: EmbeddedFileFields;
   /** Raw tokens, original case. */

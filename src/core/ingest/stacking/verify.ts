@@ -1,6 +1,12 @@
 import os from 'node:os';
 import { runWithRasterFallback } from '../../imaging/decode';
-import { computePdq, minDihedralHamming, pdqToHex } from '../../provenance/pdq';
+import {
+  computePdq,
+  hexToPdq,
+  minDihedralHamming,
+  minQuarterTurnHamming,
+  pdqToHex,
+} from '../../provenance/pdq';
 import type { PdqCache, PdqCacheEntry } from './pdq-cache';
 import type { CardGroup, ContentVerdict, StackFile } from './types';
 
@@ -83,9 +89,14 @@ export function selectPrimaryFrame(files: ReadonlyArray<StackFile>): StackFile |
   return ranked[0] ?? null;
 }
 
+/** Width over height as the picture is displayed, which is what the PDQ feed sees. */
 function aspectRatio(file: StackFile): number | null {
   if (!file.width || !file.height || file.width <= 0 || file.height <= 0) return null;
-  return file.width / file.height;
+  return file.quarterTurned ? file.height / file.width : file.width / file.height;
+}
+
+function ratiosAgree(a: number, b: number): boolean {
+  return Math.abs(a - b) / Math.max(a, b) <= ASPECT_TOLERANCE;
 }
 
 /** `true` when both ratios are known and within the 2 % tolerance (a 5 % crop fails). */
@@ -93,7 +104,25 @@ export function aspectAgrees(primary: StackFile, file: StackFile): boolean {
   const a = aspectRatio(primary);
   const b = aspectRatio(file);
   if (a === null || b === null) return false;
-  return Math.abs(a - b) / Math.max(a, b) <= ASPECT_TOLERANCE;
+  return ratiosAgree(a, b);
+}
+
+/**
+ * The picture distance among the turns the shapes allow, or `null` when the shapes rule out all of
+ * them. Swapped sides count only for a match that is itself a quarter turn, so a stretched copy
+ * does not pass.
+ */
+export function shapeMatchedDistance(
+  primary: StackFile,
+  file: StackFile,
+  primaryPdq: Uint8Array,
+  filePdq: Uint8Array,
+): number | null {
+  if (aspectAgrees(primary, file)) return minDihedralHamming(filePdq, primaryPdq);
+  const a = aspectRatio(primary);
+  const b = aspectRatio(file);
+  if (a === null || b === null || !ratiosAgree(a, 1 / b)) return null;
+  return minQuarterTurnHamming(filePdq, primaryPdq);
 }
 
 /**
@@ -108,15 +137,36 @@ export function verdictFor(
 ): ContentVerdict {
   if (!primaryMeasurement || !fileMeasurement) return 'unverified';
 
-  const distance = minDihedralHamming(fileMeasurement.pdq, primaryMeasurement.pdq);
-  const aspectOk = aspectAgrees(primary, file);
+  const distance = shapeMatchedDistance(
+    primary,
+    file,
+    primaryMeasurement.pdq,
+    fileMeasurement.pdq,
+  );
+  if (distance === null) return 'divergent';
 
-  if (distance <= VERIFIED_MAX_HAMMING && aspectOk) {
+  if (distance <= VERIFIED_MAX_HAMMING) {
     const quality = Math.min(primaryMeasurement.quality, fileMeasurement.quality);
     return quality >= MIN_VERIFIED_QUALITY ? 'verified' : 'uncertain';
   }
-  if (distance <= UNCERTAIN_MAX_HAMMING && aspectOk) return 'uncertain';
+  if (distance <= UNCERTAIN_MAX_HAMMING) return 'uncertain';
   return 'divergent';
+}
+
+function storedMeasurement(file: StackFile): PdqMeasurement | null {
+  return file.pdq ? { pdq: hexToPdq(file.pdq.hex), quality: file.pdq.quality } : null;
+}
+
+/**
+ * Judges files that arrive on a card after verification (a join) against that card's reference,
+ * from the measurements already taken. A file that could not be measured stays `unverified`.
+ */
+export function reverifyAgainst(reference: StackFile, files: ReadonlyArray<StackFile>): void {
+  const referenceMeasurement = storedMeasurement(reference);
+  for (const file of files) {
+    if (file.family !== 'raster') continue;
+    file.verdict = verdictFor(reference, file, referenceMeasurement, storedMeasurement(file));
+  }
 }
 
 async function measure(

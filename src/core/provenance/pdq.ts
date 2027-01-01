@@ -416,6 +416,12 @@ export function minDihedralHamming(a: Uint8Array, b: Uint8Array): number {
   return best;
 }
 
+/** Minimum distance over the four symmetries that swap width and height (90°/270° turns). */
+export function minQuarterTurnHamming(a: Uint8Array, b: Uint8Array): number {
+  const variants = dihedral(a).filter((_, index) => DIHEDRAL_SPECS[index].transpose);
+  return Math.min(...variants.map((variant) => hamming(variant, b)));
+}
+
 export function pdqToHex(bits: Uint8Array): string {
   assertValidHashBuffer(bits, 'bits');
   return Buffer.from(bits).toString('hex');

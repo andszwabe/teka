@@ -116,6 +116,9 @@ export type RefusalCode =
   /** A view names a visible work that neither this import nor the archive knows. */
   | 'VISIBLE_WORK_UNRESOLVED'
   | 'SLOT_CONFLICT'
+  /** The shot is already in the archive, so its files can no longer be regrouped. */
+  | 'SHOT_ARCHIVED'
+  | 'JOIN_NOT_FOUND'
   | 'UNKNOWN_VERB';
 
 export type ImportResult<T> =

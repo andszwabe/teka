@@ -14,6 +14,7 @@ import {
   setSource,
   setStage,
   splitShot,
+  unjoinShots,
 } from './service';
 import { deriveSessionCards } from './cards';
 import { commitImport, cleanupEditedCopies } from './commit';
@@ -226,6 +227,8 @@ async function execute(
       return splitShot(importsRootOf(args), sessionIdOf(args), resolveSplitOverride(args));
     case 'joinShots':
       return joinShots(importsRootOf(args), sessionIdOf(args), resolveJoinOverride(args));
+    case 'unjoinShots':
+      return unjoinShots(importsRootOf(args), sessionIdOf(args), resolveJoinOverride(args));
     case 'pickMaster':
       return pickMaster(
         importsRootOf(args),
@@ -260,7 +263,7 @@ async function execute(
         'UNKNOWN_VERB',
         `Unknown import command "${verb}".`,
         [
-          'Known verbs: create, get, getWithContext, status, list, listResumable, listPast, setStage, setRaws, probe, setSource, confirm, cards, suggestClassifications, nextStudioName, decideShot, splitShot, joinShots, pickMaster, describeShot, abandon, plan, commit, cleanupEdited.',
+          'Known verbs: create, get, getWithContext, status, list, listResumable, listPast, setStage, setRaws, probe, setSource, confirm, cards, suggestClassifications, nextStudioName, decideShot, splitShot, joinShots, unjoinShots, pickMaster, describeShot, abandon, plan, commit, cleanupEdited.',
         ],
       );
   }

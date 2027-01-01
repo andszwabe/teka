@@ -514,7 +514,58 @@ export function joinShots(
         ['Wait for copy to finish or work in an active classify/describe/review session.'],
       );
     }
+    // An archived shot is never planned again, so a file joined into it would silently be left out.
+    if (record.shots[override.intoCardId]?.committedAt) {
+      throw new ImportRefusalError(
+        'SHOT_ARCHIVED',
+        'That shot is already in your archive, so TEKA cannot add files to it. Nothing was changed.',
+        ['Keep these files as their own shot.'],
+      );
+    }
+    // Moving files out of an archived shot would offer them for archiving a second time.
+    if (record.shots[override.fromCardId]?.committedAt) {
+      throw new ImportRefusalError(
+        'SHOT_ARCHIVED',
+        'That shot is already in your archive, so TEKA cannot move files out of it. Nothing was changed.',
+        ['Start a new import for new versions of an archived shot.'],
+      );
+    }
     record.joins.push(override);
+  });
+}
+
+/** Takes a join back. Cards are derived from the record, so roles and checks return with it. */
+export function unjoinShots(
+  importsRoot: string,
+  id: string,
+  override: ImportJoinOverride,
+): SessionRecord {
+  return mutateSession(importsRoot, id, (record) => {
+    if (SHOT_MUTATION_FORBIDDEN_STAGES.has(record.stage)) {
+      throw new ImportRefusalError(
+        'STAGE_ILLEGAL',
+        `Cannot modify shot decisions via unjoinShots when the import session is at "${record.stage}".`,
+        ['Wait for copy to finish or work in an active classify/describe/review session.'],
+      );
+    }
+    const remaining = record.joins.filter(
+      (join) =>
+        join.fromCardId !== override.fromCardId || join.intoCardId !== override.intoCardId,
+    );
+    if (remaining.length === record.joins.length) {
+      throw new ImportRefusalError(
+        'JOIN_NOT_FOUND',
+        'These two shots are not joined. Nothing was changed.',
+      );
+    }
+    // Separating them now would offer an already archived file for archiving a second time.
+    if (record.shots[override.intoCardId]?.committedAt) {
+      throw new ImportRefusalError(
+        'SHOT_ARCHIVED',
+        'That shot is already in your archive, so TEKA cannot separate it. Nothing was changed.',
+      );
+    }
+    record.joins = remaining;
   });
 }
 
