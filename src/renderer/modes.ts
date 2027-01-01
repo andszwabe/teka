@@ -5,6 +5,8 @@ import type {
   NavigationLocation,
 } from '../shared/history';
 import type { ArchiveSummary } from '../shared/types';
+import type { DraftStore } from './lib/draft-store';
+import type { IntroDraft } from './portfolio/master/intro-draft';
 import { PortfolioShell } from './portfolio/shell/PortfolioShell';
 
 export type ModeId = string;
@@ -15,6 +17,9 @@ export interface ModeRenderContext {
   /** The own vault's id, which stays the same when its folder moves. */
   activeVaultId?: string | null;
   vaultLinked: boolean;
+  /** Portfolio introduction text not saved yet, and the vault it belongs to. */
+  introDrafts?: DraftStore<IntroDraft>;
+  introDraftKey?: string;
   setMode: (modeId: ModeId) => void;
   openArtworkInBrowse: (invNo: string) => void;
   modeState: Record<string, unknown>;

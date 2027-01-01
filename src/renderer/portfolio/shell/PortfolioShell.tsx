@@ -576,7 +576,11 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
                   </p>
                 )}
                 <WorksList portfolio={portfolio} openArtwork={ctx.openArtworkInBrowse} />
-                <IntroSection portfolio={portfolio} />
+                <IntroSection
+                  portfolio={portfolio}
+                  drafts={ctx.introDrafts}
+                  vaultKey={ctx.introDraftKey}
+                />
                 <DefaultsSection portfolio={portfolio} />
               </>
             )}
