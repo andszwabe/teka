@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { PROFILE_ROLE_LABELS } from '../../shared/profile';
+import { PROFILE_ROLE_LABELS, isKeeperRole } from '../../shared/profile';
 import type {
   CopyClashChoice,
   CopyClashDecisions,
@@ -423,7 +423,7 @@ export const CopyToVaultModal: React.FC<CopyToVaultModalProps> = ({
                   ({plan.cameraOriginalsCount} found in this vault.)
                 </span>
               )}
-              {plan.destVault.role === 'curator' && (
+              {isKeeperRole(plan.destVault.role) && (
                 <div className="mt-1">
                   Copied works keep their artist credits and stay out of your Portfolio, Website,
                   and Me.

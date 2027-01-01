@@ -123,9 +123,12 @@ import {
 import { TopBar, hasOpenDialog } from './components/TopBar';
 import { VenuesView } from './components/VenuesView';
 import { VenueRecords, isVenueDraftUnsaved, type VenueDraft } from './components/VenueRecords';
+import { GalleryView } from './gallery/GalleryView';
+import { isKeeperRole } from '../shared/profile';
 import { UpdateNotice } from './components/UpdateNotice';
 import {
   EXHIBITIONS_MODE,
+  GALLERY_MODE,
   ModeContext,
   modeRegistry,
   resolveModeShortcutAction,
@@ -1488,16 +1491,33 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     [commitNavigation],
   );
 
-  // Exhibitions are the curator's own record, so the view exists only for one, in their own vault.
-  const showExhibitions = userProfile.role === 'curator' && !vaultState.viewingArchiveId;
+  // Exhibitions are a curator's or gallerist's own record, so the view exists only for one, in their
+  // own vault.
+  const showExhibitions = isKeeperRole(userProfile.role) && !vaultState.viewingArchiveId;
+  const isGallerist = userProfile.role === 'gallerist';
   useEffect(() => {
     if (!showExhibitions) return;
-    const unregister = modeRegistry.register(EXHIBITIONS_MODE);
+    const unregister = modeRegistry.register(
+      isGallerist ? { ...EXHIBITIONS_MODE, label: 'My exhibitions' } : EXHIBITIONS_MODE,
+    );
     return () => {
       unregister();
       if (activeModeRef.current === EXHIBITIONS_MODE.id) handleModeChange('browse');
     };
-  }, [showExhibitions, handleModeChange]);
+  }, [showExhibitions, isGallerist, handleModeChange]);
+
+  const showGallery = isGallerist && !vaultState.viewingArchiveId;
+  useEffect(() => {
+    if (!showGallery) return;
+    const unregister = modeRegistry.register({
+      ...GALLERY_MODE,
+      component: (context) => <GalleryView {...context} drafts={venueDrafts} />,
+    });
+    return () => {
+      unregister();
+      if (activeModeRef.current === GALLERY_MODE.id) handleModeChange('browse');
+    };
+  }, [showGallery, venueDrafts, handleModeChange]);
 
   const handleStageChange = useCallback(
     (nextStage: AppStage) => {

@@ -1,4 +1,4 @@
-/** An artist's vault that the curator's vault links to and shows read-only. */
+/** An artist's vault that a curator's or gallerist's vault links to and shows read-only. */
 export interface LinkedArchive {
   archiveId: string;
   name: string;

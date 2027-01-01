@@ -28,6 +28,7 @@ audit test `tests/audit/storage-contract.test.ts` enforces it mechanically.*
 | Artist portrait (processed JPEG) | `<vault>/.teka/artist-portrait.jpg` | information — synced with `artist.json` across machines | no |
 | Session state, drafts | `<vault>/imports/<session>/` | information (D-96/D-97) | no |
 | Linked artist archives (name, linked vault's id and folder) | `<vault>/.teka/archives/<archiveId>.json` | information — the curator's links; linking copies nothing and writes nothing into the linked vault | no |
+| Gallerist's gallery link (gallery record id, position, which vault is which artist's — ids only) | `<vault>/.teka/gallerist.json` | information — private; holds no folder paths, never exported | no |
 | Artist PDFs added by the curator (unchanged copies) | `<vault>/_documents/` | information — the curator's own copy; not scanned as artwork, never written into a linked vault | no |
 | Records of those PDFs (artist's vault id, file, SHA-256, size, page count, title) | `<vault>/.teka/documents/<documentId>.json` | information — written last, so an interrupted import leaves no record. Page geometry is not stored; PDF.js derives it | no |
 | Curator's exhibitions | `<vault>/.teka/exhibitions/<eventId>.json` | information — a record of its own, separate from Events, so an exhibition without photos stays. `<eventId>` is the permanent `ev_<uuid>` that installation photos carry; attached photos are found by document id or content hash and are never rewritten | no |

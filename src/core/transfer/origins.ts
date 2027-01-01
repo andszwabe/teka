@@ -7,6 +7,7 @@ import {
   type OriginTransferState,
   type VaultOriginFile,
 } from '../../shared/transfer';
+import { isKeeperRole } from '../../shared/profile';
 import type {
   ArtworkSummary,
   EventSummary,
@@ -401,7 +402,7 @@ export function filterCuratorCatalogueForOrigins<T extends {
   stacks: ImageStack[];
   events: EventSummary[];
 }>(vaultRoot: string, vaultRole: UserRole | null | undefined, input: T): T {
-  if (vaultRole !== 'curator') return input;
+  if (!isKeeperRole(vaultRole)) return input;
   const originIndex = readTransferredOriginIndex(vaultRoot);
   if (isOriginIndexEmpty(originIndex)) return input;
 

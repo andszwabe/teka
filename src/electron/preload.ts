@@ -35,6 +35,7 @@ import type { TaskProgress } from '../shared/progress';
 import type { UpdateState } from '../shared/updates';
 import type { VaultLinkStatus } from '../shared/vault-link';
 import type { LinkArtistVaultInput } from '../shared/linked-archive';
+import type { GalleristInfo } from '../shared/gallerist';
 import type {
   ImportCopyProgress,
   ImportCreateInput,
@@ -308,6 +309,9 @@ const api: TekaApi = {
   createVault: (input: CreateVaultInput) => ipcRenderer.invoke('teka:createVault', input),
   saveVaultName: (input: SaveVaultNameInput) => ipcRenderer.invoke('teka:saveVaultName', input),
   switchVault: (vaultId: string) => ipcRenderer.invoke('teka:switchVault', vaultId),
+  getGalleristInfo: () => ipcRenderer.invoke('teka:getGalleristInfo'),
+  saveGalleristInfo: (info: GalleristInfo, expectedRevision: string) =>
+    ipcRenderer.invoke('teka:saveGalleristInfo', info, expectedRevision),
   linkArtistVault: (input: LinkArtistVaultInput) => ipcRenderer.invoke('teka:linkArtistVault', input),
   openLinkedArchive: (archiveId: string) => ipcRenderer.invoke('teka:openLinkedArchive', archiveId),
   unlinkArchive: (archiveId: string) => ipcRenderer.invoke('teka:unlinkArchive', archiveId),

@@ -10,7 +10,11 @@ export const VAULT_PROFILE_SCHEMA_VERSION = 2;
 /** D-141: the top-bar label starts as the app name and is editable at any time. */
 export const DEFAULT_USER_DISPLAY_NAME = 'TEKA';
 export const ALLOWED_PROFILE_ROLES: readonly UserRole[] = ['artist', 'curator', 'gallerist'] as const;
-export const ROLE_REQUIRED_MESSAGE = 'Choose Artist, Curator or Gallerist.';
+/** A curator or gallerist keeps other artists' works: copies stay credited and are not their own. */
+export function isKeeperRole(role: UserRole | null | undefined): boolean {
+  return role === 'curator' || role === 'gallerist';
+}
+export const ROLE_REQUIRED_MESSAGE= 'Choose Artist, Curator or Gallerist.';
 export const PROFILE_ROLE_LABELS: Readonly<Record<UserRole, string>> = {
   artist: 'Artist',
   curator: 'Curator',

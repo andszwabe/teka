@@ -83,6 +83,15 @@ export const EXHIBITIONS_MODE: ModeDefinition = {
   unlinkedMessage: 'Exhibitions are available again when the vault folder is back.',
 };
 
+/** A gallerist's areas in their own vault. The app supplies the component, which needs its drafts. */
+export const GALLERY_MODE: Omit<ModeDefinition, 'component'> = {
+  id: 'gallery',
+  label: 'Gallery',
+  shortcut: 'l',
+  requiresLinkedVault: true,
+  unlinkedMessage: 'Gallery is available again when the vault folder is back.',
+};
+
 /**
  * Default registered modes shown in the centred top-bar mode switcher. Adding a mode here (or with
  * `registerMode(...)`) adds its top-bar button, `Ctrl/Cmd+<shortcut>`, its line in

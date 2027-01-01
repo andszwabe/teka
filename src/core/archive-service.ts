@@ -102,6 +102,7 @@ import {
   isValidProfileRole,
   normalizeBirthDate,
   normalizeRepresentedGalleries,
+  isKeeperRole,
   normalizeUserProfile,
   normalizeVaultNameParts,
   resolveCreditArtistName,
@@ -333,6 +334,8 @@ import {
 import { ensureDirInVault, ReadOnlyVaultError, VaultLinkError, VaultRootGuard, type VaultLink } from './vault/root-guard';
 import { addLinkedArchive, readLinkedArchives, removeLinkedArchive } from './vault/linked-archives';
 import type { LinkArtistVaultInput, LinkedArchive } from '../shared/linked-archive';
+import type { ArtistVaultChoice, GalleristDocument, GalleristInfo } from '../shared/gallerist';
+import { readGalleristInfo, writeGalleristInfo } from './profile/gallerist';
 import { importDocument, locateDocument, readDocumentRecords } from './documents/store';
 import type {
   AddDocumentsResult,
@@ -1192,6 +1195,11 @@ export class ArchiveService {
     const isOwn =
       vaultId === this.openVaultUuid ||
       this.readVaultRegistry().vaults.some((v) => v.id === vaultId || isSamePath(v.path, folder));
+    if (isOwn && this.getUserProfile().role === 'gallerist') {
+      throw new Error(
+        'That is one of your own vaults, so you can already open and change it, and no archive link was added. To say which artist it belongs to, open Gallery and choose it next to their name.',
+      );
+    }
     if (isOwn) {
       throw new Error(
         'That is one of your own vaults, so it was not linked. If it belongs to an artist, remove it from your list of vaults first.',
@@ -1217,6 +1225,59 @@ export class ArchiveService {
     await this.assertVaultWritable();
     removeLinkedArchive(home, archiveId);
     return this.getVaultState();
+  }
+
+  /** The gallerist's workplace gallery and which vaults belong to which represented artist. */
+  getGalleristInfo(): GalleristDocument {
+    const root = this.exhibitionsRoot();
+    return { ...readGalleristInfo(root), vaultChoices: this.listArtistVaultChoices() };
+  }
+
+  /** Own vaults other than this one, and linked archives. */
+  private listArtistVaultChoices(): ArtistVaultChoice[] {
+    const own = this.readVaultRegistry().vaults.flatMap((vault): ArtistVaultChoice[] => {
+      const vaultId = readVaultId(vault.path) ?? (isVaultId(vault.id) ? vault.id : null);
+      return vaultId && vaultId !== this.openVaultUuid
+        ? [{ vaultId, name: vault.label, kind: 'own' }]
+        : [];
+    });
+    const linked = this.listLinkedArchives()
+      .filter((a) => !own.some((v) => v.vaultId === a.vaultId))
+      .map((a): ArtistVaultChoice => ({ vaultId: a.vaultId, name: a.name, kind: 'linked' }));
+    return [...own, ...linked];
+  }
+
+  /** Writes only this vault's `.teka/gallerist.json`; no artist vault is touched. */
+  async saveGalleristInfo(info: GalleristInfo, expectedRevision: string): Promise<GalleristDocument> {
+    const root = this.exhibitionsRoot();
+    if (this.getUserProfile().role !== 'gallerist') {
+      throw new Error('Gallery details belong to a gallerist’s vault, so nothing was changed.');
+    }
+    await this.assertVaultWritable();
+    const before = readGalleristInfo(root).info;
+    if (
+      info.galleryId !== null &&
+      info.galleryId !== before.galleryId &&
+      !venueStore
+        .readVenues(root)
+        .venues.some((v) => v.record.id === info.galleryId && v.record.public.type === 'gallery')
+    ) {
+      throw new Error('That gallery could not be found, so nothing was changed.');
+    }
+    const choices = this.listArtistVaultChoices();
+    const added = info.artistVaults.filter(
+      (link) =>
+        !before.artistVaults.some(
+          (b) => b.personId === link.personId && b.vaultId === link.vaultId,
+        ),
+    );
+    if (added.some((link) => !choices.some((c) => c.vaultId === link.vaultId))) {
+      throw new Error(
+        'That vault is not in your list or linked as an artist archive, so nothing was changed.',
+      );
+    }
+    writeGalleristInfo(root, info, expectedRevision);
+    return this.getGalleristInfo();
   }
 
   /** PDFs added for a linked artist. They live in the own vault, also while the artist's is shown. */
@@ -8890,7 +8951,8 @@ export class ArchiveService {
       eventSummaries,
       eventParticipants: this.db.getAllEventParticipants(),
       selfName,
-      curatorSelfOnly: this.getUserProfile().role === 'curator',
+      keeperVault: isKeeperRole(this.getUserProfile().role),
+      galleristVault: this.getUserProfile().role === 'gallerist',
     });
     return filter ? filterPeople(all, filter) : all;
   }
@@ -9273,6 +9335,7 @@ export const WRITING_METHODS = [
   'createPersonRecord',
   'savePersonRecord',
   'deletePersonRecord',
+  'saveGalleristInfo',
   'addDocuments',
   'savePagePictures',
 ] as const satisfies ReadonlyArray<keyof ArchiveService>;

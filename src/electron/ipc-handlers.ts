@@ -43,6 +43,7 @@ import { CreateVaultError, SaveVaultNameError } from '../core/profile/vault-prof
 import { resolveOpenableVaultFolder } from '../core/vault/paths';
 import { ReadOnlyVaultError, VaultLinkError } from '../core/vault/root-guard';
 import type { LinkArtistVaultInput } from '../shared/linked-archive';
+import type { GalleristInfo } from '../shared/gallerist';
 import type {
   ImportCreateInput,
   ImportRefusalReply,
@@ -1881,6 +1882,13 @@ export function registerIpcHandlers(
       await archiveService.setEventVenue(eventId, venueId);
       return { eventId };
     }),
+  );
+
+  handleSafe('teka:getGalleristInfo', () =>
+    exhibitionReply(() => archiveService.getGalleristInfo()),
+  );
+  handleSafe('teka:saveGalleristInfo', (_e, info: GalleristInfo, expectedRevision: string) =>
+    exhibitionReply(() => archiveService.saveGalleristInfo(info, expectedRevision)),
   );
 
   handleSafe('teka:listPersonRecords', () =>

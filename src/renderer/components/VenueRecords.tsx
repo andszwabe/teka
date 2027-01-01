@@ -54,6 +54,9 @@ interface VenueRecordsProps {
   /** Reads the list again when this changes. */
   refreshKey?: unknown;
   onOpenEvent: (eventId: string) => void;
+  /** Shows and edits this one record only, as the Gallery view does. */
+  onlyId?: string;
+  onSaved?: () => void;
 }
 
 const typeLabel = (type: string): string =>
@@ -84,6 +87,8 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
   readOnly,
   refreshKey,
   onOpenEvent,
+  onlyId,
+  onSaved,
 }) => {
   const [list, setList] = useState<VenueRecordList | null>(null);
   const [events, setEvents] = useState<EventSummary[]>([]);
@@ -111,6 +116,15 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
   useEffect(() => {
     void reload();
   }, [reload, refreshKey]);
+
+  // The one record is always open. An untouched form follows the stored record; typing is never replaced.
+  useEffect(() => {
+    if (!onlyId) return;
+    const entry = list?.venues.find((v) => v.record.id === onlyId);
+    if (entry && (!draft || (!isVenueDraftUnsaved(draft) && draft.token !== entry.token))) {
+      setDraft(draftOf(entry));
+    }
+  }, [onlyId, draft, list, setDraft]);
 
   if (!available) return null;
 
@@ -195,8 +209,10 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
           setMessage(reply.message);
           return;
         }
-        setDraft(null);
+        // Read first, so a single record is not reopened as it was before this save.
         await reload();
+        setDraft(null);
+        onSaved?.();
       });
     });
 
@@ -266,9 +282,9 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
     <section data-testid="venue-records" className="flex flex-col gap-2 pb-5">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-[10px] uppercase tracking-[0.08em] text-[var(--text-muted)] m-0">
-          Venue records
+          {onlyId ? 'Gallery details and represented artists' : 'Venue records'}
         </h2>
-        {!readOnly && !draft && (
+        {!readOnly && !onlyId && !draft && (
           <button
             type="button"
             data-testid="venue-record-new"
@@ -291,10 +307,11 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
         </p>
       ))}
 
-      {!draft && list?.venues.length === 0 && (
+      {!onlyId && !draft && list?.venues.length === 0 && (
         <p className="m-0 text-[12px] text-[var(--text-muted)]">No venue records yet.</p>
       )}
-      {!draft &&
+      {!onlyId &&
+        !draft &&
         list?.venues.map((entry) => (
           <button
             key={entry.record.id}
@@ -516,7 +533,7 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
             <button type="button" className={buttonClass} onClick={() => open(null)}>
               {locked ? 'Close' : 'Cancel'}
             </button>
-            {!locked && draft.id && (
+            {!locked && !onlyId && draft.id && (
               <button
                 type="button"
                 data-testid="venue-record-delete"

@@ -82,6 +82,7 @@ import type {
   VenueSummary,
 } from './types';
 import type { LinkArtistVaultInput } from './linked-archive';
+import type { GalleristDocument, GalleristInfo } from './gallerist';
 import type {
   AddDocumentsResult,
   ArtistDocument,
@@ -850,6 +851,11 @@ export interface TekaApi {
   switchVault(vaultId: string): Promise<VaultSwitchResult>;
   /** Links an artist's vault to the own vault; nothing is copied. */
   linkArtistVault(input: LinkArtistVaultInput): Promise<VaultState>;
+  getGalleristInfo(): Promise<VenueReply<GalleristDocument>>;
+  saveGalleristInfo(
+    info: GalleristInfo,
+    expectedRevision: string,
+  ): Promise<VenueReply<GalleristDocument>>;
   /** Shows a linked archive read-only; `switchVault` goes back. */
   openLinkedArchive(archiveId: string): Promise<VaultSwitchResult>;
   unlinkArchive(archiveId: string): Promise<VaultState>;

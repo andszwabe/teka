@@ -11,6 +11,7 @@ import type {
   ViewMode,
 } from '../../shared/types';
 import { countWords } from '../../shared/plain-words';
+import { isKeeperRole } from '../../shared/profile';
 import { formatPersonRoleLabel } from './PeopleView';
 
 interface LeftSidebarProps {
@@ -150,7 +151,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
     (a) => a.archiveId === vaultState.viewingArchiveId,
   );
   const showArchives =
-    Boolean(vaultState.archives?.length) || (userRole === 'curator' && !viewedArchive);
+    Boolean(vaultState.archives?.length) || (isKeeperRole(userRole) && !viewedArchive);
 
   const activeVault = useMemo(
     () =>
