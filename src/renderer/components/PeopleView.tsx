@@ -7,6 +7,8 @@ import type {
 } from '../../shared/types';
 import { countWords } from '../../shared/plain-words';
 import { ArtistProfile } from './ArtistProfile';
+import { DraftStore } from '../lib/draft-store';
+import type { ProfileDraft } from '../lib/profile-draft';
 
 interface PeopleViewProps {
   people: PersonSummary[];
@@ -22,6 +24,9 @@ interface PeopleViewProps {
   headingSubtitle: string;
   vaultId?: string | null;
   onArtistSaved?: () => void;
+  /** Typed profile changes, held by the app; without it they last as long as this screen. */
+  profileDrafts?: DraftStore<ProfileDraft>;
+  profileDraftKey?: string;
   /** Person records, shown above the names found in the vault. */
   records?: React.ReactNode;
 }
@@ -51,8 +56,13 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
   headingTitle,
   vaultId,
   onArtistSaved,
+  profileDrafts,
+  profileDraftKey,
   records,
 }) => {
+  const [ownDrafts] = useState(() => new DraftStore<ProfileDraft>());
+  const drafts = profileDrafts ?? ownDrafts;
+  const draftKey = profileDraftKey ?? vaultId ?? '';
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
   const [meOpen, setMeOpen] = useState(false);
 
@@ -249,7 +259,13 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
 
         {isOpen && isMe && (
           <div className="px-3 pt-3 pb-2">
-            <ArtistProfile key={vaultId ?? ''} vaultId={vaultId} onSaved={handleProfileSaved} />
+            <ArtistProfile
+              key={draftKey}
+              drafts={drafts}
+              draftKey={draftKey}
+              vaultId={vaultId}
+              onSaved={handleProfileSaved}
+            />
           </div>
         )}
         {isOpen && renderPersonRelations(person, true)}
@@ -325,7 +341,13 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
         {selectedPerson ? (
           selectedPerson === me ? (
             <div className="flex flex-col gap-6">
-              <ArtistProfile key={vaultId ?? ''} vaultId={vaultId} onSaved={handleProfileSaved} />
+              <ArtistProfile
+                key={draftKey}
+                drafts={drafts}
+                draftKey={draftKey}
+                vaultId={vaultId}
+                onSaved={handleProfileSaved}
+              />
               {renderPersonRelations(selectedPerson, false)}
             </div>
           ) : (

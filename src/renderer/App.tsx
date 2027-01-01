@@ -113,6 +113,7 @@ import {
   type SettingsDrawerInitialData,
 } from './components/SettingsDrawer';
 import { DraftStore } from './lib/draft-store';
+import { isProfileDraftUnsaved, type ProfileDraft } from './lib/profile-draft';
 import {
   attachEscapeBlurListener,
   commitFocusedField,
@@ -698,6 +699,8 @@ export function describeUnsavedWork(input: {
   galleryPosition: boolean;
   /** Titles of the exhibitions that have typed changes not saved yet. */
   exhibitionTitles?: readonly string[];
+  /** Typed changes to the owner's own profile in Me. */
+  profile?: boolean;
 }): string | null {
   const nameOf = (title: string) => (title.trim() ? `“${title.trim()}”` : 'an untitled photo');
   const places = [
@@ -715,6 +718,7 @@ export function describeUnsavedWork(input: {
       name.trim() ? `the person “${name.trim()}”` : 'a person',
     ),
     ...(input.galleryPosition ? ['your position in Gallery'] : []),
+    ...(input.profile ? ['your profile in Me'] : []),
     ...(input.settings ? ['Settings'] : []),
   ];
   return places.length > 0 ? `Unsaved changes: ${places.join(', ')}.` : null;
@@ -1261,6 +1265,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   const [eventDrafts] = useState(() => new DraftStore<EventDraft>());
   const [venueDrafts] = useState(() => new DraftStore<VenueDraft>());
   const [personDrafts] = useState(() => new DraftStore<PersonDraft>());
+  const [profileDrafts] = useState(() => new DraftStore<ProfileDraft>());
   const [positionDrafts] = useState(() => new DraftStore<string>());
   const [exhibitionDrafts] = useState(() => new DraftStore<ExhibitionDraft>());
   /** Permanent id → the guessed id it replaced at its first save, so undo and redo find the event. */
@@ -1610,6 +1615,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           .filter(isPersonDraftUnsaved)
           .map((draft) => draft.details.public.name),
         galleryPosition: positionDrafts.unsaved().length > 0,
+        profile: profileDrafts.unsaved().some(isProfileDraftUnsaved),
         exhibitionTitles: exhibitionDrafts
           .unsaved()
           .filter((draft) => draft.dirty)
@@ -1628,6 +1634,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     settingsDrafts,
     venueDrafts,
     personDrafts,
+    profileDrafts,
     positionDrafts,
     exhibitionDrafts,
   ]);
@@ -3881,6 +3888,8 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
                 headingTitle={heading.title}
                 headingSubtitle={heading.subtitle}
                 vaultId={vaultState.activeVaultId}
+                profileDrafts={profileDrafts}
+                profileDraftKey={`${vaultState.activeVaultId}:${vaultState.viewingArchiveId ?? ''}`}
                 records={
                   <PersonRecords
                     // Typing is never carried into another vault.

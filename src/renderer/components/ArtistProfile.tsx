@@ -10,13 +10,9 @@ import {
   type LocalizedText,
 } from '../../shared/artist-info';
 import { DateField } from './DateField';
-
-/** Unsaved edits, per vault, so looking at another view does not lose them. */
-interface Draft {
-  info: ArtistInfo;
-  revision: string;
-}
-const drafts = new Map<string, Draft>();
+import type { DraftStore } from '../lib/draft-store';
+import { profileContent, type ProfileDraft } from '../lib/profile-draft';
+import { useStoredDraft } from '../lib/use-stored-draft';
 
 const LANGUAGE_NAMES: Record<string, string> = { en: 'English', pl: 'Polish' };
 const languageName = (tag: string): string => LANGUAGE_NAMES[tag] ?? tag;
@@ -227,9 +223,17 @@ interface FormProps {
   doc: ArtistInfoDocument;
   info: ArtistInfo;
   onChange: (next: ArtistInfo) => void;
+  birthDateText?: string;
+  onBirthDateTextChange?: (text: string) => void;
 }
 
-export const ArtistProfileForm: React.FC<FormProps> = ({ doc, info, onChange }) => {
+export const ArtistProfileForm: React.FC<FormProps> = ({
+  doc,
+  info,
+  onChange,
+  birthDateText,
+  onBirthDateTextChange,
+}) => {
   const set = (patch: Partial<ArtistInfo>) => onChange({ ...info, ...patch });
   const setText = (key: 'shortBio' | 'longBio' | 'statement', tag: string, value: string) => {
     const next: LocalizedText = { ...info[key], [tag]: value };
@@ -280,6 +284,8 @@ export const ArtistProfileForm: React.FC<FormProps> = ({ doc, info, onChange }) 
               className={inputClass}
               value={info.private.birthDate}
               onChange={(birthDate) => set({ private: { ...info.private, birthDate } })}
+              invalidText={birthDateText}
+              onInvalidTextChange={onBirthDateTextChange}
             />
           </div>
         )}
@@ -407,25 +413,25 @@ export const ArtistProfileForm: React.FC<FormProps> = ({ doc, info, onChange }) 
   );
 };
 
-export const ArtistProfile: React.FC<{ vaultId?: string | null; onSaved?: () => void }> = ({
+interface ArtistProfileProps {
+  /** Held by the app, so typing outlasts this screen. */
+  drafts: DraftStore<ProfileDraft>;
+  draftKey: string;
+  vaultId?: string | null;
+  onSaved?: () => void;
+}
+
+export const ArtistProfile: React.FC<ArtistProfileProps> = ({
+  drafts,
+  draftKey,
   vaultId,
   onSaved,
 }) => {
-  const draftKey = vaultId ?? '';
   const [doc, setDoc] = useState<ArtistInfoDocument | null>(null);
-  const [draft, setDraftState] = useState<Draft | null>(() => drafts.get(draftKey) ?? null);
+  const [draft, setDraft] = useStoredDraft(drafts, draftKey);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [portraitBusy, setPortraitBusy] = useState(false);
-
-  const setDraft = useCallback(
-    (next: Draft | null) => {
-      if (next) drafts.set(draftKey, next);
-      else drafts.delete(draftKey);
-      setDraftState(next);
-    },
-    [draftKey],
-  );
 
   const load = useCallback(async () => {
     try {
@@ -449,12 +455,15 @@ export const ArtistProfile: React.FC<{ vaultId?: string | null; onSaved?: () => 
 
   const applyPortraitResult = (saved: ArtistInfoDocument) => {
     setDoc(saved);
-    if (draft) {
-      setDraft({
-        info: { ...draft.info, portrait: saved.info.portrait },
-        revision: saved.revision,
-      });
-    }
+    // From the stored draft, so text typed while the picture was being chosen stays.
+    setDraft(
+      (current) =>
+        current && {
+          ...current,
+          info: { ...current.info, portrait: saved.info.portrait },
+          revision: saved.revision,
+        },
+    );
     setError('');
     onSaved?.();
   };
@@ -522,7 +531,15 @@ export const ArtistProfile: React.FC<{ vaultId?: string | null; onSaved?: () => 
       />
       {draft ? (
         <form onSubmit={(e) => void save(e)} className="flex flex-col gap-5 max-w-[46rem]">
-          <ArtistProfileForm doc={doc} info={draft.info} onChange={(info) => setDraft({ ...draft, info })} />
+          <ArtistProfileForm
+            doc={doc}
+            info={draft.info}
+            onChange={(info) => setDraft((current) => current && { ...current, info })}
+            birthDateText={draft.birthDateText}
+            onBirthDateTextChange={(birthDateText) =>
+              setDraft((current) => current && { ...current, birthDateText })
+            }
+          />
           {error && <p role="alert" className="m-0 text-[12px]">{error}</p>}
           <div className="flex items-center gap-2">
             <button type="submit" data-testid="me-save" className={buttonClass} disabled={saving || portraitBusy}>
@@ -552,7 +569,12 @@ export const ArtistProfile: React.FC<{ vaultId?: string | null; onSaved?: () => 
             disabled={portraitBusy}
             onClick={() => {
               setError('');
-              setDraft({ info: doc.info, revision: doc.revision });
+              setDraft({
+                info: doc.info,
+                revision: doc.revision,
+                opened: profileContent(doc.info),
+                birthDateText: '',
+              });
             }}
           >
             Edit profile
