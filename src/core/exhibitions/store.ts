@@ -65,9 +65,13 @@ function isAttachment(value: unknown): value is ExhibitionAttachment {
 const isArtist = (value: unknown): value is ExhibitionArtist =>
   isObject(value) && isText(value.name);
 
-const isDate = (value: string): boolean =>
-  value === '' ||
-  (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)));
+/** Empty, or a day that exists: `Date.parse` alone rolls 30 February into March. */
+const isDate = (value: string): boolean => {
+  if (value === '') return true;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(`${value}T00:00:00Z`);
+  return !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);
+};
 
 /** What is wrong with the details, in plain words, or null. */
 function detailsProblem(value: Record<string, unknown>): string | null {
