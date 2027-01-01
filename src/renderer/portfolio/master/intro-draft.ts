@@ -14,7 +14,8 @@ export interface IntroTextDraft {
 export type IntroDraft = Partial<Record<IntroTextKey, IntroTextDraft>>;
 
 export function isIntroDraftUnsaved(draft: IntroDraft): boolean {
-  return Object.values(draft).some((field) => field.text !== field.saved);
+  // A running save can still replace the saved text, even when this text matches it now.
+  return Object.values(draft).some((field) => field.sending > 0 || field.text !== field.saved);
 }
 
 /** Changes one field. A field with nothing unsaved and no save running is dropped. */

@@ -397,6 +397,19 @@ describe('F-035: refused Portfolio introduction text is kept', () => {
     expect(await closeWindow()).toBeNull();
   });
 
+  it('warns on close before a running save finishes when the old text is typed back', async () => {
+    await mount();
+    held = [];
+    await type('Autumn');
+    await leave();
+    await type('');
+    expect(await closeWindow()).toContain(WARNING);
+    await release();
+    await release();
+    expect(masters.va.intro.heading).toBe('');
+    expect(await closeWindow()).toBeNull();
+  });
+
   it('saves text put back and left while a save is running', async () => {
     await mount();
     held = [];
