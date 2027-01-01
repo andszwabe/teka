@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { emptyVenueDetails, type StoredPerson, type StoredVenue } from '../../shared/entities';
 import type { GalleristDocument, GalleristInfo } from '../../shared/gallerist';
 import { buttonClass, Field, inputClass, personLabels } from '../components/record-fields';
@@ -9,11 +9,15 @@ import type { ModeRenderContext } from '../modes';
 type GalleryViewProps = ModeRenderContext & {
   /** The app's venue drafts, so unsaved typing is noticed like any other. */
   drafts: DraftStore<VenueDraft>;
+  /** A position typed and not saved yet, by vault; held by the app so it outlasts this screen. */
+  positionDrafts: DraftStore<string>;
 };
 
 /** A gallerist's workplace: the gallery, the artists it represents and whose vault is whose. */
 export const GalleryView: React.FC<GalleryViewProps> = ({
   drafts,
+  positionDrafts,
+  activeVaultId,
   activeVaultRawPath,
   dataRevision,
   setMode,
@@ -21,12 +25,19 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
   const [doc, setDoc] = useState<GalleristDocument | null>(null);
   const [venues, setVenues] = useState<StoredVenue[]>([]);
   const [people, setPeople] = useState<StoredPerson[]>([]);
-  const [position, setPosition] = useState('');
   const [newName, setNewName] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const positionKey = activeVaultId ?? '';
+  const typedPosition = useSyncExternalStore(positionDrafts.subscribe, () =>
+    positionDrafts.get(positionKey),
+  );
+  /** Rises with every read and save, so a slow read never replaces something newer. */
+  const docSeq = useRef(0);
+
   const reload = useCallback(async () => {
+    const seq = ++docSeq.current;
     const [gallerist, listed, persons] = await Promise.all([
       window.teka.getGalleristInfo(),
       window.teka.listVenueRecords(),
@@ -34,10 +45,8 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
     ]);
     if (listed.ok) setVenues(listed.value.venues);
     if (persons.ok) setPeople(persons.value.people);
-    if (gallerist.ok) {
-      setDoc(gallerist.value);
-      setPosition(gallerist.value.info.position);
-    } else setMessage(gallerist.message);
+    if (!gallerist.ok) setMessage(gallerist.message);
+    else if (seq === docSeq.current) setDoc(gallerist.value);
   }, []);
 
   useEffect(() => {
@@ -50,8 +59,16 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
     setMessage(null);
     try {
       const reply = await window.teka.saveGalleristInfo({ ...doc.info, ...patch }, doc.revision);
-      if (reply.ok) setDoc(reply.value);
-      else setMessage(reply.message);
+      if (!reply.ok) {
+        setMessage(reply.message);
+        return;
+      }
+      docSeq.current += 1;
+      setDoc(reply.value);
+      // Only what was sent is saved; anything typed since stays.
+      if (patch.position !== undefined && positionDrafts.get(positionKey) === patch.position) {
+        positionDrafts.delete(positionKey);
+      }
     } finally {
       setBusy(false);
     }
@@ -141,10 +158,15 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
               <input
                 data-testid="gallery-position"
                 className={inputClass}
-                value={position}
-                onChange={(e) => setPosition(e.target.value)}
+                value={typedPosition ?? info.position}
+                onChange={(e) => {
+                  if (e.target.value === info.position) positionDrafts.delete(positionKey);
+                  else positionDrafts.set(positionKey, e.target.value);
+                }}
                 onBlur={() => {
-                  if (position.trim() !== info.position) void save({ position });
+                  if (typedPosition === undefined) return;
+                  if (typedPosition.trim() === info.position) positionDrafts.delete(positionKey);
+                  else void save({ position: typedPosition });
                 }}
               />
             </Field>

@@ -13,6 +13,8 @@ export type ModeId = string;
 export interface ModeRenderContext {
   summary: ArchiveSummary | null;
   activeVaultRawPath: string | null;
+  /** The own vault's id, which stays the same when its folder moves. */
+  activeVaultId?: string | null;
   vaultLinked: boolean;
   setMode: (modeId: ModeId) => void;
   openArtworkInBrowse: (invNo: string) => void;
