@@ -686,7 +686,9 @@ const CSV_COLUMNS: ReadonlyArray<[string, (row: EvidenceRow) => CsvValue]> = [
 
 function csvCell(value: CsvValue): string {
   if (value === null) return '';
-  const text = toNfc(typeof value === 'object' ? value.join('; ') : String(value));
+  const raw = toNfc(typeof value === 'object' ? value.join('; ') : String(value));
+  // A spreadsheet runs a cell that starts like this as a formula; the quote keeps it text.
+  const text = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 

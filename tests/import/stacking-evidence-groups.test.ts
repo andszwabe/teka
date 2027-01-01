@@ -374,6 +374,20 @@ describe('CSV', () => {
     expect(lines).toHaveLength(3);
     expect(lines[1]).toMatch(/^"Moules, Example\.jpg",evidence-[0-9a-f]{12},false,same-version,join,/);
   });
+
+  it.each(['=', '+', '-', '@'])('keeps a name starting with "%s" from being a formula', (start) => {
+    const name = `${start}Moules.jpg`;
+    const { rows } = groupByEvidence([file(name, hash('a'))]);
+
+    expect(evidenceRowsToCsv(rows).split('\r\n')[1].startsWith(`'${name},`)).toBe(true);
+    expect(rows[0].relativePath).toBe(name);
+  });
+
+  it('leaves an ordinary name as it is', () => {
+    const { rows } = groupByEvidence([file('Moules.jpg', hash('a'))]);
+
+    expect(evidenceRowsToCsv(rows).split('\r\n')[1].startsWith('Moules.jpg,')).toBe(true);
+  });
 });
 
 describe('timing', () => {
