@@ -12,6 +12,7 @@ import {
 } from '../../shared/entities';
 import type { EventSummary } from '../../shared/types';
 import { areaClass, buttonClass, Field, inputClass, Rows } from './record-fields';
+import { RecordsImport } from './RecordsImport';
 import { RepresentedArtists } from './RepresentedArtists';
 import { PERMANENT_EVENT_ID as PERMANENT_ID } from './VenueLinkField';
 import type { ExhibitionView } from '../../shared/exhibitions';
@@ -236,6 +237,13 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
       });
     });
 
+  const exportRecords = () =>
+    run(async () => {
+      if (!draft?.id) return;
+      const reply = await window.teka.exportVenueRecords(draft.id);
+      if (!reply.ok) setMessage(reply.message);
+    });
+
   const changePublic = (patch: Partial<VenuePublic>) =>
     setDraft((d) =>
       d
@@ -306,6 +314,18 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
           {problem}
         </p>
       ))}
+
+      {/* Not offered over typing, which the import could make out of date. */}
+      {!readOnly && (!draft || !isVenueDraftUnsaved(draft)) && (
+        <RecordsImport
+          onImported={async () => {
+            await reload();
+            // A form left open would hold the version from before the import.
+            if (!onlyId) open(null);
+            onSaved?.();
+          }}
+        />
+      )}
 
       {!onlyId && !draft && list?.venues.length === 0 && (
         <p className="m-0 text-[12px] text-[var(--text-muted)]">No venue records yet.</p>
@@ -533,6 +553,22 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
             <button type="button" className={buttonClass} onClick={() => open(null)}>
               {locked ? 'Close' : 'Cancel'}
             </button>
+            {draft.id && (
+              <button
+                type="button"
+                data-testid="venue-record-export"
+                className={buttonClass}
+                disabled={saving || isVenueDraftUnsaved(draft)}
+                title={
+                  isVenueDraftUnsaved(draft)
+                    ? 'Save your changes first.'
+                    : 'Saves the public details of this venue and its public artists to a file you can send. Private details stay here.'
+                }
+                onClick={() => void exportRecords()}
+              >
+                Export to share…
+              </button>
+            )}
             {!locked && !onlyId && draft.id && (
               <button
                 type="button"

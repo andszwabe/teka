@@ -84,6 +84,11 @@ import type {
 import type { LinkArtistVaultInput } from './linked-archive';
 import type { GalleristDocument, GalleristInfo } from './gallerist';
 import type {
+  RecordImportChoices,
+  RecordImportPreview,
+  RecordImportResult,
+} from './record-share';
+import type {
   AddDocumentsResult,
   ArtistDocument,
   PagePictureList,
@@ -778,6 +783,14 @@ export interface TekaApi {
     eventId: string,
     venueId: string | null,
   ): Promise<VenueReply<{ eventId: string }>>;
+  /** Asks where to save; `saved` is false when the person cancels. */
+  exportVenueRecords(venueId: string): Promise<VenueReply<{ saved: boolean }>>;
+  /** Asks for a file and previews it; null when the person cancels. Writes nothing. */
+  pickRecordsImport(): Promise<VenueReply<RecordImportPreview | null>>;
+  applyRecordsImport(
+    stamp: string,
+    choices: RecordImportChoices,
+  ): Promise<VenueReply<RecordImportResult>>;
   listPersonRecords(): Promise<VenueReply<PersonRecordList>>;
   createPersonRecord(details: PersonDetails): Promise<VenueReply<StoredPerson>>;
   savePersonRecord(

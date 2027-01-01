@@ -40,7 +40,7 @@ function detailsReadable(value: Json): boolean {
   );
 }
 
-const PERSON: RecordKind = {
+export const PERSON: RecordKind = {
   kind: 'person',
   prefix: 'per',
   noun: 'person',

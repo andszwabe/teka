@@ -44,6 +44,7 @@ import { resolveOpenableVaultFolder } from '../core/vault/paths';
 import { ReadOnlyVaultError, VaultLinkError } from '../core/vault/root-guard';
 import type { LinkArtistVaultInput } from '../shared/linked-archive';
 import type { GalleristInfo } from '../shared/gallerist';
+import type { RecordImportChoices } from '../shared/record-share';
 import type {
   ImportCreateInput,
   ImportRefusalReply,
@@ -1889,6 +1890,48 @@ export function registerIpcHandlers(
   );
   handleSafe('teka:saveGalleristInfo', (_e, info: GalleristInfo, expectedRevision: string) =>
     exhibitionReply(() => archiveService.saveGalleristInfo(info, expectedRevision)),
+  );
+
+  // The window never names a path: both files are chosen in a system dialog.
+  const recordFileFilters = [{ name: 'Shared records', extensions: ['json'] }];
+  let recordsImportPath: string | null = null;
+
+  handleSafe('teka:exportVenueRecords', (_e, venueId: string) =>
+    exhibitionReply(async () => {
+      const win = getMainWindow();
+      const opts: Electron.SaveDialogOptions = {
+        title: 'Export venue and people records',
+        defaultPath: 'venue-records.json',
+        filters: recordFileFilters,
+      };
+      const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
+      if (res.canceled || !res.filePath) return { saved: false };
+      archiveService.exportVenueRecords(venueId, res.filePath);
+      return { saved: true };
+    }),
+  );
+  handleSafe('teka:pickRecordsImport', () =>
+    exhibitionReply(async () => {
+      const win = getMainWindow();
+      const opts: Electron.OpenDialogOptions = {
+        title: 'Import venue and people records',
+        properties: ['openFile'],
+        filters: recordFileFilters,
+      };
+      const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+      if (res.canceled || res.filePaths.length === 0) return null;
+      const preview = archiveService.previewRecordsImport(res.filePaths[0]);
+      recordsImportPath = res.filePaths[0];
+      return preview;
+    }),
+  );
+  handleSafe('teka:applyRecordsImport', (_e, stamp: string, choices: RecordImportChoices) =>
+    exhibitionReply(() => {
+      if (!recordsImportPath) {
+        throw new Error('Choose the file to import again. Nothing was changed.');
+      }
+      return archiveService.applyRecordsImport(recordsImportPath, stamp, choices ?? {});
+    }),
   );
 
   handleSafe('teka:listPersonRecords', () =>

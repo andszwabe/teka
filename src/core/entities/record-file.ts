@@ -145,7 +145,13 @@ export function listRecords<T extends EntityEnvelope>(
   return { records, problems };
 }
 
-function write(vaultRoot: string, kind: RecordKind, id: string, payload: object): RawRecord {
+/** Replaces the whole file. The caller has checked what is there now. */
+export function writeRecord(
+  vaultRoot: string,
+  kind: RecordKind,
+  id: string,
+  payload: object,
+): RawRecord {
   const filePath = recordPath(vaultRoot, kind, id);
   ensureDirInVault(vaultRoot, path.dirname(filePath));
   writeJsonAtomic(filePath, payload, { createDir: false });
@@ -160,7 +166,7 @@ export function createRecord(
 ): RawRecord {
   const id = `${kind.prefix}_${crypto.randomUUID()}`;
   const now = new Date().toISOString();
-  return write(vaultRoot, kind, id, {
+  return writeRecord(vaultRoot, kind, id, {
     schemaVersion: ENTITY_SCHEMA_VERSION,
     id,
     kind: kind.kind,
@@ -211,7 +217,7 @@ export function replaceRecord(
   const { raw } = current;
   const next: Json = { ...raw, ...parts };
   const changed = canonical(kind.publicPart(next)) !== canonical(kind.publicPart(raw));
-  return write(vaultRoot, kind, raw.id as string, {
+  return writeRecord(vaultRoot, kind, raw.id as string, {
     ...next,
     ...(changed ? nextRevision(raw) : {}),
     updatedAt: new Date().toISOString(),
@@ -222,7 +228,7 @@ export function replaceRecord(
 export function tombstoneRecord(vaultRoot: string, kind: RecordKind, current: RawRecord): void {
   const { raw } = current;
   const now = new Date().toISOString();
-  write(vaultRoot, kind, raw.id as string, {
+  writeRecord(vaultRoot, kind, raw.id as string, {
     schemaVersion: ENTITY_SCHEMA_VERSION,
     id: raw.id,
     kind: kind.kind,

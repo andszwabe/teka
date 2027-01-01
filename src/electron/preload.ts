@@ -36,6 +36,7 @@ import type { UpdateState } from '../shared/updates';
 import type { VaultLinkStatus } from '../shared/vault-link';
 import type { LinkArtistVaultInput } from '../shared/linked-archive';
 import type { GalleristInfo } from '../shared/gallerist';
+import type { RecordImportChoices } from '../shared/record-share';
 import type {
   ImportCopyProgress,
   ImportCreateInput,
@@ -246,6 +247,11 @@ const api: TekaApi = {
     ipcRenderer.invoke('teka:deleteVenueRecord', id, token),
   setEventVenue: (eventId: string, venueId: string | null) =>
     ipcRenderer.invoke('teka:setEventVenue', eventId, venueId),
+  exportVenueRecords: (venueId: string) =>
+    ipcRenderer.invoke('teka:exportVenueRecords', venueId),
+  pickRecordsImport: () => ipcRenderer.invoke('teka:pickRecordsImport'),
+  applyRecordsImport: (stamp: string, choices: RecordImportChoices) =>
+    ipcRenderer.invoke('teka:applyRecordsImport', stamp, choices),
   listPersonRecords: () =>ipcRenderer.invoke('teka:listPersonRecords'),
   createPersonRecord: (details: PersonDetails) =>
     ipcRenderer.invoke('teka:createPersonRecord', details),

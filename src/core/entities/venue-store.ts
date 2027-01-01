@@ -53,7 +53,7 @@ const representationsReadable = (value: unknown): boolean =>
         typeof (item as Json).public === 'boolean',
     ));
 
-const VENUE: RecordKind = {
+export const VENUE: RecordKind = {
   kind: 'venue',
   prefix: 'ven',
   noun: 'venue',

@@ -361,6 +361,12 @@ import type {
 import * as exhibitionStore from './exhibitions/store';
 import * as venueStore from './entities/venue-store';
 import * as personStore from './entities/person-store';
+import * as recordShare from './entities/record-share';
+import type {
+  RecordImportChoices,
+  RecordImportPreview,
+  RecordImportResult,
+} from '../shared/record-share';
 import type {
   PersonDetails,
   PersonRecordList,
@@ -9060,6 +9066,28 @@ export class ArchiveService {
     personStore.deletePerson(root, id, token);
   }
 
+  /** Writes one venue and its public represented artists, public details only, to a file to share. */
+  exportVenueRecords(venueId: string, filePath: string): void {
+    const root = this.exhibitionsRoot();
+    this.assertSafeExportDestination(filePath);
+    recordShare.exportVenue(root, venueId, filePath);
+  }
+
+  /** What importing a shared records file would do. Reads only. */
+  previewRecordsImport(filePath: string): RecordImportPreview {
+    return recordShare.previewImport(this.exhibitionsRoot(), filePath);
+  }
+
+  async applyRecordsImport(
+    filePath: string,
+    stamp: string,
+    choices: RecordImportChoices,
+  ): Promise<RecordImportResult> {
+    const root = this.exhibitionsRoot();
+    await this.assertVaultWritable();
+    return recordShare.applyImport(root, filePath, stamp, choices);
+  }
+
   /** What can be attached to an exhibition from this vault. Reads only. */
   listExhibitionChoices(): ExhibitionChoices {
     this.exhibitionsRoot();
@@ -9335,6 +9363,7 @@ export const WRITING_METHODS = [
   'createPersonRecord',
   'savePersonRecord',
   'deletePersonRecord',
+  'applyRecordsImport',
   'saveGalleristInfo',
   'addDocuments',
   'savePagePictures',

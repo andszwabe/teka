@@ -138,6 +138,16 @@ the entry stays. A person listed by a gallery cannot be deleted.
 **Deleting** replaces the record with a tombstone: the envelope and `deletedAt`, with no `public` or `private`. Earlier
 copies a sync service keeps are outside TEKA's reach.
 
+**Sharing.** “Export to share” writes one venue and the people in its public representations to a file the person
+chooses: `{ format: "teka-records", schemaVersion: 1, records: [...] }`. Each record is built field by field: `id`,
+`kind`, `revision`, `ancestors`, `originVaultId`, `public`, and for a venue the public `representations`. No private
+details, timestamps or unknown keys. Code: `src/core/entities/record-share.ts`.
+
+Import shows a preview first and matches by id only. A later version updates public details; an earlier or equal one
+changes nothing; versions changed in both places, and records deleted here, offer **Keep mine** (the default) or **Use
+theirs**. Private details and private representations stay. A file over 2 MB, or with anything TEKA cannot understand,
+is refused whole before anything is written.
+
 ## Two-machine use
 
 Same user, sequentially: open on one machine, quit, let the sync finish, open on the other. No serverless lease
