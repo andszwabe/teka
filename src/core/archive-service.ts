@@ -333,6 +333,10 @@ import {
 import { ensureDirInVault, ReadOnlyVaultError, VaultLinkError, VaultRootGuard, type VaultLink } from './vault/root-guard';
 import { addLinkedArchive, readLinkedArchives, removeLinkedArchive } from './vault/linked-archives';
 import type { LinkArtistVaultInput, LinkedArchive } from '../shared/linked-archive';
+import { importDocument, locateDocument, readDocumentRecords } from './documents/store';
+import type { AddDocumentsResult, ArtistDocument } from '../shared/documents';
+
+const MAX_VIEWED_PDF_BYTES = 500 * 1024 * 1024;
 import type {
   ExhibitionAttachment,
   ExhibitionChoices,
@@ -1201,6 +1205,85 @@ export class ArchiveService {
     await this.assertVaultWritable();
     removeLinkedArchive(home, archiveId);
     return this.getVaultState();
+  }
+
+  /** PDFs added for a linked artist. They live in the own vault, also while the artist's is shown. */
+  async listDocuments(archiveId: string): Promise<ArtistDocument[]> {
+    const home = this.archivesHome();
+    const entry = this.listLinkedArchives().find((a) => a.archiveId === archiveId);
+    if (!home || !entry) return [];
+    const records = readDocumentRecords(home).filter((r) => r.artistVaultId === entry.vaultId);
+    return Promise.all(
+      records.map(async ({ artistVaultId: _artist, ...record }) => ({
+        ...record,
+        available: (await locateDocument(home, record, this.platform)) !== null,
+      })),
+    );
+  }
+
+  /** Imports run one after another, so two can never settle on the same name or record. */
+  private documentImports: Promise<unknown> = Promise.resolve();
+
+  /** Copies PDFs unchanged into `_documents/` of the own vault. The sources are only read. */
+  async addDocuments(archiveId: string, sourcePaths: string[]): Promise<AddDocumentsResult> {
+    this.assertNotReadOnly();
+    const run = this.documentImports.then(async () => {
+      const home = this.archiveRootRaw;
+      const entry = this.listLinkedArchives().find((a) => a.archiveId === archiveId);
+      if (!home) throw new Error(CLOSED_MESSAGE);
+      if (!entry) throw new Error('That artist archive is not linked any more. Nothing was changed.');
+      const result: AddDocumentsResult = { added: 0, duplicates: 0, failed: [] };
+      const deps = {
+        platform: this.platform,
+        readTags: (filePath: string) =>
+          this.exiftool.readRawTags(filePath).catch((err: unknown) => {
+            console.warn('[TEKA] A PDF could not be read:', err);
+            throw new Error('TEKA could not read this PDF, so it was not added. Try adding it again.');
+          }),
+      };
+      for (const source of sourcePaths) {
+        try {
+          await this.assertVaultWritable();
+          // The check above is for the open vault, so it must still be the one being written to.
+          if (this.archiveRootRaw !== home || this.readOnly) {
+            throw new Error('The open vault changed, so this file was not added.');
+          }
+          const outcome = await importDocument(deps, home, entry.vaultId, source);
+          result[outcome === 'added' ? 'added' : 'duplicates'] += 1;
+        } catch (err) {
+          console.warn('[TEKA] A PDF could not be added:', err);
+          const message =
+            err instanceof Error && !('code' in err)
+              ? err.message
+              : 'TEKA could not copy this file. Check that it is still there and that there is room on the disk.';
+          result.failed.push({ name: path.basename(source), message });
+        }
+      }
+      return result;
+    });
+    this.documentImports = run.catch(() => undefined);
+    return run;
+  }
+
+  /** The only way from a document to a file: an id, never a path from the caller. */
+  async documentPath(documentId: string): Promise<string> {
+    const home = this.archivesHome();
+    const record = home ? readDocumentRecords(home).find((r) => r.documentId === documentId) : null;
+    const filePath = home && record ? await locateDocument(home, record, this.platform) : null;
+    if (!filePath) {
+      throw new Error(
+        'TEKA cannot find this PDF in the _documents folder of your vault. Nothing was changed. Put the file back, or add it again.',
+      );
+    }
+    return filePath;
+  }
+
+  async readDocument(documentId: string): Promise<Uint8Array> {
+    const filePath = await this.documentPath(documentId);
+    if ((await fs.promises.stat(filePath)).size > MAX_VIEWED_PDF_BYTES) {
+      throw new Error('This PDF is too large to show inside TEKA. Use “Open in default app” instead.');
+    }
+    return new Uint8Array(await fs.promises.readFile(filePath));
   }
 
   /** Shows a linked archive read-only; `switchVault` goes back to an own vault. */
@@ -9037,6 +9120,7 @@ export const WRITING_METHODS = [
   'createPersonRecord',
   'savePersonRecord',
   'deletePersonRecord',
+  'addDocuments',
 ] as const satisfies ReadonlyArray<keyof ArchiveService>;
 
 for (const name of WRITING_METHODS) {

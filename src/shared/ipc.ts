@@ -82,6 +82,7 @@ import type {
   VenueSummary,
 } from './types';
 import type { LinkArtistVaultInput } from './linked-archive';
+import type { AddDocumentsResult, ArtistDocument } from './documents';
 import type { CorrectEventReply, EventCorrection, EventFields } from './event-fields';
 import type { TaskProgress } from './progress';
 import type {
@@ -846,6 +847,13 @@ export interface TekaApi {
   /** Shows a linked archive read-only; `switchVault` goes back. */
   openLinkedArchive(archiveId: string): Promise<VaultSwitchResult>;
   unlinkArchive(archiveId: string): Promise<VaultState>;
+  /** PDFs of a linked artist, kept in `_documents/` of the own vault. */
+  listDocuments(archiveId: string): Promise<ArtistDocument[]>;
+  /** Asks for PDFs in the system dialog and copies them in; null when cancelled. */
+  addDocuments(archiveId: string): Promise<AddDocumentsResult | null>;
+  readDocument(documentId: string): Promise<Uint8Array>;
+  /** Opens the PDF in the computer's own PDF app. */
+  openDocument(documentId: string): Promise<void>;
   updateVault(
     vaultId: string,
     patch: { label?: string; artistName?: string | null },

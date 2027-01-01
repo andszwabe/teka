@@ -644,6 +644,36 @@ export function registerIpcHandlers(
     archiveService.unlinkArchive(requireNonEmptyString(archiveId, 'archiveId')),
   );
 
+  handleSafe('teka:listDocuments', async (_e, archiveId: string) =>
+    archiveService.listDocuments(requireNonEmptyString(archiveId, 'archiveId')),
+  );
+  // The files to add come from the system dialog only; the renderer never names a path.
+  handleSafe('teka:addDocuments', async (_e, archiveId: string) => {
+    const id = requireNonEmptyString(archiveId, 'archiveId');
+    const options: Electron.OpenDialogOptions = {
+      title: 'Add PDFs',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    };
+    const win = getMainWindow();
+    const picked = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options);
+    if (picked.canceled || picked.filePaths.length === 0) return null;
+    return archiveService.addDocuments(id, picked.filePaths);
+  });
+  handleSafe('teka:readDocument', async (_e, documentId: string) =>
+    archiveService.readDocument(requireNonEmptyString(documentId, 'documentId')),
+  );
+  handleSafe('teka:openDocument', async (_e, documentId: string) => {
+    const filePath = await archiveService.documentPath(
+      requireNonEmptyString(documentId, 'documentId'),
+    );
+    if (await shell.openPath(filePath)) {
+      throw new Error('This computer could not open the PDF. The file is in _documents in your vault.');
+    }
+  });
+
   // Update channels stay outside the in-flight count: install waits for everything else to
   // finish. Only openReleasesPage takes an argument, and only a release address.
   if (updateService) {
