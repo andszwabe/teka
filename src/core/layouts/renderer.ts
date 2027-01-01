@@ -1,3 +1,4 @@
+import { accentOnBackground, normalizeAccent } from '../../shared/accent';
 import {
   FALLBACK_FONT_ID,
   findPortfolioFont,
@@ -308,7 +309,11 @@ export function renderSlide(slide: DeckSlide, options: RenderSlideOptions = {}):
     format: slide.theme.format,
     intro: usedLayout.manifest.role === 'opener' && variant === 'intro',
   });
-  const styleVars = buildSlideStyleVars(slide, background, foreground, mutedForeground, bodySizePx);
+  const chosenAccent = normalizeAccent(slide.theme.titleAccent);
+  const styleVars = [
+    buildSlideStyleVars(slide, background, foreground, mutedForeground, bodySizePx),
+    ...(chosenAccent ? [`--slide-title-accent:${accentOnBackground(chosenAccent, background)}`] : []),
+  ].join(';');
   const sectionHtml = [
     `<section class="teka-slide teka-layout-${escapeHtmlText(usedLayout.id)}"`,
     `data-slide-id="${escapeHtmlText(slide.id)}"`,
@@ -317,6 +322,7 @@ export function renderSlide(slide: DeckSlide, options: RenderSlideOptions = {}):
     `data-variant="${escapeHtmlText(variant)}"`,
     `data-tier="${escapeHtmlText(slide.tier)}"`,
     `data-format="${escapeHtmlText(slide.theme.format)}"`,
+    ...(chosenAccent ? ['data-title-accent'] : []),
     `style="${escapeHtmlText(styleVars)}">`,
   ].join(' ')
     .concat(`\n${innerHtml}\n</section>`);
@@ -440,7 +446,12 @@ export function renderDeck(deck: Deck, options: RenderDeckOptions = {}): Rendere
     return `@scope (.teka-slide[data-layout="${id}"]) {\n${layout.style.trim()}\n}`;
   });
 
-  const combinedCss = [fontCss, baseCss, ...layoutCssBlocks, buildTitleCss(titleFont, bodyFont), synthesisCss].filter(Boolean).join('\n\n');
+  // Only when a slide asks, so portfolios without a title colour render exactly as before.
+  const accentCss = deck.slides.some((slide) => normalizeAccent(slide.theme.titleAccent))
+    ? '.teka-deck .teka-slide[data-title-accent] :is(h1, h2, h3) {\n  color: var(--slide-title-accent);\n}'
+    : '';
+
+  const combinedCss = [fontCss, baseCss, ...layoutCssBlocks, buildTitleCss(titleFont, bodyFont), accentCss, synthesisCss].filter(Boolean).join('\n\n');
   const title = escapeHtmlText(deck.versionName || 'Portfolio');
   const slidesHtml = renderedSlides.map((s) => s.html).join('\n');
 

@@ -78,6 +78,11 @@ export interface Settings extends ShotSettings {
   background: string;
   /** Theme id. Text rather than a fixed list, so an unknown one falls back instead of failing. */
   theme: string;
+  /**
+   * Colour of the first slide's title: `teka` follows TEKA's accent colour, `none` is no colour,
+   * or `#rrggbb`. Portfolios saved before this choice existed have none stored and stay uncoloured.
+   */
+  accent: string;
   /** Own font choices on top of the Theme. */
   titleFont?: string;
   bodyFont?: string;
@@ -108,6 +113,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   maxPhotosPerWork: 8,
   background: '#FFFFFF',
   theme: 'classic',
+  accent: 'none',
   showTitle: true,
   showDescription: true,
   showCaption: true,
@@ -295,6 +301,8 @@ export interface DeckTheme {
   background: string;
   foreground: string;
   format: PageFormat;
+  /** The chosen title colour before it is made readable; only the first slide has one. */
+  titleAccent?: string;
 }
 
 export interface DeckSlide {

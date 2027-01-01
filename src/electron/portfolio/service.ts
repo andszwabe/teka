@@ -387,6 +387,11 @@ export class PortfolioService {
     this.computerFonts = options.computerFonts ?? (() => listComputerFonts());
   }
 
+  /** The open vault's accent colour, for portfolios that follow it. */
+  private tekaAccent(): string | null {
+    return this.archiveService.getVaultAccent?.() ?? null;
+  }
+
   /** Fonts added on this computer. No vault is needed for any of these. */
   private fontStore(): FontStore {
     return new FontStore(this.archiveService.getPlatform().getDataBaseDir());
@@ -874,6 +879,7 @@ export class PortfolioService {
           customLayouts: customLoaded,
           builtInDir,
           addedFonts,
+          tekaAccent: this.tekaAccent(),
           mode,
           fontMode: 'inline',
           initialFitHints: initialHints,
@@ -948,6 +954,7 @@ export class PortfolioService {
         customLayouts: customLoaded,
         builtInDir,
         addedFonts: this.fontStore().usable(),
+        tekaAccent: this.tekaAccent(),
         imageRegistry: this.imageRegistry,
         rendererFactory:
           this.rendererFactory ?? (() => createElectronPortfolioRenderer(this.imageRegistry)),

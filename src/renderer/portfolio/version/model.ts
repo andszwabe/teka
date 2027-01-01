@@ -15,6 +15,7 @@ export const BUILT_IN_SETTINGS: PortfolioSettings = {
   maxPhotosPerWork: 8,
   background: '#FFFFFF',
   theme: 'classic',
+  accent: 'none',
   showTitle: true,
   showDescription: true,
   showCaption: true,

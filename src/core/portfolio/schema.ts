@@ -5,6 +5,11 @@ import {
   isValidVersionId,
   isValidWorkId,
 } from './ids';
+import {
+  normalizeAccent,
+  PORTFOLIO_ACCENT_NONE,
+  PORTFOLIO_ACCENT_TEKA,
+} from '../../shared/accent';
 import { NEW_PORTFOLIO_THEME_ID } from '../../shared/portfolio-themes';
 import {
   DEFAULT_VERSION_ID,
@@ -155,6 +160,7 @@ const PORTFOLIO_ONLY_KEYS = new Set([
   'pairPhotos',
   'maxPhotosPerWork',
   ...THEME_KEYS,
+  'accent',
 ]);
 const ALL_KNOWN_SETTING_KEYS = new Set([
   ...SHOT_SETTING_KEYS,
@@ -181,7 +187,7 @@ export function createDefaultMaster(initialOrder: readonly WorkId[] = []): Maste
     excludedShots: [],
     excludedWorks: [],
     intro: { heading: '', body: '', contact: '' },
-    settings: { theme: NEW_PORTFOLIO_THEME_ID },
+    settings: { theme: NEW_PORTFOLIO_THEME_ID, accent: PORTFOLIO_ACCENT_TEKA },
   };
 }
 
@@ -380,6 +386,19 @@ function parsePortfolioSettings(
       });
     } else {
       out.background = raw.background;
+    }
+  }
+  if (raw.accent !== undefined) {
+    const color = normalizeAccent(raw.accent);
+    if (raw.accent === PORTFOLIO_ACCENT_TEKA || raw.accent === PORTFOLIO_ACCENT_NONE) {
+      out.accent = raw.accent;
+    } else if (color) {
+      out.accent = color;
+    } else {
+      issues.push({
+        path: `${basePath}.accent`,
+        message: 'Expected "teka", "none" or a colour like "#2456c8".',
+      });
     }
   }
   for (const key of THEME_KEYS) {
@@ -1020,6 +1039,7 @@ function serializePortfolioSettings(
   for (const key of THEME_KEYS) {
     if (settings[key] !== undefined) out[key] = settings[key];
   }
+  if (settings.accent !== undefined) out.accent = settings.accent;
   if (settings.showTitle !== undefined) out.showTitle = settings.showTitle;
   if (settings.showDescription !== undefined) out.showDescription = settings.showDescription;
   if (settings.showCaption !== undefined) out.showCaption = settings.showCaption;

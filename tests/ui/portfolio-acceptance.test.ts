@@ -376,7 +376,7 @@ describe('Q1 integrated acceptance, determinism, and visual polish', () => {
 
     // Master & Version 1 stayed untouched.
     // A new portfolio starts on the Gallery theme.
-    expect(masterAfter.settings).toEqual({ theme: 'gallery' });
+    expect(masterAfter.settings).toEqual({ theme: 'gallery', accent: 'teka' });
     expect(v1After.settings).toEqual({});
     expect(v1After.selection).toEqual({ mode: 'follow', ids: [] });
     expect(v1After.slides).toEqual({});

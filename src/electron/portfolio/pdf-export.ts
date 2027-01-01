@@ -378,6 +378,7 @@ export interface ExportPortfolioDeckToPdfParams {
   customLayouts?: readonly LoadedLayout[];
   builtInDir?: string;
   addedFonts?: readonly RenderFont[];
+  tekaAccent?: string | null;
   imageRegistry: PortfolioImageRegistry;
   rendererFactory?: () => PortfolioElectronRenderer;
   /** Throws unless the open vault may be written; asked again just before the PDF is saved. */
@@ -448,6 +449,7 @@ export async function exportPortfolioDeckToPdf(
       customLayouts: params.customLayouts,
       builtInDir: params.builtInDir,
       addedFonts: params.addedFonts,
+      tekaAccent: params.tekaAccent,
       mode: 'export',
       fontMode: 'inline',
       initialFitHints: params.initialFitHints,
