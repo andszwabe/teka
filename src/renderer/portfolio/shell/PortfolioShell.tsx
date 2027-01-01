@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { hasOpenDialog } from '../../components/TopBar';
 import type { PortfolioLayoutRole, PortfolioSettingsOverride } from '../../../shared/ipc';
+import { DraftStore } from '../../lib/draft-store';
+import { commitFocusedField } from '../../lib/keyboard-focus';
+import type { VersionNameDraft } from '../version/name-draft';
 import type { ModeRenderContext } from '../../modes';
 import { ExportStatusBar } from '../export/ExportStatusBar';
 import { usePortfolioExport } from '../export/usePortfolioExport';
@@ -62,6 +65,8 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
   }, [websiteExport.state.status]);
   const [layoutsOpen, setLayoutsOpen] = useState(false);
   const { data } = portfolio;
+  const [ownNameDrafts] = useState(() => new DraftStore<VersionNameDraft>());
+  const nameDrafts = ctx.versionNameDrafts ?? ownNameDrafts;
 
   const tabs = [MASTER_TAB, ...(data?.versions.map((v) => `v:${v.data.id}`) ?? [])];
   const stored = typeof ctx.modeState.tab === 'string' ? ctx.modeState.tab : MASTER_TAB;
@@ -138,7 +143,7 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
       if (!target || hasOpenDialog()) return;
       e.preventDefault();
       // Hands a half-typed field over before its tab goes away.
-      (document.activeElement as HTMLElement | null)?.blur?.();
+      commitFocusedField();
       select(target);
     };
     window.addEventListener('keydown', onKey, true);
@@ -538,6 +543,8 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
               record={version}
               openVersion={(id) => selectTab(id ? `v:${id}` : MASTER_TAB)}
               openArtwork={ctx.openArtworkInBrowse}
+              nameDrafts={nameDrafts}
+              nameDraftKey={`${ctx.introDraftKey ?? ''}:${version.data.id}`}
               rememberedSlideId={slideByVersion[version.data.id] ?? null}
               rememberSlide={(slideId) => rememberSlide(version.data.id, slideId)}
               onManageLayouts={() => setLayoutsOpen(true)}

@@ -1,7 +1,10 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { PortfolioVersion } from '../../../shared/ipc';
+import type { DraftStore } from '../../lib/draft-store';
 import { useModalEscape } from '../../lib/modal-escape';
+import { useCancelOnBlurCall } from '../../lib/use-cancel-on-blur';
 import { trapDialogTabKey, useDialogFocus } from '../focusTrap';
+import { settleVersionName, type VersionNameDraft } from './name-draft';
 
 const link = 'text-[12px] underline-offset-2 hover:underline disabled:opacity-45';
 const dialogButton = 'h-8 px-3 text-[12px] rounded-[5px] hover:bg-[var(--state-hover)]';
@@ -10,6 +13,9 @@ interface Props {
   version: PortfolioVersion;
   readOnly: boolean;
   busy: boolean;
+  /** Keeps a typed name that is not saved yet, also while this field is not shown. */
+  drafts: DraftStore<VersionNameDraft>;
+  draftKey: string;
   onRename: (name: string) => Promise<boolean>;
   onDuplicate: () => void;
   onDelete: () => void;
@@ -20,24 +26,52 @@ export const VersionActions: React.FC<Props> = ({
   version,
   readOnly,
   busy,
+  drafts,
+  draftKey,
   onRename,
   onDuplicate,
   onDelete,
 }) => {
-  /** Typed name not yet saved. */
-  const [draft, setDraft] = useState<string | null>(null);
+  const draft = useSyncExternalStore(drafts.subscribe, () => drafts.get(draftKey));
   const [confirming, setConfirming] = useState(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
   useModalEscape(confirming, () => setConfirming(false));
   useDialogFocus(confirming, dialogRef, cancelBtnRef);
+  const nameRef = useRef<HTMLInputElement | null>(null);
+  // Escape reaches the field as a call to its `blur()`.
+  useCancelOnBlurCall(nameRef, () => drafts.delete(draftKey));
+
+  const [refusals, setRefusals] = useState(0);
+  // The name may have been changed elsewhere since it was typed over, also during a refused save.
+  useEffect(() => {
+    const kept = drafts.get(draftKey);
+    if (!kept || kept.sending > 0 || kept.saved === version.name) return;
+    if (kept.text.trim() === version.name) drafts.delete(draftKey);
+    else drafts.set(draftKey, { ...kept, saved: version.name });
+  }, [drafts, draftKey, version.name, refusals]);
+
+  const type = (text: string) => {
+    const kept = drafts.get(draftKey);
+    const saved = kept?.saved ?? version.name;
+    const sending = kept?.sending ?? 0;
+    if (text === saved && sending === 0) drafts.delete(draftKey);
+    else drafts.set(draftKey, { text, saved, sending });
+  };
 
   const commit = async () => {
-    if (draft === null) return;
-    const name = draft.trim();
-    if (!name || name === version.name || (await onRename(name))) {
-      setDraft((current) => (current === draft ? null : current));
+    const kept = drafts.get(draftKey);
+    if (!kept) return;
+    const name = kept.text.trim();
+    // The old name is still sent while a save is running, so that it wins.
+    if (!name || (name === kept.saved && kept.sending === 0)) {
+      drafts.delete(draftKey);
+      return;
     }
+    drafts.set(draftKey, { ...kept, sending: kept.sending + 1 });
+    const ok = await onRename(name);
+    settleVersionName(drafts, draftKey, name, ok);
+    if (!ok) setRefusals((n) => n + 1);
   };
 
   return (
@@ -45,16 +79,17 @@ export const VersionActions: React.FC<Props> = ({
       <label className="flex flex-col gap-0.5 text-[11px]">
         <span style={{ color: 'var(--text-secondary)' }}>Name</span>
         <input
+          ref={nameRef}
           type="text"
           data-testid="portfolio-version-name"
           className="w-full bg-transparent text-[13px] py-1 border-b border-[var(--border-hairline)] outline-none focus:border-[var(--border-strong)]"
           readOnly={readOnly}
-          value={draft ?? version.name}
-          onChange={(e) => setDraft(e.target.value)}
+          value={draft?.text ?? version.name}
+          onChange={(e) => type(e.target.value)}
           onBlur={() => void commit()}
           onKeyDown={(e) => {
             if (e.key === 'Enter') void commit();
-            if (e.key === 'Escape') setDraft(null);
+            if (e.key === 'Escape') drafts.delete(draftKey);
           }}
         />
       </label>

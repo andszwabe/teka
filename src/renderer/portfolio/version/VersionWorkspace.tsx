@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { PortfolioLoadedRecord, PortfolioVersion } from '../../../shared/ipc';
+import type { DraftStore } from '../../lib/draft-store';
+import type { VersionNameDraft } from './name-draft';
 import { isEditableFocusTarget } from '../../lib/keyboard-focus';
 import { ObsoleteAdjustments } from '../adjustments/ObsoleteAdjustments';
 import { PhotoPanel } from '../adjustments/PhotoPanel';
@@ -21,6 +23,8 @@ interface Props {
   /** Opens another tab, or Master when no id is given. */
   openVersion: (versionId?: string) => void;
   openArtwork: (workId: string) => void;
+  nameDrafts: DraftStore<VersionNameDraft>;
+  nameDraftKey: string;
   /** The slide last looked at, so coming back from Browse returns to it. */
   rememberedSlideId: string | null;
   rememberSlide: (slideId: string | null) => void;
@@ -35,6 +39,8 @@ export const VersionWorkspace: React.FC<Props> = ({
   record,
   openVersion,
   openArtwork,
+  nameDrafts,
+  nameDraftKey,
   rememberedSlideId,
   rememberSlide,
   onManageLayouts,
@@ -279,6 +285,8 @@ export const VersionWorkspace: React.FC<Props> = ({
               version={version}
               readOnly={readOnly}
               busy={portfolio.saving}
+              drafts={nameDrafts}
+              draftKey={nameDraftKey}
               onRename={(name) => portfolio.saveVersion(version.id, (v) => ({ ...v, name }))}
               onDuplicate={() =>
                 void portfolio.duplicateVersion(version.id).then((id) => {
@@ -287,7 +295,9 @@ export const VersionWorkspace: React.FC<Props> = ({
               }
               onDelete={() =>
                 void portfolio.deleteVersion(version.id).then((deleted) => {
-                  if (deleted) openVersion();
+                  if (!deleted) return;
+                  nameDrafts.delete(nameDraftKey);
+                  openVersion();
                 })
               }
             />
