@@ -87,6 +87,40 @@ export function slotIsSequence(values: ReadonlyArray<string>): boolean {
   return !isYearRun;
 }
 
+function isNumberIn(token: string, min: number, max: number, maxWidth: number): boolean {
+  if (!isBareNumberToken(token) || token.length > maxWidth) return false;
+  const value = Number(token);
+  return value >= min && value <= max;
+}
+
+/** Positions that belong to a `year month day` or `day month year` run. A date never counts shots. */
+export function datePositions(tokens: ReadonlyArray<string>): number[] {
+  const isYear = (token: string) => isNumberIn(token, YEAR_RUN_MIN, YEAR_RUN_MAX, 4);
+  const isMonth = (token: string) => isNumberIn(token, 1, 12, 2);
+  const isDay = (token: string) => isNumberIn(token, 1, 31, 2);
+
+  const positions: number[] = [];
+  for (let index = 0; index + 2 < tokens.length; index += 1) {
+    const [first, middle, last] = tokens.slice(index, index + 3);
+    if (!isMonth(middle)) continue;
+    if ((isYear(first) && isDay(last)) || (isDay(first) && isYear(last))) {
+      positions.push(index, index + 1, index + 2);
+    }
+  }
+  return positions;
+}
+
+/** Camera file numbers written as one word (`ABC1234`, `ABC1234view`) after the last bare number. */
+const CAMERA_ID_RE = /^\p{L}+\d{3,}/u;
+
+function cameraId(file: StackFile): string {
+  return file.analysisTokens
+    .slice(templateTokens(file.analysisTokens).length)
+    .map((token) => CAMERA_ID_RE.exec(token)?.[0])
+    .filter((match) => match !== undefined)
+    .join('_');
+}
+
 export function cardIdFor(seriesTemplate: string, seq: number | null): string {
   const payload = `${seriesTemplate}|${seq === null ? '' : String(seq)}`;
   return crypto.createHash('sha256').update(payload).digest('hex').slice(0, 16);
@@ -105,15 +139,21 @@ const STRIP_TOKENS_RE = new RegExp(
 
 /**
  * String-level cleaning: the member's own trailing variant goes first, then tier tokens and
- * reduced-copy markers as whole tokens. Single separators are kept exactly as written; only runs of
- * two or more separators collapse to `_`.
+ * reduced-copy markers as whole tokens, except those in `keep` (the words the grouping key holds).
+ * Single separators are kept exactly as written; only runs of two or more separators collapse to `_`.
  */
-export function cleanBaseName(stem: string, variantLabel: string | null): string {
+export function cleanBaseName(
+  stem: string,
+  variantLabel: string | null,
+  keep: ReadonlyArray<string> = [],
+): string {
   let cleaned = toNfc(stem);
   if (variantLabel !== null && variantLabel.length > 0 && cleaned.endsWith(variantLabel)) {
     cleaned = cleaned.slice(0, cleaned.length - variantLabel.length);
   }
-  cleaned = cleaned.replace(STRIP_TOKENS_RE, '');
+  cleaned = cleaned.replace(STRIP_TOKENS_RE, (match: string, separator: string) =>
+    keep.includes(match.slice(separator.length).toLowerCase()) ? match : '',
+  );
   cleaned = cleaned.replace(/[_\-\s]{2,}/g, '_');
   return cleaned.replace(/^[_\-\s]+/, '').replace(/[_\-\s]+$/, '');
 }
@@ -162,6 +202,29 @@ function assignmentForBucket(
   return assignments;
 }
 
+/**
+ * A shot counter that brings different camera numbers together (`1_ABC1001`, `1_ABC2002`) is an
+ * order number, not a shot. Those files fall back to their whole names; other cards are untouched.
+ */
+function keepCameraIdsApart(assignments: Map<StackFile, FileAssignment>): void {
+  const cardKeyOf = ({ seriesTemplate, seq }: FileAssignment) => `${seriesTemplate}|${seq}`;
+  const idsByCard = new Map<string, Set<string>>();
+
+  for (const [file, assignment] of assignments) {
+    const id = cameraId(file);
+    if (assignment.seq === null || id === '') continue;
+    const key = cardKeyOf(assignment);
+    idsByCard.set(key, (idsByCard.get(key) ?? new Set<string>()).add(id));
+  }
+
+  for (const [file, assignment] of assignments) {
+    const ids = idsByCard.get(cardKeyOf(assignment));
+    if (!ids || ids.size < 2 || cameraId(file) === '') continue;
+    file.variantLabel = null;
+    assignments.set(file, { seriesTemplate: file.analysisTokens.join('_'), seq: null });
+  }
+}
+
 function compareCards(left: CardGroup, right: CardGroup): number {
   if (left.seq === null && right.seq !== null) return 1;
   if (left.seq !== null && right.seq === null) return -1;
@@ -197,8 +260,10 @@ export function deriveCards(files: ReadonlyArray<StackFile>): CardGroup[] {
       if (isBareNumberToken(token)) numericPositions.push(index);
     });
 
+    const dated = new Set(bucket.flatMap((file) => datePositions(file.analysisTokens)));
     let sequenceIndex: number | null = null;
     for (const position of numericPositions) {
+      if (dated.has(position)) continue;
       if (slotIsSequence(bucket.map((file) => file.analysisTokens[position]))) {
         sequenceIndex = position;
       }
@@ -211,6 +276,7 @@ export function deriveCards(files: ReadonlyArray<StackFile>): CardGroup[] {
     }
 
     const assignments = assignmentForBucket(bucket, sequenceIndex);
+    keepCameraIdsApart(assignments);
     for (const file of bucket) {
       const assignment = assignments.get(file);
       if (!assignment) continue;
@@ -230,7 +296,9 @@ export function deriveCards(files: ReadonlyArray<StackFile>): CardGroup[] {
   const ordered = [...cards.values()];
   for (const card of ordered) {
     card.files.sort(compareRelativePath);
-    const cleaned = card.files.map((file) => cleanBaseName(file.stem, file.variantLabel));
+    const cleaned = card.files.map((file) =>
+      cleanBaseName(file.stem, file.variantLabel, file.analysisTokens),
+    );
     card.baseName = cleaned.reduce((lowest, value) => (value < lowest ? value : lowest), cleaned[0] ?? '');
   }
   return ordered.sort(compareCards);

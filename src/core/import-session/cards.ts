@@ -86,7 +86,7 @@ function applySessionOverrides(groups: CardGroup[], record: SessionRecord): void
       cardId: split.cardId,
       // The new card is a different shot: it gets its own name and no sequence slot, and lands
       // immediately after the card it came from so the next keystroke reaches it.
-      baseName: cleanBaseName(first.stem, first.variantLabel) || first.stem,
+      baseName: cleanBaseName(first.stem, first.variantLabel, first.analysisTokens) || first.stem,
       seq: null,
       seriesTemplate: base.seriesTemplate,
       files: moving,
