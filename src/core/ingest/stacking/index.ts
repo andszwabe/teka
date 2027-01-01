@@ -10,6 +10,50 @@ export type {
 } from './types';
 
 export {
+  captureEvidenceFrom,
+  compareCaptureEvidence,
+  compareCaptureMoments,
+  parseCaptureMoment,
+  type CaptureEvidence,
+  type CaptureMoment,
+  type Dimensions,
+  type DocumentRefs,
+  type EvidenceRelation,
+  type HistoryEntry,
+  type SameMomentEvidence,
+} from './capture-evidence';
+
+export {
+  folderContext,
+  nameEvidence,
+  type CameraId,
+  type FolderContext,
+  type NameEvidence,
+  type NameMarker,
+  type NameMarkerKind,
+} from './name-evidence';
+
+export {
+  MIN_PAIR_OVERLAP,
+  MIN_SCHEME_PAIRS,
+  MIN_SCREENSHOTS,
+  MIN_SERIES_FILES,
+  MIN_TITLED_FILES,
+  TITLED_CONFIDENCE,
+  detectSchemes,
+  type FileNameEvidence,
+  type NameLink,
+  type NameLinkKind,
+  type NameLinkStrength,
+  type SchemeFile,
+  type SchemeFinding,
+  type SchemeFlag,
+  type SchemeGroup,
+  type SchemeKind,
+  type SchemeReport,
+} from './scheme-detect';
+
+export {
   HIGH_TIER_TOKENS,
   LOW_TIER_TOKENS,
   REDUCED_COPY_TOKENS,

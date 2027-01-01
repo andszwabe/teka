@@ -7,6 +7,7 @@ import { PersistentExifToolEngine, type RawTagRecord } from '../../metadata/exif
 import { embeddedFileFields } from '../../metadata/embedded-fields';
 import type { PlatformAdapter } from '../../platform/types';
 import { RAW_EXTENSIONS, RASTER_EXTENSIONS, shouldIgnoreFsEntry } from '../../scanner/classify';
+import { captureEvidenceFrom } from './capture-evidence';
 import { computeDeliveryStats, flagOutliers } from './outliers';
 import { assignRoles } from './pairing';
 import { openPdqCache, type PdqCache } from './pdq-cache';
@@ -98,6 +99,11 @@ function applyRecord(
   if (make !== null || model !== null) {
     file.device = { make, model };
   }
+
+  file.capture = captureEvidenceFrom(
+    record,
+    width !== null && height !== null ? { width, height } : null,
+  );
 
   // Camera originals are never archived, so only the images have values an import could replace.
   const embedded =

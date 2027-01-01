@@ -4,6 +4,7 @@ import type {
   MediaFamily,
   OutlierFlag,
 } from '../../../shared/types';
+import type { CaptureEvidence } from './capture-evidence';
 
 export type { ContentVerdict, OutlierCode, OutlierFlag } from '../../../shared/types';
 
@@ -38,6 +39,8 @@ export interface StackFile {
   height: number | null;
   dataless: boolean;
   device: StackFileDevice | null;
+  /** How the file says it was taken and edited; absent when its tags were not read. */
+  capture?: CaptureEvidence;
   /** What the file already carries for the import form; absent when it carries nothing. */
   embedded?: EmbeddedFileFields;
   /** Raw tokens, original case. */
