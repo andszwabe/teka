@@ -2072,6 +2072,42 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     [applyOpenedVault, refreshVaultState],
   );
 
+  const handleOpenArchive = useCallback(
+    async (archiveId: string) => {
+      setLoading(true);
+      setErrorMessage(null);
+      try {
+        const res = await window.teka.openLinkedArchive(archiveId);
+        await applyOpenedVault(res.summary, res.state, { identityStatus: res.identityStatus });
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : 'TEKA could not open that archive.');
+        await refreshVaultState();
+      } finally {
+        setLoading(false);
+      }
+    },
+    [applyOpenedVault, refreshVaultState],
+  );
+
+  const handleLinkArchive = useCallback(async () => {
+    setErrorMessage(null);
+    try {
+      const folder = await window.teka.pickArchiveFolder();
+      if (folder) setVaultState(await window.teka.linkArtistVault({ path: folder }));
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'TEKA could not link that folder.');
+    }
+  }, []);
+
+  const handleUnlinkArchive = useCallback(async (archiveId: string) => {
+    setErrorMessage(null);
+    try {
+      setVaultState(await window.teka.unlinkArchive(archiveId));
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'TEKA could not remove that link.');
+    }
+  }, []);
+
   const handleUpdateVault = useCallback(
     async (vaultId: string, patch: { label?: string; artistName?: string | null }) => {
       const nextState = await window.teka.updateVault(vaultId, patch);
@@ -3216,6 +3252,35 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         onKeepFolder={() => void answerVaultLink(() => window.teka.keepVaultFolder())}
       />
 
+      {vaultState.viewingArchiveId && (
+        <div
+          data-testid="read-only-archive-banner"
+          role="status"
+          className="px-4 py-1.5 text-[12px] border-b flex items-center justify-between gap-3 shrink-0"
+          style={{
+            color: 'var(--text-primary)',
+            borderColor: 'var(--border-hairline)',
+            backgroundColor: 'var(--surface-panel)',
+          }}
+        >
+          <span>
+            You are looking at an artist’s archive. Nothing in it can be changed; you can copy works
+            out of it.
+          </span>
+          {vaultState.activeVaultId && (
+            <button
+              type="button"
+              data-testid="read-only-archive-back"
+              onClick={() => void handleSwitchVault(vaultState.activeVaultId!)}
+              className="h-6 px-2 text-[11px] border rounded-[5px] bg-transparent text-[var(--text-primary)] cursor-pointer hover:bg-[var(--state-hover)]"
+              style={{ borderColor: 'var(--border-strong)' }}
+            >
+              Back to my vault
+            </button>
+          )}
+        </div>
+      )}
+
       {historyNotice && (
         <div
           data-testid="vault-switch-history-notice"
@@ -3554,6 +3619,9 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
               onLocateVault={() => void handleLocateVault()}
               onRemoveVault={(id) => void handleRemoveVault(id)}
               onShowVaults={() => void refreshVaultState()}
+              onOpenArchive={(id) => void handleOpenArchive(id)}
+              onLinkArchive={() => void handleLinkArchive()}
+              onUnlinkArchive={(id) => void handleUnlinkArchive(id)}
             />
 
             {!summary ? (

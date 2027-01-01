@@ -329,7 +329,9 @@ import {
   relocateVaultRecords,
   storeHistoryPathsRelative,
 } from './vault/relocate-records';
-import { ensureDirInVault, VaultLinkError, VaultRootGuard, type VaultLink } from './vault/root-guard';
+import { ensureDirInVault, ReadOnlyVaultError, VaultLinkError, VaultRootGuard, type VaultLink } from './vault/root-guard';
+import { addLinkedArchive, readLinkedArchives, removeLinkedArchive } from './vault/linked-archives';
+import type { LinkArtistVaultInput, LinkedArchive } from '../shared/linked-archive';
 import {
   isVaultId,
   readJsonObjectForUpdate,
@@ -646,6 +648,8 @@ export interface OpenArchiveOptions {
    * undo/redo cursor; `reset` is the explicit vault-switch/session boundary and activates a new id.
    */
   historyMode?: 'resume' | 'reset';
+  /** Show a linked vault: nothing is written into it, and its index is kept apart. */
+  readOnly?: boolean;
 }
 
 export interface MetadataHistoryExecuteOptions {
@@ -887,6 +891,10 @@ export class ArchiveService {
   private openVaultUuid: string | null = null;
   /** Set when this open found the vault in another folder than the last one. */
   private openedElsewhere: { from: string; historyCleared: boolean } | null = null;
+  /** True while a linked vault is shown: every write into it is refused. */
+  private readOnly = false;
+  /** The own vault a linked archive was opened from, and which record that was. */
+  private linkedFrom: { root: string; archiveId: string | null } | null = null;
   protected cachedStacks: ImageStack[] = [];
   /** `shotKey -> stack`, rebuilt with the array: three call sites used to scan for a key inside loops. */
   protected stackIndex: Map<string, ImageStack> = new Map();
@@ -1115,9 +1123,100 @@ export class ArchiveService {
     this.writePreferences({ lastArchivePath: archivePath });
   }
 
+  /** True while the open vault is a linked artist archive. */
+  isReadOnly(): boolean {
+    return this.readOnly;
+  }
+
+  private assertNotReadOnly(): void {
+    if (this.readOnly) throw new ReadOnlyVaultError();
+  }
+
+  /** The vault whose linked archives are listed: the own one, also while one of them is shown. */
+  private archivesHome(): string | null {
+    return this.readOnly ? (this.linkedFrom?.root ?? null) : this.archiveRootRaw;
+  }
+
+  listLinkedArchives(): LinkedArchive[] {
+    const home = this.archivesHome();
+    return home ? readLinkedArchives(home) : [];
+  }
+
+  /** Records a link to an artist's vault in the own vault. Nothing is copied or written over there. */
+  async linkArtistVault(input: LinkArtistVaultInput): Promise<VaultState> {
+    this.assertNotReadOnly();
+    const home = this.archiveRootRaw;
+    if (!home) throw new Error(CLOSED_MESSAGE);
+    const folder = path.resolve(input.path);
+    const vaultId = readVaultId(folder);
+    if (!vaultId) {
+      throw new Error(
+        'That folder is not a TEKA vault yet, so it was not linked. Choose the folder of the artist’s vault.',
+      );
+    }
+    const isOwn =
+      vaultId === this.openVaultUuid ||
+      this.readVaultRegistry().vaults.some((v) => v.id === vaultId || isSamePath(v.path, folder));
+    if (isOwn) {
+      throw new Error(
+        'That is one of your own vaults, so it was not linked. If it belongs to an artist, remove it from your list of vaults first.',
+      );
+    }
+    if (readLinkedArchives(home).some((a) => a.vaultId === vaultId)) {
+      throw new Error('That artist archive is already linked. Nothing was changed.');
+    }
+    await this.assertVaultWritable();
+    const name =
+      input.name?.trim() ||
+      readVaultProfile(folder, DEFAULT_ARTIST_PROFILE)?.displayName?.trim() ||
+      defaultVaultLabel(folder);
+    addLinkedArchive(home, { name, vaultId, path: folder });
+    return this.getVaultState();
+  }
+
+  /** Forgets the link. The artist's vault stays as it is. */
+  async unlinkArchive(archiveId: string): Promise<VaultState> {
+    this.assertNotReadOnly();
+    const home = this.archiveRootRaw;
+    if (!home) throw new Error(CLOSED_MESSAGE);
+    await this.assertVaultWritable();
+    removeLinkedArchive(home, archiveId);
+    return this.getVaultState();
+  }
+
+  /** Shows a linked archive read-only; `switchVault` goes back to an own vault. */
+  async openLinkedArchive(archiveId: string): Promise<VaultSwitchResult> {
+    const entry = this.listLinkedArchives().find((a) => a.archiveId === archiveId);
+    if (!entry) throw new Error('That artist archive is not linked any more. Nothing was changed.');
+    if (readVaultId(entry.path) !== entry.vaultId) {
+      throw new Error(
+        `The archive "${entry.name}" is no longer at ${entry.path}. Nothing was changed. Put the folder back, or remove the link and add it again.`,
+      );
+    }
+    const summary = await this.openArchive(entry.path, { readOnly: true });
+    if (this.linkedFrom) this.linkedFrom.archiveId = archiveId;
+    return { state: this.getVaultState(), summary, identityStatus: this.getVaultIdentityStatus() };
+  }
+
+  /** A folder an own vault links to must never be opened or filled as if it were one's own. */
+  private isLinkedVaultFolder(folder: string): boolean {
+    const vaultId = readVaultId(folder);
+    if (!vaultId) return false;
+    const { vaults } = this.readVaultRegistry();
+    if (vaults.some((v) => v.id === vaultId)) return false;
+    const homes = [this.archivesHome(), ...vaults.map((v) => v.path)];
+    return homes.some(
+      (home) => home !== null && readLinkedArchives(home).some((a) => a.vaultId === vaultId),
+    );
+  }
+
   getVaultState(): VaultState {
     const { vaults, activeVaultId } = this.readVaultRegistry();
+    const archives = this.listLinkedArchives();
+    const viewing = this.readOnly ? this.linkedFrom?.archiveId : null;
     return {
+      ...(archives.length > 0 ? { archives } : {}),
+      ...(viewing ? { viewingArchiveId: viewing } : {}),
       vaults: vaults.map((vault) => ({
         ...toVaultEntry(vault),
         ...(isVaultMissing(vault) ? { missing: true as const } : {}),
@@ -1719,6 +1818,8 @@ export class ArchiveService {
       return this.lastIdentityStatus;
     }
     const status = computeVaultIdentityStatus(vaultRootOverride ? path.resolve(vaultRootOverride) : this.archiveRootRaw, this.readGlobalUserProfile(), DEFAULT_ARTIST_PROFILE);
+    // Looking at an archive never asks who its artist is.
+    if (this.readOnly && !vaultRootOverride) status.needsFirstRunIdentity = false;
     if (!vaultRootOverride) this.lastIdentityStatus = status;
     return status;
   }
@@ -3204,6 +3305,7 @@ export class ArchiveService {
   async restoreVaultIdentity(): Promise<VaultLinkStatus> {
     const { guard } = this;
     if (!guard) throw new Error(CLOSED_MESSAGE);
+    this.assertNotReadOnly();
     const { state } = await guard.check();
     if (state === 'ok') return this.getVaultLinkStatus();
     if (state !== 'identity-missing') throw new VaultLinkError(state);
@@ -3301,6 +3403,8 @@ export class ArchiveService {
     this.archiveRootNfc = null;
     this.openVaultUuid = null;
     this.openedElsewhere = null;
+    this.readOnly = false;
+    this.linkedFrom = null;
     this.cachedStacks = [];
     this.stackIndex = new Map();
     this.eventShotCounts = null;
@@ -3321,6 +3425,7 @@ export class ArchiveService {
     options: OpenArchiveOptions = {},
   ): Promise<ArchiveSummary> {
     const historyMode = options.historyMode ?? 'resume';
+    const readOnly = options.readOnly === true;
     const resolvedRaw = path.resolve(folderPath);
 
     // §2.1: a writer must never leak across the vault boundary. Refuse BEFORE closing the current
@@ -3354,8 +3459,16 @@ export class ArchiveService {
       );
     }
 
+    if (!readOnly && this.isLinkedVaultFolder(resolvedRaw)) {
+      throw new Error(
+        'That folder is linked as an artist archive, so it can only be looked at. Open it from the list of artist archives.',
+      );
+    }
+
     const previousRootRaw = this.archiveRootRaw;
     const previousId = this.openVaultUuid;
+    const previousLink = this.readOnly ? this.linkedFrom : null;
+    const home = this.archivesHome();
     await this.closeArchive();
 
     try {
@@ -3364,20 +3477,29 @@ export class ArchiveService {
       // D-113 / D-148: the vault's identity lives in the vault (`.teka/vault.json`), minted once at
       // first open. The index and `ops.sqlite` (crash recovery + metadata journal/undo history) live
       // in app data keyed by `vaultId`. Nothing is written under `<vault>/.teka/journal/`.
-      const vaultId = readOrCreateVaultId(resolvedRaw);
+      // A linked vault is only read: no id is minted and nothing in the folder is migrated.
+      const vaultId = readOnly ? readVaultId(resolvedRaw) : readOrCreateVaultId(resolvedRaw);
+      if (!vaultId) throw new Error('That folder is not a TEKA vault, so it was not opened.');
+      this.readOnly = readOnly;
+      this.linkedFrom = readOnly && home ? { root: home, archiveId: null } : null;
       const guard: VaultRootGuard = new VaultRootGuard(resolvedRaw, vaultId, {
         platform: this.platform,
+        readOnly,
         previousPaths: this.readVaultRegistry().vaults.find((v) => v.id === vaultId)?.previousPaths,
         onChange: (link) => this.onVaultLinkChange(guard, link),
       });
       this.guard = guard;
-      this.cachePaths = resolveArchiveCachePaths(cacheBaseDir, resolvedRaw, {
-        dataBaseDir: this.platform.getDataBaseDir(),
-        vaultId,
-      });
+      // The index of a linked vault is kept apart from that of a vault opened for writing.
+      const dataBaseDir = this.platform.getDataBaseDir();
+      const cachePaths = resolveArchiveCachePaths(
+        readOnly ? path.join(cacheBaseDir, 'linked') : cacheBaseDir,
+        resolvedRaw,
+        { dataBaseDir: readOnly ? path.join(dataBaseDir, 'linked') : dataBaseDir, vaultId },
+      );
+      this.cachePaths = cachePaths;
       this.archiveRootRaw = resolvedRaw;
       this.archiveRootNfc = normalizePathNfc(resolvedRaw);
-      if (!wasEmpty) {
+      if (!wasEmpty && !readOnly) {
         const prefs = this.readPreferences();
         migrateLegacyProfileToVaultOnce(
           resolvedRaw,
@@ -3386,54 +3508,58 @@ export class ArchiveService {
         );
       }
 
-      const recordedRoot = readRecordedVaultRoot(this.cachePaths);
-      const ops = new OpsDb(this.cachePaths.opsDbPath);
+      // A linked vault gets no recovery record and no history: there is nothing to write or undo.
+      const recordedRoot = readOnly ? null : readRecordedVaultRoot(cachePaths);
+      const ops = readOnly ? null : new OpsDb(cachePaths.opsDbPath);
       this.ops = ops;
       this.openVaultUuid = vaultId;
-      // Before anything reads the undo and recovery records: those from before D-165 hold absolute paths.
-      this.openedElsewhere = relocateVaultRecords(ops, recordedRoot, resolvedRaw);
-      if (migrateLegacyVaultJournalOnce(ops, resolvedRaw).migrated) {
-        storeHistoryPathsRelative(ops, resolvedRaw);
+      if (ops) {
+        // Before anything reads the undo and recovery records: those from before D-165 hold absolute paths.
+        this.openedElsewhere = relocateVaultRecords(ops, recordedRoot, resolvedRaw);
+        if (migrateLegacyVaultJournalOnce(ops, resolvedRaw).migrated) {
+          storeHistoryPathsRelative(ops, resolvedRaw);
+        }
+        this.journal = new MetadataJournal(ops);
       }
-      this.journal = new MetadataJournal(ops);
-      this.db = new CacheDb(this.cachePaths.dbPath, this.cachePaths.archiveCacheDir, (covers) =>
-        carryRetiredShotCovers(resolvedRaw, covers, ops),
+      this.db = new CacheDb(
+        cachePaths.dbPath,
+        cachePaths.archiveCacheDir,
+        ops ? (covers) => carryRetiredShotCovers(resolvedRaw, covers, ops) : undefined,
       );
       this.db.setMeta('archive_root_nfc', this.archiveRootNfc);
       this.db.setMeta('vault_id', vaultId);
-      this.thumbnails = new ThumbnailService(this.cachePaths.thumbsDir, this.exiftool);
-      this.venueCoverStore = new FunctionalImageStore(
-        this.cachePaths.imagesDir,
-        VENUE_COVER_CATEGORY,
-      );
-      this.txEngine = new WalTransactionEngine({
-        ops: this.ops,
-        platform: this.platform,
-        exiftool: this.exiftool,
-        stagingRootDir: this.cachePaths.stagingRootDir,
-        backupRootDir: this.cachePaths.backupRootDir,
-        journal: this.journal,
-        vaultRoot: this.archiveRootRaw,
-        guard,
-      });
+      this.thumbnails = new ThumbnailService(cachePaths.thumbsDir, this.exiftool);
+      this.venueCoverStore = new FunctionalImageStore(cachePaths.imagesDir, VENUE_COVER_CATEGORY);
+      if (ops && this.journal) {
+        this.txEngine = new WalTransactionEngine({
+          ops,
+          platform: this.platform,
+          exiftool: this.exiftool,
+          stagingRootDir: cachePaths.stagingRootDir,
+          backupRootDir: cachePaths.backupRootDir,
+          journal: this.journal,
+          vaultRoot: this.archiveRootRaw,
+          guard,
+        });
 
-      // Clean up any aborted PLANNED/STAGING artifacts on startup before scanning
-      await this.txEngine.cleanupAbortedStagingTransactions();
+        // Clean up any aborted PLANNED/STAGING artifacts on startup before scanning
+        await this.txEngine.cleanupAbortedStagingTransactions();
 
-      // Heal any completed/rolled-back/aborted vault copy records against ops.sqlite.
-      try {
-        reconcileVaultTransfers(resolvedRaw, this.ops, this.cachePaths.stagingRootDir);
-      } catch (err) {
-        console.warn('[TEKA] Could not reconcile vault copy records on open:', err);
+        // Heal any completed/rolled-back/aborted vault copy records against ops.sqlite.
+        try {
+          reconcileVaultTransfers(resolvedRaw, ops, cachePaths.stagingRootDir);
+        } catch (err) {
+          console.warn('[TEKA] Could not reconcile vault copy records on open:', err);
+        }
+
+        this.vocabulary.openVault(resolvedRaw, { vaultId });
+        this.saveLastArchivePath(resolvedRaw);
       }
-
-      this.vocabulary.openVault(resolvedRaw, { vaultId });
-      this.saveLastArchivePath(resolvedRaw);
       const summary = await this.firstScan(resolvedRaw);
       // §2.1: the target vault is open now, so activate/resume its history session. This never
       // fails the open on journal corruption — browsing stays available and the health getter
       // reports HISTORY_CORRUPT.
-      await this.activateHistorySession(historyMode);
+      if (!readOnly) await this.activateHistorySession(historyMode);
       this.startWatching(resolvedRaw);
       return summary;
     } catch (err) {
@@ -3441,7 +3567,8 @@ export class ArchiveService {
       // Only when it still is that vault: opening would give another folder an id.
       if (previousRootRaw && previousId !== null && readVaultId(previousRootRaw) === previousId) {
         try {
-          await this.openArchive(previousRootRaw);
+          await this.openArchive(previousRootRaw, { readOnly: previousLink !== null });
+          if (previousLink) this.linkedFrom = previousLink;
         } catch {
           // best-effort restore of previous vault
         }
@@ -4324,12 +4451,13 @@ export class ArchiveService {
   ): void {
     if (!this.db || !this.archiveRootNfc || !this.archiveRootRaw) return;
     // Covers and shot order are read from the vault, and may be written back: the last view stays instead.
-    if (!this.isVaultWritable()) return;
+    if (this.readOnly ? this.guard?.link.state !== 'ok' : !this.isVaultWritable()) return;
     const persisted = this.db.getAllFiles();
     const { orderByFileId, coverByShotKey } = loadShotPresentation(
       this.archiveRootRaw,
       before,
       persisted,
+      !this.readOnly,
     );
     this.db.setStackOrders(orderByFileId);
     for (const file of persisted) file.stackOrder = orderByFileId.get(file.fileId) ?? null;
@@ -8547,6 +8675,7 @@ export class ArchiveService {
     if (!this.db || !this.archiveRootRaw) {
       throw new Error(CLOSED_MESSAGE);
     }
+    if (this.isLinkedVaultFolder(destVaultRoot)) throw new ReadOnlyVaultError();
     return runPlanCopyToVault({
       sourceVaultRoot: this.archiveRootRaw,
       destVaultRoot,
@@ -8569,6 +8698,7 @@ export class ArchiveService {
     if (plan.sourceVault.id !== this.openVaultUuid) {
       throw new Error('The open vault changed after the copy preview was prepared. Open the preview again.');
     }
+    if (this.isLinkedVaultFolder(plan.destVault.root)) throw new ReadOnlyVaultError();
     return runExecuteCopyToVault(plan, {
       platform: this.platform,
       exiftool: this.exiftool,
@@ -8685,4 +8815,59 @@ export class ArchiveService {
       await this.exiftool.close();
     }
   }
+}
+
+/**
+ * Everything that changes the open vault or its index. While a linked archive is shown these are refused
+ * up front, in plain words; the read-only root guard and the missing write engine stand behind them. A new
+ * method that writes belongs in this list.
+ */
+export const WRITING_METHODS = [
+  'completeFirstRunIdentity',
+  'saveVaultName',
+  'saveVaultLanguages',
+  'saveUserProfile',
+  'recordSessionSuggestion',
+  'setArtistPortraitFromDisk',
+  'removeArtistPortrait',
+  'saveArtistInfo',
+  'saveArtistProfile',
+  'saveIngestDefaults',
+  'planIngest',
+  'executeIngest',
+  'saveMetadataCommand',
+  'setFieldLocks',
+  'undoMetadataSave',
+  'redoMetadataSave',
+  'retireMetadataHistoryCommand',
+  'saveStackMetadata',
+  'batchSaveStackMetadata',
+  'setShotCover',
+  'setStackOrder',
+  'reorderStacks',
+  'cleanLegacyKeywords',
+  'undoLegacyKeywordCleanup',
+  'renameShotImages',
+  'renameArtworkTo',
+  'renameArtwork',
+  'correctEvent',
+  'renameEventFolder',
+  'propagateArtworkEdit',
+  'cleanupAbortedStagingTransactions',
+  'recoverTransaction',
+  'generateMissingJpeg',
+  'refreshVenueCover',
+  'setVenueCoverFromTeka',
+  'setVenueCoverFromDisk',
+  'unlinkArtworkFromEvent',
+] as const satisfies ReadonlyArray<keyof ArchiveService>;
+
+for (const name of WRITING_METHODS) {
+  const write = ArchiveService.prototype[name] as (...args: unknown[]) => unknown;
+  Object.assign(ArchiveService.prototype, {
+    [name]: function (this: ArchiveService, ...args: unknown[]) {
+      if (this.isReadOnly()) throw new ReadOnlyVaultError();
+      return write.apply(this, args);
+    },
+  });
 }

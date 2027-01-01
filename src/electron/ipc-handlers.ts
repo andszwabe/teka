@@ -34,7 +34,8 @@ import { describeEventCorrectionRefusal } from '../core/events/event-correction'
 import { normalizePathNfc } from '../core/naming/unicode';
 import { CreateVaultError, SaveVaultNameError } from '../core/profile/vault-profile';
 import { resolveOpenableVaultFolder } from '../core/vault/paths';
-import { VaultLinkError } from '../core/vault/root-guard';
+import { ReadOnlyVaultError, VaultLinkError } from '../core/vault/root-guard';
+import type { LinkArtistVaultInput } from '../shared/linked-archive';
 import type {
   ImportCreateInput,
   ImportRefusalReply,
@@ -99,6 +100,24 @@ import type {
   VenueCoverCandidatesOptions,
   VenueFilter,
 } from '../shared/types';
+
+/** Import steps that write; refused while a linked archive is shown. */
+const IMPORT_WRITE_CHANNELS = new Set([
+  'teka:createImportSession',
+  'teka:getImportSessionView',
+  'teka:setImportSource',
+  'teka:setImportStage',
+  'teka:setImportRawsDecision',
+  'teka:confirmImportCopy',
+  'teka:getImportCards',
+  'teka:decideImportShot',
+  'teka:describeImportShot',
+  'teka:pickImportMaster',
+  'teka:splitImportShot',
+  'teka:getImportPlan',
+  'teka:commitImportSession',
+  'teka:cleanupImportEdited',
+]);
 
 function requireNonEmptyString(val: unknown, label: string): string {
   if (typeof val !== 'string' || val.trim().length === 0) {
@@ -596,7 +615,28 @@ export function registerIpcHandlers(
   const handleSafe = <TArgs extends unknown[], TResult>(
     channel: string,
     fn: (event: Electron.IpcMainInvokeEvent, ...args: TArgs) => Promise<TResult> | TResult,
-  ): void => registerSafe(updateService?.calls, channel, fn);
+  ): void =>
+    registerSafe(updateService?.calls, channel, (event, ...args: TArgs) => {
+      // Import steps take the vault folder directly, so the engine's own refusal would not reach them.
+      if (IMPORT_WRITE_CHANNELS.has(channel) && archiveService.isReadOnly()) {
+        throw new ReadOnlyVaultError();
+      }
+      return fn(event, ...args);
+    });
+
+  handleSafe('teka:linkArtistVault', async (_e, input: LinkArtistVaultInput) => {
+    requireNonEmptyString(input?.path, 'path');
+    return archiveService.linkArtistVault({
+      path: input.path,
+      ...(typeof input.name === 'string' ? { name: input.name } : {}),
+    });
+  });
+  handleSafe('teka:openLinkedArchive', async (_e, archiveId: string) =>
+    archiveService.openLinkedArchive(requireNonEmptyString(archiveId, 'archiveId')),
+  );
+  handleSafe('teka:unlinkArchive', async (_e, archiveId: string) =>
+    archiveService.unlinkArchive(requireNonEmptyString(archiveId, 'archiveId')),
+  );
 
   // Update channels stay outside the in-flight count: install waits for everything else to
   // finish. Only openReleasesPage takes an argument, and only a release address.

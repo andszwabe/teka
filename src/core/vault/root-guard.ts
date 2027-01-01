@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { READ_ONLY_MESSAGE } from '../../shared/linked-archive';
 import { vaultLinkMessage, type VaultLinkState } from '../../shared/vault-link';
 import { toNfc } from '../naming/unicode';
 import type { PlatformAdapter } from '../platform/types';
@@ -86,6 +87,14 @@ export class VaultLinkError extends Error {
   }
 }
 
+/** A write was refused because the vault is only linked, to be looked at. */
+export class ReadOnlyVaultError extends Error {
+  constructor() {
+    super(READ_ONLY_MESSAGE);
+    this.name = 'ReadOnlyVaultError';
+  }
+}
+
 /** The file calls the guard makes; tests replace them to stall or fail. */
 export interface RootGuardIo {
   stat(target: string): Promise<{ dev: number; ino: number; size: number; mtimeMs: number }>;
@@ -112,6 +121,8 @@ export interface VaultRootGuardOptions {
   timeoutMs?: number;
   /** How long a write waits before it asks a folder that did not answer again. */
   retryDelayMs?: number;
+  /** Refuses every write; the folder is still watched for being moved or unplugged. */
+  readOnly?: boolean;
   /** Called when the answer differs from the one before, or the folder was replaced by the same vault. */
   onChange?: (link: VaultLink, folderReplaced: boolean) => void;
 }
@@ -194,6 +205,7 @@ export class VaultRootGuard {
 
   /** Before a write. A short silence is waited out; anything else refuses in plain words. */
   async assertWritable(): Promise<void> {
+    if (this.options.readOnly) throw new ReadOnlyVaultError();
     for (let attempt = 1; ; attempt += 1) {
       const { state } = await this.check();
       if (state === 'ok') return;
@@ -209,6 +221,7 @@ export class VaultRootGuard {
    * one is refused here and judged by the full check, which can look around without blocking.
    */
   assertWritableSync(): void {
+    if (this.options.readOnly) throw new ReadOnlyVaultError();
     if (this.current.state !== 'ok') throw new VaultLinkError(this.current.state);
     const facts = this.gatherSync();
     const decision = decideRoot(this.baseline, facts);

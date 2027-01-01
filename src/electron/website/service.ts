@@ -22,6 +22,7 @@ import {
   writeWebsiteKit,
 } from '../../core/website/write';
 import type { WebsiteKitSummary } from '../../shared/ipc';
+import { READ_ONLY_MESSAGE } from '../../shared/linked-archive';
 import type { ImageStack } from '../../shared/types';
 import {
   collectCatalogueInput,
@@ -139,6 +140,7 @@ export class WebsiteService {
   }
 
   private captureActiveVault(): ActiveVaultTarget {
+    if (this.archiveService.isReadOnly?.()) throw new WebsiteExportError(READ_ONLY_MESSAGE);
     const vaultRoot = this.archiveService.getOpenVaultRoot();
     if (!vaultRoot) {
       throw new WebsiteExportError('Open a vault first, then export the website files.');

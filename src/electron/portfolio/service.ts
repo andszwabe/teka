@@ -60,7 +60,7 @@ import type {
   VersionId,
 } from '../../core/portfolio/types';
 import { classifyMediaFamily } from '../../core/scanner/classify';
-import { VaultLinkError } from '../../core/vault/root-guard';
+import { ReadOnlyVaultError, VaultLinkError } from '../../core/vault/root-guard';
 import { readVaultId } from '../../core/vault/vault-id';
 import type {
   PortfolioCustomizeLayoutInput,
@@ -241,7 +241,7 @@ export function resolvePortfolioLayoutsDir(
 }
 
 function mapPortfolioError(err: unknown): Extract<PortfolioReply<never>, { ok: false }> {
-  if (err instanceof VaultLinkError) {
+  if (err instanceof VaultLinkError || err instanceof ReadOnlyVaultError) {
     return {
       ok: false,
       code: 'VAULT_NOT_AVAILABLE',
@@ -431,6 +431,8 @@ export class PortfolioService {
   }
 
   private requireVaultRoot(): string {
+    // Loading a portfolio may create files, so a linked archive has none to show.
+    if (this.archiveService.isReadOnly?.()) throw new ReadOnlyVaultError();
     const root = this.archiveService.getOpenVaultRoot();
     if (!root) {
       throw new NoVaultOpenError();

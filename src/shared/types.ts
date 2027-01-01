@@ -10,6 +10,7 @@ export interface SystemDateInputs {
 import type { EventParticipant } from './event-participants';
 import type { ImportContextFile } from './import-context';
 import type { MediumPart } from './medium-parts';
+import type { LinkedArchive } from './linked-archive';
 import type { VaultIdentityStatus } from './profile';
 
 export type { MediumPart, MediumPartRole } from './medium-parts';
@@ -598,7 +599,12 @@ export interface VaultFolderCheck<Entry extends VaultEntry = VaultEntry> {
 
 export interface VaultState {
   vaults: VaultEntry[];
+  /** The own vault, also while a linked archive is shown. */
   activeVaultId: string | null;
+  /** Artist archives linked from the own vault; left out when there are none. */
+  archives?: LinkedArchive[];
+  /** The linked archive now shown read-only; left out in an own vault. */
+  viewingArchiveId?: string;
 }
 
 export interface AddVaultInput {

@@ -64,6 +64,7 @@ import type {
   VenueFilter,
   VenueSummary,
 } from './types';
+import type { LinkArtistVaultInput } from './linked-archive';
 import type { CorrectEventReply, EventCorrection, EventFields } from './event-fields';
 import type { TaskProgress } from './progress';
 import type {
@@ -803,6 +804,11 @@ export interface TekaApi {
   createVault(input: CreateVaultInput): Promise<CreateVaultResult>;
   saveVaultName(input: SaveVaultNameInput): Promise<SaveVaultNameResult>;
   switchVault(vaultId: string): Promise<VaultSwitchResult>;
+  /** Links an artist's vault to the own vault; nothing is copied. */
+  linkArtistVault(input: LinkArtistVaultInput): Promise<VaultState>;
+  /** Shows a linked archive read-only; `switchVault` goes back. */
+  openLinkedArchive(archiveId: string): Promise<VaultSwitchResult>;
+  unlinkArchive(archiveId: string): Promise<VaultState>;
   updateVault(
     vaultId: string,
     patch: { label?: string; artistName?: string | null },

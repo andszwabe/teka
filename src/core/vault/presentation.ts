@@ -274,9 +274,11 @@ export function loadShotPresentation(
   vaultRoot: string,
   before: readonly FileRecord[],
   files: readonly FileRecord[],
+  /** False for a linked vault: entries follow changed photos in memory only. */
+  persist = true,
 ): ShotPresentation {
   const photos = readPresentation(vaultRoot);
-  if (photos.length > 0 && followPhotos(photos, before, files)) {
+  if (photos.length > 0 && followPhotos(photos, before, files) && persist) {
     try {
       updatePresentation(vaultRoot, (current) => void followPhotos(current, before, files));
     } catch (err) {

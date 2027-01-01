@@ -45,6 +45,10 @@ interface LeftSidebarProps {
   onRemoveVault?: (vaultId: string) => void;
   /** The list is about to be shown, so it should be read again. */
   onShowVaults?: () => void;
+  /** Shows a linked artist archive read-only. */
+  onOpenArchive?: (archiveId: string) => void;
+  onLinkArchive?: () => void;
+  onUnlinkArchive?: (archiveId: string) => void;
 }
 
 function sidebarRowClass(active: boolean): string {
@@ -85,6 +89,9 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onLocateVault,
   onRemoveVault,
   onShowVaults,
+  onOpenArchive,
+  onLinkArchive,
+  onUnlinkArchive,
 }) => {
   const [collapsedYears, setCollapsedYears] = useState<Record<string, boolean>>({});
   const [vaultPopoverOpen, setVaultPopoverOpen] = useState(false);
@@ -133,6 +140,12 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [vaultPopoverOpen]);
+
+  const viewedArchive = vaultState.archives?.find(
+    (a) => a.archiveId === vaultState.viewingArchiveId,
+  );
+  const showArchives =
+    Boolean(vaultState.archives?.length) || (userRole === 'curator' && !viewedArchive);
 
   const activeVault = useMemo(
     () =>
@@ -573,7 +586,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                   </div>
                 ) : (
                   vaultState.vaults.map((vault) => {
-                    const isActive = vault.id === vaultState.activeVaultId;
+                    const isActive = !viewedArchive && vault.id === vaultState.activeVaultId;
                     if (vault.missing) {
                       const confirming = confirmRemoveId === vault.id;
                       const action = (testId: string, label: string, onClick: () => void) => (
@@ -692,6 +705,66 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                     );
                   })
                 )}
+                {showArchives && (
+                  <>
+                    <div
+                      className="px-1.5 pt-2 pb-1 text-[10px] uppercase tracking-[0.08em]"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      Artist archives
+                    </div>
+                    {vaultState.archives?.map((archive) => {
+                      const isViewed = archive.archiveId === viewedArchive?.archiveId;
+                      return (
+                        <div key={archive.archiveId} className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            data-testid="archive-switcher-item"
+                            title={archive.path}
+                            onClick={() => {
+                              setVaultPopoverOpen(false);
+                              if (!isViewed) onOpenArchive?.(archive.archiveId);
+                            }}
+                            className={`flex-1 min-w-0 text-left px-2 py-1.5 border-0 rounded-[5px] cursor-pointer text-[12px] truncate text-[var(--text-primary)] ${
+                              isViewed
+                                ? 'bg-[var(--state-selected)] font-medium'
+                                : 'bg-transparent hover:bg-[var(--state-hover)]'
+                            }`}
+                          >
+                            {archive.name}
+                          </button>
+                          {!viewedArchive && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              data-testid="archive-switcher-unlink"
+                              title="Remove the link. The artist’s files are not touched."
+                              onClick={() => onUnlinkArchive?.(archive.archiveId)}
+                              className="h-6 px-2 text-[11px] border-0 rounded-[5px] bg-transparent text-[var(--text-secondary)] cursor-pointer hover:bg-[var(--state-hover)]"
+                            >
+                              Unlink
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {!viewedArchive && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        data-testid="archive-switcher-link"
+                        onClick={() => {
+                          setVaultPopoverOpen(false);
+                          onLinkArchive?.();
+                        }}
+                        className="w-full h-7 px-2 text-left text-[12px] border-0 rounded-[5px] bg-transparent text-[var(--text-primary)] cursor-pointer transition-colors hover:bg-[var(--state-hover)]"
+                      >
+                        Link an artist’s vault…
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
               <div
                 className="border-t p-1 flex flex-col gap-0.5"
@@ -750,7 +823,11 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 className="text-[13px] font-medium truncate"
                 style={{ color: 'var(--text-primary)' }}
               >
-                {activeVault ? activeVault.label : 'No vault'}
+                {viewedArchive
+                  ? `${viewedArchive.name} (view only)`
+                  : activeVault
+                    ? activeVault.label
+                    : 'No vault'}
               </span>
               {userRole === 'gallerist' && activeVault?.artistName && (
                 <span className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
