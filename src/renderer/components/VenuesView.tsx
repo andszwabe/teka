@@ -656,7 +656,8 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
       )}
 
       <div className="flex-1 overflow-y-auto px-6 py-4">
-        {!selectedVenue && records}
+        {/* Hidden, not removed, so the records are not reloaded or reset. */}
+        <div hidden={Boolean(selectedVenue)}>{records}</div>
         {selectedVenue ? (
           <>
             <VenueCoverControls

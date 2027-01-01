@@ -15,8 +15,10 @@ import { areaClass, buttonClass, Field, inputClass, Rows } from './record-fields
 import { RepresentedArtists } from './RepresentedArtists';
 import { PERMANENT_EVENT_ID as PERMANENT_ID } from './VenueLinkField';
 import type { ExhibitionView } from '../../shared/exhibitions';
+import type { DraftStore } from '../lib/draft-store';
+import { useStoredDraft } from '../lib/use-stored-draft';
 
-interface Draft {
+export interface VenueDraft {
   /** Null while the venue has not been saved for the first time. */
   id: string | null;
   token: string;
@@ -24,9 +26,29 @@ interface Draft {
   details: VenueDetails;
   /** As typed, one name per line. */
   otherNames: string;
+  /** A name typed for a new represented artist and not added yet. */
+  newArtist: string;
+  /** What the form held when it was opened, to tell whether anything was typed. */
+  opened: string;
+  /** A save or delete is on its way, even if the screen was left and opened again. */
+  saving?: boolean;
 }
 
+type FormContent = Omit<VenueDraft, 'opened' | 'saving'>;
+
+const contentOf = ({ details, otherNames, newArtist }: FormContent): string =>
+  JSON.stringify([details, otherNames, newArtist]);
+
+const opening = (form: FormContent): VenueDraft => ({ ...form, opened: contentOf(form) });
+
+export const isVenueDraftUnsaved = (draft: VenueDraft): boolean =>
+  contentOf(draft) !== draft.opened;
+
 interface VenueRecordsProps {
+  /** Held by the app, so typing outlasts this screen. */
+  drafts: DraftStore<VenueDraft>;
+  /** The vault and archive the typing belongs to. */
+  draftKey: string;
   /** A linked archive is only looked at. */
   readOnly: boolean;
   /** Reads the list again when this changes. */
@@ -40,8 +62,8 @@ const typeLabel = (type: string): string =>
 const eventLine = (event: EventSummary): string =>
   [event.title, event.year, event.venue, event.city].filter(Boolean).join(' · ');
 
-function draftOf({ record, token, readOnly }: StoredVenue): Draft {
-  return {
+function draftOf({ record, token, readOnly }: StoredVenue): VenueDraft {
+  return opening({
     id: record.id,
     token,
     readOnly,
@@ -52,10 +74,13 @@ function draftOf({ record, token, readOnly }: StoredVenue): Draft {
       representations: record.representations,
     },
     otherNames: record.public.otherNames.join('\n'),
-  };
+    newArtist: '',
+  });
 }
 
 export const VenueRecords: React.FC<VenueRecordsProps> = ({
+  drafts,
+  draftKey,
   readOnly,
   refreshKey,
   onOpenEvent,
@@ -63,7 +88,7 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
   const [list, setList] = useState<VenueRecordList | null>(null);
   const [events, setEvents] = useState<EventSummary[]>([]);
   const [exhibitions, setExhibitions] = useState<ExhibitionView[]>([]);
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [draft, setDraft] = useStoredDraft(drafts, draftKey);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -89,14 +114,23 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
 
   if (!available) return null;
 
-  const open = (next: Draft | null) => {
+  const open = (next: VenueDraft | null) => {
     setMessage(null);
     setConfirmDelete(false);
     setDraft(next);
   };
 
   const create = (details: VenueDetails) =>
-    open({ id: null, token: '', readOnly: false, details, otherNames: '' });
+    open(
+      opening({
+        id: null,
+        token: '',
+        readOnly: false,
+        details,
+        otherNames: '',
+        newArtist: '',
+      }),
+    );
 
   const createFrom = (event: EventSummary) => {
     const blank = emptyVenueDetails();
@@ -130,6 +164,15 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
     }
   };
 
+  const whileSaving = async (work: () => Promise<void>) => {
+    setDraft((d) => (d ? { ...d, saving: true } : d));
+    try {
+      await work();
+    } finally {
+      setDraft((d) => (d?.saving ? { ...d, saving: false } : d));
+    }
+  };
+
   const save = () =>
     run(async () => {
       if (!draft) return;
@@ -143,16 +186,18 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
             .filter(Boolean),
         },
       };
-      const reply = draft.id
-        ? await window.teka.saveVenueRecord(draft.id, details, draft.token)
-        : await window.teka.createVenueRecord(details);
-      // The draft stays on a refusal, so nothing typed is lost.
-      if (!reply.ok) {
-        setMessage(reply.message);
-        return;
-      }
-      setDraft(null);
-      await reload();
+      await whileSaving(async () => {
+        const reply = draft.id
+          ? await window.teka.saveVenueRecord(draft.id, details, draft.token)
+          : await window.teka.createVenueRecord(details);
+        // The draft stays on a refusal, so nothing typed is lost.
+        if (!reply.ok) {
+          setMessage(reply.message);
+          return;
+        }
+        setDraft(null);
+        await reload();
+      });
     });
 
   const remove = () =>
@@ -162,14 +207,17 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
         setConfirmDelete(true);
         return;
       }
-      const reply = await window.teka.deleteVenueRecord(draft.id, draft.token);
-      setConfirmDelete(false);
-      if (!reply.ok) {
-        setMessage(reply.message);
-        return;
-      }
-      setDraft(null);
-      await reload();
+      const { id, token } = draft;
+      await whileSaving(async () => {
+        const reply = await window.teka.deleteVenueRecord(id, token);
+        setConfirmDelete(false);
+        if (!reply.ok) {
+          setMessage(reply.message);
+          return;
+        }
+        setDraft(null);
+        await reload();
+      });
     });
 
   const changePublic = (patch: Partial<VenuePublic>) =>
@@ -212,6 +260,7 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
   const pub = draft?.details.public;
   const priv = draft?.details.private;
   const locked = readOnly || Boolean(draft?.readOnly);
+  const saving = busy || Boolean(draft?.saving);
 
   return (
     <section data-testid="venue-records" className="flex flex-col gap-2 pb-5">
@@ -286,7 +335,7 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
               A newer TEKA saved this venue, so you can only look at it here.
             </p>
           )}
-          <fieldset disabled={locked || busy} className="contents">
+          <fieldset disabled={locked || saving} className="contents">
             <Field label="Name">
               <input
                 data-testid="venue-record-name"
@@ -387,6 +436,8 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
               <RepresentedArtists
                 entries={draft.details.representations ?? []}
                 canAdd={pub.type === 'gallery' && !locked}
+                newName={draft.newArtist}
+                onNewNameChange={(newArtist) => setDraft((d) => (d ? { ...d, newArtist } : d))}
                 onChange={(representations) =>
                   setDraft((d) =>
                     d ? { ...d, details: { ...d.details, representations } } : d,
@@ -457,7 +508,7 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
                 type="submit"
                 data-testid="venue-record-save"
                 className={buttonClass}
-                disabled={busy}
+                disabled={saving}
               >
                 Save
               </button>
@@ -470,7 +521,7 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
                 type="button"
                 data-testid="venue-record-delete"
                 className={buttonClass}
-                disabled={busy}
+                disabled={saving}
                 onClick={() => void remove()}
               >
                 {confirmDelete ? 'Delete this venue and its details' : 'Delete venue'}

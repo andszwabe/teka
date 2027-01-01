@@ -8,8 +8,10 @@ import {
   type StoredPerson,
 } from '../../shared/entities';
 import { areaClass, buttonClass, Field, inputClass, personLabels, Rows } from './record-fields';
+import type { DraftStore } from '../lib/draft-store';
+import { useStoredDraft } from '../lib/use-stored-draft';
 
-interface Draft {
+export interface PersonDraft {
   /** Null while the person has not been saved for the first time. */
   id: string | null;
   token: string;
@@ -17,29 +19,52 @@ interface Draft {
   details: PersonDetails;
   /** As typed, one profession per line. */
   professions: string;
+  /** What the form held when it was opened, to tell whether anything was typed. */
+  opened: string;
+  /** A save or delete is on its way, even if the screen was left and opened again. */
+  saving?: boolean;
 }
 
+type FormContent = Omit<PersonDraft, 'opened' | 'saving'>;
+
+const contentOf = ({ details, professions }: FormContent): string =>
+  JSON.stringify([details, professions]);
+
+const opening = (form: FormContent): PersonDraft => ({ ...form, opened: contentOf(form) });
+
+export const isPersonDraftUnsaved = (draft: PersonDraft): boolean =>
+  contentOf(draft) !== draft.opened;
+
 interface PersonRecordsProps {
+  /** Held by the app, so typing outlasts this screen. */
+  drafts: DraftStore<PersonDraft>;
+  /** The vault and archive the typing belongs to. */
+  draftKey: string;
   /** A linked archive is only looked at. */
   readOnly: boolean;
   /** Reads the list again when this changes. */
   refreshKey?: unknown;
 }
 
-function draftOf({ record, token, readOnly }: StoredPerson): Draft {
-  return {
+function draftOf({ record, token, readOnly }: StoredPerson): PersonDraft {
+  return opening({
     id: record.id,
     token,
     readOnly,
     // The objects are passed on whole, so keys this version does not know go back with them.
     details: { public: record.public, private: record.private },
     professions: record.public.professions.join('\n'),
-  };
+  });
 }
 
-export const PersonRecords: React.FC<PersonRecordsProps> = ({ readOnly, refreshKey }) => {
+export const PersonRecords: React.FC<PersonRecordsProps> = ({
+  drafts,
+  draftKey,
+  readOnly,
+  refreshKey,
+}) => {
   const [list, setList] = useState<PersonRecordList | null>(null);
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [draft, setDraft] = useStoredDraft(drafts, draftKey);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -59,7 +84,7 @@ export const PersonRecords: React.FC<PersonRecordsProps> = ({ readOnly, refreshK
 
   if (!available) return null;
 
-  const open = (next: Draft | null) => {
+  const open = (next: PersonDraft | null) => {
     setMessage(null);
     setConfirmDelete(false);
     setDraft(next);
@@ -78,6 +103,15 @@ export const PersonRecords: React.FC<PersonRecordsProps> = ({ readOnly, refreshK
     }
   };
 
+  const whileSaving = async (work: () => Promise<void>) => {
+    setDraft((d) => (d ? { ...d, saving: true } : d));
+    try {
+      await work();
+    } finally {
+      setDraft((d) => (d?.saving ? { ...d, saving: false } : d));
+    }
+  };
+
   const save = () =>
     run(async () => {
       if (!draft) return;
@@ -91,16 +125,18 @@ export const PersonRecords: React.FC<PersonRecordsProps> = ({ readOnly, refreshK
             .filter(Boolean),
         },
       };
-      const reply = draft.id
-        ? await window.teka.savePersonRecord(draft.id, details, draft.token)
-        : await window.teka.createPersonRecord(details);
-      // The draft stays on a refusal, so nothing typed is lost.
-      if (!reply.ok) {
-        setMessage(reply.message);
-        return;
-      }
-      setDraft(null);
-      await reload();
+      await whileSaving(async () => {
+        const reply = draft.id
+          ? await window.teka.savePersonRecord(draft.id, details, draft.token)
+          : await window.teka.createPersonRecord(details);
+        // The draft stays on a refusal, so nothing typed is lost.
+        if (!reply.ok) {
+          setMessage(reply.message);
+          return;
+        }
+        setDraft(null);
+        await reload();
+      });
     });
 
   const remove = () =>
@@ -110,14 +146,17 @@ export const PersonRecords: React.FC<PersonRecordsProps> = ({ readOnly, refreshK
         setConfirmDelete(true);
         return;
       }
-      const reply = await window.teka.deletePersonRecord(draft.id, draft.token);
-      setConfirmDelete(false);
-      if (!reply.ok) {
-        setMessage(reply.message);
-        return;
-      }
-      setDraft(null);
-      await reload();
+      const { id, token } = draft;
+      await whileSaving(async () => {
+        const reply = await window.teka.deletePersonRecord(id, token);
+        setConfirmDelete(false);
+        if (!reply.ok) {
+          setMessage(reply.message);
+          return;
+        }
+        setDraft(null);
+        await reload();
+      });
     });
 
   const changePublic = (patch: Partial<PersonPublic>) =>
@@ -137,6 +176,7 @@ export const PersonRecords: React.FC<PersonRecordsProps> = ({ readOnly, refreshK
   const pub = draft?.details.public;
   const priv = draft?.details.private;
   const locked = readOnly || Boolean(draft?.readOnly);
+  const saving = busy || Boolean(draft?.saving);
 
   return (
     <section data-testid="person-records" className="flex flex-col gap-2 pb-5">
@@ -150,13 +190,15 @@ export const PersonRecords: React.FC<PersonRecordsProps> = ({ readOnly, refreshK
             data-testid="person-record-new"
             className={buttonClass}
             onClick={() =>
-              open({
-                id: null,
-                token: '',
-                readOnly: false,
-                details: emptyPersonDetails(),
-                professions: '',
-              })
+              open(
+                opening({
+                  id: null,
+                  token: '',
+                  readOnly: false,
+                  details: emptyPersonDetails(),
+                  professions: '',
+                }),
+              )
             }
           >
             New person
@@ -205,7 +247,7 @@ export const PersonRecords: React.FC<PersonRecordsProps> = ({ readOnly, refreshK
               A newer TEKA saved this person, so you can only look at them here.
             </p>
           )}
-          <fieldset disabled={locked || busy} className="contents">
+          <fieldset disabled={locked || saving} className="contents">
             <Field label="Name">
               <input
                 data-testid="person-record-name"
@@ -272,7 +314,7 @@ export const PersonRecords: React.FC<PersonRecordsProps> = ({ readOnly, refreshK
                 type="submit"
                 data-testid="person-record-save"
                 className={buttonClass}
-                disabled={busy}
+                disabled={saving}
               >
                 Save
               </button>
@@ -285,7 +327,7 @@ export const PersonRecords: React.FC<PersonRecordsProps> = ({ readOnly, refreshK
                 type="button"
                 data-testid="person-record-delete"
                 className={buttonClass}
-                disabled={busy}
+                disabled={saving}
                 onClick={() => void remove()}
               >
                 {confirmDelete ? 'Delete this person and their details' : 'Delete person'}

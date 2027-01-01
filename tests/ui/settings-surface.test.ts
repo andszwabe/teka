@@ -2424,6 +2424,163 @@ describe('SettingsDrawer surface & defaults', () => {
     };
   }
 
+  describe('half-typed venue and person records are never lost (F-902)', () => {
+    const gallery = {
+      record: {
+        id: 'venue-1',
+        public: {
+          type: 'gallery',
+          name: 'Example Gallery',
+          otherNames: [],
+          address: { street: '', postalCode: '', city: '', country: '' },
+          email: '',
+          phone: '',
+          hours: '',
+          links: [],
+          description: '',
+        },
+        private: { contacts: [], notes: '', eventIds: [] },
+        representations: [],
+      },
+      token: 't1',
+      readOnly: false,
+    };
+
+    const mountRecords = (viewMode: 'venues' | 'people', extra: Record<string, unknown> = {}) =>
+      mountApp(
+        { viewMode },
+        {
+          teka: {
+            listVenues: async () => [
+              {
+                venueKey: 'example-hall',
+                name: 'Example Hall',
+                city: null,
+                country: null,
+                eventCount: 0,
+                artworkCount: 0,
+                years: [],
+                events: [],
+              },
+            ],
+            listVenueRecords: async () => ({ ok: true, value: { venues: [gallery], problems: [] } }),
+            listPersonRecords: async () => ({ ok: true, value: { people: [], problems: [] } }),
+            listExhibitions: async () => ({ ok: true, value: { exhibitions: [] } }),
+            ...extra,
+          },
+        },
+      );
+
+    type App = Awaited<ReturnType<typeof mountApp>>;
+    const valueOf = (app: App, testId: string) =>
+      (app.find(testId) as unknown as { value: string }).value;
+    const leaveAndReturn = async (app: App, viewMode: 'venues' | 'people') => {
+      await app.click('view-tab-artworks');
+      await app.click(`view-tab-${viewMode}`);
+    };
+    /** The sidebar's entry for the venue; the row in the main list only unfolds its events. */
+    const selectVenue = async (app: App) => {
+      const entry = app.container
+        .querySelectorAll('button')
+        .find(
+          (button) =>
+            button.getAttribute('data-testid') === null &&
+            button.textContent.includes('Example Hall'),
+        );
+      expect(entry).toBeDefined();
+      await act(async () => entry!.click());
+      await app.settle();
+      expect(app.find('venue-detail-back')).not.toBeNull();
+    };
+
+    it('keeps a new venue record through selecting a venue and switching views', async () => {
+      const app = await mountRecords('venues');
+      try {
+        await app.click('venue-record-new');
+        await app.type('venue-record-name', 'Half typed venue');
+
+        await selectVenue(app);
+        await app.click('venue-detail-back');
+        expect(valueOf(app, 'venue-record-name')).toBe('Half typed venue');
+
+        await selectVenue(app);
+        await leaveAndReturn(app, 'venues');
+        if (app.find('venue-detail-back')) await app.click('venue-detail-back');
+        expect(valueOf(app, 'venue-record-name')).toBe('Half typed venue');
+      } finally {
+        await app.unmount();
+      }
+    });
+
+    it('keeps a person record through switching views, and asks before the window closes', async () => {
+      const app = await mountRecords('people');
+      try {
+        await app.click('person-record-new');
+        expect(await app.closeWindowAsks()).toBe(false);
+        await app.type('person-record-name', 'Marcel Broodthaers');
+
+        await leaveAndReturn(app, 'people');
+        expect(valueOf(app, 'person-record-name')).toBe('Marcel Broodthaers');
+
+        await app.click('view-tab-artworks');
+        expect(await app.closeWindowAsks()).toBe(true);
+        expect(app.container.textContent).toContain(
+          'Unsaved changes: the person “Marcel Broodthaers”.',
+        );
+        await app.click('view-tab-people');
+        expect(valueOf(app, 'person-record-name')).toBe('Marcel Broodthaers');
+      } finally {
+        await app.unmount();
+      }
+    });
+
+    it('keeps a typed represented artist, and does not ask about a record only looked at', async () => {
+      const app = await mountRecords('venues');
+      try {
+        await app.click('venue-record-row');
+        expect(await app.closeWindowAsks()).toBe(false);
+        await app.type('representation-new-name', 'Marcel Broodthaers');
+
+        await leaveAndReturn(app, 'venues');
+        expect(valueOf(app, 'representation-new-name')).toBe('Marcel Broodthaers');
+
+        await app.click('view-tab-artworks');
+        expect(await app.closeWindowAsks()).toBe(true);
+        expect(app.container.textContent).toContain('the venue “Example Gallery”');
+      } finally {
+        await app.unmount();
+      }
+    });
+
+    it('does not let a save that is still running be sent twice after leaving the view', async () => {
+      let finish: (reply: unknown) => void = () => {};
+      const createVenueRecord = vi.fn(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+      const app = await mountRecords('venues', { createVenueRecord });
+      try {
+        await app.click('venue-record-new');
+        await app.type('venue-record-name', 'Slow venue');
+        app.submitOnClick('venue-record-save');
+        await app.click('venue-record-save');
+
+        await leaveAndReturn(app, 'venues');
+        expect(app.find('venue-record-save')!.getAttribute('disabled')).not.toBeNull();
+
+        await act(async () => finish({ ok: true, value: gallery }));
+        await app.settle();
+        expect(app.find('venue-record-form')).toBeNull();
+        expect(createVenueRecord).toHaveBeenCalledTimes(1);
+        expect(await app.closeWindowAsks()).toBe(false);
+      } finally {
+        await app.unmount();
+      }
+    });
+  });
+
   describe('typed work is never lost (S6-26)', () => {
     function makeShot(): Record<string, unknown> {
       const shotKey = '/vaults/vault-a/2026/26_alpha/26_alpha';

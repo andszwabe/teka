@@ -11,6 +11,9 @@ interface RepresentedArtistsProps {
   /** Only a gallery that can be changed takes new artists. */
   canAdd: boolean;
   onChange: (entries: Representation[]) => void;
+  /** The typed name of a new person; kept with the gallery's draft. */
+  newName: string;
+  onNewNameChange: (name: string) => void;
 }
 
 const newEntry = (personId: string): Representation => ({
@@ -26,10 +29,11 @@ export const RepresentedArtists: React.FC<RepresentedArtistsProps> = ({
   entries,
   canAdd,
   onChange,
+  newName: name,
+  onNewNameChange: setName,
 }) => {
   const [people, setPeople] = useState<StoredPerson[] | null>(null);
   const [chosen, setChosen] = useState('');
-  const [name, setName] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const creating = useRef(false);
   // The latest list, for a person who is saved while the dates are being typed.

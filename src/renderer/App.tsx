@@ -104,7 +104,7 @@ import { LeftSidebar } from './components/LeftSidebar';
 import { LoupeOverlay } from './components/LoupeOverlay';
 import { OtherFilesView } from './components/OtherFilesView';
 import { PeopleView } from './components/PeopleView';
-import { PersonRecords } from './components/PersonRecords';
+import { PersonRecords, isPersonDraftUnsaved, type PersonDraft } from './components/PersonRecords';
 import {
   restoreFocusToElement,
   SettingsDrawer,
@@ -122,7 +122,7 @@ import {
 } from './lib/keyboard-focus';
 import { TopBar, hasOpenDialog } from './components/TopBar';
 import { VenuesView } from './components/VenuesView';
-import { VenueRecords } from './components/VenueRecords';
+import { VenueRecords, isVenueDraftUnsaved, type VenueDraft } from './components/VenueRecords';
 import { UpdateNotice } from './components/UpdateNotice';
 import {
   EXHIBITIONS_MODE,
@@ -687,6 +687,9 @@ export function describeUnsavedWork(input: {
   /** Titles of the events that have typed changes not saved yet. */
   eventTitles: readonly string[];
   settings: boolean;
+  /** Names in the venue and person records that have typed changes not saved yet. */
+  venueNames: readonly string[];
+  personNames: readonly string[];
 }): string | null {
   const nameOf = (title: string) => (title.trim() ? `“${title.trim()}”` : 'an untitled photo');
   const places = [
@@ -695,6 +698,10 @@ export function describeUnsavedWork(input: {
     ...(input.batch ? ['the edit for several photos'] : []),
     ...input.eventTitles.map((title) =>
       title.trim() ? `the event “${title.trim()}”` : 'an event',
+    ),
+    ...input.venueNames.map((name) => (name.trim() ? `the venue “${name.trim()}”` : 'a venue')),
+    ...input.personNames.map((name) =>
+      name.trim() ? `the person “${name.trim()}”` : 'a person',
     ),
     ...(input.settings ? ['Settings'] : []),
   ];
@@ -1240,6 +1247,8 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   const [detailsDrafts] = useState(createDetailsDrafts);
   const [settingsDrafts] = useState(() => new DraftStore<SettingsDraft>());
   const [eventDrafts] = useState(() => new DraftStore<EventDraft>());
+  const [venueDrafts] = useState(() => new DraftStore<VenueDraft>());
+  const [personDrafts] = useState(() => new DraftStore<PersonDraft>());
   /** Permanent id → the guessed id it replaced at its first save, so undo and redo find the event. */
   const confirmedEventIdsRef = useRef(new Map<string, string>());
   const photoPanelShownRef = useRef(false);
@@ -1544,6 +1553,14 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         batch: detailsDrafts.batch.unsaved().length > 0,
         eventTitles: eventDrafts.unsaved().map((entry) => entry.eventTitle),
         settings: settingsDrafts.unsaved().length > 0,
+        venueNames: venueDrafts
+          .unsaved()
+          .filter(isVenueDraftUnsaved)
+          .map((draft) => draft.details.public.name),
+        personNames: personDrafts
+          .unsaved()
+          .filter(isPersonDraftUnsaved)
+          .map((draft) => draft.details.public.name),
       });
       if (!unsaved) return;
       // The window stays for now; the main process asks "Keep editing / Discard" (main.ts).
@@ -1552,7 +1569,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [detailsDrafts, eventDrafts, settingsDrafts]);
+  }, [detailsDrafts, eventDrafts, settingsDrafts, venueDrafts, personDrafts]);
 
   // Finishing an interrupted write needs the vault folder, so finding the folder comes first.
   const offeredRecovery = vaultLinked ? pendingRecovery : [];
@@ -3747,6 +3764,8 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
                   <VenueRecords
                     // Typing is never carried into another vault.
                     key={`${vaultState.activeVaultId}:${vaultState.viewingArchiveId ?? ''}`}
+                    drafts={venueDrafts}
+                    draftKey={`${vaultState.activeVaultId}:${vaultState.viewingArchiveId ?? ''}`}
                     readOnly={Boolean(vaultState.viewingArchiveId)}
                     refreshKey={summary}
                     onOpenEvent={openEventFromAnywhere}
@@ -3805,6 +3824,8 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
                   <PersonRecords
                     // Typing is never carried into another vault.
                     key={`${vaultState.activeVaultId}:${vaultState.viewingArchiveId ?? ''}`}
+                    drafts={personDrafts}
+                    draftKey={`${vaultState.activeVaultId}:${vaultState.viewingArchiveId ?? ''}`}
                     readOnly={Boolean(vaultState.viewingArchiveId)}
                     refreshKey={summary}
                   />
