@@ -234,11 +234,12 @@ function createWalker(
       onSkippedEntry(path.join(dirRaw, name));
       return false;
     }
-    // Never index the default top-level _exports, .teka, or import session directories inside a vault
+    // Never index the default top-level _exports, _documents, .teka, or import session directories inside a vault
     const lower = name.toLowerCase();
     return !(
       dirRaw === resolvedRootRaw &&
       (lower === '_exports' ||
+        lower === '_documents' ||
         name === '.teka' ||
         lower === 'imports' ||
         lower.startsWith('imports-'))

@@ -28,6 +28,8 @@ audit test `tests/audit/storage-contract.test.ts` enforces it mechanically.*
 | Artist portrait (processed JPEG) | `<vault>/.teka/artist-portrait.jpg` | information — synced with `artist.json` across machines | no |
 | Session state, drafts | `<vault>/imports/<session>/` | information (D-96/D-97) | no |
 | Linked artist archives (name, linked vault's id and folder) | `<vault>/.teka/archives/<archiveId>.json` | information — the curator's links; linking copies nothing and writes nothing into the linked vault | no |
+| Artist PDFs added by the curator (unchanged copies) | `<vault>/_documents/` | information — the curator's own copy; not scanned as artwork, never written into a linked vault | no |
+| Records of those PDFs (artist's vault id, file, SHA-256, size, page count, title) | `<vault>/.teka/documents/<documentId>.json` | information — written last, so an interrupted import leaves no record. Page geometry is not stored; PDF.js derives it | no |
 | Curator's exhibitions | `<vault>/.teka/exhibitions/<eventId>.json` | information — a record of its own, separate from Events, so an exhibition without photos stays. `<eventId>` is the permanent `ev_<uuid>` that installation photos carry; attached photos are found by document id or content hash and are never rewritten | no |
 | Index and thumbnails of a linked (read-only) vault | `<app data>/teka/linked/archives/<vaultId>/`, `<cache>/teka/linked/archives/<vaultId>/` | derived; kept apart so a linked vault never shares state with one opened for writing; no `ops.sqlite` | yes |
 | Vocabulary, prefills, recents | `<vault>/.teka/vault.json` | learned usage — not derivable from files | no |
@@ -120,7 +122,7 @@ survives a sync client; D-105's single-instance lock is per OS instance, by desi
 - Writing anything under `getConfigBaseDir()` / app data: the audit test's allowlist is `preferences.json`, the app
   log, `archives/<vaultId>/{index,ops}.sqlite`, and the local app-data folders `archives/<vaultId>/images/` and `fonts/`.
   Anything else fails the audit.
-- The vault's control areas (`imports/`, `.teka/`, `_exports/`) are the ONLY machine-file locations inside the vault,
+- The vault's control areas (`imports/`, `.teka/`, `_exports/`, `_documents/`) are the ONLY machine-file locations inside the vault,
   by mandate of D-96/D-97 and D-113. The archive itself (year folders) holds no machine files — a file browser sees
   only artwork folders and the `.teka` identity card.
 - Vault moves are safe by construction: the index is keyed by `vaultId`, not by a hash of the path.

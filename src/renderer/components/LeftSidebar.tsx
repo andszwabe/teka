@@ -49,6 +49,7 @@ interface LeftSidebarProps {
   onOpenArchive?: (archiveId: string) => void;
   onLinkArchive?: () => void;
   onUnlinkArchive?: (archiveId: string) => void;
+  onShowDocuments?: (archiveId: string) => void;
   /** Opens the copy review with every shot of this vault. */
   onCopyWholeVault?: () => void;
 }
@@ -94,6 +95,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onOpenArchive,
   onLinkArchive,
   onUnlinkArchive,
+  onShowDocuments,
   onCopyWholeVault,
 }) => {
   const [collapsedYears, setCollapsedYears] = useState<Record<string, boolean>>({});
@@ -736,6 +738,19 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                             }`}
                           >
                             {archive.name}
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            data-testid="archive-switcher-documents"
+                            title="PDFs from this artist, kept in your own vault"
+                            onClick={() => {
+                              setVaultPopoverOpen(false);
+                              onShowDocuments?.(archive.archiveId);
+                            }}
+                            className="h-6 px-2 text-[11px] border-0 rounded-[5px] bg-transparent text-[var(--text-secondary)] cursor-pointer hover:bg-[var(--state-hover)]"
+                          >
+                            PDFs
                           </button>
                           {!viewedArchive && (
                             <button

@@ -95,6 +95,7 @@ import { SelectionDock } from './components/SelectionDock';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { ExportModal } from './components/ExportModal';
 import { CopyToVaultModal } from './components/CopyToVaultModal';
+import { DocumentsDialog } from './components/documents/DocumentsDialog';
 import type { CopyToVaultSelection } from '../shared/transfer';
 import { GalleryGrid } from './components/GalleryGrid';
 import { clearTextSnippetCache } from './components/ImageStack';
@@ -1162,6 +1163,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     label: string;
   } | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [documentsArchiveId, setDocumentsArchiveId] = useState<string | null>(null);
   const [focusEventTitle, setFocusEventTitle] = useState(false);
   const [showSettings, setShowSettings] = useState(initialState?.showSettings ?? false);
   const [vaultIdentityStatus, setVaultIdentityStatus] = useState<VaultIdentityStatus | null>(
@@ -1556,6 +1558,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     startup !== 'app' ||
     showExportModal ||
     copyToVaultRequest !== null ||
+    documentsArchiveId !== null ||
     showSettings ||
     showShortcuts ||
     needsFirstRunIdentity ||
@@ -3634,6 +3637,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
               onOpenArchive={(id) => void handleOpenArchive(id)}
               onLinkArchive={() => void handleLinkArchive()}
               onUnlinkArchive={(id) => void handleUnlinkArchive(id)}
+              onShowDocuments={setDocumentsArchiveId}
               onCopyWholeVault={
                 vaultLinked
                   ? () =>
@@ -3985,6 +3989,18 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           onClose={() => setCopyToVaultRequest(null)}
         />
       )}
+
+      {!needsFirstRunIdentity &&
+        vaultState.archives
+          ?.filter((archive) => archive.archiveId === documentsArchiveId)
+          .map((archive) => (
+            <DocumentsDialog
+              key={archive.archiveId}
+              archive={archive}
+              readOnly={Boolean(vaultState.viewingArchiveId)}
+              onClose={() => setDocumentsArchiveId(null)}
+            />
+          ))}
 
       {!needsFirstRunIdentity && showSettings && (
         <SettingsDrawer

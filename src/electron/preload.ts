@@ -293,6 +293,10 @@ const api: TekaApi = {
   linkArtistVault: (input: LinkArtistVaultInput) => ipcRenderer.invoke('teka:linkArtistVault', input),
   openLinkedArchive: (archiveId: string) => ipcRenderer.invoke('teka:openLinkedArchive', archiveId),
   unlinkArchive: (archiveId: string) => ipcRenderer.invoke('teka:unlinkArchive', archiveId),
+  listDocuments: (archiveId: string) => ipcRenderer.invoke('teka:listDocuments', archiveId),
+  addDocuments: (archiveId: string) => ipcRenderer.invoke('teka:addDocuments', archiveId),
+  readDocument: (documentId: string) => ipcRenderer.invoke('teka:readDocument', documentId),
+  openDocument: (documentId: string) => ipcRenderer.invoke('teka:openDocument', documentId),
   updateVault: (vaultId: string, patch: { label?: string; artistName?: string | null }) =>
     ipcRenderer.invoke('teka:updateVault', vaultId, patch),
   removeVault: (vaultId: string) => ipcRenderer.invoke('teka:removeVault', vaultId),

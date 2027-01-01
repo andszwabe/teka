@@ -50,6 +50,8 @@ extraResources:
     to: LICENSE
   - from: node_modules/libheif-js/libheif-wasm/LICENSE
     to: licenses/libheif-LGPL-3.0-GPL-3.0.txt
+  - from: node_modules/pdfjs-dist/LICENSE
+    to: licenses/pdfjs-Apache-2.0.txt
 mac:
   icon: packaging/icon.png
   category: public.app-category.photography

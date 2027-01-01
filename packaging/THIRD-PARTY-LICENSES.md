@@ -37,6 +37,7 @@ distributes the third-party components below, each under its own license. Versio
 | `heic-decode` | 2.1.0 | ISC | https://github.com/catdad-experiments/heic-decode |
 | `libheif-js` (`libheif`, `libde265`) | 1.23.5 | LGPL-3.0 | https://github.com/catdad-experiments/libheif-js |
 | `liquidjs` | 10.31.2 | MIT | https://github.com/harttle/liquidjs/tree/v10.31.2 |
+| PDF.js (`pdfjs-dist`) | 6.5.438 | Apache-2.0 | https://github.com/mozilla/pdf.js/tree/v6.5.438 |
 | `commander` | 5.1.0 | MIT | https://github.com/tj/commander.js/tree/v5.1.0 |
 
 License files shipped by the npm packages remain next to their code inside the application package. Electron's own
