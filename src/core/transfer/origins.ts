@@ -338,10 +338,16 @@ export interface TransferredOriginIndex {
   imageDataHashes: Set<string>;
   destRelativePaths: Set<string>;
   artworkInvNos: Set<string>;
+  /**
+   * Files of interrupted or failed copies, by destination path. They may or may not be in the
+   * vault, so a file counts only when its path and its document ID or image hash both match.
+   */
+  unfinished: Map<string, OriginCopiedFileRecord[]>;
 }
 
 /**
- * Collects identifiers of all files copied from other vaults in completed transfers.
+ * Collects identifiers of files copied from other vaults: completed transfers, and separately
+ * the planned files of `in_progress` and `failed` ones.
  */
 export function readTransferredOriginIndex(vaultRoot: string): TransferredOriginIndex {
   const index: TransferredOriginIndex = {
@@ -349,9 +355,17 @@ export function readTransferredOriginIndex(vaultRoot: string): TransferredOrigin
     imageDataHashes: new Set<string>(),
     destRelativePaths: new Set<string>(),
     artworkInvNos: new Set<string>(),
+    unfinished: new Map<string, OriginCopiedFileRecord[]>(),
   };
   for (const originFile of readAllVaultOriginFiles(vaultRoot)) {
     for (const transfer of originFile.transfers) {
+      if (transfer.state === 'in_progress' || transfer.state === 'failed') {
+        for (const file of transfer.files) {
+          if (!file.destRelativePath) continue;
+          const rel = toNfc(file.destRelativePath).replace(/\\/g, '/');
+          index.unfinished.set(rel, [...(index.unfinished.get(rel) ?? []), file]);
+        }
+      }
       if (transfer.state !== 'completed') continue;
       for (const file of transfer.files) {
         // A picture the vault already had counts as copied in only at its new path.
@@ -371,8 +385,24 @@ export function readTransferredOriginIndex(vaultRoot: string): TransferredOrigin
   return index;
 }
 
+type OriginMatchFile = Pick<FileRecord, 'xmpDocId' | 'imageDataHash' | 'relativeNfcPath'>;
+
+/** Records of unfinished copies whose file is really there: same path and same picture. */
+function unfinishedMatches(
+  file: OriginMatchFile,
+  index: TransferredOriginIndex,
+): OriginCopiedFileRecord[] {
+  if (!file.relativeNfcPath) return [];
+  const rel = toNfc(file.relativeNfcPath).replace(/\\/g, '/');
+  return (index.unfinished.get(rel) ?? []).filter(
+    (record) =>
+      Boolean(file.xmpDocId && file.xmpDocId === record.documentId) ||
+      Boolean(file.imageDataHash && file.imageDataHash === record.imageDataHash),
+  );
+}
+
 export function isTransferredOriginFile(
-  file: Pick<FileRecord, 'xmpDocId' | 'imageDataHash' | 'relativeNfcPath'>,
+  file: OriginMatchFile,
   index: TransferredOriginIndex,
 ): boolean {
   if (file.xmpDocId && index.documentIds.has(file.xmpDocId)) return true;
@@ -381,7 +411,7 @@ export function isTransferredOriginFile(
     const rel = toNfc(file.relativeNfcPath).replace(/\\/g, '/');
     if (index.destRelativePaths.has(rel)) return true;
   }
-  return false;
+  return unfinishedMatches(file, index).length > 0;
 }
 
 function isOriginIndexEmpty(index: TransferredOriginIndex): boolean {
@@ -389,7 +419,8 @@ function isOriginIndexEmpty(index: TransferredOriginIndex): boolean {
     index.documentIds.size === 0 &&
     index.imageDataHashes.size === 0 &&
     index.destRelativePaths.size === 0 &&
-    index.artworkInvNos.size === 0
+    index.artworkInvNos.size === 0 &&
+    index.unfinished.size === 0
   );
 }
 
@@ -405,6 +436,13 @@ export function filterCuratorCatalogueForOrigins<T extends {
   if (!isKeeperRole(vaultRole)) return input;
   const originIndex = readTransferredOriginIndex(vaultRoot);
   if (isOriginIndexEmpty(originIndex)) return input;
+
+  // An unfinished copy brings in a work number only through a file that is really there.
+  for (const file of input.stacks.flatMap((stack) => trustedFiles(stack.files))) {
+    for (const record of unfinishedMatches(file, originIndex)) {
+      for (const invNo of record.artworkInvNos) originIndex.artworkInvNos.add(invNo);
+    }
+  }
 
   const keptStacks = input.stacks.filter((stack) => {
     const trusted = trustedFiles(stack.files);
