@@ -3,6 +3,9 @@ import * as pdfjs from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { useModalEscape } from '../../lib/modal-escape';
+import type { PagePictureList, SavePicturesResult } from '../../../shared/documents';
+import type { Matrix } from '../../../shared/pdf-pictures';
+import PictureOverlay from './PictureOverlay';
 
 /**
  * The only place PDF.js is used. It gets the file's bytes, never an address, and draws pages onto a
@@ -18,13 +21,41 @@ const BUTTON =
 interface PdfViewerProps {
   documentId: string;
   title: string;
+  /** Who the picked pictures are by, until another name is typed. */
+  artistName: string;
+  canPick: boolean;
+  onPicturesSaved: () => void;
   onOpenExternally: () => void;
   onClose: () => void;
+}
+
+interface DrawnPage {
+  page: number;
+  viewport: Matrix;
+  width: number;
+  height: number;
+}
+
+const pictures = (n: number): string => (n === 1 ? '1 picture' : `${n} pictures`);
+
+function savedSummary({ saved, alreadySaved, unsupported }: SavePicturesResult): string {
+  const parts = [`${pictures(saved)} saved to your vault.`];
+  if (saved > 0) {
+    parts.push('Size is the picture’s own; colours may differ slightly from the original file.');
+  }
+  if (alreadySaved > 0) parts.push(`${alreadySaved} already there, so nothing was added.`);
+  if (unsupported > 0) {
+    parts.push(`${pictures(unsupported)} could not be read from this PDF and were not saved.`);
+  }
+  return parts.join(' ');
 }
 
 export default function PdfViewer({
   documentId,
   title,
+  artistName,
+  canPick,
+  onPicturesSaved,
   onOpenExternally,
   onClose,
 }: PdfViewerProps): React.ReactElement {
@@ -34,7 +65,69 @@ export default function PdfViewer({
   const [problem, setProblem] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pages = pdf?.numPages ?? 0;
+  const [drawn, setDrawn] = useState<DrawnPage | null>(null);
+  const [list, setList] = useState<{ page: number; found: PagePictureList } | null>(null);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [artist, setArtist] = useState(artistName);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   useModalEscape(true, onClose);
+
+  useEffect(() => {
+    if (!canPick || !pdf) return undefined;
+    let closed = false;
+    window.teka.listPagePictures(documentId, page).then(
+      (found) => {
+        if (!closed) setList({ page, found });
+      },
+      (err: unknown) => {
+        if (closed) return;
+        console.warn('[TEKA] Could not find the pictures on a PDF page:', err);
+        setNotice('TEKA could not find the pictures on this page, so they cannot be picked.');
+      },
+    );
+    return () => {
+      closed = true;
+    };
+  }, [canPick, documentId, page, pdf]);
+
+  const toggle = (index: number): void => {
+    setNotice(null);
+    setSelected((now) => {
+      const next = new Set(now);
+      const key = `${page}:${index}`;
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  };
+
+  const save = async (): Promise<void> => {
+    setSaving(true);
+    setNotice(null);
+    try {
+      const result = await window.teka.savePagePictures({
+        documentId,
+        artistName: artist,
+        picks: [...selected].map((key) => {
+          const [at, index] = key.split(':').map(Number);
+          return { page: at, index };
+        }),
+      });
+      setSelected(new Set());
+      setNotice(savedSummary(result));
+      if (result.saved > 0) onPicturesSaved();
+    } catch (err) {
+      setNotice(
+        (err as Error).message.replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, ''),
+      );
+    }
+    setSaving(false);
+  };
+
+  const onPage = list?.page === page ? list.found : null;
+  const onPageSelected = new Set(
+    onPage?.pictures.map((p) => p.index).filter((i) => selected.has(`${page}:${i}`)),
+  );
 
   useEffect(() => {
     let closed = false;
@@ -83,7 +176,14 @@ export default function PdfViewer({
           transform: [density, 0, 0, density, 0, 0],
         });
         await render.promise;
-        if (!closed) canvas.dataset.renderedPage = String(page);
+        if (closed) return;
+        canvas.dataset.renderedPage = String(page);
+        setDrawn({
+          page,
+          viewport: viewport.transform as unknown as Matrix,
+          width: Math.floor(viewport.width),
+          height: Math.floor(viewport.height),
+        });
       } catch (err) {
         if (closed) return;
         console.warn('[TEKA] Could not draw a PDF page:', err);
@@ -108,6 +208,8 @@ export default function PdfViewer({
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // In the artist's name field the arrows move the cursor.
+      if (e.target instanceof HTMLInputElement && e.target.type === 'text') return;
       if (e.key === 'PageUp' || e.key === 'ArrowLeft') turn(-1);
       else if (e.key === 'PageDown' || e.key === 'ArrowRight') turn(1);
       else return;
@@ -172,8 +274,71 @@ export default function PdfViewer({
           {problem}
         </p>
       )}
+      {canPick && (
+        <div
+          className="flex flex-wrap items-center gap-2 px-3 py-2 border-b text-[12px] text-[var(--text-primary)]"
+          style={{ borderColor: 'var(--border-hairline)' }}
+        >
+          <span data-testid="pdf-selection-count" className="tabular-nums">
+            {selected.size === 0
+              ? 'Click a picture on the page to choose it.'
+              : `${pictures(selected.size)} chosen`}
+          </span>
+          {onPage && onPage.unsupported > 0 && (
+            <span className="text-[var(--text-secondary)]">
+              {pictures(onPage.unsupported)} on this page cannot be picked.
+            </span>
+          )}
+          {onPage?.pictures.map((p) => (
+            <label key={p.index} className="flex items-center gap-1 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={onPageSelected.has(p.index)}
+                onChange={() => toggle(p.index)}
+              />
+              Picture {p.index + 1} ({p.width} × {p.height})
+            </label>
+          ))}
+          <span className="flex-1" />
+          <label className="flex items-center gap-1">
+            By
+            <input
+              type="text"
+              className="h-7 px-2 rounded-[5px] border border-[var(--border-hairline)] bg-transparent text-[var(--text-primary)]"
+              value={artist}
+              onChange={(e) => setArtist(e.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={saving || selected.size === 0 || !artist.trim()}
+            onClick={() => void save()}
+          >
+            {saving ? 'Saving…' : 'Save to vault'}
+          </button>
+          {notice && (
+            <p role="status" className="m-0 basis-full">
+              {notice}
+            </p>
+          )}
+        </div>
+      )}
       <div className="flex-1 overflow-auto p-4">
-        <canvas ref={canvasRef} className="block mx-auto bg-white" data-testid="pdf-canvas" />
+        <div className="relative w-fit mx-auto">
+          <canvas ref={canvasRef} className="block bg-white" data-testid="pdf-canvas" />
+          {onPage && drawn?.page === page && (
+            <PictureOverlay
+              key={page}
+              list={onPage}
+              viewport={drawn.viewport}
+              width={drawn.width}
+              height={drawn.height}
+              selected={onPageSelected}
+              onToggle={toggle}
+            />
+          )}
+        </div>
       </div>
     </div>
   );

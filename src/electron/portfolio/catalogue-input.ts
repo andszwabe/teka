@@ -4,6 +4,7 @@
  */
 import fs from 'node:fs';
 import type { ArchiveService } from '../../core/archive-service';
+import { withoutPickedPictures } from '../../core/documents/pictures-store';
 import { isConflictCopy } from '../../core/identity/conflict-copy';
 import { runWithRasterFallback } from '../../core/imaging/decode';
 import {
@@ -67,10 +68,13 @@ export async function collectCatalogueInput(
   const rawArtworks = archiveService.listArtworks();
   const rawEvents = archiveService.listEvents();
   const rawStacks = archiveService.listStacks({});
-  const { artworks, events, stacks } = filterCuratorCatalogueForOrigins(
+  const { artworks, events, stacks } = withoutPickedPictures(
     vaultRoot,
-    archiveService.getUserProfile().role,
-    { artworks: rawArtworks, events: rawEvents, stacks: rawStacks },
+    filterCuratorCatalogueForOrigins(vaultRoot, archiveService.getUserProfile().role, {
+      artworks: rawArtworks,
+      events: rawEvents,
+      stacks: rawStacks,
+    }),
   );
   const artistProfile = archiveService.getArtistProfile();
   let me: PublicArtistInfo | null = null;

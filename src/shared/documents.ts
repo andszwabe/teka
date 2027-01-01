@@ -19,6 +19,36 @@ export interface ArtistDocument {
   available: boolean;
 }
 
+/** One picture that can be picked on a PDF page. */
+export interface PickablePicture {
+  index: number;
+  order: number;
+  /** Maps the unit square onto the page, in PDF user space. */
+  matrix: readonly [number, number, number, number, number, number];
+  /** The picture's own size in pixels, not its size on the page. */
+  width: number;
+  height: number;
+}
+
+export interface PagePictureList {
+  pictures: PickablePicture[];
+  /** Pictures on the page that cannot be picked. */
+  unsupported: number;
+}
+
+export interface SavePicturesInput {
+  documentId: string;
+  artistName: string;
+  picks: { page: number; index: number }[];
+}
+
+export interface SavePicturesResult {
+  saved: number;
+  /** Picked before and still in the vault, so nothing was written for them. */
+  alreadySaved: number;
+  unsupported: number;
+}
+
 export interface AddDocumentsResult {
   added: number;
   duplicates: number;

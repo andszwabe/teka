@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import crypto from 'node:crypto';
-import { syntheticPdf } from '../tests/helpers/synthetic-pdf.ts';
+import { syntheticPicturePdf } from '../tests/helpers/synthetic-picture-pdf.ts';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const artifactsDir = path.join(rootDir, 'artifacts');
@@ -313,9 +313,33 @@ async function checkPdfViewer(cdp) {
   fs.writeFileSync(path.join(artifactsDir, 'visual-pdf.png'), Buffer.from(shot.data, 'base64'));
   // PDF.js falls back to the window's own thread, leaving this behind, when its worker cannot start.
   const ownThread = await run(`typeof globalThis.pdfjsWorker === 'undefined'`);
+  // Click the picture on the zoomed second page, then save it: this runs the packed reading worker.
+  const count = `document.querySelector('[data-testid="pdf-selection-count"]')?.textContent`;
+  await until(`Boolean(document.querySelector('[data-testid="pdf-picture"]'))`);
+  await run(`(() => { const box = document.querySelector('[data-testid="pdf-picture"]').getBoundingClientRect();
+    document.querySelector('[data-testid="pdf-picture-overlay"]').dispatchEvent(new MouseEvent('click', {
+      bubbles: true, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 })); })()`);
+  const chosen = await until(`${count} === '1 picture chosen'`);
+  const pickShot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(
+    path.join(artifactsDir, 'visual-pdf-pick.png'),
+    Buffer.from(pickShot.data, 'base64'),
+  );
+  await press('Save to vault');
+  const saved = await until(
+    `Boolean(document.querySelector('[data-testid="pdf-viewer"] [role="status"]')?.textContent.startsWith('1 picture saved'))`,
+  );
   const ok =
-    first && zoomed && second && inked && ownThread && remoteRefused && remote.length === 0;
-  return { ok, first, zoomed, second, inked, ownThread, remoteRefused, remote };
+    first &&
+    zoomed &&
+    second &&
+    inked &&
+    ownThread &&
+    remoteRefused &&
+    remote.length === 0 &&
+    chosen &&
+    saved;
+  return { ok, first, zoomed, second, inked, ownThread, remoteRefused, remote, chosen, saved };
 }
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teka-verify-visual-'));
@@ -404,7 +428,13 @@ await buildFixtureArchive(fixtureArchive);
 // One linked artist with one synthetic PDF, to drive the viewer in the built app (file://, real CSP).
 function writeFixtureDocument(root) {
   const artistVaultId = crypto.randomUUID();
-  const bytes = syntheticPdf(['Page one', 'Page two'], { openScript: 'app.alert(1)' });
+  // One mid-grey picture on each of two pages.
+  const page = { place: [{ picture: 0, matrix: [120, 0, 0, 80, 40, 60] }] };
+  const bytes = syntheticPicturePdf(
+    [{ width: 120, height: 80, data: Buffer.alloc(120 * 80 * 3, 128) }],
+    [page, page],
+    { openScript: 'app.alert(1)' },
+  );
   const record = (folder, value) =>
     writeFixtureFile(
       path.join(root, '.teka', folder, `${crypto.randomUUID()}.json`),

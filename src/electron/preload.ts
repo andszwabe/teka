@@ -22,6 +22,7 @@ import type {
   TekaApi,
 } from '../shared/ipc';
 import type { ExhibitionDetails } from '../shared/exhibitions';
+import type { SavePicturesInput } from '../shared/documents';
 import type { PersonDetails, VenueDetails } from '../shared/entities';
 import type {
   CopyClashDecisions,
@@ -314,6 +315,10 @@ const api: TekaApi = {
   addDocuments: (archiveId: string) => ipcRenderer.invoke('teka:addDocuments', archiveId),
   readDocument: (documentId: string) => ipcRenderer.invoke('teka:readDocument', documentId),
   openDocument: (documentId: string) => ipcRenderer.invoke('teka:openDocument', documentId),
+  listPagePictures: (documentId: string, page: number) =>
+    ipcRenderer.invoke('teka:listPagePictures', documentId, page),
+  savePagePictures: (input: SavePicturesInput) =>
+    ipcRenderer.invoke('teka:savePagePictures', input),
   updateVault: (vaultId: string, patch: { label?: string; artistName?: string | null }) =>
     ipcRenderer.invoke('teka:updateVault', vaultId, patch),
   removeVault: (vaultId: string) => ipcRenderer.invoke('teka:removeVault', vaultId),

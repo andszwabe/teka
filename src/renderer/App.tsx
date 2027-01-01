@@ -4039,6 +4039,10 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
               archive={archive}
               readOnly={Boolean(vaultState.viewingArchiveId)}
               onClose={() => setDocumentsArchiveId(null)}
+              onPicturesSaved={() => {
+                void refreshArchiveViews();
+                void refreshStacks();
+              }}
             />
           ))}
 

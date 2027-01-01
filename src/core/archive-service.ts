@@ -334,7 +334,19 @@ import { ensureDirInVault, ReadOnlyVaultError, VaultLinkError, VaultRootGuard, t
 import { addLinkedArchive, readLinkedArchives, removeLinkedArchive } from './vault/linked-archives';
 import type { LinkArtistVaultInput, LinkedArchive } from '../shared/linked-archive';
 import { importDocument, locateDocument, readDocumentRecords } from './documents/store';
-import type { AddDocumentsResult, ArtistDocument } from '../shared/documents';
+import type {
+  AddDocumentsResult,
+  ArtistDocument,
+  PagePictureList,
+  SavePicturesInput,
+  SavePicturesResult,
+} from '../shared/documents';
+import {
+  MAX_PICKING_PDF_BYTES,
+  runPdfPictureJob,
+  type PdfPictureRunner,
+} from './documents/pictures';
+import { readPickedPictures, writePickedPicture } from './documents/pictures-store';
 
 const MAX_VIEWED_PDF_BYTES = 500 * 1024 * 1024;
 import type {
@@ -1284,6 +1296,147 @@ export class ArchiveService {
       throw new Error('This PDF is too large to show inside TEKA. Use “Open in default app” instead.');
     }
     return new Uint8Array(await fs.promises.readFile(filePath));
+  }
+
+  /** How PDFs are read for picking. The app replaces it with one that runs in a worker thread. */
+  pdfPictureRunner: PdfPictureRunner = runPdfPictureJob;
+
+  private async readPdfForPicking(documentId: string): Promise<Uint8Array> {
+    const filePath = await this.documentPath(documentId);
+    if ((await fs.promises.stat(filePath)).size > MAX_PICKING_PDF_BYTES) {
+      throw new Error('This PDF is too large to pick pictures from. Nothing was changed.');
+    }
+    return new Uint8Array(await fs.promises.readFile(filePath));
+  }
+
+  /** Where the pictures sit on one page of an added PDF. Reads only. */
+  async listPagePictures(documentId: string, page: number): Promise<PagePictureList> {
+    const data = await this.readPdfForPicking(documentId);
+    const result = await this.pdfPictureRunner({ kind: 'list', data, page });
+    if (result.kind !== 'list') throw new Error('TEKA could not read this page.');
+    return { pictures: result.pictures, unsupported: result.unsupported };
+  }
+
+  /**
+   * Saves pictures picked from an added PDF as untitled works by the named artist in the own vault,
+   * with no photographer, credit or copyright. The PDF is only read.
+   */
+  async savePagePictures(input: SavePicturesInput): Promise<SavePicturesResult> {
+    this.assertNotReadOnly();
+    const run = this.documentImports.then(() => this.savePickedNow(input));
+    this.documentImports = run.catch(() => undefined);
+    return run;
+  }
+
+  private async savePickedNow(input: SavePicturesInput): Promise<SavePicturesResult> {
+    const home = this.archiveRootRaw;
+    if (!home) throw new Error(CLOSED_MESSAGE);
+    const artist = input.artistName.trim();
+    if (!artist) throw new Error('Name the artist these pictures are by. Nothing was saved.');
+    if (input.picks.length === 0 || input.picks.length > 100) {
+      throw new Error('Choose between 1 and 100 pictures at a time. Nothing was saved.');
+    }
+    await this.assertVaultWritable();
+    const data = await this.readPdfForPicking(input.documentId);
+    const documentSha256 = crypto.createHash('sha256').update(data).digest('hex');
+    const read = await this.pdfPictureRunner({ kind: 'decode', data, picks: input.picks });
+    if (read.kind !== 'decode') throw new Error('TEKA could not read these pictures.');
+
+    const result: SavePicturesResult = { saved: 0, alreadySaved: 0, unsupported: read.unsupported };
+    // A work counts as still here while the index holds a file of it.
+    const present = new Set(this.listArtworks().map((a) => a.artworkInvNo));
+    const known = readPickedPictures(home).filter((r) => present.has(r.artworkInvNo));
+    const fresh = new Map<string, (typeof read.pictures)[number]>();
+    for (const picture of read.pictures) {
+      const hash = crypto
+        .createHash('sha256')
+        .update(`${picture.width}x${picture.height}x${picture.channels}:`)
+        .update(picture.data)
+        .digest('hex');
+      if (fresh.has(hash) || known.some((r) => r.pixelSha256 === hash && r.artistName === artist)) {
+        result.alreadySaved += 1;
+      } else fresh.set(hash, picture);
+    }
+    if (fresh.size === 0) return result;
+
+    const staging = path.join(this.platform.getCacheBaseDir(), `pdf-pick-${crypto.randomUUID()}`);
+    await fs.promises.mkdir(staging, { recursive: true });
+    try {
+      const byName = new Map<string, [string, (typeof read.pictures)[number]]>();
+      for (const [hash, picture] of fresh) {
+        const name = `picture-${String(byName.size + 1).padStart(3, '0')}`;
+        byName.set(name, [hash, picture]);
+        const { width, height, channels } = picture;
+        const image = sharp(picture.data, {
+          raw: { width, height, channels },
+          limitInputPixels: false,
+        });
+        await (channels === 1 ? image.toColourspace('b-w') : image)
+          .png()
+          .toFile(path.join(staging, `${name}.png`));
+      }
+      const cards = await scanIncomingDir(staging, this.platform);
+      const handle = await this.planIngest({
+        branch: 'studio',
+        inputFolder: staging,
+        targetArchiveRoot: home,
+        items: cards.map((card) => ({
+          cardId: card.cardId,
+          classification: 'artwork',
+          artwork: {
+            invNo: '',
+            title: '',
+            creator: artist,
+            creators: [artist],
+            year: null,
+            medium: null,
+            heightCm: null,
+            widthCm: null,
+            depthCm: null,
+            dimensionsRaw: null,
+            copyright: null,
+          },
+          photographer: '',
+          credit: '',
+          copyright: '',
+        })),
+      });
+      const plan = this.getPendingIngestPlan(handle.planId)!;
+      if (handle.summary.failedCards?.length || !handle.summary.validation.valid) {
+        throw new Error('TEKA could not prepare these pictures for your vault. Nothing was saved.');
+      }
+      // Recorded before the files are written, so they are never taken for the owner's own work.
+      for (const card of cards) {
+        const op = plan.operations.find((o) => o.cardId === card.cardId && o.metadata);
+        const invNo = op?.metadata?.artworks[0]?.invNo;
+        const entry = byName.get(card.baseName);
+        const pick = entry?.[1];
+        if (!invNo || !entry || !pick) continue;
+        writePickedPicture(home, {
+          schemaVersion: 1,
+          artistName: artist,
+          documentId: input.documentId,
+          documentSha256,
+          page: pick.page,
+          pixelSha256: entry[0],
+          artworkInvNo: invNo,
+          width: pick.width,
+          height: pick.height,
+          addedAt: new Date().toISOString(),
+        });
+      }
+      const done = await this.executeIngest(handle.planId);
+      if (done.failedCards?.length) {
+        console.warn('[TEKA] Saving picked pictures failed:', done);
+        throw new Error(
+          'TEKA could not save all the pictures. Look in your vault, then try the missing ones again.',
+        );
+      }
+      result.saved = fresh.size;
+      return result;
+    } finally {
+      await fs.promises.rm(staging, { recursive: true, force: true });
+    }
   }
 
   /** Shows a linked archive read-only; `switchVault` goes back to an own vault. */
@@ -9121,6 +9274,7 @@ export const WRITING_METHODS = [
   'savePersonRecord',
   'deletePersonRecord',
   'addDocuments',
+  'savePagePictures',
 ] as const satisfies ReadonlyArray<keyof ArchiveService>;
 
 for (const name of WRITING_METHODS) {

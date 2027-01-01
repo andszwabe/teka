@@ -7,6 +7,7 @@ import type {
   CopyToVaultSelection,
 } from '../shared/transfer';
 import type { ExhibitionDetails, ExhibitionReply } from '../shared/exhibitions';
+import type { SavePicturesInput } from '../shared/documents';
 import type { PersonDetails, VenueDetails } from '../shared/entities';
 import { IMPORT_EDITED_DIR, IMPORT_RAW_DIR } from '../shared/import-context';
 import { deriveSessionCards } from '../core/import-session/cards';
@@ -664,6 +665,19 @@ export function registerIpcHandlers(
   });
   handleSafe('teka:readDocument', async (_e, documentId: string) =>
     archiveService.readDocument(requireNonEmptyString(documentId, 'documentId')),
+  );
+  handleSafe('teka:listPagePictures', async (_e, documentId: string, page: number) =>
+    archiveService.listPagePictures(requireNonEmptyString(documentId, 'documentId'), Number(page)),
+  );
+  handleSafe('teka:savePagePictures', async (_e, input: SavePicturesInput) =>
+    archiveService.savePagePictures({
+      documentId: requireNonEmptyString(input?.documentId, 'documentId'),
+      artistName: requireNonEmptyString(input.artistName, 'artistName'),
+      picks: (Array.isArray(input.picks) ? input.picks : []).map((p) => ({
+        page: Number(p.page),
+        index: Number(p.index),
+      })),
+    }),
   );
   handleSafe('teka:openDocument', async (_e, documentId: string) => {
     const filePath = await archiveService.documentPath(

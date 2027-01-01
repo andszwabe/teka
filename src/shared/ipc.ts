@@ -82,7 +82,13 @@ import type {
   VenueSummary,
 } from './types';
 import type { LinkArtistVaultInput } from './linked-archive';
-import type { AddDocumentsResult, ArtistDocument } from './documents';
+import type {
+  AddDocumentsResult,
+  ArtistDocument,
+  PagePictureList,
+  SavePicturesInput,
+  SavePicturesResult,
+} from './documents';
 import type { CorrectEventReply, EventCorrection, EventFields } from './event-fields';
 import type { TaskProgress } from './progress';
 import type {
@@ -854,6 +860,10 @@ export interface TekaApi {
   readDocument(documentId: string): Promise<Uint8Array>;
   /** Opens the PDF in the computer's own PDF app. */
   openDocument(documentId: string): Promise<void>;
+  /** Where the pictures sit on one page of an added PDF. */
+  listPagePictures(documentId: string, page: number): Promise<PagePictureList>;
+  /** Saves picked pictures into the own vault as works by the named artist. */
+  savePagePictures(input: SavePicturesInput): Promise<SavePicturesResult>;
   updateVault(
     vaultId: string,
     patch: { label?: string; artistName?: string | null },

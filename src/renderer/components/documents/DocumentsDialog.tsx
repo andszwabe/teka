@@ -34,12 +34,14 @@ interface DocumentsDialogProps {
   /** True while the artist's vault is shown: the list can be read, nothing can be added. */
   readOnly: boolean;
   onClose: () => void;
+  onPicturesSaved: () => void;
 }
 
 export function DocumentsDialog({
   archive,
   readOnly,
   onClose,
+  onPicturesSaved,
 }: DocumentsDialogProps): React.ReactElement {
   const [documents, setDocuments] = useState<ArtistDocument[] | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -166,6 +168,9 @@ export function DocumentsDialog({
             <PdfViewer
               documentId={viewing.documentId}
               title={name(viewing)}
+              artistName={archive.name}
+              canPick={!readOnly}
+              onPicturesSaved={onPicturesSaved}
               onOpenExternally={() => void openExternally(viewing.documentId)}
               onClose={() => setViewing(null)}
             />
