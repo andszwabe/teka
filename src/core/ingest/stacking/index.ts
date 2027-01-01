@@ -120,3 +120,19 @@ export {
 export { REEDIT_AREA_BAND, WEB_FAMILY_AREA_FRACTION, assignCardRoles, assignRoles } from './pairing';
 
 export { openPdqCache, type PdqCache, type PdqCacheEntry } from './pdq-cache';
+
+export {
+  PROVEN_MIN_MATCH,
+  VERY_CLOSE_MAX_HAMMING,
+  evidenceRowsToCsv,
+  groupByEvidence,
+  type EvidenceBlock,
+  type EvidenceDecision,
+  type EvidenceGroupRelation,
+  type EvidenceOptions,
+  type EvidenceReport,
+  type EvidenceRow,
+  type EvidenceSuggestion,
+  type FolderLink,
+  type PictureClass,
+} from './evidence-groups';

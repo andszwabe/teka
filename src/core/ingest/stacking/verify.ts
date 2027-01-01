@@ -112,7 +112,7 @@ export function aspectAgrees(primary: StackFile, file: StackFile): boolean {
  * them. Swapped sides count only for a match that is itself a quarter turn, so a stretched copy
  * does not pass.
  */
-function shapeMatchedDistance(
+export function shapeMatchedDistance(
   primary: StackFile,
   file: StackFile,
   primaryPdq: Uint8Array,
