@@ -7,6 +7,8 @@ import {
   type ExhibitionList,
   type ExhibitionView,
 } from '../../shared/exhibitions';
+import { formatIsoDate } from '../../shared/date-format';
+import { DateField, INCOMPLETE_DATE_SAVE_MESSAGE, useDateFormat } from '../components/DateField';
 import type { ModeRenderContext } from '../modes';
 
 interface Draft {
@@ -17,6 +19,9 @@ interface Draft {
   /** As typed, one name per line. */
   coCurators: string;
   fromEventId: string;
+  /** Typed text that is not a date yet; empty once it is one. */
+  startDateText: string;
+  endDateText: string;
   dirty: boolean;
 }
 
@@ -26,6 +31,8 @@ const NEW_DRAFT: Draft = {
   details: emptyExhibitionDetails(),
   coCurators: '',
   fromEventId: '',
+  startDateText: '',
+  endDateText: '',
   dirty: false,
 };
 
@@ -38,6 +45,8 @@ function draftOf(view: ExhibitionView): Draft {
     details,
     coCurators: details.coCurators.join('\n'),
     fromEventId: '',
+    startDateText: '',
+    endDateText: '',
     dirty: false,
   };
 }
@@ -93,6 +102,7 @@ export const ExhibitionsView: React.FC<ModeRenderContext> = ({
   const [artistName, setArtistName] = useState('');
   const [pdfPage, setPdfPage] = useState('1');
   const busyRef = useRef(false);
+  const dateFormat = useDateFormat();
 
   // Kept with the app, so switching views does not lose typing; never carried into another vault.
   const draft =
@@ -122,9 +132,15 @@ export const ExhibitionsView: React.FC<ModeRenderContext> = ({
     void reload();
   }, [reload, dataRevision]);
 
-  const change = (patch: Partial<ExhibitionDetails>) => {
-    if (draft) setDraft({ ...draft, details: { ...draft.details, ...patch }, dirty: true });
+  // From the latest draft: a date field reports its text and its date in the same tick.
+  const update = (patch: (current: Draft) => Partial<Draft>) => {
+    setModeState((prev) => {
+      const current = prev.vaultPath === activeVaultRawPath ? (prev.draft as Draft | null) : null;
+      return current ? { ...prev, draft: { ...current, ...patch(current), dirty: true } } : prev;
+    });
   };
+  const change = (patch: Partial<ExhibitionDetails>) =>
+    update((current) => ({ details: { ...current.details, ...patch } }));
 
   const open = (next: Draft) => {
     setMessage(null);
@@ -159,6 +175,10 @@ export const ExhibitionsView: React.FC<ModeRenderContext> = ({
   const save = () =>
     run(async () => {
       if (!draft) return;
+      if (draft.startDateText || draft.endDateText) {
+        setMessage(INCOMPLETE_DATE_SAVE_MESSAGE);
+        return;
+      }
       const details: ExhibitionDetails = {
         ...draft.details,
         coCurators: draft.coCurators
@@ -261,7 +281,7 @@ export const ExhibitionsView: React.FC<ModeRenderContext> = ({
             <div className="text-[11px] text-[var(--text-muted)] truncate">
               {[
                 entry.record.status === 'past' ? 'Past' : 'Planned',
-                entry.record.startDate,
+                formatIsoDate(entry.record.startDate, dateFormat),
                 entry.record.venue,
               ]
                 .filter(Boolean)
@@ -361,19 +381,23 @@ export const ExhibitionsView: React.FC<ModeRenderContext> = ({
                   </select>
                 </Field>
                 <Field label="Opens">
-                  <input
-                    type="date"
+                  <DateField
+                    data-testid="exhibition-opens"
                     className={inputClass}
                     value={draft.details.startDate}
-                    onChange={(e) => change({ startDate: e.target.value })}
+                    invalidText={draft.startDateText}
+                    onInvalidTextChange={(text) => update(() => ({ startDateText: text }))}
+                    onChange={(startDate) => change({ startDate })}
                   />
                 </Field>
                 <Field label="Closes">
-                  <input
-                    type="date"
+                  <DateField
+                    data-testid="exhibition-closes"
                     className={inputClass}
                     value={draft.details.endDate}
-                    onChange={(e) => change({ endDate: e.target.value })}
+                    invalidText={draft.endDateText}
+                    onInvalidTextChange={(text) => update(() => ({ endDateText: text }))}
+                    onChange={(endDate) => change({ endDate })}
                   />
                 </Field>
               </div>
