@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { toNfc } from '../../naming/unicode';
 import {
+  AMBIGUOUS_TOKENS,
   HIGH_TIER_TOKENS,
   LOW_TIER_TOKENS,
   REDUCED_COPY_TOKENS,
@@ -42,12 +43,18 @@ export function structuralTemplate(analysisTokens: ReadonlyArray<string>): strin
     .join('_');
 }
 
-/** The part of the original stem after its last numeric token, original case, separators trimmed. */
-export function trailingVariantLabel(stem: string): string | null {
+/**
+ * The part of the original stem after its last numeric token, original case, separators trimmed.
+ * Words in `keep` are part of the name, so the label starts after the last of those too.
+ */
+export function trailingVariantLabel(
+  stem: string,
+  keep: ReadonlyArray<string> = [],
+): string | null {
   const positioned = tokenizeWithPositions(stem);
   let last = -1;
   positioned.forEach((entry, index) => {
-    if (isBareNumberToken(entry.token)) last = index;
+    if (isBareNumberToken(entry.token) || keep.includes(entry.token.toLowerCase())) last = index;
   });
   if (last === -1) return null;
 
@@ -164,6 +171,16 @@ export function assignVariantLabels(files: ReadonlyArray<StackFile>): void {
   }
 }
 
+/**
+ * Size words after the last number that `keepDistinguishingTokens` put back, because the names differ
+ * only in them. They are otherwise absent from the analysis tokens.
+ */
+function trailingSizeWords(file: StackFile): string[] {
+  return file.analysisTokens
+    .slice(templateTokens(file.analysisTokens).length)
+    .filter((token) => AMBIGUOUS_TOKENS.has(token));
+}
+
 interface FileAssignment {
   seriesTemplate: string;
   seq: number | null;
@@ -195,7 +212,7 @@ function assignmentForBucket(
       return token;
     });
     assignments.set(file, {
-      seriesTemplate: resolved.join('_'),
+      seriesTemplate: [...resolved, ...trailingSizeWords(file)].join('_'),
       seq: Number(file.analysisTokens[sequenceIndex]),
     });
   }
@@ -272,7 +289,8 @@ export function deriveCards(files: ReadonlyArray<StackFile>): CardGroup[] {
     // A variant label is residual text after the numeric slot. When no slot exists there is nothing
     // for it to be residual to, so the trailing words stay part of the name.
     for (const file of bucket) {
-      file.variantLabel = sequenceIndex === null ? null : trailingVariantLabel(file.stem);
+      file.variantLabel =
+        sequenceIndex === null ? null : trailingVariantLabel(file.stem, trailingSizeWords(file));
     }
 
     const assignments = assignmentForBucket(bucket, sequenceIndex);

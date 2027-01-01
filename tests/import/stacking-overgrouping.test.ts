@@ -136,6 +136,32 @@ describe('size words', () => {
     expect(members(derive(paths))).toEqual(apart(paths));
   });
 
+  it.each([
+    ['small', 'large'],
+    ['print', 'final'],
+  ])('keeps "%s" and "%s" apart after a shot number', (left, right) => {
+    const paths = ['001', '002', '003'].flatMap((shot) => [
+      `Vase_${shot}_${left}.jpg`,
+      `Vase_${shot}_${right}.jpg`,
+    ]);
+    const cards = derive(paths);
+
+    expect(members(cards)).toEqual(apart(paths));
+    expect(cards.map((card) => card.baseName).sort()).toEqual(
+      paths.map((path) => path.replace('.jpg', '')).sort(),
+    );
+  });
+
+  it('ignores them after a shot number when a plain counterpart exists', () => {
+    const cards = derive(['001', '002', '003'].flatMap((shot) => [
+      `Vase_${shot}.jpg`,
+      `Vase_${shot}_small.jpg`,
+    ]));
+
+    expect(cards).toHaveLength(3);
+    expect(cards.map((card) => card.cardId)).toEqual([1, 2, 3].map((seq) => cardIdFor('vase_#', seq)));
+  });
+
   it('ignores them when a plain counterpart exists', () => {
     expect(derive(['Vase.jpg', 'Vase small.jpg'])).toHaveLength(1);
     expect(derive(['Web_Vase.jpg', 'Vase large.jpg', 'Vase final.jpg'])).toHaveLength(1);

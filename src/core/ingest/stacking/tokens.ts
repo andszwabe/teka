@@ -50,7 +50,7 @@ export const REDUCED_COPY_TOKENS: ReadonlySet<string> = new Set([
  * Words that are often part of a work's own name (`Vase small`, `Vase large`). They are ignored for
  * grouping only while that cannot merge two names which differ in nothing else.
  */
-const AMBIGUOUS_TOKENS: ReadonlySet<string> = new Set(['small', 'large', 'print', 'final']);
+export const AMBIGUOUS_TOKENS: ReadonlySet<string> = new Set(['small', 'large', 'print', 'final']);
 
 const SIZED_TOKEN_RE = /^\d{2,5}px$/;
 const BARE_NUMBER_RE = /^\d+$/;
