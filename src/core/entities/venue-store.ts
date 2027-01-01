@@ -1,48 +1,32 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import {
   emptyVenueDetails,
-  ENTITY_SCHEMA_VERSION,
+  type Representation,
   type StoredVenue,
   type VenueDetails,
   type VenueRecord,
   type VenueRecordList,
 } from '../../shared/entities';
 import { isPermanentEventId } from '../db/entity-identity';
-import { writeJsonAtomic } from '../import-session/atomic-json';
-import { ensureDirInVault } from '../vault/root-guard';
+import {
+  createRecord,
+  hasTexts,
+  isListOf,
+  isObject,
+  isRecordId,
+  isText,
+  isTextList,
+  listRecords,
+  readRecord,
+  readUnchanged,
+  replaceRecord,
+  stored,
+  tombstoneRecord,
+  type Json,
+  type RecordKind,
+} from './record-file';
 
-const CHANGED_ELSEWHERE =
-  'This venue was changed somewhere else since you opened it, so nothing was saved. Open it again to see the newer version, then make your change.';
-const NEWER = 'This venue was saved by a newer TEKA, so nothing was changed. Update TEKA to edit it.';
-const NOT_FOUND = 'That venue could not be found, so nothing was changed.';
-
-const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-const VENUE_ID = new RegExp(`^ven_${UUID}$`);
-/** A record of another kind, which a later TEKA keeps in the same folder. */
-const OTHER_KIND_FILE = new RegExp(`^(?!ven_)[a-z]+_${UUID}\\.json$`);
-
-export function entitiesDir(vaultRoot: string): string {
-  return path.join(path.resolve(vaultRoot), '.teka', 'entities');
-}
-
-function venuePath(vaultRoot: string, id: string): string {
-  // The id becomes a file name, so nothing else may pass.
-  if (!VENUE_ID.test(id)) throw new Error(NOT_FOUND);
-  return path.join(entitiesDir(vaultRoot), `${id}.json`);
-}
-
-type Json = Record<string, unknown>;
-
-const isObject = (value: unknown): value is Json =>
-  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-const isText = (value: unknown): value is string => typeof value === 'string';
-const isTextList = (value: unknown): boolean => Array.isArray(value) && value.every(isText);
-const hasTexts = (value: unknown, keys: readonly string[]): boolean =>
-  isObject(value) && keys.every((key) => isText(value[key]));
-const isListOf = (value: unknown, keys: readonly string[]): boolean =>
-  Array.isArray(value) && value.every((item) => hasTexts(item, keys));
+export { entitiesDir } from './record-file';
 
 function detailsReadable(value: Json): boolean {
   const pub = value.public;
@@ -60,84 +44,48 @@ function detailsReadable(value: Json): boolean {
   );
 }
 
-function envelopeReadable(value: Json): boolean {
-  return (
-    hasTexts(value, ['revision', 'originVaultId', 'createdAt', 'updatedAt']) &&
-    isTextList(value.ancestors)
-  );
-}
+const representationsReadable = (value: unknown): boolean =>
+  value === undefined ||
+  (Array.isArray(value) &&
+    value.every(
+      (item) =>
+        hasTexts(item, ['id', 'personId', 'from', 'to']) &&
+        typeof (item as Json).public === 'boolean',
+    ));
 
-interface RawVenue {
-  raw: Json;
-  token: string;
-  readOnly: boolean;
-  deleted: boolean;
-}
+const VENUE: RecordKind = {
+  kind: 'venue',
+  prefix: 'ven',
+  noun: 'venue',
+  readable: (raw) => detailsReadable(raw) && representationsReadable(raw.representations),
+  publicPart: (raw) => ({
+    public: raw.public,
+    representations: ((raw.representations ?? []) as Representation[]).filter((r) => r.public),
+  }),
+};
 
-/** Null when there is no such file; throws when it cannot be understood. Never writes. */
-function readRaw(filePath: string, id: string): RawVenue | null {
-  let bytes: Buffer;
-  try {
-    bytes = fs.readFileSync(filePath);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw new Error('A venue could not be read, so nothing was changed. Try again.', { cause: err });
-  }
-  const damaged = `The venue file “${path.basename(filePath)}” is damaged. TEKA left it as it is. Restore it from a backup.`;
-  let raw: unknown;
-  try {
-    raw = JSON.parse(bytes.toString('utf8'));
-  } catch (err) {
-    throw new Error(damaged, { cause: err });
-  }
-  if (!isObject(raw) || typeof raw.schemaVersion !== 'number' || raw.id !== id) {
-    throw new Error(damaged);
-  }
-  const readOnly = raw.schemaVersion > ENTITY_SCHEMA_VERSION;
-  const deleted = isText(raw.deletedAt);
-  if (raw.kind !== 'venue' || !envelopeReadable(raw) || (!deleted && !detailsReadable(raw))) {
-    throw new Error(readOnly ? NEWER : damaged);
-  }
-  return { raw, token: crypto.createHash('sha256').update(bytes).digest('hex'), readOnly, deleted };
-}
-
-const stored = ({ raw, token, readOnly }: RawVenue): StoredVenue => ({
-  record: raw as unknown as VenueRecord,
-  token,
-  readOnly,
-});
+/** Only whether a person's file is there; `person-store` reads the rest. */
+const PERSON_FILE: RecordKind = {
+  kind: 'person',
+  prefix: 'per',
+  noun: 'person',
+  readable: () => true,
+  publicPart: () => null,
+};
 
 export function readVenues(vaultRoot: string): VenueRecordList {
-  const dir = entitiesDir(vaultRoot);
-  let names: string[];
-  try {
-    names = fs.readdirSync(dir).sort();
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { venues: [], problems: [] };
-    throw new Error('Your venues could not be read. Nothing was changed. Try again.', {
-      cause: err,
-    });
-  }
-  const venues: StoredVenue[] = [];
-  const problems: string[] = [];
-  for (const name of names) {
-    if (name.startsWith('.') || name.includes('.json.tmp-') || OTHER_KIND_FILE.test(name)) continue;
-    const id = name.replace(/\.json$/, '');
-    if (!name.endsWith('.json') || !VENUE_ID.test(id)) {
-      problems.push(
-        `“${name}” in the venues folder was not read. It may be a second copy made by your sync service; TEKA left it as it is.`,
-      );
-      continue;
-    }
-    try {
-      const found = readRaw(path.join(dir, name), id);
-      if (found && !found.deleted) venues.push(stored(found));
-    } catch (err) {
-      problems.push(err instanceof Error ? err.message : String(err));
-    }
-  }
-  venues.sort((a, b) => a.record.public.name.localeCompare(b.record.public.name));
-  return { venues, problems };
+  const { records, problems } = listRecords<VenueRecord>(
+    vaultRoot,
+    VENUE,
+    // Venues also answer for stray files; other records have their own prefix.
+    (name) => name.startsWith('ven_') || !/^[a-z]+_/.test(name),
+    {
+      unreadable: 'Your venues could not be read. Nothing was changed. Try again.',
+      folder: 'venues',
+    },
+  );
+  records.sort((a, b) => a.record.public.name.localeCompare(b.record.public.name));
+  return { venues: records, problems };
 }
 
 const trimmed = (value: unknown): unknown => (isText(value) ? value.trim() : value);
@@ -169,10 +117,80 @@ function merged(details: VenueDetails, existing: Json): { public: Json; private:
   return next;
 }
 
-function write(vaultRoot: string, filePath: string, id: string, payload: object): RawVenue {
-  ensureDirInVault(vaultRoot, path.dirname(filePath));
-  writeJsonAtomic(filePath, payload, { createDir: false });
-  return readRaw(filePath, id)!;
+/** A year, a month or a day. */
+function isDate(value: string): boolean {
+  if (!/^\d{4}(-\d{2}(-\d{2})?)?$/.test(value)) return false;
+  const [year, month = 1, day = 1] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(2000, month - 1, day));
+  date.setUTCFullYear(year);
+  return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+/**
+ * The represented artists as they are to be stored. Entries are matched by their own id, never by a name; a new
+ * one gets a random id and is private unless it says otherwise. An entry left out is removed.
+ */
+function representationsOf(
+  vaultRoot: string,
+  type: unknown,
+  next: readonly Representation[],
+  old: readonly Representation[],
+): Representation[] {
+  const unreadable = 'One of the represented artists is not readable. Nothing was saved.';
+  if (!Array.isArray(next)) throw new Error(unreadable);
+  const byId = new Map(old.map((entry) => [entry.id, entry]));
+  return next.map((entry) => {
+    if (!isObject(entry as unknown)) throw new Error(unreadable);
+    const before = byId.get(entry.id);
+    byId.delete(entry.id);
+    const from = String(trimmed(entry.from ?? ''));
+    const to = String(trimmed(entry.to ?? ''));
+    const result: Representation = {
+      ...before,
+      ...entry,
+      id: before ? before.id : `rep_${crypto.randomUUID()}`,
+      personId: before ? before.personId : String(entry.personId),
+      from,
+      to,
+      public: entry.public === true,
+    };
+    if (!before) {
+      if (type !== 'gallery') {
+        throw new Error('Only a gallery can represent artists. Nothing was saved.');
+      }
+      const person = isRecordId('per', result.personId)
+        ? readRecord(vaultRoot, PERSON_FILE, result.personId)
+        : null;
+      if (!person || person.deleted) {
+        throw new Error('That person could not be found, so nothing was saved.');
+      }
+    }
+    // What is already stored is left alone, even if this version would not write it.
+    if (from === before?.from && to === before?.to) return result;
+    if ((from && !isDate(from)) || (to && !isDate(to))) {
+      throw new Error(
+        'Write dates as a year, year-month or year-month-day, for example 1968-09. Nothing was saved.',
+      );
+    }
+    const length = Math.min(from.length, to.length);
+    if (from && to && to.slice(0, length) < from.slice(0, length)) {
+      throw new Error('A representation cannot end before it starts. Nothing was saved.');
+    }
+    return result;
+  });
+}
+
+function parts(vaultRoot: string, details: VenueDetails, existing: Json): Json {
+  const next: Json = merged(details, existing);
+  if (details?.representations === undefined) return next;
+  const list = representationsOf(
+    vaultRoot,
+    (next.public as Json).type,
+    details.representations,
+    (existing.representations ?? []) as Representation[],
+  );
+  if (list.length > 0 || existing.representations !== undefined) next.representations = list;
+  return next;
 }
 
 export function createVenue(
@@ -180,36 +198,9 @@ export function createVenue(
   originVaultId: string,
   details: VenueDetails,
 ): StoredVenue {
-  const id = `ven_${crypto.randomUUID()}`;
-  const now = new Date().toISOString();
-  return stored(
-    write(vaultRoot, venuePath(vaultRoot, id), id, {
-      schemaVersion: ENTITY_SCHEMA_VERSION,
-      id,
-      kind: 'venue',
-      revision: crypto.randomUUID(),
-      ancestors: [],
-      originVaultId,
-      createdAt: now,
-      updatedAt: now,
-      ...merged(details, {}),
-    }),
+  return stored<VenueRecord>(
+    createRecord(vaultRoot, VENUE, originVaultId, parts(vaultRoot, details, {})),
   );
-}
-
-function readUnchanged(filePath: string, id: string, token: string): RawVenue {
-  const current = readRaw(filePath, id);
-  if (current?.readOnly) throw new Error(NEWER);
-  if (!current || current.deleted || current.token !== token) throw new Error(CHANGED_ELSEWHERE);
-  return current;
-}
-
-function nextRevision(raw: Json) {
-  return {
-    revision: crypto.randomUUID(),
-    ancestors: [...(raw.ancestors as string[]), raw.revision as string],
-    updatedAt: new Date().toISOString(),
-  };
 }
 
 export function saveVenue(
@@ -218,29 +209,12 @@ export function saveVenue(
   details: VenueDetails,
   token: string,
 ): StoredVenue {
-  const filePath = venuePath(vaultRoot, id);
-  const { raw } = readUnchanged(filePath, id, token);
-  return stored(
-    write(vaultRoot, filePath, id, {
-      ...raw,
-      ...merged(details, raw),
-      ...nextRevision(raw),
-    }),
+  const current = readUnchanged(vaultRoot, VENUE, id, token);
+  return stored<VenueRecord>(
+    replaceRecord(vaultRoot, VENUE, current, parts(vaultRoot, details, current.raw)),
   );
 }
 
-/** Leaves a tombstone: which record and which version was deleted, and nothing it said. */
 export function deleteVenue(vaultRoot: string, id: string, token: string): void {
-  const filePath = venuePath(vaultRoot, id);
-  const { raw } = readUnchanged(filePath, id, token);
-  const next = nextRevision(raw);
-  write(vaultRoot, filePath, id, {
-    schemaVersion: ENTITY_SCHEMA_VERSION,
-    id,
-    kind: 'venue',
-    ...next,
-    originVaultId: raw.originVaultId,
-    createdAt: raw.createdAt,
-    deletedAt: next.updatedAt,
-  });
+  tombstoneRecord(vaultRoot, VENUE, readUnchanged(vaultRoot, VENUE, id, token));
 }

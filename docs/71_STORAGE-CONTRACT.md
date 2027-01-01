@@ -30,6 +30,7 @@ audit test `tests/audit/storage-contract.test.ts` enforces it mechanically.*
 | Linked artist archives (name, linked vault's id and folder) | `<vault>/.teka/archives/<archiveId>.json` | information — the curator's links; linking copies nothing and writes nothing into the linked vault | no |
 | Curator's exhibitions | `<vault>/.teka/exhibitions/<eventId>.json` | information — a record of its own, separate from Events, so an exhibition without photos stays. `<eventId>` is the permanent `ev_<uuid>` that installation photos carry; attached photos are found by document id or content hash and are never rewritten | no |
 | Venue records (a gallery is a type of venue) | `<vault>/.teka/entities/ven_<uuid>.json` | information — one record per file, never app-wide; public and private details apart; linked events are held here by permanent `ev_` id and no venue id is written into a photo | no |
+| Person records | `<vault>/.teka/entities/per_<uuid>.json` | information — one record per file; public and private details apart; no artwork is attached to a person by name | no |
 | Index and thumbnails of a linked (read-only) vault | `<app data>/teka/linked/archives/<vaultId>/`, `<cache>/teka/linked/archives/<vaultId>/` | derived; kept apart so a linked vault never shares state with one opened for writing; no `ops.sqlite` | yes |
 | Vocabulary, prefills, recents | `<vault>/.teka/vault.json` | learned usage — not derivable from files | no |
 | Index (`index.sqlite`) | `<app data>/teka/archives/<vaultId>/` | derived; a DB inside a synced folder stalls Drive (D-113 evidence) | **yes — delete + rescan** |
@@ -113,13 +114,23 @@ copy the sync client sets aside is not merged.
 
 ## Venues: `.teka/entities/<id>.json`
 
-Code: `src/core/entities/venue-store.ts`, `src/shared/entities.ts`. A record is an envelope (`schemaVersion`, random `id`,
+Code: `src/core/entities/record-file.ts` (shared with person records), `venue-store.ts`, `person-store.ts`,
+`src/shared/entities.ts`. A record is an envelope (`schemaVersion`, random `id`,
 `kind`, `revision`, `ancestors`, `originVaultId`, `createdAt`, `updatedAt`) with `public` and `private` parts. The same
 envelope is meant for later record kinds. Keys this version does not know are kept.
 
 **Writing.** Atomic, and only if the file is still the one that was opened. A damaged file, one from a newer version, and
 any other file in the folder (a sync service's second copy) is reported and left as it is. Nothing is created until the
 first save.
+
+**Revision.** `revision` and `ancestors` change only when something public changes, or on deletion.
+
+**People.** `kind: "person"`, id `per_<uuid>`: public name, professions, links and bio; private contacts and notes. Two
+people with one name are two records.
+
+**Represented artists.** A gallery record holds `representations`: `{ id: rep_<uuid>, personId, from, to, public }`.
+They are held nowhere else and give no access to the artist's vault. New entries are private. Ending one sets `to`, and
+the entry stays. A person listed by a gallery cannot be deleted.
 
 **Deleting** replaces the record with a tombstone: the envelope and `deletedAt`, with no `public` or `private`. Earlier
 copies a sync service keeps are outside TEKA's reach.

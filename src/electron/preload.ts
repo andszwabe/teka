@@ -22,7 +22,7 @@ import type {
   TekaApi,
 } from '../shared/ipc';
 import type { ExhibitionDetails } from '../shared/exhibitions';
-import type { VenueDetails } from '../shared/entities';
+import type { PersonDetails, VenueDetails } from '../shared/entities';
 import type {
   CopyClashDecisions,
   CopyToVaultPlan,
@@ -242,6 +242,13 @@ const api: TekaApi = {
     ipcRenderer.invoke('teka:saveVenueRecord', id, details, token),
   deleteVenueRecord: (id: string, token: string) =>
     ipcRenderer.invoke('teka:deleteVenueRecord', id, token),
+  listPersonRecords: () => ipcRenderer.invoke('teka:listPersonRecords'),
+  createPersonRecord: (details: PersonDetails) =>
+    ipcRenderer.invoke('teka:createPersonRecord', details),
+  savePersonRecord: (id: string, details: PersonDetails, token: string) =>
+    ipcRenderer.invoke('teka:savePersonRecord', id, details, token),
+  deletePersonRecord: (id: string, token: string) =>
+    ipcRenderer.invoke('teka:deletePersonRecord', id, token),
   listVenueCoverCandidates: (venueKey: string, options?: VenueCoverCandidatesOptions) =>
     ipcRenderer.invoke('teka:listVenueCoverCandidates', venueKey, options),
   refreshVenueCover: (venueKey: string, options?: { force?: boolean }) =>

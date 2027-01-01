@@ -22,6 +22,8 @@ interface PeopleViewProps {
   headingSubtitle: string;
   vaultId?: string | null;
   onArtistSaved?: () => void;
+  /** Person records, shown above the names found in the vault. */
+  records?: React.ReactNode;
 }
 
 export function formatPersonRoleLabel(role: PersonRole): string {
@@ -49,6 +51,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
   headingTitle,
   vaultId,
   onArtistSaved,
+  records,
 }) => {
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
   const [meOpen, setMeOpen] = useState(false);
@@ -317,6 +320,8 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
       )}
 
       <div className="flex-1 overflow-y-auto px-6 py-4">
+        {/* Hidden, not removed, while one name is open, so typing is not lost. */}
+        <div hidden={Boolean(selectedPerson)}>{records}</div>
         {selectedPerson ? (
           selectedPerson === me ? (
             <div className="flex flex-col gap-6">

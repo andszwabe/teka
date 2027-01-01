@@ -12,7 +12,15 @@ import type {
   ExhibitionList,
   ExhibitionReply,
 } from './exhibitions';
-import type { StoredVenue, VenueDetails, VenueRecordList, VenueReply } from './entities';
+import type {
+  PersonDetails,
+  PersonRecordList,
+  StoredPerson,
+  StoredVenue,
+  VenueDetails,
+  VenueRecordList,
+  VenueReply,
+} from './entities';
 import type { UpdateInstallResult, UpdateState } from './updates';
 import type {
   AddVaultInput,
@@ -758,6 +766,14 @@ export interface TekaApi {
     token: string,
   ): Promise<VenueReply<StoredVenue>>;
   deleteVenueRecord(id: string, token: string): Promise<VenueReply<{ id: string }>>;
+  listPersonRecords(): Promise<VenueReply<PersonRecordList>>;
+  createPersonRecord(details: PersonDetails): Promise<VenueReply<StoredPerson>>;
+  savePersonRecord(
+    id: string,
+    details: PersonDetails,
+    token: string,
+  ): Promise<VenueReply<StoredPerson>>;
+  deletePersonRecord(id: string, token: string): Promise<VenueReply<{ id: string }>>;
   listVenueCoverCandidates(
     venueKey: string,
     options?: VenueCoverCandidatesOptions,

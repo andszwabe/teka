@@ -103,6 +103,7 @@ import { LeftSidebar } from './components/LeftSidebar';
 import { LoupeOverlay } from './components/LoupeOverlay';
 import { OtherFilesView } from './components/OtherFilesView';
 import { PeopleView } from './components/PeopleView';
+import { PersonRecords } from './components/PersonRecords';
 import {
   restoreFocusToElement,
   SettingsDrawer,
@@ -3796,6 +3797,14 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
                 headingTitle={heading.title}
                 headingSubtitle={heading.subtitle}
                 vaultId={vaultState.activeVaultId}
+                records={
+                  <PersonRecords
+                    // Typing is never carried into another vault.
+                    key={`${vaultState.activeVaultId}:${vaultState.viewingArchiveId ?? ''}`}
+                    readOnly={Boolean(vaultState.viewingArchiveId)}
+                    refreshKey={summary}
+                  />
+                }
                 onArtistSaved={() => void refreshArchiveViews()}
               />
             ) : viewMode === 'other_files' ? (

@@ -341,7 +341,15 @@ import type {
 } from '../shared/exhibitions';
 import * as exhibitionStore from './exhibitions/store';
 import * as venueStore from './entities/venue-store';
-import type { StoredVenue, VenueDetails, VenueRecordList } from '../shared/entities';
+import * as personStore from './entities/person-store';
+import type {
+  PersonDetails,
+  PersonRecordList,
+  StoredPerson,
+  StoredVenue,
+  VenueDetails,
+  VenueRecordList,
+} from '../shared/entities';
 import { attachmentState, pdfPageAttachment, photoRefOf } from './exhibitions/resolve';
 import {
   isVaultId,
@@ -8724,6 +8732,29 @@ export class ArchiveService {
     venueStore.deleteVenue(root, id, token);
   }
 
+  /** The vault's person records. Nothing in them is matched to artworks. */
+  listPersonRecords(): PersonRecordList {
+    return personStore.readPeople(this.exhibitionsRoot());
+  }
+
+  async createPersonRecord(details: PersonDetails): Promise<StoredPerson> {
+    const root = this.exhibitionsRoot();
+    await this.assertVaultWritable();
+    return personStore.createPerson(root, readVaultId(root)!, details);
+  }
+
+  async savePersonRecord(id: string, details: PersonDetails, token: string): Promise<StoredPerson> {
+    const root = this.exhibitionsRoot();
+    await this.assertVaultWritable();
+    return personStore.savePerson(root, id, details, token);
+  }
+
+  async deletePersonRecord(id: string, token: string): Promise<void> {
+    const root = this.exhibitionsRoot();
+    await this.assertVaultWritable();
+    personStore.deletePerson(root, id, token);
+  }
+
   /** What can be attached to an exhibition from this vault. Reads only. */
   listExhibitionChoices(): ExhibitionChoices {
     this.exhibitionsRoot();
@@ -8995,6 +9026,9 @@ export const WRITING_METHODS = [
   'createVenueRecord',
   'saveVenueRecord',
   'deleteVenueRecord',
+  'createPersonRecord',
+  'savePersonRecord',
+  'deletePersonRecord',
 ] as const satisfies ReadonlyArray<keyof ArchiveService>;
 
 for (const name of WRITING_METHODS) {

@@ -10,6 +10,8 @@ import {
   type VenueRecordList,
 } from '../../shared/entities';
 import type { EventSummary } from '../../shared/types';
+import { areaClass, buttonClass, Field, inputClass, Rows } from './record-fields';
+import { RepresentedArtists } from './RepresentedArtists';
 
 interface Draft {
   /** Null while the venue has not been saved for the first time. */
@@ -29,21 +31,7 @@ interface VenueRecordsProps {
   onOpenEvent: (eventId: string) => void;
 }
 
-const inputClass =
-  'w-full h-7 px-2 text-[12px] border rounded-[5px] bg-transparent text-[var(--text-primary)] border-[var(--border-strong)]';
-const areaClass =
-  'w-full px-2 py-1.5 text-[12px] border rounded-[5px] bg-transparent text-[var(--text-primary)] border-[var(--border-strong)]';
-const buttonClass =
-  'h-7 px-2.5 text-[12px] border rounded-[5px] bg-transparent text-[var(--text-primary)] border-[var(--border-strong)] cursor-pointer hover:bg-[var(--state-hover)] disabled:opacity-40 disabled:cursor-default';
-
 const PERMANENT_ID = /^ev_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
-  <label className="flex flex-col gap-1 text-[11px] text-[var(--text-muted)]">
-    {label}
-    {children}
-  </label>
-);
 
 const typeLabel = (type: string): string =>
   (VENUE_TYPE_LABELS as Record<string, string>)[type] ?? 'Other';
@@ -57,62 +45,13 @@ function draftOf({ record, token, readOnly }: StoredVenue): Draft {
     token,
     readOnly,
     // The objects are passed on whole, so keys this version does not know go back with them.
-    details: { public: record.public, private: record.private },
+    details: {
+      public: record.public,
+      private: record.private,
+      representations: record.representations,
+    },
     otherNames: record.public.otherNames.join('\n'),
   };
-}
-
-/** Rows of text fields, such as links or contacts. */
-function Rows<T extends object>({
-  title,
-  addLabel,
-  columns,
-  rows,
-  blank,
-  onChange,
-}: {
-  title: string;
-  addLabel: string;
-  columns: ReadonlyArray<[keyof T & string, string]>;
-  rows: T[];
-  blank: T;
-  onChange: (rows: T[]) => void;
-}) {
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="text-[11px] text-[var(--text-muted)]">{title}</div>
-      {rows.map((row, index) => (
-        <div key={index} className="flex gap-1">
-          {columns.map(([key, label]) => (
-            <input
-              key={key}
-              aria-label={label}
-              placeholder={label}
-              className={inputClass}
-              value={String(row[key] ?? '')}
-              onChange={(e) =>
-                onChange(rows.map((r, i) => (i === index ? { ...r, [key]: e.target.value } : r)))
-              }
-            />
-          ))}
-          <button
-            type="button"
-            className={buttonClass}
-            onClick={() => onChange(rows.filter((_, i) => i !== index))}
-          >
-            Remove
-          </button>
-        </div>
-      ))}
-      <button
-        type="button"
-        className={`${buttonClass} self-start`}
-        onClick={() => onChange([...rows, blank])}
-      >
-        {addLabel}
-      </button>
-    </div>
-  );
 }
 
 export const VenueRecords: React.FC<VenueRecordsProps> = ({
@@ -409,6 +348,18 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
                 onChange={(e) => changePublic({ description: e.target.value })}
               />
             </Field>
+
+            {(pub.type === 'gallery' || Boolean(draft.details.representations?.length)) && (
+              <RepresentedArtists
+                entries={draft.details.representations ?? []}
+                canAdd={pub.type === 'gallery' && !locked}
+                onChange={(representations) =>
+                  setDraft((d) =>
+                    d ? { ...d, details: { ...d.details, representations } } : d,
+                  )
+                }
+              />
+            )}
 
             <h3 className="text-[12px] font-medium m-0">Private — only for you</h3>
             <Rows

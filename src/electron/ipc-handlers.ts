@@ -7,7 +7,7 @@ import type {
   CopyToVaultSelection,
 } from '../shared/transfer';
 import type { ExhibitionDetails, ExhibitionReply } from '../shared/exhibitions';
-import type { VenueDetails } from '../shared/entities';
+import type { PersonDetails, VenueDetails } from '../shared/entities';
 import { IMPORT_EDITED_DIR, IMPORT_RAW_DIR } from '../shared/import-context';
 import { deriveSessionCards } from '../core/import-session/cards';
 import { commitImport, cleanupEditedCopies } from '../core/import-session/commit';
@@ -1799,7 +1799,7 @@ export function registerIpcHandlers(
   );
 
   // Refusals are answers here, so the window shows the sentence and not Electron's wrapping of it.
-  // Venues answer in the same shape.
+  // Venue and person records answer in the same shape.
   const exhibitionReply = async <T>(run: () => T | Promise<T>): Promise<ExhibitionReply<T>> => {
     try {
       return { ok: true, value: await run() };
@@ -1828,6 +1828,22 @@ export function registerIpcHandlers(
   handleSafe('teka:deleteVenueRecord', (_e, id: string, token: string) =>
     exhibitionReply(async () => {
       await archiveService.deleteVenueRecord(id, token);
+      return { id };
+    }),
+  );
+
+  handleSafe('teka:listPersonRecords', () =>
+    exhibitionReply(() => archiveService.listPersonRecords()),
+  );
+  handleSafe('teka:createPersonRecord', (_e, details: PersonDetails) =>
+    exhibitionReply(() => archiveService.createPersonRecord(details)),
+  );
+  handleSafe('teka:savePersonRecord', (_e, id: string, details: PersonDetails, token: string) =>
+    exhibitionReply(() => archiveService.savePersonRecord(id, details, token)),
+  );
+  handleSafe('teka:deletePersonRecord', (_e, id: string, token: string) =>
+    exhibitionReply(async () => {
+      await archiveService.deletePersonRecord(id, token);
       return { id };
     }),
   );

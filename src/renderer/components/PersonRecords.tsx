@@ -1,0 +1,299 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  emptyPersonDetails,
+  type PersonDetails,
+  type PersonPrivate,
+  type PersonPublic,
+  type PersonRecordList,
+  type StoredPerson,
+} from '../../shared/entities';
+import { areaClass, buttonClass, Field, inputClass, personLabels, Rows } from './record-fields';
+
+interface Draft {
+  /** Null while the person has not been saved for the first time. */
+  id: string | null;
+  token: string;
+  readOnly: boolean;
+  details: PersonDetails;
+  /** As typed, one profession per line. */
+  professions: string;
+}
+
+interface PersonRecordsProps {
+  /** A linked archive is only looked at. */
+  readOnly: boolean;
+  /** Reads the list again when this changes. */
+  refreshKey?: unknown;
+}
+
+function draftOf({ record, token, readOnly }: StoredPerson): Draft {
+  return {
+    id: record.id,
+    token,
+    readOnly,
+    // The objects are passed on whole, so keys this version does not know go back with them.
+    details: { public: record.public, private: record.private },
+    professions: record.public.professions.join('\n'),
+  };
+}
+
+export const PersonRecords: React.FC<PersonRecordsProps> = ({ readOnly, refreshKey }) => {
+  const [list, setList] = useState<PersonRecordList | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const busyRef = useRef(false);
+  const available = typeof window.teka?.listPersonRecords === 'function';
+
+  const reload = useCallback(async () => {
+    if (!available) return;
+    const reply = await window.teka.listPersonRecords();
+    if (reply.ok) setList(reply.value);
+    else setMessage(reply.message);
+  }, [available]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload, refreshKey]);
+
+  if (!available) return null;
+
+  const open = (next: Draft | null) => {
+    setMessage(null);
+    setConfirmDelete(false);
+    setDraft(next);
+  };
+
+  const run = async (work: () => Promise<void>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await work();
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
+  const save = () =>
+    run(async () => {
+      if (!draft) return;
+      const details: PersonDetails = {
+        ...draft.details,
+        public: {
+          ...draft.details.public,
+          professions: draft.professions
+            .split('\n')
+            .map((line) => line.trim())
+            .filter(Boolean),
+        },
+      };
+      const reply = draft.id
+        ? await window.teka.savePersonRecord(draft.id, details, draft.token)
+        : await window.teka.createPersonRecord(details);
+      // The draft stays on a refusal, so nothing typed is lost.
+      if (!reply.ok) {
+        setMessage(reply.message);
+        return;
+      }
+      setDraft(null);
+      await reload();
+    });
+
+  const remove = () =>
+    run(async () => {
+      if (!draft?.id) return;
+      if (!confirmDelete) {
+        setConfirmDelete(true);
+        return;
+      }
+      const reply = await window.teka.deletePersonRecord(draft.id, draft.token);
+      setConfirmDelete(false);
+      if (!reply.ok) {
+        setMessage(reply.message);
+        return;
+      }
+      setDraft(null);
+      await reload();
+    });
+
+  const changePublic = (patch: Partial<PersonPublic>) =>
+    setDraft((d) =>
+      d
+        ? { ...d, details: { ...d.details, public: { ...d.details.public, ...patch } } }
+        : d,
+    );
+  const changePrivate = (patch: Partial<PersonPrivate>) =>
+    setDraft((d) =>
+      d
+        ? { ...d, details: { ...d.details, private: { ...d.details.private, ...patch } } }
+        : d,
+    );
+
+  const labels = personLabels(list?.people ?? []);
+  const pub = draft?.details.public;
+  const priv = draft?.details.private;
+  const locked = readOnly || Boolean(draft?.readOnly);
+
+  return (
+    <section data-testid="person-records" className="flex flex-col gap-2 pb-5">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-[10px] uppercase tracking-[0.08em] text-[var(--text-muted)] m-0">
+          Person records
+        </h2>
+        {!readOnly && !draft && (
+          <button
+            type="button"
+            data-testid="person-record-new"
+            className={buttonClass}
+            onClick={() =>
+              open({
+                id: null,
+                token: '',
+                readOnly: false,
+                details: emptyPersonDetails(),
+                professions: '',
+              })
+            }
+          >
+            New person
+          </button>
+        )}
+      </div>
+
+      {message && (
+        <p role="alert" data-testid="person-record-message" className="m-0 text-[12px]">
+          {message}
+        </p>
+      )}
+      {list?.problems.map((problem) => (
+        <p key={problem} className="m-0 text-[11px] text-[var(--text-secondary)]">
+          {problem}
+        </p>
+      ))}
+
+      {!draft && list?.people.length === 0 && (
+        <p className="m-0 text-[12px] text-[var(--text-muted)]">No person records yet.</p>
+      )}
+      {!draft &&
+        list?.people.map((entry) => (
+          <button
+            key={entry.record.id}
+            type="button"
+            data-testid="person-record-row"
+            className="text-left px-3 py-1.5 border-0 rounded-[5px] bg-transparent cursor-pointer font-editorial text-[16px] break-words text-[var(--text-primary)] hover:bg-[var(--state-hover)]"
+            onClick={() => open(draftOf(entry))}
+          >
+            {labels.get(entry.record.id)}
+          </button>
+        ))}
+
+      {draft && pub && priv && (
+        <form
+          data-testid="person-record-form"
+          className="max-w-[640px] flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          {draft.readOnly && (
+            <p className="m-0 text-[12px]">
+              A newer TEKA saved this person, so you can only look at them here.
+            </p>
+          )}
+          <fieldset disabled={locked || busy} className="contents">
+            <Field label="Name">
+              <input
+                data-testid="person-record-name"
+                className={inputClass}
+                placeholder="Marcel Broodthaers"
+                value={pub.name}
+                onChange={(e) => changePublic({ name: e.target.value })}
+              />
+            </Field>
+            <Field label="Professions, one per line">
+              <textarea
+                className={areaClass}
+                rows={2}
+                value={draft.professions}
+                onChange={(e) => setDraft({ ...draft, professions: e.target.value })}
+              />
+            </Field>
+            <Rows
+              title="Links"
+              addLabel="Add link"
+              columns={[
+                ['label', 'Label'],
+                ['url', 'Web address'],
+              ]}
+              rows={pub.links}
+              blank={{ label: '', url: '' }}
+              onChange={(links) => changePublic({ links })}
+            />
+            <Field label="Biography">
+              <textarea
+                className={areaClass}
+                rows={4}
+                value={pub.bio}
+                onChange={(e) => changePublic({ bio: e.target.value })}
+              />
+            </Field>
+
+            <h3 className="text-[12px] font-medium m-0">Private — only for you</h3>
+            <Rows
+              title="Contacts"
+              addLabel="Add contact"
+              columns={[
+                ['name', 'Name'],
+                ['role', 'Role'],
+                ['email', 'Email'],
+                ['phone', 'Phone'],
+              ]}
+              rows={priv.contacts}
+              blank={{ name: '', role: '', email: '', phone: '' }}
+              onChange={(contacts) => changePrivate({ contacts })}
+            />
+            <Field label="Notes">
+              <textarea
+                className={areaClass}
+                rows={3}
+                value={priv.notes}
+                onChange={(e) => changePrivate({ notes: e.target.value })}
+              />
+            </Field>
+          </fieldset>
+          <div className="flex flex-wrap gap-2">
+            {!locked && (
+              <button
+                type="submit"
+                data-testid="person-record-save"
+                className={buttonClass}
+                disabled={busy}
+              >
+                Save
+              </button>
+            )}
+            <button type="button" className={buttonClass} onClick={() => open(null)}>
+              {locked ? 'Close' : 'Cancel'}
+            </button>
+            {!locked && draft.id && (
+              <button
+                type="button"
+                data-testid="person-record-delete"
+                className={buttonClass}
+                disabled={busy}
+                onClick={() => void remove()}
+              >
+                {confirmDelete ? 'Delete this person and their details' : 'Delete person'}
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+    </section>
+  );
+};
