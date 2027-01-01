@@ -61,6 +61,19 @@ function draftOf(view: ExhibitionView): Draft {
   };
 }
 
+/**
+ * Puts one exhibition, or a new one when `target` is null, in the store before the view opens.
+ * Unsaved typing for this vault is kept instead.
+ */
+export function openExhibitionDraft(
+  drafts: DraftStore<ExhibitionDraft>,
+  key: string,
+  target: ExhibitionView | null,
+): void {
+  if (drafts.get(key)?.dirty) return;
+  drafts.set(key, begin(target ? draftOf(target) : NEW_DRAFT));
+}
+
 function attachmentLabel(attachment: ExhibitionAttachment): string {
   switch (attachment.kind) {
     case 'shot':

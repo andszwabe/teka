@@ -215,6 +215,8 @@ describe('F-034: typed profile changes are kept and warned about', () => {
   }
 
   async function openMe(): Promise<void> {
+    // A curator's vault opens on their start view; the category tabs are in Browse.
+    await press(find('topbar-mode-browse'));
     await press(find('view-tab-people'));
     if (!find('artist-profile')) await press(find('people-me')!.querySelector('button'));
   }

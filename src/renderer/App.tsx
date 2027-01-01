@@ -128,7 +128,13 @@ import { TopBar, hasOpenDialog } from './components/TopBar';
 import { VenuesView } from './components/VenuesView';
 import { VenueRecords, isVenueDraftUnsaved, type VenueDraft } from './components/VenueRecords';
 import { GalleryView } from './gallery/GalleryView';
-import { ExhibitionsView, type ExhibitionDraft } from './exhibitions/ExhibitionsView';
+import {
+  ExhibitionsView,
+  openExhibitionDraft,
+  type ExhibitionDraft,
+} from './exhibitions/ExhibitionsView';
+import { CURATOR_START_MODE_ID, CuratorStartView } from './components/CuratorStartView';
+import type { ExhibitionView } from '../shared/exhibitions';
 import { isKeeperRole } from '../shared/profile';
 import { UpdateNotice } from './components/UpdateNotice';
 import {
@@ -1565,13 +1571,32 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     };
   }, [showGallery, venueDrafts, positionDrafts, handleModeChange]);
 
-  // A gallerist starts on Gallery, each time a vault of their own is opened.
+  // The curator's start view lists their own exhibitions and the archives they look into.
+  const showCuratorStart = userProfile.role === 'curator' && !vaultState.viewingArchiveId;
+  useEffect(() => {
+    if (!showCuratorStart && activeModeRef.current === CURATOR_START_MODE_ID) {
+      handleModeChange('browse');
+    }
+  }, [showCuratorStart, handleModeChange]);
+
+  // A gallerist starts on Gallery and a curator on their start view, each time a vault of their
+  // own is opened.
   const startedOpenSeqRef = useRef(0);
   useEffect(() => {
     if (startedOpenSeqRef.current === vaultOpenSeq || needsFirstRunIdentity) return;
     startedOpenSeqRef.current = vaultOpenSeq;
     if (showGallery) handleModeChange(GALLERY_MODE.id);
-  }, [vaultOpenSeq, needsFirstRunIdentity, showGallery, handleModeChange]);
+    else if (showCuratorStart) {
+      // Not a registered mode, so the top bar gets no button for it.
+      activeModeRef.current = CURATOR_START_MODE_ID;
+      setActiveMode(CURATOR_START_MODE_ID);
+    }
+  }, [vaultOpenSeq, needsFirstRunIdentity, showGallery, showCuratorStart, handleModeChange]);
+
+  const openExhibitionFromStart = (target: ExhibitionView | null) => {
+    openExhibitionDraft(exhibitionDrafts, vaultState.activeVaultId ?? '', target);
+    handleModeChange(EXHIBITIONS_MODE.id);
+  };
 
   const handleStageChange = useCallback(
     (nextStage: AppStage) => {
@@ -1592,15 +1617,16 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       const homeLocation = createDefaultNavigationLocation();
       browseLocationRef.current = homeLocation;
       updateSelectedShotKeys([]);
-      activeModeRef.current = 'browse';
-      setActiveMode('browse');
+      const homeMode = showCuratorStart ? CURATOR_START_MODE_ID : 'browse';
+      activeModeRef.current = homeMode;
+      setActiveMode(homeMode);
       commitNavigation(() => homeLocation, undefined, false, true);
       setScrollToTopSeq((n) => n + 1);
       return true;
     } finally {
       homeInFlightRef.current = false;
     }
-  }, [commitNavigation, updateSelectedShotKeys]);
+  }, [commitNavigation, showCuratorStart, updateSelectedShotKeys]);
 
   const handleOpenLoupe = useCallback(
     (shotKey: string) => {
@@ -2206,6 +2232,9 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   useEffect(() => {
     if (showSettings) void refreshVaultState();
   }, [showSettings, refreshVaultState]);
+  useEffect(() => {
+    if (activeMode === CURATOR_START_MODE_ID) void refreshVaultState();
+  }, [activeMode, refreshVaultState]);
 
   const handleSwitchVault = useCallback(
     async (vaultId: string) => {
@@ -3277,6 +3306,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         modes={registeredModes}
         onModeChange={handleModeChange}
         onHome={() => void handleHome()}
+        homeTitle={showCuratorStart ? 'Home' : undefined}
         undoRedo={
           activeMode === 'browse' &&
           rightPanel === 'none' &&
@@ -3295,7 +3325,8 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
             : null
         }
         updateNotice={
-          activeMode === 'browse' && !needsFirstRunIdentity ? (
+          (activeMode === 'browse' || activeMode === CURATOR_START_MODE_ID) &&
+          !needsFirstRunIdentity ? (
             <UpdateNotice onOpenSettings={handleOpenSettings} />
           ) : undefined
         }
@@ -3591,7 +3622,9 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           );
         })()}
 
-      {!needsFirstRunIdentity && activeMode === 'browse' && resumableImports.length > 0 && (
+      {!needsFirstRunIdentity &&
+        (activeMode === 'browse' || activeMode === CURATOR_START_MODE_ID) &&
+        resumableImports.length > 0 && (
         <div className="px-4 pt-2">
           <ResumeBanner
             sessions={resumableImports}
@@ -3677,6 +3710,17 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           />
         ) : (
           <>
+        {activeMode === CURATOR_START_MODE_ID && (
+          <CuratorStartView
+            key={vaultState.activeVaultId ?? 'no-vault'}
+            dataRevision={`${rehydrateSeq}:${summary?.indexedAt ?? 0}:${scrollToTopSeq}`}
+            archives={vaultState.archives ?? []}
+            onOpenArchive={(id) => void handleOpenArchive(id)}
+            onAddArchive={() => void handleLinkArchive()}
+            onOpenExhibition={openExhibitionFromStart}
+            onAddExhibition={() => openExhibitionFromStart(null)}
+          />
+        )}
         {activeMode === 'browse' && (
           <>
             <LeftSidebar
