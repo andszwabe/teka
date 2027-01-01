@@ -23,6 +23,7 @@
     "src/electron/**/*",
     "src/core/**/*",
     "src/shared/**/*",
+    "scripts/dataset/**/*.ts",
     "tests/**/*"
   ]
 }
