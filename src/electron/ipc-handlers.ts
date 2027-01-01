@@ -7,6 +7,7 @@ import type {
   CopyToVaultSelection,
 } from '../shared/transfer';
 import type { ExhibitionDetails, ExhibitionReply } from '../shared/exhibitions';
+import type { VenueDetails } from '../shared/entities';
 import { IMPORT_EDITED_DIR, IMPORT_RAW_DIR } from '../shared/import-context';
 import { deriveSessionCards } from '../core/import-session/cards';
 import { commitImport, cleanupEditedCopies } from '../core/import-session/commit';
@@ -1798,11 +1799,12 @@ export function registerIpcHandlers(
   );
 
   // Refusals are answers here, so the window shows the sentence and not Electron's wrapping of it.
+  // Venues answer in the same shape.
   const exhibitionReply = async <T>(run: () => T | Promise<T>): Promise<ExhibitionReply<T>> => {
     try {
       return { ok: true, value: await run() };
     } catch (err) {
-      console.warn('[TEKA] Exhibition request refused:', err);
+      console.warn('[TEKA] Request refused:', err);
       const message = err instanceof Error ? err.message : '';
       return {
         ok: false,
@@ -1813,6 +1815,22 @@ export function registerIpcHandlers(
       };
     }
   };
+
+  handleSafe('teka:listVenueRecords', () =>
+    exhibitionReply(() => archiveService.listVenueRecords()),
+  );
+  handleSafe('teka:createVenueRecord', (_e, details: VenueDetails) =>
+    exhibitionReply(() => archiveService.createVenueRecord(details)),
+  );
+  handleSafe('teka:saveVenueRecord', (_e, id: string, details: VenueDetails, token: string) =>
+    exhibitionReply(() => archiveService.saveVenueRecord(id, details, token)),
+  );
+  handleSafe('teka:deleteVenueRecord', (_e, id: string, token: string) =>
+    exhibitionReply(async () => {
+      await archiveService.deleteVenueRecord(id, token);
+      return { id };
+    }),
+  );
 
   handleSafe('teka:listExhibitions', () =>
     exhibitionReply(() => archiveService.listExhibitions()),

@@ -120,6 +120,7 @@ import {
 } from './lib/keyboard-focus';
 import { TopBar, hasOpenDialog } from './components/TopBar';
 import { VenuesView } from './components/VenuesView';
+import { VenueRecords } from './components/VenueRecords';
 import { UpdateNotice } from './components/UpdateNotice';
 import {
   EXHIBITIONS_MODE,
@@ -3737,6 +3738,15 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
                 onOpenEvent={openEventFromAnywhere}
                 headingTitle={heading.title}
                 headingSubtitle={heading.subtitle}
+                records={
+                  <VenueRecords
+                    // Typing is never carried into another vault.
+                    key={`${vaultState.activeVaultId}:${vaultState.viewingArchiveId ?? ''}`}
+                    readOnly={Boolean(vaultState.viewingArchiveId)}
+                    refreshKey={summary}
+                    onOpenEvent={openEventFromAnywhere}
+                  />
+                }
                 onRefreshVenueCover={async (venueKey, options) => {
                   const res = await window.teka.refreshVenueCover(venueKey, options);
                   if (res.ok) {

@@ -22,6 +22,7 @@ import type {
   TekaApi,
 } from '../shared/ipc';
 import type { ExhibitionDetails } from '../shared/exhibitions';
+import type { VenueDetails } from '../shared/entities';
 import type {
   CopyClashDecisions,
   CopyToVaultPlan,
@@ -234,6 +235,13 @@ const api: TekaApi = {
   listArtworks: (filter?: ArtworkFilter) => ipcRenderer.invoke('teka:listArtworks', filter),
   listEvents: (filter?: EventFilter) => ipcRenderer.invoke('teka:listEvents', filter),
   listVenues: (filter?: VenueFilter) => ipcRenderer.invoke('teka:listVenues', filter),
+  listVenueRecords: () => ipcRenderer.invoke('teka:listVenueRecords'),
+  createVenueRecord: (details: VenueDetails) =>
+    ipcRenderer.invoke('teka:createVenueRecord', details),
+  saveVenueRecord: (id: string, details: VenueDetails, token: string) =>
+    ipcRenderer.invoke('teka:saveVenueRecord', id, details, token),
+  deleteVenueRecord: (id: string, token: string) =>
+    ipcRenderer.invoke('teka:deleteVenueRecord', id, token),
   listVenueCoverCandidates: (venueKey: string, options?: VenueCoverCandidatesOptions) =>
     ipcRenderer.invoke('teka:listVenueCoverCandidates', venueKey, options),
   refreshVenueCover: (venueKey: string, options?: { force?: boolean }) =>

@@ -16,6 +16,8 @@ interface VenuesViewProps {
   onOpenEvent: (eventId: string) => void;
   headingTitle: string;
   headingSubtitle: string;
+  /** The vault's venue records, shown above the list of venues named in events. */
+  records?: React.ReactNode;
   onRefreshVenueCover?: (
     venueKey: string,
     options?: { force?: boolean },
@@ -505,6 +507,7 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
   onSelectVenue,
   onOpenEvent,
   headingTitle,
+  records,
   onRefreshVenueCover,
   onSetVenueCoverFromTeka,
   onPickVenueCoverFromDisk,
@@ -653,6 +656,7 @@ export const VenuesView: React.FC<VenuesViewProps> = ({
       )}
 
       <div className="flex-1 overflow-y-auto px-6 py-4">
+        {!selectedVenue && records}
         {selectedVenue ? (
           <>
             <VenueCoverControls

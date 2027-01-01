@@ -340,6 +340,8 @@ import type {
   ExhibitionList,
 } from '../shared/exhibitions';
 import * as exhibitionStore from './exhibitions/store';
+import * as venueStore from './entities/venue-store';
+import type { StoredVenue, VenueDetails, VenueRecordList } from '../shared/entities';
 import { attachmentState, pdfPageAttachment, photoRefOf } from './exhibitions/resolve';
 import {
   isVaultId,
@@ -8699,6 +8701,29 @@ export class ArchiveService {
     exhibitionStore.deleteExhibition(root, eventId, expectedRevision);
   }
 
+  /** The vault's venue records. They are files in the vault, not part of the index. */
+  listVenueRecords(): VenueRecordList {
+    return venueStore.readVenues(this.exhibitionsRoot());
+  }
+
+  async createVenueRecord(details: VenueDetails): Promise<StoredVenue> {
+    const root = this.exhibitionsRoot();
+    await this.assertVaultWritable();
+    return venueStore.createVenue(root, readVaultId(root)!, details);
+  }
+
+  async saveVenueRecord(id: string, details: VenueDetails, token: string): Promise<StoredVenue> {
+    const root = this.exhibitionsRoot();
+    await this.assertVaultWritable();
+    return venueStore.saveVenue(root, id, details, token);
+  }
+
+  async deleteVenueRecord(id: string, token: string): Promise<void> {
+    const root = this.exhibitionsRoot();
+    await this.assertVaultWritable();
+    venueStore.deleteVenue(root, id, token);
+  }
+
   /** What can be attached to an exhibition from this vault. Reads only. */
   listExhibitionChoices(): ExhibitionChoices {
     this.exhibitionsRoot();
@@ -8967,6 +8992,9 @@ export const WRITING_METHODS = [
   'createExhibition',
   'saveExhibition',
   'deleteExhibition',
+  'createVenueRecord',
+  'saveVenueRecord',
+  'deleteVenueRecord',
 ] as const satisfies ReadonlyArray<keyof ArchiveService>;
 
 for (const name of WRITING_METHODS) {
