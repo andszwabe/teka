@@ -522,6 +522,14 @@ export function joinShots(
         ['Keep these files as their own shot.'],
       );
     }
+    // Moving files out of an archived shot would offer them for archiving a second time.
+    if (record.shots[override.fromCardId]?.committedAt) {
+      throw new ImportRefusalError(
+        'SHOT_ARCHIVED',
+        'That shot is already in your archive, so TEKA cannot move files out of it. Nothing was changed.',
+        ['Start a new import for new versions of an archived shot.'],
+      );
+    }
     record.joins.push(override);
   });
 }

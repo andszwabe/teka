@@ -222,4 +222,32 @@ describe('joined files are checked against the card they join', () => {
     ).toThrow(/already in your archive/);
     expect(await deriveSessionCards(importsRoot, id)).toEqual(before);
   }, 120000);
+
+  it('refuses to move files out of an archived shot into a pending one', async () => {
+    const session = await joinSession();
+    const { importsRoot, id } = session;
+    const source = session.cardOf(SMALL_COPY).cardId;
+    const target = session.cardOf(TARGET).cardId;
+    setStage(importsRoot, id, 'context');
+    setStage(importsRoot, id, 'source');
+    setStage(importsRoot, id, 'summary');
+    setStage(importsRoot, id, 'copy');
+    setStage(importsRoot, id, 'classify');
+    setStage(importsRoot, id, 'describe');
+    setStage(importsRoot, id, 'review');
+    transitionCommitStage(importsRoot, id, 'commit');
+    markShotsCommitted(importsRoot, id, [source]);
+    transitionCommitStage(importsRoot, id, 'describe');
+    const before = await deriveSessionCards(importsRoot, id);
+
+    await expect(
+      runImportCommand('joinShots', {
+        importsRoot,
+        sessionId: id,
+        fromCardId: source,
+        intoCardId: target,
+      }),
+    ).resolves.toMatchObject({ ok: false, code: 'SHOT_ARCHIVED' });
+    expect(await deriveSessionCards(importsRoot, id)).toEqual(before);
+  }, 120000);
 });
