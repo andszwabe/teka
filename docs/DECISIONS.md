@@ -708,6 +708,8 @@ medium risk mostly in release workflows and two-feed selection.
 
 ## D-161 · Release-only builds, immutable tags, and runner capacity policy
 
+> The "no separate unsigned test build" rule is amended by D-171: the owner's own Linux machine may run local test builds.
+
 ### Releases
 
 - **Owner rule (2026-12-27):** build or package only on the owner's call, for a real release (testing or production),
@@ -965,6 +967,19 @@ medium risk mostly in release workflows and two-feed selection.
   offers "Redo".
 - **The engine never refuses an undo because of its size.** `UNDO_CONFIRMATION_REQUIRED` and `confirmLarge` are gone.
 - **Unchanged:** a save that renames files still warns before it runs.
+
+## D-171 · Local Linux test builds for the owner's machine
+
+- **Owner decision (2027-01-01).** It amends D-161, which allowed no test builds.
+- **Allowed:** an unsigned AppImage built from `dev` with `npm run pack:linux`, installed beside the release on the
+  owner's Linux machine. It is never tagged, uploaded, published or given to a tester.
+- **Label:** the next sub-version after `package.json` plus `-dev.N` (`0.2.8` → `0.2.9-dev.1`). N is never reused. The
+  label is never committed; `package.json` alone says which version TEKA is.
+- **Updates:** a `-dev.N` build is never offered an update, so it cannot test updates.
+- **Shared data:** it uses the same settings, index and undo history as the installed release. Test on a copy of a
+  vault; an older release may refuse a database the test build has upgraded.
+- **Clean-up:** the owner deletes superseded test builds by hand.
+- **Unchanged:** releases only on the owner's call; testers get only real signed releases.
 
 ## Open questions
 
