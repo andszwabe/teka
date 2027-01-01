@@ -3154,10 +3154,20 @@ try {
     console.log(JSON.stringify(report));
   }
 } catch (err) {
-  console.error('verify:stages ERROR:', err instanceof Error ? err.message : err);
+  // The run report keeps only the end of the log, so the error is printed last. A piped stderr is
+  // asynchronous on Linux; block so that process.exit below cannot cut off that last line.
+  process.stderr._handle?.setBlocking?.(true);
   if (outputLines.length > 0) {
-    console.error('Electron output:\n' + outputLines.join(''));
+    const noise = /^(\([^)]*\): )?GLib-GObject-.*assertion 'G_IS_OBJECT \(object\)' failed\r?$/;
+    const lines = outputLines.join('').split('\n');
+    const kept = lines.filter((line) => !noise.test(line));
+    console.error('Electron output:\n' + kept.join('\n'));
+    const omitted = lines.length - kept.length;
+    if (omitted > 0) {
+      console.error(`GLib-GObject G_IS_OBJECT assertion lines replaced by this count: ${omitted}`);
+    }
   }
+  console.error('verify:stages ERROR:', err instanceof Error ? err.message : err);
   exitCode = 1;
 } finally {
   if (activeCdp) {
