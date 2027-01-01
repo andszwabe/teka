@@ -1961,15 +1961,15 @@ export function registerIpcHandlers(
     (_e, details: ExhibitionDetails, fromEventId: string | null) =>
       exhibitionReply(async () => {
         const saved = await archiveService.createExhibition(details, fromEventId);
-        return { eventId: saved.record.eventId };
+        return { eventId: saved.record.eventId, revision: saved.revision };
       }),
   );
   handleSafe(
     'teka:saveExhibition',
     (_e, eventId: string, details: ExhibitionDetails, revision: string) =>
       exhibitionReply(async () => {
-        await archiveService.saveExhibition(eventId, details, revision);
-        return { eventId };
+        const saved = await archiveService.saveExhibition(eventId, details, revision);
+        return { eventId, revision: saved.revision };
       }),
   );
   handleSafe('teka:deleteExhibition', (_e, eventId: string, revision: string) =>

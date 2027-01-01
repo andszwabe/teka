@@ -124,6 +124,7 @@ import { TopBar, hasOpenDialog } from './components/TopBar';
 import { VenuesView } from './components/VenuesView';
 import { VenueRecords, isVenueDraftUnsaved, type VenueDraft } from './components/VenueRecords';
 import { GalleryView } from './gallery/GalleryView';
+import { ExhibitionsView, type ExhibitionDraft } from './exhibitions/ExhibitionsView';
 import { isKeeperRole } from '../shared/profile';
 import { UpdateNotice } from './components/UpdateNotice';
 import {
@@ -695,6 +696,8 @@ export function describeUnsavedWork(input: {
   personNames: readonly string[];
   /** A position typed in Gallery and not saved yet. */
   galleryPosition: boolean;
+  /** Titles of the exhibitions that have typed changes not saved yet. */
+  exhibitionTitles?: readonly string[];
 }): string | null {
   const nameOf = (title: string) => (title.trim() ? `“${title.trim()}”` : 'an untitled photo');
   const places = [
@@ -703,6 +706,9 @@ export function describeUnsavedWork(input: {
     ...(input.batch ? ['the edit for several photos'] : []),
     ...input.eventTitles.map((title) =>
       title.trim() ? `the event “${title.trim()}”` : 'an event',
+    ),
+    ...(input.exhibitionTitles ?? []).map((title) =>
+      title.trim() ? `the exhibition “${title.trim()}”` : 'an exhibition',
     ),
     ...input.venueNames.map((name) => (name.trim() ? `the venue “${name.trim()}”` : 'a venue')),
     ...input.personNames.map((name) =>
@@ -1256,6 +1262,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   const [venueDrafts] = useState(() => new DraftStore<VenueDraft>());
   const [personDrafts] = useState(() => new DraftStore<PersonDraft>());
   const [positionDrafts] = useState(() => new DraftStore<string>());
+  const [exhibitionDrafts] = useState(() => new DraftStore<ExhibitionDraft>());
   /** Permanent id → the guessed id it replaced at its first save, so undo and redo find the event. */
   const confirmedEventIdsRef = useRef(new Map<string, string>());
   const photoPanelShownRef = useRef(false);
@@ -1501,14 +1508,23 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   const isGallerist = userProfile.role === 'gallerist';
   useEffect(() => {
     if (!showExhibitions) return;
-    const unregister = modeRegistry.register(
-      isGallerist ? { ...EXHIBITIONS_MODE, label: 'My exhibitions' } : EXHIBITIONS_MODE,
-    );
+    const unregister = modeRegistry.register({
+      ...EXHIBITIONS_MODE,
+      ...(isGallerist ? { label: 'My exhibitions' } : {}),
+      component: (context) => (
+        <ExhibitionsView
+          // Nothing read or typed is carried into another vault.
+          key={context.activeVaultId}
+          {...context}
+          drafts={exhibitionDrafts}
+        />
+      ),
+    });
     return () => {
       unregister();
       if (activeModeRef.current === EXHIBITIONS_MODE.id) handleModeChange('browse');
     };
-  }, [showExhibitions, isGallerist, handleModeChange]);
+  }, [showExhibitions, isGallerist, exhibitionDrafts, handleModeChange]);
 
   const showGallery = isGallerist && !vaultState.viewingArchiveId;
   useEffect(() => {
@@ -1594,6 +1610,10 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           .filter(isPersonDraftUnsaved)
           .map((draft) => draft.details.public.name),
         galleryPosition: positionDrafts.unsaved().length > 0,
+        exhibitionTitles: exhibitionDrafts
+          .unsaved()
+          .filter((draft) => draft.dirty)
+          .map((draft) => draft.details.title),
       });
       if (!unsaved) return;
       // The window stays for now; the main process asks "Keep editing / Discard" (main.ts).
@@ -1602,7 +1622,15 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [detailsDrafts, eventDrafts, settingsDrafts, venueDrafts, personDrafts, positionDrafts]);
+  }, [
+    detailsDrafts,
+    eventDrafts,
+    settingsDrafts,
+    venueDrafts,
+    personDrafts,
+    positionDrafts,
+    exhibitionDrafts,
+  ]);
 
   // Finishing an interrupted write needs the vault folder, so finding the folder comes first.
   const offeredRecovery = vaultLinked ? pendingRecovery : [];

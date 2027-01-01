@@ -1035,12 +1035,12 @@ export interface TekaApi {
   createExhibition(
     details: ExhibitionDetails,
     fromEventId: string | null,
-  ): Promise<ExhibitionReply<{ eventId: string }>>;
+  ): Promise<ExhibitionReply<{ eventId: string; revision: string }>>;
   saveExhibition(
     eventId: string,
     details: ExhibitionDetails,
     revision: string,
-  ): Promise<ExhibitionReply<{ eventId: string }>>;
+  ): Promise<ExhibitionReply<{ eventId: string; revision: string }>>;
   deleteExhibition(eventId: string, revision: string): Promise<ExhibitionReply<{ eventId: string }>>;
   /** Opens a file picker in the vault; null when the person cancels. */
   pickExhibitionPdfPage(page: number): Promise<ExhibitionReply<ExhibitionAttachment | null>>;

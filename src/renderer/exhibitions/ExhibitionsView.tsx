@@ -10,9 +10,13 @@ import {
 import { formatIsoDate } from '../../shared/date-format';
 import { DateField, INCOMPLETE_DATE_SAVE_MESSAGE, useDateFormat } from '../components/DateField';
 import { VenueLinkField } from '../components/VenueLinkField';
+import type { DraftStore } from '../lib/draft-store';
+import { useStoredDraft } from '../lib/use-stored-draft';
 import type { ModeRenderContext } from '../modes';
 
-interface Draft {
+export interface ExhibitionDraft {
+  /** One per opening, so a late save or delete only touches the draft it was started from. */
+  session: number;
   /** Null while the exhibition has not been saved for the first time. */
   eventId: string | null;
   revision: string | null;
@@ -25,6 +29,11 @@ interface Draft {
   endDateText: string;
   dirty: boolean;
 }
+
+type Draft = Omit<ExhibitionDraft, 'session'>;
+
+let sessions = 0;
+const begin = (draft: Draft): ExhibitionDraft => ({ ...draft, session: ++sessions });
 
 const NEW_DRAFT: Draft = {
   eventId: null,
@@ -87,33 +96,38 @@ const Thumb: React.FC<{ fileId: string; label: string }> = ({ fileId, label }) =
   />
 );
 
-export const ExhibitionsView: React.FC<ModeRenderContext> = ({
-  activeVaultRawPath,
+interface ExhibitionsViewProps extends ModeRenderContext {
+  /** Held by the app, so typing outlasts this screen and a visit to another vault. */
+  drafts: DraftStore<ExhibitionDraft>;
+}
+
+/** The app remounts this for another vault, so nothing read or typed is carried over. */
+export const ExhibitionsView: React.FC<ExhibitionsViewProps> = ({
+  activeVaultId,
   dataRevision,
-  modeState,
-  setModeState,
+  drafts,
 }) => {
   const [list, setList] = useState<ExhibitionList | null>(null);
   const [choices, setChoices] = useState<ExhibitionChoices | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [pending, setPending] = useState<Draft | null>(null);
+  const [pending, setPending] = useState<ExhibitionDraft | null>(null);
   const [shotQuery, setShotQuery] = useState('');
   const [artistName, setArtistName] = useState('');
   const [pdfPage, setPdfPage] = useState('1');
   const busyRef = useRef(false);
   const dateFormat = useDateFormat();
 
-  // Kept with the app, so switching views does not lose typing; never carried into another vault.
-  const draft =
-    modeState.vaultPath === activeVaultRawPath ? ((modeState.draft as Draft | null) ?? null) : null;
-  const setDraft = useCallback(
-    (next: Draft | null) => {
-      setModeState(() => ({ vaultPath: activeVaultRawPath, draft: next }));
-    },
-    [activeVaultRawPath, setModeState],
-  );
+  const draftKey = activeVaultId ?? '';
+  const [draft, setDraft] = useStoredDraft(drafts, draftKey);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const reload = useCallback(async (): Promise<ExhibitionList | null> => {
     const [listed, offered] = await Promise.all([
@@ -133,12 +147,17 @@ export const ExhibitionsView: React.FC<ModeRenderContext> = ({
     void reload();
   }, [reload, dataRevision]);
 
+  // An untouched draft follows the stored record; typing is never replaced.
+  useEffect(() => {
+    const held = drafts.get(draftKey);
+    if (!held?.eventId || held.dirty) return;
+    const entry = list?.exhibitions.find((e) => e.record.eventId === held.eventId);
+    if (entry) drafts.set(draftKey, { ...draftOf(entry), session: held.session });
+  }, [list, drafts, draftKey]);
+
   // From the latest draft: a date field reports its text and its date in the same tick.
   const update = (patch: (current: Draft) => Partial<Draft>) => {
-    setModeState((prev) => {
-      const current = prev.vaultPath === activeVaultRawPath ? (prev.draft as Draft | null) : null;
-      return current ? { ...prev, draft: { ...current, ...patch(current), dirty: true } } : prev;
-    });
+    setDraft((current) => (current ? { ...current, ...patch(current), dirty: true } : current));
   };
   const change = (patch: Partial<ExhibitionDetails>) =>
     update((current) => ({ details: { ...current.details, ...patch } }));
@@ -147,11 +166,11 @@ export const ExhibitionsView: React.FC<ModeRenderContext> = ({
     setMessage(null);
     setConfirmDelete(false);
     if (draft?.dirty) {
-      setPending(next);
+      setPending(begin(next));
       return;
     }
     setPending(null);
-    setDraft(next);
+    setDraft(begin(next));
   };
 
   const run = async (work: () => Promise<void>) => {
@@ -169,33 +188,48 @@ export const ExhibitionsView: React.FC<ModeRenderContext> = ({
 
   const openSaved = async (eventId: string) => {
     const fresh = await reload();
+    // After leaving the view the list just read may belong to another vault.
+    if (!mountedRef.current) return;
     const saved = fresh?.exhibitions.find((e) => e.record.eventId === eventId);
-    setDraft(saved ? draftOf(saved) : null);
+    setDraft(saved ? begin(draftOf(saved)) : null);
   };
 
   const save = () =>
     run(async () => {
-      if (!draft) return;
-      if (draft.startDateText || draft.endDateText) {
+      const sent = drafts.get(draftKey);
+      if (!sent) return;
+      if (sent.startDateText || sent.endDateText) {
         setMessage(INCOMPLETE_DATE_SAVE_MESSAGE);
         return;
       }
       const details: ExhibitionDetails = {
-        ...draft.details,
-        coCurators: draft.coCurators
+        ...sent.details,
+        coCurators: sent.coCurators
           .split('\n')
           .map((name) => name.trim())
           .filter(Boolean),
       };
       const reply =
-        draft.eventId && draft.revision
-          ? await window.teka.saveExhibition(draft.eventId, details, draft.revision)
-          : await window.teka.createExhibition(details, draft.fromEventId || null);
+        sent.eventId && sent.revision
+          ? await window.teka.saveExhibition(sent.eventId, details, sent.revision)
+          : await window.teka.createExhibition(details, sent.fromEventId || null);
       if (!reply.ok) {
         setMessage(reply.message);
         return;
       }
-      await openSaved(reply.value.eventId);
+      // Marked from the reply, not from a fresh list: the open vault may have changed meanwhile.
+      const held = drafts.get(draftKey);
+      if (held?.session === sent.session) {
+        const { eventId, revision } = reply.value;
+        drafts.set(draftKey, {
+          ...held,
+          eventId,
+          revision,
+          fromEventId: '',
+          dirty: held !== sent,
+        });
+      }
+      await reload();
     });
 
   const remove = () =>
@@ -205,13 +239,14 @@ export const ExhibitionsView: React.FC<ModeRenderContext> = ({
         setConfirmDelete(true);
         return;
       }
+      const { session } = draft;
       const reply = await window.teka.deleteExhibition(draft.eventId, draft.revision);
       setConfirmDelete(false);
       if (!reply.ok) {
         setMessage(reply.message);
         return;
       }
-      setDraft(null);
+      if (drafts.get(draftKey)?.session === session) setDraft(null);
       await reload();
     });
 
@@ -355,9 +390,7 @@ export const ExhibitionsView: React.FC<ModeRenderContext> = ({
                     data-testid="exhibition-from-event"
                     className={inputClass}
                     value={draft.fromEventId}
-                    onChange={(e) =>
-                      setDraft({ ...draft, fromEventId: e.target.value, dirty: true })
-                    }
+                    onChange={(e) => update(() => ({ fromEventId: e.target.value }))}
                   >
                     <option value="">None</option>
                     {freeEvents.map((event) => (
@@ -429,7 +462,7 @@ export const ExhibitionsView: React.FC<ModeRenderContext> = ({
                   rows={2}
                   className={areaClass}
                   value={draft.coCurators}
-                  onChange={(e) => setDraft({ ...draft, coCurators: e.target.value, dirty: true })}
+                  onChange={(e) => update(() => ({ coCurators: e.target.value }))}
                 />
               </Field>
               <Field label="Text">
