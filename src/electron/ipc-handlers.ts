@@ -1832,6 +1832,13 @@ export function registerIpcHandlers(
     }),
   );
 
+  handleSafe('teka:setEventVenue', (_e, eventId: string, venueId: string | null) =>
+    exhibitionReply(async () => {
+      await archiveService.setEventVenue(eventId, venueId);
+      return { eventId };
+    }),
+  );
+
   handleSafe('teka:listPersonRecords', () =>
     exhibitionReply(() => archiveService.listPersonRecords()),
   );

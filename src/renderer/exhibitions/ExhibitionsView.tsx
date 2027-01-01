@@ -9,6 +9,7 @@ import {
 } from '../../shared/exhibitions';
 import { formatIsoDate } from '../../shared/date-format';
 import { DateField, INCOMPLETE_DATE_SAVE_MESSAGE, useDateFormat } from '../components/DateField';
+import { VenueLinkField } from '../components/VenueLinkField';
 import type { ModeRenderContext } from '../modes';
 
 interface Draft {
@@ -418,6 +419,11 @@ export const ExhibitionsView: React.FC<ModeRenderContext> = ({
                   />
                 </Field>
               </div>
+              <VenueLinkField
+                eventId={draft.eventId}
+                venueName={draft.details.venue}
+                saveFirst="Save the exhibition first, then you can link it to a venue."
+              />
               <Field label="Co-curators (one name on each line)">
                 <textarea
                   rows={2}

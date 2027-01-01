@@ -180,8 +180,30 @@ function representationsOf(
   });
 }
 
+const eventIdsOf = (raw: Json): string[] =>
+  isObject(raw.private) && isTextList(raw.private.eventIds)
+    ? (raw.private.eventIds as string[])
+    : [];
+
+/** An event is held at one venue: refuses a newly added one that another record already has. */
+function assertNotHeldElsewhere(vaultRoot: string, next: Json, existing: Json): void {
+  const known = new Set(eventIdsOf(existing));
+  const added = eventIdsOf(next).filter((id) => !known.has(id));
+  if (added.length === 0) return;
+  const other = readVenues(vaultRoot).venues.find(
+    ({ record }) =>
+      record.id !== existing.id && added.some((id) => record.private.eventIds.includes(id)),
+  );
+  if (other) {
+    throw new Error(
+      `One of those events is already linked to “${other.record.public.name}”, so nothing was saved. Unlink it there first.`,
+    );
+  }
+}
+
 function parts(vaultRoot: string, details: VenueDetails, existing: Json): Json {
   const next: Json = merged(details, existing);
+  assertNotHeldElsewhere(vaultRoot, next, existing);
   if (details?.representations === undefined) return next;
   const list = representationsOf(
     vaultRoot,
@@ -213,6 +235,39 @@ export function saveVenue(
   return stored<VenueRecord>(
     replaceRecord(vaultRoot, VENUE, current, parts(vaultRoot, details, current.raw)),
   );
+}
+
+/**
+ * Links an event or exhibition to one venue, or to none. The link is the event's permanent id in the venue's
+ * record, and nothing else: no photo or exhibition file is written. Any other record holding it lets go, so an
+ * event chosen twice (say on two synced computers) ends up in one place.
+ */
+export function linkEventVenue(vaultRoot: string, eventId: string, venueId: string | null): void {
+  if (venueId !== null && !isPermanentEventId(eventId)) {
+    throw new Error('Save the event’s details first, then link it. Nothing was changed.');
+  }
+  const { venues } = readVenues(vaultRoot);
+  const target = venues.find((v) => v.record.id === venueId);
+  if (venueId !== null && !target) {
+    throw new Error('That venue could not be found, so nothing was changed.');
+  }
+  const holders = venues.filter(
+    (v) => v !== target && v.record.private.eventIds.includes(eventId),
+  );
+  const joining = target && !target.record.private.eventIds.includes(eventId) ? target : null;
+  // Every record is checked before the first one is written.
+  const changes = [...holders, ...(joining ? [joining] : [])].map((v) => ({
+    current: readUnchanged(vaultRoot, VENUE, v.record.id, v.token),
+    eventIds:
+      v === joining
+        ? [...v.record.private.eventIds, eventId]
+        : v.record.private.eventIds.filter((id) => id !== eventId),
+  }));
+  for (const { current, eventIds } of changes) {
+    replaceRecord(vaultRoot, VENUE, current, {
+      private: { ...(current.raw.private as Json), eventIds },
+    });
+  }
 }
 
 export function deleteVenue(vaultRoot: string, id: string, token: string): void {

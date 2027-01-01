@@ -8732,6 +8732,13 @@ export class ArchiveService {
     venueStore.deleteVenue(root, id, token);
   }
 
+  /** Links an event or exhibition (by its permanent id) to one venue; null removes the link. */
+  async setEventVenue(eventId: string, venueId: string | null): Promise<void> {
+    const root = this.exhibitionsRoot();
+    await this.assertVaultWritable();
+    venueStore.linkEventVenue(root, eventId, venueId);
+  }
+
   /** The vault's person records. Nothing in them is matched to artworks. */
   listPersonRecords(): PersonRecordList {
     return personStore.readPeople(this.exhibitionsRoot());
@@ -9026,6 +9033,7 @@ export const WRITING_METHODS = [
   'createVenueRecord',
   'saveVenueRecord',
   'deleteVenueRecord',
+  'setEventVenue',
   'createPersonRecord',
   'savePersonRecord',
   'deletePersonRecord',

@@ -18,6 +18,7 @@ import { SaveButton, type SaveButtonState } from './SaveButton';
 import { isSaveShortcut, useSaveShortcut } from './save-shortcut';
 import { PAPER_FIELD_CLASS, SmartCombobox, type ComboboxOption } from './SmartCombobox';
 import { EVENT_KIND_OPTIONS } from './import/StepContext';
+import { VenueLinkField } from './VenueLinkField';
 
 /** Everything typed into one event's form, with what its photos said when typing started. */
 export interface EventDraft {
@@ -411,6 +412,14 @@ export const EventPanel: React.FC<EventPanelProps> = ({
             {peopleField('curators', 'Curator', 'curator', 'Add curator…')}
             {peopleField('textAuthors', 'Text by', 'person', 'Add author…')}
           </fieldset>
+        )}
+
+        {form && (
+          <VenueLinkField
+            eventId={eventId}
+            venueName={form.baseline.venue}
+            saveFirst="Save this event’s details first, then you can link it to a venue."
+          />
         )}
 
         {overlap && (

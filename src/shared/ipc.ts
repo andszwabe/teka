@@ -766,6 +766,10 @@ export interface TekaApi {
     token: string,
   ): Promise<VenueReply<StoredVenue>>;
   deleteVenueRecord(id: string, token: string): Promise<VenueReply<{ id: string }>>;
+  setEventVenue(
+    eventId: string,
+    venueId: string | null,
+  ): Promise<VenueReply<{ eventId: string }>>;
   listPersonRecords(): Promise<VenueReply<PersonRecordList>>;
   createPersonRecord(details: PersonDetails): Promise<VenueReply<StoredPerson>>;
   savePersonRecord(

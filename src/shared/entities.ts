@@ -129,6 +129,18 @@ export interface VenueRecordList {
 
 export type VenueReply<T> = { ok: true; value: T } | { ok: false; message: string };
 
+const comparableName = (name: string): string =>
+  name.normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+
+/** Records called what an event calls its venue. Only ever offered to the person, never linked by itself. */
+export function venuesNamed(venues: readonly StoredVenue[], name: string): StoredVenue[] {
+  const wanted = comparableName(name);
+  if (!wanted) return [];
+  return venues.filter(({ record }) =>
+    [record.public.name, ...record.public.otherNames].some((n) => comparableName(n) === wanted),
+  );
+}
+
 export function emptyVenueDetails(): VenueDetails {
   return {
     public: {

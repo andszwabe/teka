@@ -242,7 +242,9 @@ const api: TekaApi = {
     ipcRenderer.invoke('teka:saveVenueRecord', id, details, token),
   deleteVenueRecord: (id: string, token: string) =>
     ipcRenderer.invoke('teka:deleteVenueRecord', id, token),
-  listPersonRecords: () => ipcRenderer.invoke('teka:listPersonRecords'),
+  setEventVenue: (eventId: string, venueId: string | null) =>
+    ipcRenderer.invoke('teka:setEventVenue', eventId, venueId),
+  listPersonRecords: () =>ipcRenderer.invoke('teka:listPersonRecords'),
   createPersonRecord: (details: PersonDetails) =>
     ipcRenderer.invoke('teka:createPersonRecord', details),
   savePersonRecord: (id: string, details: PersonDetails, token: string) =>

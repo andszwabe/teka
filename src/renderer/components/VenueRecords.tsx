@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   emptyVenueDetails,
+  venuesNamed,
   VENUE_TYPE_LABELS,
   VENUE_TYPES,
   type StoredVenue,
@@ -12,6 +13,8 @@ import {
 import type { EventSummary } from '../../shared/types';
 import { areaClass, buttonClass, Field, inputClass, Rows } from './record-fields';
 import { RepresentedArtists } from './RepresentedArtists';
+import { PERMANENT_EVENT_ID as PERMANENT_ID } from './VenueLinkField';
+import type { ExhibitionView } from '../../shared/exhibitions';
 
 interface Draft {
   /** Null while the venue has not been saved for the first time. */
@@ -30,8 +33,6 @@ interface VenueRecordsProps {
   refreshKey?: unknown;
   onOpenEvent: (eventId: string) => void;
 }
-
-const PERMANENT_ID = /^ev_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const typeLabel = (type: string): string =>
   (VENUE_TYPE_LABELS as Record<string, string>)[type] ?? 'Other';
@@ -61,6 +62,7 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
 }) => {
   const [list, setList] = useState<VenueRecordList | null>(null);
   const [events, setEvents] = useState<EventSummary[]>([]);
+  const [exhibitions, setExhibitions] = useState<ExhibitionView[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -70,11 +72,13 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
 
   const reload = useCallback(async () => {
     if (!available) return;
-    const [reply, allEvents] = await Promise.all([
+    const [reply, allEvents, listed] = await Promise.all([
       window.teka.listVenueRecords(),
       window.teka.listEvents({}),
+      window.teka.listExhibitions?.(),
     ]);
     setEvents(allEvents);
+    if (listed?.ok) setExhibitions(listed.value.exhibitions);
     if (reply.ok) setList(reply.value);
     else setMessage(reply.message);
   }, [available]);
@@ -183,7 +187,28 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
 
   const linked = new Set(list?.venues.flatMap((v) => v.record.private.eventIds));
   const unlinked = events.filter((e) => e.venue?.trim() && !linked.has(e.eventId));
-  const linkable = events.filter((e) => PERMANENT_ID.test(e.eventId));
+  // Events and exhibitions share ids, so one that is both is listed once, as the exhibition.
+  const names = new Map(
+    events.filter((e) => PERMANENT_ID.test(e.eventId)).map((e) => [e.eventId, eventLine(e)]),
+  );
+  for (const { record } of exhibitions) {
+    names.set(
+      record.eventId,
+      ['Exhibition', record.title, record.venue, record.city].filter(Boolean).join(' · '),
+    );
+  }
+  const nameOf = (id: string) => names.get(id) ?? 'A linked event that is not in the vault now';
+  const heldElsewhere = (eventId: string) =>
+    list?.venues.find(
+      (v) => v.record.id !== draft?.id && v.record.private.eventIds.includes(eventId),
+    )?.record.public.name;
+
+  const linkSuggested = (eventId: string, venueId: string) =>
+    run(async () => {
+      const reply = await window.teka.setEventVenue(eventId, venueId);
+      await reload();
+      if (!reply.ok) setMessage(reply.message);
+    });
   const pub = draft?.details.public;
   const priv = draft?.details.private;
   const locked = readOnly || Boolean(draft?.readOnly);
@@ -235,6 +260,15 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
                 .filter(Boolean)
                 .join(' · ')}
             </div>
+            {entry.record.private.eventIds.map((id) => (
+              <div
+                key={id}
+                data-testid="venue-record-linked"
+                className="text-[11px] text-[var(--text-secondary)]"
+              >
+                {nameOf(id)}
+              </div>
+            ))}
           </button>
         ))}
 
@@ -383,25 +417,37 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
                 onChange={(e) => changePrivate({ notes: e.target.value })}
               />
             </Field>
-            {linkable.length > 0 && (
+            {(names.size > 0 || priv.eventIds.length > 0) && (
               <div className="flex flex-col gap-1 text-[12px]">
-                <div className="text-[11px] text-[var(--text-muted)]">Events held here</div>
-                {linkable.map((event) => (
-                  <label key={event.eventId} className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={priv.eventIds.includes(event.eventId)}
-                      onChange={(e) =>
-                        changePrivate({
-                          eventIds: e.target.checked
-                            ? [...priv.eventIds, event.eventId]
-                            : priv.eventIds.filter((id) => id !== event.eventId),
-                        })
-                      }
-                    />
-                    {eventLine(event)}
-                  </label>
-                ))}
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  Events and exhibitions held here
+                </div>
+                {[...new Set([...names.keys(), ...priv.eventIds])].map((id) => {
+                  const checked = priv.eventIds.includes(id);
+                  const other = heldElsewhere(id);
+                  return (
+                    <label key={id} className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={!checked && Boolean(other)}
+                        onChange={(e) =>
+                          changePrivate({
+                            eventIds: e.target.checked
+                              ? [...priv.eventIds, id]
+                              : priv.eventIds.filter((held) => held !== id),
+                          })
+                        }
+                      />
+                      {nameOf(id)}
+                      {other && (
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          Linked to {other}
+                        </span>
+                      )}
+                    </label>
+                  );
+                })}
               </div>
             )}
           </fieldset>
@@ -453,6 +499,21 @@ export const VenueRecords: React.FC<VenueRecordsProps> = ({
                   Create venue
                 </button>
               )}
+              {!readOnly &&
+                PERMANENT_ID.test(event.eventId) &&
+                venuesNamed(list?.venues ?? [], event.venue ?? '').map(({ record }) => (
+                  <button
+                    key={record.id}
+                    type="button"
+                    data-testid="venue-record-suggestion"
+                    className={buttonClass}
+                    disabled={busy}
+                    onClick={() => void linkSuggested(event.eventId, record.id)}
+                  >
+                    Link to{' '}
+                    {[record.public.name, record.public.address.city].filter(Boolean).join(' · ')}
+                  </button>
+                ))}
               {!PERMANENT_ID.test(event.eventId) && (
                 <span className="text-[11px] text-[var(--text-muted)]">
                   Save the event’s details again before linking it.
