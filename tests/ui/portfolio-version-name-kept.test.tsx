@@ -65,6 +65,7 @@ describe('F-036: a refused Portfolio version name is kept', () => {
   /** When set, each save waits here until it is released. */
   let held: Array<() => void> | null;
   let save: ReturnType<typeof vi.fn>;
+  let create: ReturnType<typeof vi.fn>;
 
   beforeAll(async () => {
     server = await createServer({
@@ -186,7 +187,14 @@ describe('F-036: a refused Portfolio version name is kept', () => {
       revision += 1;
       return { ok: true, data: record(next) };
     });
+    create = vi.fn(async ({ name }: { name: string }) => {
+      if (held) await new Promise<void>((resolve) => held!.push(resolve));
+      const made = version('made', name);
+      versions[active] = [...versions[active], made];
+      return { ok: true, data: record(made) };
+    });
     const api = {
+      portfolioCreateVersion: create,
       getUserProfile: async () => PROFILE,
       getArtistProfile: async () => ({
         artistName: '',
@@ -459,5 +467,66 @@ describe('F-036: a refused Portfolio version name is kept', () => {
     await release();
     expect(versions.va[0].name).toBe('Short');
     expect(await closeWindow()).toBeNull();
+  });
+
+  const typedName = () =>
+    (find('portfolio-new-name') as unknown as { value: string } | null)?.value;
+
+  async function openNewName(text: string): Promise<void> {
+    await press(find('portfolio-new-version'));
+    const el = find('portfolio-new-name')!;
+    await act(async () => {
+      (dom.doc as { activeElement: unknown }).activeElement = el;
+      Object.getOwnPropertyDescriptor(dom.FakeElement.prototype, 'value')?.set?.call(el, text);
+      for (const event of ['focusin', 'input', 'keyup']) {
+        el.dispatchEvent(new dom.FakeEvent(event, { bubbles: true }));
+      }
+    });
+    await settle();
+  }
+
+  for (const [how, fail] of [
+    ['been refused', async () => ({ ok: false, code: 'IO_ERROR', message: 'no' })],
+    ['failed', async () => Promise.reject(new Error('no'))],
+  ] as const) {
+    it(`F-037: keeps the typed name when creating a version has ${how}`, async () => {
+      await mount();
+      create.mockImplementationOnce(fail);
+      await openNewName('Autumn');
+      await press(find('portfolio-new-create'));
+      expect(typedName()).toBe('Autumn');
+      expect(find('portfolio-notice')?.textContent).toBeTruthy();
+
+      await press(find('portfolio-new-create'));
+      expect(find('portfolio-new-name')).toBeNull();
+      expect(find('portfolio-tab-made')?.getAttribute('aria-selected')).toBe('true');
+      expect(find('portfolio-notice')).toBeNull();
+      expect(create).toHaveBeenCalledTimes(2);
+    });
+  }
+
+  it('F-037: makes one version when Create and Enter are pressed again while it runs', async () => {
+    await mount();
+    held = [];
+    await openNewName('Autumn');
+    const button = find('portfolio-new-create')!;
+    const form = (button as unknown as { parentNode: FakeDomElement }).parentNode;
+    const enter = () =>
+      form.dispatchEvent(new dom.FakeEvent('submit', { bubbles: true, cancelable: true }));
+    await act(async () => {
+      button.click();
+      button.click();
+      enter();
+    });
+    await settle();
+    await act(async () => void enter());
+    expect(typedName()).toBe('Autumn');
+
+    await release();
+    // A second request would still be waiting its turn behind the first one.
+    while (held.length) await release();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(find('portfolio-new-name')).toBeNull();
+    expect(versions.va.filter((v) => v.name === 'Autumn')).toHaveLength(1);
   });
 });

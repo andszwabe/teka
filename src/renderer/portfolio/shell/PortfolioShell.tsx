@@ -121,15 +121,25 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
       newVersionBtnRef.current?.focus();
     }
   }, [newName]);
+  const [creating, setCreating] = useState(false);
+  // State alone is too late to stop a second press that arrives before the next render.
+  const creatingRef = useRef(false);
   const createNamed = async () => {
+    if (creatingRef.current) return;
     const name = newName?.trim();
     if (!name) {
       setNewNameError('Enter a name for the new version.');
       return;
     }
-    closeNewVersion(false);
+    creatingRef.current = true;
+    setCreating(true);
     const id = await portfolio.createVersion(name);
-    if (id) selectTab(`v:${id}`);
+    creatingRef.current = false;
+    setCreating(false);
+    // On failure the field stays open with the name; the Portfolio notice says what happened.
+    if (!id) return;
+    closeNewVersion(false);
+    selectTab(`v:${id}`);
   };
 
   const keysRef = useRef({ tabs, active, selectTab });
@@ -419,6 +429,7 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
                 data-testid="portfolio-new-name"
                 placeholder="Example Gallery"
                 value={newName}
+                readOnly={creating}
                 onChange={(e) => {
                   setNewName(e.target.value);
                   if (newNameError) setNewNameError(null);
@@ -427,7 +438,8 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
                   if (e.key === 'Escape') {
                     e.preventDefault();
                     e.stopPropagation();
-                    closeNewVersion(true);
+                    // A create that has started cannot be cancelled.
+                    if (!creating) closeNewVersion(true);
                   }
                 }}
                 className="min-w-0 w-36 bg-transparent border-b border-[var(--border-hairline)] outline-none focus:border-[var(--border-strong)]"
@@ -442,12 +454,19 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
                   {newNameError}
                 </span>
               )}
-              <button type="submit" data-testid="portfolio-new-create" className={`${textButton} shrink-0`}>
+              <button
+                type="submit"
+                data-testid="portfolio-new-create"
+                className={`${textButton} shrink-0 aria-disabled:opacity-40 aria-disabled:no-underline`}
+                // Not `disabled`: the button keeps keyboard focus if the create fails.
+                aria-disabled={creating || undefined}
+              >
                 Create
               </button>
               <button
                 type="button"
-                className={`${textButton} shrink-0`}
+                className={`${textButton} shrink-0 disabled:opacity-40 disabled:no-underline`}
+                disabled={creating}
                 onClick={() => closeNewVersion(true)}
               >
                 Cancel
