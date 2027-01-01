@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { PROFILE_ROLE_LABELS } from '../../shared/profile';
 import type {
+  CopyClashChoice,
+  CopyClashDecisions,
   CopyShotPlanItem,
   CopyToVaultPlan,
   CopyToVaultResult,
@@ -24,7 +26,19 @@ function formatBytes(bytes: number): string {
   return `${(mb / 1024).toFixed(2)} GB`;
 }
 
-function ShotRow({ shot }: { shot: CopyShotPlanItem }) {
+const CHOICES: Array<{ value: CopyClashChoice; label: string; help: string }> = [
+  { value: 'same_work', label: 'Same work', help: 'Joins the work already there. Nothing there is replaced.' },
+  { value: 'keep_separate', label: 'Keep separate', help: 'Copies it as its own work. Only the copy changes.' },
+  { value: 'skip', label: 'Skip', help: 'Leaves this shot out.' },
+];
+
+interface ShotRowProps {
+  shot: CopyShotPlanItem;
+  disabled: boolean;
+  onChoose: (shotKey: string, choice: CopyClashChoice) => void;
+}
+
+function ShotRow({ shot, disabled, onChoose }: ShotRowProps) {
   return (
     <div
       className="py-2 px-3 rounded-[5px] border flex flex-col gap-0.5"
@@ -42,6 +56,32 @@ function ShotRow({ shot }: { shot: CopyShotPlanItem }) {
       {shot.creators.length > 0 && (
         <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
           Artist: {shot.creators.join(', ')}
+        </div>
+      )}
+      {shot.clash && (
+        <div role="group" aria-label={`What to do with ${shot.displayTitle}`} className="flex gap-1 mt-1">
+          {CHOICES.filter((c) => shot.allowedChoices?.includes(c.value)).map((c) => {
+            const active = (shot.choice ?? 'skip') === c.value;
+            return (
+              <button
+                key={c.value}
+                type="button"
+                data-testid={`copy-choice-${c.value}`}
+                aria-pressed={active}
+                title={c.help}
+                disabled={disabled}
+                onClick={() => onChoose(shot.shotKey, c.value)}
+                className="h-7 px-2.5 text-[11px] border rounded-[5px] cursor-pointer hover:bg-[var(--state-hover)] disabled:opacity-40"
+                style={{
+                  borderColor: active ? 'var(--border-strong)' : 'var(--border-hairline)',
+                  backgroundColor: active ? 'var(--state-selected)' : 'transparent',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                {c.label}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -64,6 +104,7 @@ export const CopyToVaultModal: React.FC<CopyToVaultModalProps> = ({
   const [plan, setPlan] = useState<CopyToVaultPlan | null>(null);
   const [result, setResult] = useState<CopyToVaultResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [decisions, setDecisions] = useState<CopyClashDecisions>({});
 
   useModalEscape(true, () => {
     if (!copying) onClose();
@@ -96,6 +137,7 @@ export const CopyToVaultModal: React.FC<CopyToVaultModalProps> = ({
       setPlanning(true);
       try {
         const nextPlan = await window.teka.planCopyToVault(selection, destPath);
+        setDecisions({});
         setPlan(nextPlan);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not prepare the copy preview.');
@@ -106,6 +148,26 @@ export const CopyToVaultModal: React.FC<CopyToVaultModalProps> = ({
     [selection],
   );
 
+  // Every choice makes a fresh preview, so what is shown is what will be copied.
+  const handleChoose = useCallback(
+    async (shotKey: string, choice: CopyClashChoice) => {
+      if (!plan) return;
+      const next = { ...decisions, [shotKey]: choice };
+      setError(null);
+      setPlanning(true);
+      try {
+        const nextPlan = await window.teka.planCopyToVault(selection, plan.destVault.root, next);
+        setDecisions(next);
+        setPlan(nextPlan);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not prepare the copy preview.');
+      } finally {
+        setPlanning(false);
+      }
+    },
+    [decisions, plan, selection],
+  );
+
   const handleChooseOtherFolder = useCallback(async () => {
     const picked = await window.teka.pickArchiveFolder();
     if (!picked) return;
@@ -113,7 +175,7 @@ export const CopyToVaultModal: React.FC<CopyToVaultModalProps> = ({
   }, [handlePickVaultPath]);
 
   const handleConfirmCopy = useCallback(async () => {
-    if (!plan || copying || plan.counts.filesToCopy === 0) return;
+    if (!plan || copying || planning || plan.counts.filesToCopy === 0) return;
     setError(null);
     setCopying(true);
     try {
@@ -124,7 +186,7 @@ export const CopyToVaultModal: React.FC<CopyToVaultModalProps> = ({
     } finally {
       setCopying(false);
     }
-  }, [copying, plan]);
+  }, [copying, planning, plan]);
 
   const newShots = plan?.shots.filter((s) => s.status === 'new') ?? [];
   const alreadyThereShots = plan?.shots.filter((s) => s.status === 'already_there') ?? [];
@@ -153,8 +215,7 @@ export const CopyToVaultModal: React.FC<CopyToVaultModalProps> = ({
               Copy to vault
             </h2>
             <p className="text-[12px] mt-1 mb-0" style={{ color: 'var(--text-secondary)' }}>
-              {selectionLabel}. Whole shots are copied byte-for-byte. Nothing in this vault is
-              changed.
+              {selectionLabel}. Whole shots are copied. Nothing in this vault is changed.
             </p>
           </div>
           <button
@@ -203,6 +264,23 @@ export const CopyToVaultModal: React.FC<CopyToVaultModalProps> = ({
                   and skipped.
                 </div>
               )}
+              {result.choices &&
+                result.choices.sameWork + result.choices.keptSeparate + result.choices.skipped >
+                  0 && (
+                  <div
+                    data-testid="copy-to-vault-choices"
+                    className="text-[12px] mt-1 tabular-nums"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    Your choices: {result.choices.sameWork} same work,{' '}
+                    {result.choices.keptSeparate} kept separate, {result.choices.skipped} skipped.
+                    {result.choices.renumbered.map((r) => (
+                      <div key={`${r.from}-${r.to}`}>
+                        Work “{r.from}” is numbered {r.to} in the copy.
+                      </div>
+                    ))}
+                  </div>
+                )}
               {result.skippedNeedsDecisionShots > 0 && (
                 <div className="text-[12px] mt-1" style={{ color: 'var(--text-secondary)' }}>
                   {result.skippedNeedsDecisionShots}{' '}
@@ -362,7 +440,7 @@ export const CopyToVaultModal: React.FC<CopyToVaultModalProps> = ({
                 </h3>
                 <div className="flex flex-col gap-1.5">
                   {newShots.map((shot) => (
-                    <ShotRow key={shot.shotKey} shot={shot} />
+                    <ShotRow key={shot.shotKey} shot={shot} disabled={planning || copying} onChoose={handleChoose} />
                   ))}
                 </div>
               </section>
@@ -375,7 +453,7 @@ export const CopyToVaultModal: React.FC<CopyToVaultModalProps> = ({
                 </h3>
                 <div className="flex flex-col gap-1.5">
                   {alreadyThereShots.map((shot) => (
-                    <ShotRow key={shot.shotKey} shot={shot} />
+                    <ShotRow key={shot.shotKey} shot={shot} disabled={planning || copying} onChoose={handleChoose} />
                   ))}
                 </div>
               </section>
@@ -384,11 +462,11 @@ export const CopyToVaultModal: React.FC<CopyToVaultModalProps> = ({
             {needsDecisionShots.length > 0 && (
               <section data-testid="copy-review-needs-decision" className="flex flex-col gap-2">
                 <h3 className="text-[12px] font-medium m-0 tabular-nums">
-                  Needs a decision ({needsDecisionShots.length}) — skipped
+                  Needs a decision ({needsDecisionShots.length}) — skipped unless you choose
                 </h3>
                 <div className="flex flex-col gap-1.5">
                   {needsDecisionShots.map((shot) => (
-                    <ShotRow key={shot.shotKey} shot={shot} />
+                    <ShotRow key={shot.shotKey} shot={shot} disabled={planning || copying} onChoose={handleChoose} />
                   ))}
                 </div>
               </section>
@@ -407,7 +485,7 @@ export const CopyToVaultModal: React.FC<CopyToVaultModalProps> = ({
               <button
                 type="button"
                 data-testid="copy-to-vault-confirm"
-                disabled={copying || plan.counts.filesToCopy === 0}
+                disabled={copying || planning || plan.counts.filesToCopy === 0}
                 onClick={() => void handleConfirmCopy()}
                 className="h-8 px-4 text-[12px] font-medium border-0 rounded-[5px] cursor-pointer hover:opacity-90 disabled:opacity-40 disabled:cursor-default"
                 style={{ backgroundColor: 'var(--accent-bg)', color: 'var(--accent-fg)' }}

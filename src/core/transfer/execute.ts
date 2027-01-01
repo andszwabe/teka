@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createTaskProgressEmitter, type TaskProgress } from '../../shared/progress';
 import type {
+  CopyChoiceSummary,
+  CopyRenumber,
   CopyToVaultPlan,
   CopyToVaultResult,
   OriginCopiedFileRecord,
@@ -11,14 +13,15 @@ import type { DualLayerMetadata } from '../../shared/types';
 import { CacheDb } from '../db/database';
 import { openVaultOps } from '../db/ops-db';
 import { resolveArchiveCachePaths } from '../db/paths';
-import { hashFileStream } from '../identity';
+import { hashFileStream, hashImageData } from '../identity';
 import type { ExifToolEngine } from '../metadata/exiftool-adapter';
 import { parseDualLayerMetadata } from '../metadata/reader';
+import { verifyStagedMetadataFile } from '../metadata/write-verify';
 import type { PlatformAdapter } from '../platform/types';
 import { readVaultSecondLanguage } from '../profile/vault-profile';
-import { isWritableMetadataExtension } from '../scanner/classify';
+import { classifyMediaFamily, isWritableMetadataExtension } from '../scanner/classify';
 import { scanArchiveDirectory } from '../scanner/scanner';
-import { DiskSpaceNeeds } from '../transactions/disk-space';
+import { DiskSpaceNeeds, METADATA_GROWTH_BYTES } from '../transactions/disk-space';
 import { WalTransactionEngine, type TxOpInput } from '../transactions/tx-engine';
 import { loadShotPresentation, mergeTransferredPresentation } from '../vault/presentation';
 import { readVaultId } from '../vault/vault-id';
@@ -53,6 +56,67 @@ async function fsyncFile(filePath: string): Promise<void> {
   } finally {
     await handle.close();
   }
+}
+
+const ARTWORK_TAG = 'XMP-iptcExt:ArtworkOrObject';
+
+/**
+ * Changes work numbers inside a staged copy, keeping every other detail of each work, and checks
+ * that the pixels did not change. Returns the file to commit.
+ */
+async function renumberStagedCopy(
+  stagedPath: string,
+  renumber: readonly CopyRenumber[],
+  exiftool: ExifToolEngine,
+): Promise<string> {
+  const raw = (await exiftool.readRawTags(stagedPath))[ARTWORK_TAG];
+  const entries = (Array.isArray(raw) ? raw : raw ? [raw] : []) as Array<Record<string, unknown>>;
+  let changed = false;
+  const next = entries.map((entry) => {
+    const hit = renumber.find((r) => r.from === String(entry.AOSourceInvNo ?? '').trim());
+    if (!hit) return entry;
+    changed = true;
+    return { ...entry, AOSourceInvNo: hit.to };
+  });
+  if (!changed) return stagedPath;
+
+  const ext = path.extname(stagedPath);
+  const outPath = `${stagedPath.slice(0, -ext.length)}.renumbered${ext}`;
+  await exiftool.writeMetadataToStaging(
+    stagedPath,
+    outPath,
+    [],
+    { [ARTWORK_TAG]: next },
+    { stampIptcDigest: true },
+  );
+  await verifyStagedMetadataFile({
+    stagedPath: outPath,
+    originalPath: stagedPath,
+    exiftool,
+    stampIptcDigest: true,
+    expectedRawTags: { [ARTWORK_TAG]: next },
+  });
+  const family = classifyMediaFamily(ext.toLowerCase(), false);
+  if ((await hashImageData(outPath, family)) !== (await hashImageData(stagedPath, family))) {
+    throw new Error(
+      `“${path.basename(stagedPath)}” could not be given a new work number safely. Nothing was copied.`,
+    );
+  }
+  await fsyncFile(outPath);
+  return outPath;
+}
+
+function summarizeChoices(plan: CopyToVaultPlan): CopyChoiceSummary {
+  const renumbered = new Map<string, CopyRenumber>();
+  for (const file of plan.shots.flatMap((shot) => shot.files)) {
+    for (const r of file.renumber ?? []) renumbered.set(`${r.from}\n${r.to}`, r);
+  }
+  return {
+    sameWork: plan.shots.filter((s) => s.choice === 'same_work').length,
+    keptSeparate: plan.shots.filter((s) => s.choice === 'keep_separate').length,
+    skipped: plan.shots.filter((s) => s.clash && (!s.choice || s.choice === 'skip')).length,
+    renumbered: [...renumbered.values()],
+  };
 }
 
 /**
@@ -153,6 +217,7 @@ export async function executeCopyToVault(
       originFilePath: null,
       destVaultId: plan.destVault.id,
       destVaultLabel: plan.destVault.label,
+      choices: summarizeChoices(plan),
     };
   }
 
@@ -197,8 +262,10 @@ export async function executeCopyToVault(
     const space = new DiskSpaceNeeds();
     space.addWrite(paths.stagingRootDir, 0, 'cache');
     for (const file of filesToCopy) {
-      space.addWrite(paths.stagingRootDir, file.stSize, 'cache');
-      space.addMove(paths.stagingRootDir, path.dirname(file.destAbsPath!), file.stSize);
+      // Changing a work number briefly needs a second staged copy.
+      const size = file.renumber ? file.stSize + METADATA_GROWTH_BYTES : file.stSize;
+      space.addWrite(paths.stagingRootDir, file.renumber ? file.stSize + size : size, 'cache');
+      space.addMove(paths.stagingRootDir, path.dirname(file.destAbsPath!), size);
     }
     await space.assertAvailable('Copy to vault aborted');
 
@@ -240,11 +307,15 @@ export async function executeCopyToVault(
         );
       }
 
+      const commitPath = file.renumber
+        ? await renumberStagedCopy(stagedPath, file.renumber, exiftool)
+        : stagedPath;
+
       commitOps.push({
         opType: 'commit_staged',
         sourcePath: file.sourceAbsPath,
         targetPath: file.destAbsPath!,
-        stagingPath: stagedPath,
+        stagingPath: commitPath,
       });
       originFiles.push({
         sourceRelativePath: file.sourceRelativePath,
@@ -252,9 +323,11 @@ export async function executeCopyToVault(
         documentId: file.documentId,
         originalDocumentId: file.originalDocumentId,
         imageDataHash: file.imageDataHash,
-        fileSha256: stagedSha,
+        fileSha256: commitPath === stagedPath ? stagedSha : await hashFileStream(commitPath),
         artworkInvNos: file.artworkInvNos,
         creators: file.creators,
+        ...(file.renumber ? { renumbered: file.renumber } : {}),
+        ...(file.sharesIdentity ? { sharesIdentity: true } : {}),
       });
       stagedCount += 1;
       progress.tick(stagedCount, 'Preparing files to copy');
@@ -270,6 +343,7 @@ export async function executeCopyToVault(
       sourceVaultLabel: plan.sourceVault.label,
       sourceVaultRole: plan.sourceVault.role,
       files: originFiles,
+      choices: summarizeChoices(plan),
       ...(plan.presentationEntries.length > 0
         ? { pendingPresentation: plan.presentationEntries }
         : {}),
@@ -338,5 +412,6 @@ export async function executeCopyToVault(
     originFilePath,
     destVaultId: plan.destVault.id,
     destVaultLabel: plan.destVault.label,
+    choices: summarizeChoices(plan),
   };
 }

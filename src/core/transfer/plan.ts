@@ -5,6 +5,9 @@ import Database from 'better-sqlite3';
 import { resolveCreators } from '../../shared/creators';
 import {
   isTekaGeneratedInvNo,
+  type CopyClashChoice,
+  type CopyClashDecisions,
+  type CopyRenumber,
   type CopyFilePlanItem,
   type CopyPresentationEntry,
   type CopyShotPlanItem,
@@ -25,6 +28,7 @@ import { hashFileStream } from '../identity';
 import { trustedFiles } from '../identity/conflict-copy';
 import type { ExifToolEngine } from '../metadata/exiftool-adapter';
 import { parseDualLayerMetadata } from '../metadata/reader';
+import { generateArtworkInvNo } from '../metadata/write-plan';
 import { MAX_FILENAME_CHARS, validateDestinationPaths } from '../naming/engine';
 import { normalizePathNfc, toNfc } from '../naming/unicode';
 import type { PlatformAdapter } from '../platform/types';
@@ -74,6 +78,10 @@ export interface PlanCopyToVaultParams {
   sourceStacks?: readonly ImageStack[];
   sourceFiles?: readonly FileRecord[];
   sourceFileArtworkLinks?: readonly FileArtworkRow[];
+  /** Choices for clashing shots, by shot key. A clash without a choice is skipped. */
+  decisions?: CopyClashDecisions;
+  /** Reused between previews so that changing a choice does not hash unchanged files again. */
+  hashCache?: Map<string, string>;
 }
 
 const EMPTY_ARTIST_PROFILE: ArtistProfile = {
@@ -348,6 +356,7 @@ function resolveSelectedStacks(
 ): ImageStack[] {
   const stackByKey = new Map(stacks.map((s) => [s.shotKey, s]));
   const fileById = new Map(files.map((f) => [f.fileId, f]));
+  if (selection.all) return [...stacks];
   const chosenKeys: string[] = [];
   const seen = new Set<string>();
   const addKey = (key: string) => {
@@ -485,7 +494,17 @@ export async function planCopyToVault(params: PlanCopyToVaultParams): Promise<Co
   const destByInvNo = new Map<string, { invNo: string; folders: Set<string>; files: DestFileEntry[] }>();
   const occupiedDirsLower = new Set<string>();
   const occupiedFilesLower = new Set<string>();
-  const destShaCache = new Map<string, string>();
+  const hashCache = params.hashCache ?? new Map<string, string>();
+  const hashCached = async (filePath: string): Promise<string> => {
+    const st = await fs.promises.stat(filePath);
+    const key = `${filePath}|${st.size}|${st.mtimeMs}|${st.ctimeMs}`;
+    let sha = hashCache.get(key);
+    if (!sha) {
+      sha = await hashFileStream(filePath);
+      hashCache.set(key, sha);
+    }
+    return sha;
+  };
 
   const pushMap = <K, V>(map: Map<K, V[]>, key: K, val: V) => {
     const arr = map.get(key);
@@ -521,12 +540,8 @@ export async function planCopyToVault(params: PlanCopyToVaultParams): Promise<Co
   }
 
   const getDestSha256 = async (entry: DestFileEntry): Promise<string | null> => {
-    const cached = destShaCache.get(entry.file.canonicalNfcPath);
-    if (cached) return cached;
     if (entry.file.isDataless || !fs.existsSync(entry.file.rawFsPath)) return null;
-    const sha = await hashFileStream(entry.file.rawFsPath);
-    destShaCache.set(entry.file.canonicalNfcPath, sha);
-    return sha;
+    return hashCached(entry.file.rawFsPath);
   };
 
   const allSelectedFiles = selectedStacks.flatMap((s) => trustedFiles(s.files));
@@ -538,6 +553,8 @@ export async function planCopyToVault(params: PlanCopyToVaultParams): Promise<Co
   const plannedDestAbsPaths: string[] = [];
   const presentationEntries: CopyPresentationEntry[] = [];
   const shotItems: CopyShotPlanItem[] = [];
+  // One new number per old one, so shots of the same work stay together when kept separate.
+  const separateNumbers = new Map<string, string>();
 
   const fileFitsInFolder = (
     destLogicalDir: string,
@@ -648,6 +665,7 @@ export async function planCopyToVault(params: PlanCopyToVaultParams): Promise<Co
       file: FileRecord;
       relFromLogical: string;
       matchedLogicalDirs: string[];
+      matchedEntries: DestFileEntry[];
     }> = [];
     for (const file of shotFiles) {
       const meta = extractFileMeta(file, stack);
@@ -691,6 +709,7 @@ export async function planCopyToVault(params: PlanCopyToVaultParams): Promise<Co
         file,
         relFromLogical,
         matchedLogicalDirs: matchedEntries.map((e) => e.logicalRelDir),
+        matchedEntries,
         item: {
           fileId: file.fileId,
           sourceAbsPath: file.rawFsPath,
@@ -712,24 +731,19 @@ export async function planCopyToVault(params: PlanCopyToVaultParams): Promise<Co
       });
     }
 
-    if (filePlans.some((fp) => fp.item.status === 'same_photo_different_details')) {
-      shotItems.push({
-        shotKey: stack.shotKey,
-        displayTitle: stack.displayTitle,
-        assetRole: stack.assetRole,
-        creators: creatorList,
-        artworkInvNos: invNoList,
-        status: 'needs_decision',
-        decisionReason: 'same_photo_different_details',
-        message: 'Same photo is already in the destination vault with different details. It was not replaced.',
-        folderSuffixed: false,
-        destFolderRelative: null,
-        files: filePlans.map((fp) => fp.item),
-      });
-      continue;
-    }
+    const samePhoto = filePlans.some((fp) => fp.item.status === 'same_photo_different_details');
+    const allIdentical = filePlans.every((fp) => fp.item.status === 'identical');
+    // Work-number clash: matching hand-typed numbers NEVER merge on their own.
+    const conflictingManualInv = invNoList.find(
+      (inv) => destByInvNo.has(inv) && !isTekaGeneratedInvNo(inv),
+    );
+    const clash: CopyShotPlanItem['clash'] = samePhoto
+      ? 'same_photo_different_details'
+      : !allIdentical && conflictingManualInv
+        ? 'ambiguous_work_number'
+        : undefined;
 
-    if (filePlans.every((fp) => fp.item.status === 'identical')) {
+    if (allIdentical) {
       shotItems.push({
         shotKey: stack.shotKey,
         displayTitle: stack.displayTitle,
@@ -745,21 +759,119 @@ export async function planCopyToVault(params: PlanCopyToVaultParams): Promise<Co
       continue;
     }
 
-    // Work-number clash check: matching hand-typed numbers NEVER merge.
-    const conflictingManualInv = invNoList.find(
-      (inv) => destByInvNo.has(inv) && !isTekaGeneratedInvNo(inv),
-    );
-    if (conflictingManualInv) {
+    // Work out which choices are safe for this clash, then apply the user's one.
+    let choice: CopyClashChoice | undefined;
+    let allowedChoices: CopyClashChoice[] = [];
+    let keptDestination = false;
+    let joinDirs: string[] = [];
+    const renumber: CopyRenumber[] = [];
+    if (clash) {
+      const matched = filePlans.flatMap((fp) => fp.matchedEntries);
+      const destNumbers = [
+        ...new Set(
+          matched.flatMap((e) => extractExplicitInvNosFromMeta(parseMetaJson(e.file.metadataJson))),
+        ),
+      ];
+      const clashingNumbers = invNoList.filter((inv) => destByInvNo.has(inv));
+      // Same picture: joinable only when it is clear which destination number is meant.
+      const oneToOne = samePhoto && invNoList.length === 1 && destNumbers.length === 1;
+      const canJoin =
+        !samePhoto ||
+        oneToOne ||
+        invNoList.every(
+          (inv) => destNumbers.includes(inv) || (destNumbers.length === 0 && !destByInvNo.has(inv)),
+        );
+      // A file that cannot take new metadata would keep the old number.
+      const canSeparate = !filePlans.some(
+        (fp) =>
+          !isWritableMetadataExtension(fp.file.extension) &&
+          extractExplicitInvNosFromMeta(parseMetaJson(fp.file.metadataJson)).some((inv) =>
+            clashingNumbers.includes(inv),
+          ),
+      );
+      allowedChoices = [
+        ...(canJoin ? (['same_work'] as const) : []),
+        ...(canSeparate ? (['keep_separate'] as const) : []),
+        'skip',
+      ];
+      const asked = params.decisions?.[stack.shotKey];
+      choice = asked && allowedChoices.includes(asked) ? asked : undefined;
+
+      if (choice === 'keep_separate') {
+        for (const from of clashingNumbers) {
+          let to = separateNumbers.get(from);
+          if (!to) {
+            to = generateArtworkInvNo(stack.year);
+            separateNumbers.set(from, to);
+          }
+          renumber.push({ from, to });
+        }
+        for (const fp of filePlans) fp.item.status = 'copy';
+      } else if (choice === 'same_work' && samePhoto) {
+        if (oneToOne && invNoList[0] !== destNumbers[0]) {
+          renumber.push({ from: invNoList[0], to: destNumbers[0] });
+        }
+        for (const fp of filePlans) {
+          if (fp.item.status === 'same_photo_different_details') {
+            fp.item.status = 'kept_destination';
+            keptDestination = true;
+          }
+        }
+        joinDirs = matched.map((e) => e.logicalRelDir);
+      }
+
+      if (choice === undefined || choice === 'skip') {
+        shotItems.push({
+          shotKey: stack.shotKey,
+          displayTitle: stack.displayTitle,
+          assetRole: stack.assetRole,
+          creators: creatorList,
+          artworkInvNos: invNoList,
+          status: 'needs_decision',
+          decisionReason: clash,
+          clash,
+          ...(choice ? { choice } : {}),
+          allowedChoices,
+          ...(clash === 'ambiguous_work_number'
+            ? { conflictingWorkNumber: conflictingManualInv }
+            : {}),
+          message:
+            clash === 'same_photo_different_details'
+              ? 'Same photo is already in the destination vault with different details. It was not replaced.'
+              : `Destination already has a work numbered “${conflictingManualInv}”. Skipped so two works are not merged by mistake.`,
+          folderSuffixed: false,
+          destFolderRelative: null,
+          files: filePlans.map((fp) => fp.item),
+        });
+        continue;
+      }
+    }
+
+    // Allocate destination logical folder.
+    const copyFilePlans = filePlans.filter((fp) => fp.item.status === 'copy');
+    const separate = choice === 'keep_separate';
+    const renumbered = (inv: string): string => renumber.find((r) => r.from === inv)?.to ?? inv;
+    // The number of the existing work this shot joins: TEKA's own, or one the user confirmed.
+    const joinInv =
+      separate || stack.assetRole === 'exhibition_view'
+        ? undefined
+        : choice === 'same_work'
+          ? invNoList.map(renumbered).find((inv) => destByInvNo.has(inv))
+          : invNoList.find((inv) => isTekaGeneratedInvNo(inv) && destByInvNo.has(inv));
+
+    if (choice && copyFilePlans.length === 0) {
       shotItems.push({
         shotKey: stack.shotKey,
         displayTitle: stack.displayTitle,
         assetRole: stack.assetRole,
         creators: creatorList,
         artworkInvNos: invNoList,
-        status: 'needs_decision',
-        decisionReason: 'ambiguous_work_number',
-        conflictingWorkNumber: conflictingManualInv,
-        message: `Destination already has a work numbered “${conflictingManualInv}”. Skipped so two works are not merged by mistake.`,
+        status: 'already_there',
+        clash,
+        choice,
+        allowedChoices,
+        message:
+          'Same work. The photo already in the destination vault is kept, and nothing is copied.',
         folderSuffixed: false,
         destFolderRelative: null,
         files: filePlans.map((fp) => fp.item),
@@ -767,30 +879,27 @@ export async function planCopyToVault(params: PlanCopyToVaultParams): Promise<Co
       continue;
     }
 
-    // Allocate destination logical folder.
-    const copyFilePlans = filePlans.filter((fp) => fp.item.status === 'copy');
-    const matchingTekaInv =
-      stack.assetRole !== 'exhibition_view'
-        ? invNoList.find((inv) => isTekaGeneratedInvNo(inv) && destByInvNo.has(inv))
-        : undefined;
-
     let destLogicalDir: string;
     let folderSuffixed = false;
     let joinedWorkInvNo: string | undefined;
 
     // 1. Partial-shot join: some files already exist identically in a destination folder.
-    const partialDestDir = filePlans
-      .filter((fp) => fp.item.status === 'identical')
-      .flatMap((fp) => fp.matchedLogicalDirs)
-      .find((dir) => fileFitsInFolder(dir, copyFilePlans));
+    const partialDestDir = separate
+      ? undefined
+      : [
+          ...filePlans
+            .filter((fp) => fp.item.status === 'identical')
+            .flatMap((fp) => fp.matchedLogicalDirs),
+          ...joinDirs,
+        ].find((dir) => fileFitsInFolder(dir, copyFilePlans));
 
     if (partialDestDir !== undefined) {
       destLogicalDir = partialDestDir;
-      if (matchingTekaInv) joinedWorkInvNo = matchingTekaInv;
-    } else if (matchingTekaInv) {
-      // 2. Join existing work by matching TEKA-generated inventory number.
-      joinedWorkInvNo = matchingTekaInv;
-      const existingFolders = [...(destByInvNo.get(matchingTekaInv)?.folders ?? [])].sort();
+      if (joinInv) joinedWorkInvNo = joinInv;
+    } else if (joinInv) {
+      // 2. Join an existing work by TEKA-generated or user-confirmed inventory number.
+      joinedWorkInvNo = joinInv;
+      const existingFolders = [...(destByInvNo.get(joinInv)?.folders ?? [])].sort();
       const targetWorkDir = existingFolders[0] ?? srcLogicalRel;
       if (targetWorkDir && fileFitsInFolder(targetWorkDir, copyFilePlans)) {
         destLogicalDir = targetWorkDir;
@@ -805,7 +914,9 @@ export async function planCopyToVault(params: PlanCopyToVaultParams): Promise<Co
       }
     } else {
       // 3. New work / exhibition view / other: names and titles NEVER join existing folders.
-      const prevAllocated = srcLogicalRel ? allocatedBySourceFolder.get(srcLogicalRel) : undefined;
+      // Shots kept separate never share a folder with ones that were not.
+      const folderKey = `${separate ? 'separate' : 'plain'}:${srcLogicalRel}`;
+      const prevAllocated = srcLogicalRel ? allocatedBySourceFolder.get(folderKey) : undefined;
       if (prevAllocated && fileFitsInFolder(prevAllocated, copyFilePlans)) {
         destLogicalDir = prevAllocated;
         folderSuffixed = prevAllocated !== srcLogicalRel;
@@ -839,7 +950,7 @@ export async function planCopyToVault(params: PlanCopyToVaultParams): Promise<Co
           );
           folderSuffixed = true;
         }
-        allocatedBySourceFolder.set(srcLogicalRel, destLogicalDir);
+        allocatedBySourceFolder.set(folderKey, destLogicalDir);
       }
     }
 
@@ -853,7 +964,15 @@ export async function planCopyToVault(params: PlanCopyToVaultParams): Promise<Co
       registerAncestorDirs(path.posix.dirname(destRelativePath), reservedDirsLower);
       plannedDestAbsPaths.push(destAbsPath);
 
-      const pres = sourcePresentation.get(fp.file.fileId);
+      const changes = renumber.filter((r) => fp.item.artworkInvNos.includes(r.from));
+      if (changes.length > 0) {
+        fp.item.renumber = changes;
+        fp.item.artworkInvNos = fp.item.artworkInvNos.map(renumbered);
+      }
+      if (fp.matchedEntries.length > 0) fp.item.sharesIdentity = true;
+
+      // The destination's own cover and order for the same picture are left as they are.
+      const pres = fp.item.sharesIdentity ? undefined : sourcePresentation.get(fp.file.fileId);
       if (pres) {
         presentationEntries.push({
           documentId: fp.item.documentId ?? pres.documentId,
@@ -865,13 +984,23 @@ export async function planCopyToVault(params: PlanCopyToVaultParams): Promise<Co
       }
     }
 
-    const message = joinedWorkInvNo
-      ? folderSuffixed
+    let message: string;
+    if (separate) {
+      message =
+        renumber.length > 0
+          ? `Kept separate. The copy’s work number changes: ${renumber.map((r) => `“${r.from}” becomes ${r.to}`).join(', ')}.`
+          : 'Kept separate, as its own files in the destination vault.';
+    } else if (keptDestination) {
+      message = `Same work. The photo already there is kept. ${copyFilePlans.length} other ${copyFilePlans.length === 1 ? 'file is' : 'files are'} copied.`;
+    } else if (joinedWorkInvNo) {
+      message = folderSuffixed
         ? `Joins work ${joinedWorkInvNo} in a new folder name to avoid overwriting a file.`
-        : `Joins existing work ${joinedWorkInvNo}.`
-      : folderSuffixed
-        ? `Copied into a new folder (“${destLogicalDir}”) to avoid a name clash.`
-        : `Ready to copy (${copyFilePlans.length} ${copyFilePlans.length === 1 ? 'file' : 'files'}).`;
+        : `Joins existing work ${joinedWorkInvNo}.`;
+    } else if (folderSuffixed) {
+      message = `Copied into a new folder (“${destLogicalDir}”) to avoid a name clash.`;
+    } else {
+      message = `Ready to copy (${copyFilePlans.length} ${copyFilePlans.length === 1 ? 'file' : 'files'}).`;
+    }
 
     shotItems.push({
       shotKey: stack.shotKey,
@@ -882,6 +1011,7 @@ export async function planCopyToVault(params: PlanCopyToVaultParams): Promise<Co
       status: 'new',
       message,
       ...(joinedWorkInvNo ? { joinedWorkInvNo } : {}),
+      ...(clash ? { clash, choice, allowedChoices } : {}),
       folderSuffixed,
       destFolderRelative: destLogicalDir || '.',
       files: filePlans.map((fp) => fp.item),

@@ -49,6 +49,8 @@ interface LeftSidebarProps {
   onOpenArchive?: (archiveId: string) => void;
   onLinkArchive?: () => void;
   onUnlinkArchive?: (archiveId: string) => void;
+  /** Opens the copy review with every shot of this vault. */
+  onCopyWholeVault?: () => void;
 }
 
 function sidebarRowClass(active: boolean): string {
@@ -92,6 +94,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onOpenArchive,
   onLinkArchive,
   onUnlinkArchive,
+  onCopyWholeVault,
 }) => {
   const [collapsedYears, setCollapsedYears] = useState<Record<string, boolean>>({});
   const [vaultPopoverOpen, setVaultPopoverOpen] = useState(false);
@@ -770,6 +773,19 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 className="border-t p-1 flex flex-col gap-0.5"
                 style={{ borderColor: 'var(--border-hairline)', backgroundColor: 'var(--surface-panel)' }}
               >
+                {onCopyWholeVault && (
+                  <button
+                    type="button"
+                    data-testid="vault-switcher-copy-all"
+                    onClick={() => {
+                      setVaultPopoverOpen(false);
+                      onCopyWholeVault();
+                    }}
+                    className="w-full h-7 px-2 text-left text-[12px] border-0 rounded-[5px] bg-transparent text-[var(--text-primary)] cursor-pointer transition-colors hover:bg-[var(--state-hover)]"
+                  >
+                    Copy whole vault…
+                  </button>
+                )}
                 <button
                   type="button"
                   data-testid="vault-switcher-add"

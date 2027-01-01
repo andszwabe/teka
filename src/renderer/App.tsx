@@ -3622,6 +3622,15 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
               onOpenArchive={(id) => void handleOpenArchive(id)}
               onLinkArchive={() => void handleLinkArchive()}
               onUnlinkArchive={(id) => void handleUnlinkArchive(id)}
+              onCopyWholeVault={
+                vaultLinked
+                  ? () =>
+                      setCopyToVaultRequest({
+                        selection: { all: true },
+                        label: 'Every shot in this vault',
+                      })
+                  : undefined
+              }
             />
 
             {!summary ? (

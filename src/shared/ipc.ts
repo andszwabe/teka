@@ -1,4 +1,5 @@
 import type {
+  CopyClashDecisions,
   CopyToVaultPlan,
   CopyToVaultResult,
   CopyToVaultSelection,
@@ -953,6 +954,7 @@ export interface TekaApi {
   planCopyToVault(
     selection: CopyToVaultSelection,
     destVaultRoot: string,
+    decisions?: CopyClashDecisions,
   ): Promise<CopyToVaultPlan>;
   executeCopyToVault(plan: CopyToVaultPlan): Promise<CopyToVaultResult>;
 }

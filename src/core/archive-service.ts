@@ -310,6 +310,7 @@ import {
   reconcileVaultTransfers,
 } from './transfer';
 import type {
+  CopyClashDecisions,
   CopyToVaultPlan,
   CopyToVaultResult,
   CopyToVaultSelection,
@@ -8665,12 +8666,16 @@ export class ArchiveService {
       });
   }
 
+  /** File hashes kept between copy previews, keyed by path, size and change time. */
+  private readonly copyHashCache = new Map<string, string>();
+
   /**
    * Builds a side-effect-free plan to copy selected whole shots or artworks into another TEKA vault.
    */
   async planCopyToVault(
     selection: CopyToVaultSelection,
     destVaultRoot: string,
+    decisions?: CopyClashDecisions,
   ): Promise<CopyToVaultPlan> {
     if (!this.db || !this.archiveRootRaw) {
       throw new Error(CLOSED_MESSAGE);
@@ -8685,6 +8690,8 @@ export class ArchiveService {
       sourceStacks: this.cachedStacks,
       sourceFiles: this.db.getAllFiles(),
       sourceFileArtworkLinks: this.db.getAllFileArtworkLinks(),
+      decisions,
+      hashCache: this.copyHashCache,
     });
   }
 

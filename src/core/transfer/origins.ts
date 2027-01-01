@@ -93,6 +93,8 @@ function parseTransfers(raw: unknown): OriginTransferRecord[] {
             creators: Array.isArray(f.creators)
               ? f.creators.filter((v): v is string => typeof v === 'string' && v.length > 0)
               : [],
+            ...(Array.isArray(f.renumbered) ? { renumbered: f.renumbered } : {}),
+            ...(f.sharesIdentity === true ? { sharesIdentity: true } : {}),
           }))
       : [];
     out.push({
@@ -351,8 +353,11 @@ export function readTransferredOriginIndex(vaultRoot: string): TransferredOrigin
     for (const transfer of originFile.transfers) {
       if (transfer.state !== 'completed') continue;
       for (const file of transfer.files) {
-        if (file.documentId) index.documentIds.add(file.documentId);
-        if (file.imageDataHash) index.imageDataHashes.add(file.imageDataHash);
+        // A picture the vault already had counts as copied in only at its new path.
+        if (file.documentId && !file.sharesIdentity) index.documentIds.add(file.documentId);
+        if (file.imageDataHash && !file.sharesIdentity) {
+          index.imageDataHashes.add(file.imageDataHash);
+        }
         if (file.destRelativePath) {
           index.destRelativePaths.add(toNfc(file.destRelativePath).replace(/\\/g, '/'));
         }

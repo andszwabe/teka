@@ -31,6 +31,25 @@ export interface CopyToVaultSelection {
   shotKeys?: string[];
   artworkInvNos?: string[];
   fileIds?: string[];
+  /** Every shot in the source vault. */
+  all?: boolean;
+}
+
+/** What the user chose for a shot that clashes with something in the destination vault. */
+export type CopyClashChoice = 'same_work' | 'keep_separate' | 'skip';
+
+export type CopyClashDecisions = Record<string, CopyClashChoice>;
+
+export interface CopyRenumber {
+  from: string;
+  to: string;
+}
+
+export interface CopyChoiceSummary {
+  sameWork: number;
+  keptSeparate: number;
+  skipped: number;
+  renumbered: CopyRenumber[];
 }
 
 export interface CopyVaultOption {
@@ -51,6 +70,7 @@ export type CopyFilePlanStatus =
   | 'copy'
   | 'identical'
   | 'same_photo_different_details'
+  | 'kept_destination'
   | 'cloud_only'
   | 'source_missing';
 
@@ -71,6 +91,10 @@ export interface CopyFilePlanItem {
   matchedDestPaths: string[];
   artworkInvNos: string[];
   creators: string[];
+  /** Work numbers to change on the copy only; the source file keeps its own. */
+  renumber?: CopyRenumber[];
+  /** The destination already holds this same picture, so the copy is tracked by its path only. */
+  sharesIdentity?: boolean;
 }
 
 export interface CopyShotPlanItem {
@@ -81,6 +105,10 @@ export interface CopyShotPlanItem {
   artworkInvNos: string[];
   status: 'new' | 'already_there' | 'needs_decision';
   decisionReason?: CopyDecisionReason;
+  /** Set for clashes the user can decide, whether or not a choice was made. */
+  clash?: 'same_photo_different_details' | 'ambiguous_work_number';
+  choice?: CopyClashChoice;
+  allowedChoices?: CopyClashChoice[];
   conflictingWorkNumber?: string;
   message: string;
   joinedWorkInvNo?: string;
@@ -137,6 +165,7 @@ export interface CopyToVaultResult {
   originFilePath: string | null;
   destVaultId: string;
   destVaultLabel: string;
+  choices: CopyChoiceSummary;
 }
 
 export type OriginTransferState = 'in_progress' | 'completed' | 'rolled_back' | 'failed';
@@ -150,6 +179,9 @@ export interface OriginCopiedFileRecord {
   fileSha256: string | null;
   artworkInvNos: string[];
   creators: string[];
+  /** Work numbers this copy had in the source vault before they were changed. */
+  renumbered?: CopyRenumber[];
+  sharesIdentity?: boolean;
 }
 
 export interface OriginTransferRecord {
@@ -162,6 +194,7 @@ export interface OriginTransferRecord {
   sourceVaultLabel: string;
   sourceVaultRole: UserRole | null;
   files: OriginCopiedFileRecord[];
+  choices?: CopyChoiceSummary;
   /** Transient recovery data cleared once `state` leaves `'in_progress'`. */
   pendingPresentation?: CopyPresentationEntry[];
 }

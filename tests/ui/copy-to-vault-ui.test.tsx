@@ -201,6 +201,7 @@ describe('F-016 UI: SelectionDock trigger & CopyToVaultModal review flow', () =>
       originFilePath: '/vaults/curator/.teka/origins/11111111-1111-4111-8111-111111111111.json',
       destVaultId: '22222222-2222-4222-8222-222222222222',
       destVaultLabel: 'Soren Lind',
+      choices: { sameWork: 0, keptSeparate: 0, skipped: 1, renumbered: [] },
     };
 
     const teka = {
@@ -251,5 +252,62 @@ describe('F-016 UI: SelectionDock trigger & CopyToVaultModal review flow', () =>
     expect(doneEl).not.toBeNull();
     expect(doneEl!.textContent).toContain('Copied 1 shot (2 files) to Soren Lind');
     expect(teka.executeCopyToVault).toHaveBeenCalledWith(plan);
+  });
+
+  it('offers Same work / Keep separate / Skip on a clash and previews again with the choice', async () => {
+    const clashShot = {
+      shotKey: 's3',
+      displayTitle: 'Vessel',
+      assetRole: 'work_stack' as const,
+      creators: [],
+      artworkInvNos: ['001'],
+      status: 'needs_decision' as const,
+      clash: 'ambiguous_work_number' as const,
+      allowedChoices: ['same_work' as const, 'keep_separate' as const, 'skip' as const],
+      message: 'Skipped.',
+      folderSuffixed: false,
+      destFolderRelative: null,
+      files: [],
+    };
+    const vault = { id: 'dest', path: '/vaults/dest', label: 'Example Gallery' };
+    const plan = {
+      destVault: { ...vault, root: vault.path, role: null },
+      shots: [clashShot],
+      counts: { newShots: 0, filesToCopy: 0, bytesToCopy: 0 },
+      cameraOriginalsNote: '',
+    };
+    const teka = {
+      listCopyTargetVaults: vi.fn(async () => [{ ...vault, artistName: null, role: null }]),
+      planCopyToVault: vi.fn(async () => plan),
+    };
+    (dom.win as unknown as { teka: object }).teka = teka;
+
+    await act(async () => {
+      root = createRoot(dom.container as unknown as Element);
+      root.render(
+        React.createElement(CopyToVaultModal, {
+          selection: { all: true },
+          selectionLabel: 'Every shot in this vault',
+          onClose: vi.fn(),
+        }),
+      );
+    });
+    await settle();
+    await act(async () => {
+      find('copy-target-vault-dest')!.click();
+    });
+    await settle();
+
+    expect(find('copy-choice-same_work')?.textContent).toBe('Same work');
+    expect(find('copy-choice-keep_separate')?.textContent).toBe('Keep separate');
+    expect(find('copy-choice-skip')?.textContent).toBe('Skip');
+
+    await act(async () => {
+      find('copy-choice-keep_separate')!.click();
+    });
+    await settle();
+    expect(teka.planCopyToVault).toHaveBeenLastCalledWith({ all: true }, '/vaults/dest', {
+      s3: 'keep_separate',
+    });
   });
 });

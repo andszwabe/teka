@@ -1,7 +1,11 @@
 import path from 'node:path';
 import { app, dialog, ipcMain, shell, systemPreferences, type BrowserWindow } from 'electron';
 import type { ArchiveService } from '../core/archive-service';
-import type { CopyToVaultPlan, CopyToVaultSelection } from '../shared/transfer';
+import type {
+  CopyClashDecisions,
+  CopyToVaultPlan,
+  CopyToVaultSelection,
+} from '../shared/transfer';
 import { IMPORT_EDITED_DIR, IMPORT_RAW_DIR } from '../shared/import-context';
 import { deriveSessionCards } from '../core/import-session/cards';
 import { commitImport, cleanupEditedCopies } from '../core/import-session/commit';
@@ -1796,13 +1800,19 @@ export function registerIpcHandlers(
 
   handleSafe(
     'teka:planCopyToVault',
-    async (_e, selection: CopyToVaultSelection, destVaultRoot: string) => {
+    async (
+      _e,
+      selection: CopyToVaultSelection,
+      destVaultRoot: string,
+      decisions?: CopyClashDecisions,
+    ) => {
       if (!selection || typeof selection !== 'object') {
         throw new Error('Invalid copy selection');
       }
       return archiveService.planCopyToVault(
         selection,
         requireNonEmptyString(destVaultRoot, 'destVaultRoot'),
+        decisions && typeof decisions === 'object' ? decisions : undefined,
       );
     },
   );
