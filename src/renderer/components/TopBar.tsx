@@ -28,6 +28,8 @@ export interface TopBarProps {
   onModeChange?: (modeId: ModeId) => void;
   /** Called when the wordmark is clicked (Home reset). Falls back to switching to Browse. */
   onHome?: () => void;
+  /** Says where Home goes, when that is not Browse Artworks. */
+  homeTitle?: string;
   /** Optional vault label (no longer rendered in the top bar; shown bottom-left in the switcher). */
   vaultName?: string;
   /** Compact Undo/Redo controls shown only when no right panel is open and history exists. */
@@ -382,6 +384,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   modes,
   onModeChange,
   onHome,
+  homeTitle = 'Home (Browse Artworks)',
   undoRedo = null,
   viewMode,
   displayName,
@@ -509,7 +512,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               type="button"
               data-testid="topbar-wordmark"
               aria-label={wordmarkLabel === 'TEKA' ? 'TEKA — Home' : `${wordmarkLabel} — Home`}
-              title="Home (Browse Artworks)"
+              title={homeTitle}
               onClick={() => (onHome ? onHome() : handleModeSelect('browse'))}
               className="teka-topbar-wordmark font-editorial border-0"
             >

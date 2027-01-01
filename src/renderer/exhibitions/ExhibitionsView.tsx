@@ -51,6 +51,20 @@ function draftOf(view: ExhibitionView): Draft {
   };
 }
 
+/**
+ * The Exhibitions view opened on one exhibition, or on a new one when `target` is null. Unsaved
+ * typing for this vault is kept instead.
+ */
+export function exhibitionsModeState(
+  prev: Record<string, unknown>,
+  vaultPath: string | null,
+  target: ExhibitionView | null,
+): Record<string, unknown> {
+  const kept = prev.vaultPath === vaultPath ? (prev.draft as Draft | null | undefined) : null;
+  if (kept?.dirty) return prev;
+  return { vaultPath, draft: target ? draftOf(target) : NEW_DRAFT };
+}
+
 function attachmentLabel(attachment: ExhibitionAttachment): string {
   switch (attachment.kind) {
     case 'shot':
