@@ -6,6 +6,7 @@ import type {
 } from '../shared/history';
 import type { ArchiveSummary } from '../shared/types';
 import { PortfolioShell } from './portfolio/shell/PortfolioShell';
+import { ExhibitionsView } from './exhibitions/ExhibitionsView';
 
 export type ModeId = string;
 
@@ -70,6 +71,16 @@ export const PORTFOLIO_MODE: ModeDefinition = {
   component: PortfolioShell,
   requiresLinkedVault: true,
   unlinkedMessage: 'Portfolio is available again when the vault folder is back.',
+};
+
+/** Registered by the app only for a curator looking at a vault of their own. */
+export const EXHIBITIONS_MODE: ModeDefinition = {
+  id: 'exhibitions',
+  label: 'Exhibitions',
+  shortcut: 'g',
+  component: ExhibitionsView,
+  requiresLinkedVault: true,
+  unlinkedMessage: 'Exhibitions are available again when the vault folder is back.',
 };
 
 /**

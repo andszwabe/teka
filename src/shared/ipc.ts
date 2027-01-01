@@ -5,6 +5,13 @@ import type {
   CopyToVaultSelection,
   CopyVaultOption,
 } from './transfer';
+import type {
+  ExhibitionAttachment,
+  ExhibitionChoices,
+  ExhibitionDetails,
+  ExhibitionList,
+  ExhibitionReply,
+} from './exhibitions';
 import type { UpdateInstallResult, UpdateState } from './updates';
 import type {
   AddVaultInput,
@@ -957,6 +964,20 @@ export interface TekaApi {
     decisions?: CopyClashDecisions,
   ): Promise<CopyToVaultPlan>;
   executeCopyToVault(plan: CopyToVaultPlan): Promise<CopyToVaultResult>;
+  listExhibitions(): Promise<ExhibitionReply<ExhibitionList>>;
+  listExhibitionChoices(): Promise<ExhibitionReply<ExhibitionChoices>>;
+  createExhibition(
+    details: ExhibitionDetails,
+    fromEventId: string | null,
+  ): Promise<ExhibitionReply<{ eventId: string }>>;
+  saveExhibition(
+    eventId: string,
+    details: ExhibitionDetails,
+    revision: string,
+  ): Promise<ExhibitionReply<{ eventId: string }>>;
+  deleteExhibition(eventId: string, revision: string): Promise<ExhibitionReply<{ eventId: string }>>;
+  /** Opens a file picker in the vault; null when the person cancels. */
+  pickExhibitionPdfPage(page: number): Promise<ExhibitionReply<ExhibitionAttachment | null>>;
 }
 
 export type ShowInFileManagerResult = { ok: true } | { ok: false; message: string };

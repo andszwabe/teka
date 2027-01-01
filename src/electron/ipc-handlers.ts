@@ -6,6 +6,7 @@ import type {
   CopyToVaultPlan,
   CopyToVaultSelection,
 } from '../shared/transfer';
+import type { ExhibitionDetails, ExhibitionReply } from '../shared/exhibitions';
 import { IMPORT_EDITED_DIR, IMPORT_RAW_DIR } from '../shared/import-context';
 import { deriveSessionCards } from '../core/import-session/cards';
 import { commitImport, cleanupEditedCopies } from '../core/import-session/commit';
@@ -1794,6 +1795,66 @@ export function registerIpcHandlers(
 
   handleSafe('teka:listPendingRecoveryTransactions', async () =>
     archiveService.listPendingRecoveryTransactions(),
+  );
+
+  // Refusals are answers here, so the window shows the sentence and not Electron's wrapping of it.
+  const exhibitionReply = async <T>(run: () => T | Promise<T>): Promise<ExhibitionReply<T>> => {
+    try {
+      return { ok: true, value: await run() };
+    } catch (err) {
+      console.warn('[TEKA] Exhibition request refused:', err);
+      const message = err instanceof Error ? err.message : '';
+      return {
+        ok: false,
+        message:
+          message && !(err as NodeJS.ErrnoException).code
+            ? message
+            : 'TEKA could not finish that, so nothing was changed. Check that the vault folder is there and try again.',
+      };
+    }
+  };
+
+  handleSafe('teka:listExhibitions', () =>
+    exhibitionReply(() => archiveService.listExhibitions()),
+  );
+  handleSafe('teka:listExhibitionChoices', () =>
+    exhibitionReply(() => archiveService.listExhibitionChoices()),
+  );
+  handleSafe(
+    'teka:createExhibition',
+    (_e, details: ExhibitionDetails, fromEventId: string | null) =>
+      exhibitionReply(async () => {
+        const saved = await archiveService.createExhibition(details, fromEventId);
+        return { eventId: saved.record.eventId };
+      }),
+  );
+  handleSafe(
+    'teka:saveExhibition',
+    (_e, eventId: string, details: ExhibitionDetails, revision: string) =>
+      exhibitionReply(async () => {
+        await archiveService.saveExhibition(eventId, details, revision);
+        return { eventId };
+      }),
+  );
+  handleSafe('teka:deleteExhibition', (_e, eventId: string, revision: string) =>
+    exhibitionReply(async () => {
+      await archiveService.deleteExhibition(eventId, revision);
+      return { eventId };
+    }),
+  );
+  handleSafe('teka:pickExhibitionPdfPage', (_e, page: number) =>
+    exhibitionReply(async () => {
+      const state = archiveService.getVaultState();
+      const active = state.vaults.find((v) => v.id === state.activeVaultId);
+      const picked = await dialog.showOpenDialog({
+        title: 'Choose a PDF in this vault',
+        ...(active ? { defaultPath: active.path } : {}),
+        properties: ['openFile'],
+        filters: [{ name: 'PDF', extensions: ['pdf'] }],
+      });
+      const file = picked.canceled ? undefined : picked.filePaths[0];
+      return file ? archiveService.describeExhibitionPdfPage(file, page) : null;
+    }),
   );
 
   handleSafe('teka:listCopyTargetVaults', async () => archiveService.listCopyTargetVaults());

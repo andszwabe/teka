@@ -122,6 +122,7 @@ import { TopBar, hasOpenDialog } from './components/TopBar';
 import { VenuesView } from './components/VenuesView';
 import { UpdateNotice } from './components/UpdateNotice';
 import {
+  EXHIBITIONS_MODE,
   ModeContext,
   modeRegistry,
   resolveModeShortcutAction,
@@ -1473,6 +1474,17 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     },
     [commitNavigation],
   );
+
+  // Exhibitions are the curator's own record, so the view exists only for one, in their own vault.
+  const showExhibitions = userProfile.role === 'curator' && !vaultState.viewingArchiveId;
+  useEffect(() => {
+    if (!showExhibitions) return;
+    const unregister = modeRegistry.register(EXHIBITIONS_MODE);
+    return () => {
+      unregister();
+      if (activeModeRef.current === EXHIBITIONS_MODE.id) handleModeChange('browse');
+    };
+  }, [showExhibitions, handleModeChange]);
 
   const handleStageChange = useCallback(
     (nextStage: AppStage) => {

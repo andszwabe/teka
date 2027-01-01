@@ -21,6 +21,7 @@ import type {
   SaveVaultNameInput,
   TekaApi,
 } from '../shared/ipc';
+import type { ExhibitionDetails } from '../shared/exhibitions';
 import type {
   CopyClashDecisions,
   CopyToVaultPlan,
@@ -436,6 +437,16 @@ const api: TekaApi = {
   ) => ipcRenderer.invoke('teka:planCopyToVault', selection, destVaultRoot, decisions),
   executeCopyToVault: (plan: CopyToVaultPlan) =>
     ipcRenderer.invoke('teka:executeCopyToVault', plan),
+  listExhibitions: () => ipcRenderer.invoke('teka:listExhibitions'),
+  listExhibitionChoices: () => ipcRenderer.invoke('teka:listExhibitionChoices'),
+  createExhibition: (details: ExhibitionDetails, fromEventId: string | null) =>
+    ipcRenderer.invoke('teka:createExhibition', details, fromEventId),
+  saveExhibition: (eventId: string, details: ExhibitionDetails, revision: string) =>
+    ipcRenderer.invoke('teka:saveExhibition', eventId, details, revision),
+  deleteExhibition: (eventId: string, revision: string) =>
+    ipcRenderer.invoke('teka:deleteExhibition', eventId, revision),
+  pickExhibitionPdfPage: (page: number) =>
+    ipcRenderer.invoke('teka:pickExhibitionPdfPage', page),
 };
 
 contextBridge.exposeInMainWorld('teka', api);

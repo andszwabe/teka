@@ -333,6 +333,14 @@ import {
 import { ensureDirInVault, ReadOnlyVaultError, VaultLinkError, VaultRootGuard, type VaultLink } from './vault/root-guard';
 import { addLinkedArchive, readLinkedArchives, removeLinkedArchive } from './vault/linked-archives';
 import type { LinkArtistVaultInput, LinkedArchive } from '../shared/linked-archive';
+import type {
+  ExhibitionAttachment,
+  ExhibitionChoices,
+  ExhibitionDetails,
+  ExhibitionList,
+} from '../shared/exhibitions';
+import * as exhibitionStore from './exhibitions/store';
+import { attachmentState, pdfPageAttachment, photoRefOf } from './exhibitions/resolve';
 import {
   isVaultId,
   readJsonObjectForUpdate,
@@ -8641,6 +8649,95 @@ export class ArchiveService {
     return filter ? filterPeople(all, filter) : all;
   }
 
+  private exhibitionsRoot(): string {
+    if (!this.db || !this.archiveRootRaw) throw new Error(CLOSED_MESSAGE);
+    return this.archiveRootRaw;
+  }
+
+  /** The vault's own exhibition records, with what they point at looked up in the index. */
+  listExhibitions(): ExhibitionList {
+    const root = this.exhibitionsRoot();
+    const { exhibitions, problems } = exhibitionStore.readExhibitions(root);
+    const files = this.cachedStacks.flatMap((s) => s.files).filter(ArchiveService.isLiveIndexedFile);
+    const byId = new Map(files.map((f) => [f.fileId, f]));
+    const works = new Set(this.listArtworks().map((a) => a.artworkInvNo));
+    const links = this.db!.getAllFileEventLinks();
+    return {
+      problems,
+      exhibitions: exhibitions.map((stored) => ({
+        ...stored,
+        attachmentStates: stored.record.attachments.map((a) =>
+          attachmentState(root, a, files, works),
+        ),
+        // By id only: an event with the same title is a different event.
+        installationPhotos: links
+          .filter((l) => l.event_id === stored.record.eventId)
+          .flatMap((l) => {
+            const file = byId.get(l.file_id);
+            return file ? [{ fileId: file.fileId, label: file.fileNameNfc }] : [];
+          }),
+      })),
+    };
+  }
+
+  /** `fromEventId` takes over the id an event's photos already carry, so they appear here. */
+  async createExhibition(details: ExhibitionDetails, fromEventId?: string | null) {
+    const root = this.exhibitionsRoot();
+    await this.assertVaultWritable();
+    return exhibitionStore.createExhibition(root, fromEventId ?? `ev_${crypto.randomUUID()}`, details);
+  }
+
+  async saveExhibition(eventId: string, details: ExhibitionDetails, expectedRevision: string) {
+    const root = this.exhibitionsRoot();
+    await this.assertVaultWritable();
+    return exhibitionStore.saveExhibition(root, eventId, details, expectedRevision);
+  }
+
+  async deleteExhibition(eventId: string, expectedRevision: string): Promise<void> {
+    const root = this.exhibitionsRoot();
+    await this.assertVaultWritable();
+    exhibitionStore.deleteExhibition(root, eventId, expectedRevision);
+  }
+
+  /** What can be attached to an exhibition from this vault. Reads only. */
+  listExhibitionChoices(): ExhibitionChoices {
+    this.exhibitionsRoot();
+    const artworks = this.listArtworks();
+    const shots = this.cachedStacks.flatMap((stack) => {
+      const refs = stack.files
+        .filter(ArchiveService.isLiveIndexedFile)
+        .map(photoRefOf)
+        .filter((r) => r.documentId || r.contentHash);
+      return refs.length > 0
+        ? [{ label: stack.displayTitle, fileId: stack.previewFile?.fileId ?? null, photos: refs }]
+        : [];
+    });
+    const artists = new Map<string, { name: string; archiveId?: string }>();
+    for (const artwork of artworks) {
+      for (const name of artwork.creators ?? []) artists.set(name, { name });
+    }
+    for (const a of this.listLinkedArchives()) {
+      artists.set(a.name, { name: a.name, archiveId: a.archiveId });
+    }
+    return {
+      shots,
+      works: artworks.map((a) => ({ artworkInvNo: a.artworkInvNo, title: a.title })),
+      artists: [...artists.values()].sort((a, b) => a.name.localeCompare(b.name)),
+      events: this.listEvents()
+        .filter((e) => isPermanentEventId(e.eventId))
+        .map((e) => ({
+          eventId: e.eventId,
+          title: e.title,
+          year: e.year ?? null,
+          venue: e.venue ?? null,
+        })),
+    };
+  }
+
+  describeExhibitionPdfPage(pdfPath: string, page: number): ExhibitionAttachment {
+    return pdfPageAttachment(this.exhibitionsRoot(), pdfPath, page);
+  }
+
   /**
    * Lists known non-missing TEKA vaults other than the open vault as copy destinations.
    */
@@ -8867,6 +8964,9 @@ export const WRITING_METHODS = [
   'setVenueCoverFromTeka',
   'setVenueCoverFromDisk',
   'unlinkArtworkFromEvent',
+  'createExhibition',
+  'saveExhibition',
+  'deleteExhibition',
 ] as const satisfies ReadonlyArray<keyof ArchiveService>;
 
 for (const name of WRITING_METHODS) {

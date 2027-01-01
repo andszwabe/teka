@@ -28,6 +28,7 @@ audit test `tests/audit/storage-contract.test.ts` enforces it mechanically.*
 | Artist portrait (processed JPEG) | `<vault>/.teka/artist-portrait.jpg` | information — synced with `artist.json` across machines | no |
 | Session state, drafts | `<vault>/imports/<session>/` | information (D-96/D-97) | no |
 | Linked artist archives (name, linked vault's id and folder) | `<vault>/.teka/archives/<archiveId>.json` | information — the curator's links; linking copies nothing and writes nothing into the linked vault | no |
+| Curator's exhibitions | `<vault>/.teka/exhibitions/<eventId>.json` | information — a record of its own, separate from Events, so an exhibition without photos stays. `<eventId>` is the permanent `ev_<uuid>` that installation photos carry; attached photos are found by document id or content hash and are never rewritten | no |
 | Index and thumbnails of a linked (read-only) vault | `<app data>/teka/linked/archives/<vaultId>/`, `<cache>/teka/linked/archives/<vaultId>/` | derived; kept apart so a linked vault never shares state with one opened for writing; no `ops.sqlite` | yes |
 | Vocabulary, prefills, recents | `<vault>/.teka/vault.json` | learned usage — not derivable from files | no |
 | Index (`index.sqlite`) | `<app data>/teka/archives/<vaultId>/` | derived; a DB inside a synced folder stalls Drive (D-113 evidence) | **yes — delete + rescan** |
