@@ -27,6 +27,7 @@ export const VenueLinkField: React.FC<VenueLinkFieldProps> = ({
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const available =
+    typeof window !== 'undefined' &&
     typeof window.teka?.listVenueRecords === 'function' &&
     typeof window.teka?.setEventVenue === 'function';
 
