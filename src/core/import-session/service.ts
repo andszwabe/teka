@@ -484,6 +484,18 @@ export function decideShot(
   });
 }
 
+/** Follows join chains to the card whose files are actually archived. */
+function finalJoinedCard(record: SessionRecord, cardId: string): string {
+  let current = cardId;
+  const seen = new Set<string>([current]);
+  for (;;) {
+    const next = record.joins.find((join) => join.fromCardId === current)?.intoCardId;
+    if (!next || seen.has(next)) return current;
+    seen.add(next);
+    current = next;
+  }
+}
+
 export function splitShot(
   importsRoot: string,
   id: string,
@@ -515,7 +527,8 @@ export function joinShots(
       );
     }
     // An archived shot is never planned again, so a file joined into it would silently be left out.
-    if (record.shots[override.intoCardId]?.committedAt) {
+    // Follow any earlier join chain: the card that ends up archived may not be the direct target.
+    if (record.shots[finalJoinedCard(record, override.intoCardId)]?.committedAt) {
       throw new ImportRefusalError(
         'SHOT_ARCHIVED',
         'That shot is already in your archive, so TEKA cannot add files to it. Nothing was changed.',
@@ -523,7 +536,7 @@ export function joinShots(
       );
     }
     // Moving files out of an archived shot would offer them for archiving a second time.
-    if (record.shots[override.fromCardId]?.committedAt) {
+    if (record.shots[finalJoinedCard(record, override.fromCardId)]?.committedAt) {
       throw new ImportRefusalError(
         'SHOT_ARCHIVED',
         'That shot is already in your archive, so TEKA cannot move files out of it. Nothing was changed.',
@@ -559,7 +572,11 @@ export function unjoinShots(
       );
     }
     // Separating them now would offer an already archived file for archiving a second time.
-    if (record.shots[override.intoCardId]?.committedAt) {
+    // A chain joined through the target can end at an archived card even if the target itself is not archived.
+    if (
+      record.shots[finalJoinedCard(record, override.intoCardId)]?.committedAt ||
+      record.shots[finalJoinedCard(record, override.fromCardId)]?.committedAt
+    ) {
       throw new ImportRefusalError(
         'SHOT_ARCHIVED',
         'That shot is already in your archive, so TEKA cannot separate it. Nothing was changed.',

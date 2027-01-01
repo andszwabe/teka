@@ -250,4 +250,56 @@ describe('joined files are checked against the card they join', () => {
     ).resolves.toMatchObject({ ok: false, code: 'SHOT_ARCHIVED' });
     expect(await deriveSessionCards(importsRoot, id)).toEqual(before);
   }, 120000);
+
+  it('refuses to undo a join in a chain that ends at an archived shot', async () => {
+    const session = await joinSession();
+    const { importsRoot, id } = session;
+    const small = session.cardOf(SMALL_COPY).cardId;
+    const target = session.cardOf(TARGET).cardId;
+    const final = session.cardOf(RECOMPRESSED).cardId;
+
+    await session.join('joinShots', SMALL_COPY);
+    const joined = await deriveSessionCards(importsRoot, id);
+    const targetCard = joined.find((card) => card.files.some((f) => f.fileNameNfc === TARGET))!.cardId;
+    await expect(
+      runImportCommand('joinShots', {
+        importsRoot,
+        sessionId: id,
+        fromCardId: targetCard,
+        intoCardId: final,
+      }),
+    ).resolves.toMatchObject({ ok: true });
+
+    const chained = await deriveSessionCards(importsRoot, id);
+    const chainedFinal = chained.find((card) => card.files.some((f) => f.fileNameNfc === RECOMPRESSED))!.cardId;
+    setStage(importsRoot, id, 'context');
+    setStage(importsRoot, id, 'source');
+    setStage(importsRoot, id, 'summary');
+    setStage(importsRoot, id, 'copy');
+    setStage(importsRoot, id, 'classify');
+    setStage(importsRoot, id, 'describe');
+    setStage(importsRoot, id, 'review');
+    transitionCommitStage(importsRoot, id, 'commit');
+    markShotsCommitted(importsRoot, id, [chainedFinal]);
+    transitionCommitStage(importsRoot, id, 'describe');
+    const before = await deriveSessionCards(importsRoot, id);
+
+    await expect(
+      runImportCommand('unjoinShots', {
+        importsRoot,
+        sessionId: id,
+        fromCardId: small,
+        intoCardId: target,
+      }),
+    ).resolves.toMatchObject({ ok: false, code: 'SHOT_ARCHIVED' });
+    await expect(
+      runImportCommand('unjoinShots', {
+        importsRoot,
+        sessionId: id,
+        fromCardId: targetCard,
+        intoCardId: final,
+      }),
+    ).resolves.toMatchObject({ ok: false, code: 'SHOT_ARCHIVED' });
+    expect(await deriveSessionCards(importsRoot, id)).toEqual(before);
+  }, 120000);
 });
