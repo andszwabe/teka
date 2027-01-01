@@ -198,10 +198,6 @@ describe('blocks', () => {
     });
   });
 
-  it('does not read an event-series number as a camera number', () => {
-    expect(pair('EVT1583.jpg', 'EVT1584.jpg')).toMatchObject({ decision: 'ask', blockedBy: [] });
-  });
-
   it('lets an identical copy through', () => {
     expect(second(file('_ABC7028.jpg', hash('a')), file('_ABC7029.jpg', hash('a'))).decision).toBe(
       'join',
@@ -216,6 +212,61 @@ describe('blocks', () => {
     ]);
     expect(rows.get('Moules.jpg')?.decision).toBe('join');
     expect(rows.get('Moules.png')).toMatchObject({ decision: 'ask', blockedBy: ['capture-time'] });
+  });
+});
+
+describe('event-series prefixes', () => {
+  const near = (
+    left = 'QRS1583.jpg',
+    right = 'QRS1584.jpg',
+    over: [Partial<StackFile>, Partial<StackFile>] = [{}, {}],
+  ): StackFile[] => [file(left, hash('a'), over[0]), small(right, hash('a', 4), over[1])];
+  const dated = (stem: string): StackFile => file(`2031_09_16 ${stem}.jpg`, hash('unrelated'));
+  const rowOf = (files: StackFile[], path = 'QRS1584.jpg', prefixes?: string[]): EvidenceRow =>
+    groupByEvidence(files, { eventSeriesPrefixes: prefixes }).rows.find(
+      (row) => row.relativePath === path,
+    ) as EvidenceRow;
+  const blocked = { decision: 'separate', blockedBy: ['camera-number'] };
+  const open = { decision: 'ask', blockedBy: [] };
+
+  it('reads the number as a camera number without other evidence', () => {
+    expect(rowOf(near())).toMatchObject(blocked);
+  });
+
+  it('learns the series from a word beside another camera number', () => {
+    expect(rowOf([...near(), dated('Show QRS _XYZ7008')])).toMatchObject(open);
+  });
+
+  it('takes the series from the supplied list', () => {
+    expect(rowOf(near(), 'QRS1584.jpg', ['QRS'])).toMatchObject(open);
+  });
+
+  it('learns nothing from a date alone', () => {
+    const files = near('2031_09_16 Show _ABC7001.jpg', '2031_09_16 Show _ABC7002.jpg');
+    expect(rowOf(files, '2031_09_16 Show _ABC7002.jpg')).toMatchObject(blocked);
+  });
+
+  it('learns nothing from a word beside the same prefix', () => {
+    expect(rowOf([...near(), dated('Show QRS _QRS7008')])).toMatchObject(blocked);
+  });
+
+  it('still blocks on conflicting capture times', () => {
+    const files = near('QRS1583.jpg', 'QRS1584.jpg', [
+      { capture: at('2031:09:16 10:00:00') },
+      { capture: at('2031:09:16 10:00:05') },
+    ]);
+    const row = rowOf([...files, dated('Show QRS _XYZ7008')]);
+    expect(row.blockedBy).toEqual(['capture-time']);
+  });
+
+  it('never learns a prefix that cameras write', () => {
+    const files = [...near('IMG_1583.jpg', 'IMG_1584.jpg'), dated('Show IMG _XYZ7008')];
+    expect(rowOf(files, 'IMG_1584.jpg')).toMatchObject(blocked);
+  });
+
+  it('gives the same report in any file order', () => {
+    const files = [...near(), dated('Show QRS _XYZ7008')];
+    expect(groupByEvidence([files[2], files[1], files[0]])).toEqual(groupByEvidence(files));
   });
 });
 

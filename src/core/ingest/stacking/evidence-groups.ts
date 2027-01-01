@@ -12,6 +12,7 @@ import {
   type SchemeFinding,
   type SchemeReport,
 } from './scheme-detect';
+import { tokenize } from './tokens';
 import type { CardGroup, StackContext, StackFile } from './types';
 import {
   MIN_VERIFIED_QUALITY,
@@ -32,8 +33,8 @@ import {
 export const VERY_CLOSE_MAX_HAMMING = 12;
 export const PROVEN_MIN_MATCH = 0.95;
 
-/** Naming prefixes of event series, which are not camera numbers (e.g. invented event codes). */
-const EVENT_SERIES_PREFIXES: ReadonlySet<string> = new Set(['EVT']);
+/** Prefixes cameras write themselves. A delivery never shows one of these to be an event series. */
+const CAMERA_MAKER_PREFIXES: ReadonlySet<string> = new Set(['IMG', 'DSC', 'DSCF', 'DSCN', 'MG']);
 
 /** 16 bands: two hashes at most 12 bits apart always share at least one band exactly. */
 const BAND_HEX = 4;
@@ -100,6 +101,11 @@ export interface EvidenceOptions {
   /** Today's name cards, for files that cannot be checked. Derived from copies when left out. */
   cards?: readonly CardGroup[];
   context?: StackContext;
+  /**
+   * Prefixes known to number an event series rather than a camera's shots. Real ones are private:
+   * they come from the caller's local settings, never from this repository.
+   */
+  eventSeriesPrefixes?: readonly string[];
 }
 
 interface Item {
@@ -199,7 +205,24 @@ function metadataAgreement(a: StackFile, b: StackFile): string | null {
   return null;
 }
 
-function blocksBetween(a: Item, b: Item): EvidenceBlock[] {
+/**
+ * The listed prefixes, plus those the delivery itself shows to be an event's code: a prefix also
+ * written as a word of its own in a name whose camera number has another prefix.
+ */
+function eventSeriesOf(items: readonly Item[], listed: readonly string[]): Set<string> {
+  const series = new Set(listed.map((prefix) => prefix.toUpperCase()));
+  const prefixes = new Set(items.flatMap((item) => item.name.name.camera?.prefix ?? []));
+  for (const { file, name } of items) {
+    const own = name.name.camera?.prefix;
+    if (!own) continue;
+    for (const word of tokenize(file.stem)) {
+      if (word !== own && prefixes.has(word) && !CAMERA_MAKER_PREFIXES.has(word)) series.add(word);
+    }
+  }
+  return series;
+}
+
+function blocksBetween(a: Item, b: Item, eventSeries: ReadonlySet<string>): EvidenceBlock[] {
   const blocks: EvidenceBlock[] = [];
   const evidence = compareCaptureEvidence(a.file.capture, b.file.capture);
   if (evidence.moment === 'different') blocks.push('capture-time');
@@ -210,8 +233,8 @@ function blocksBetween(a: Item, b: Item): EvidenceBlock[] {
     left &&
     right &&
     left.id !== right.id &&
-    !EVENT_SERIES_PREFIXES.has(left.prefix) &&
-    !EVENT_SERIES_PREFIXES.has(right.prefix)
+    !eventSeries.has(left.prefix) &&
+    !eventSeries.has(right.prefix)
   ) {
     blocks.push('camera-number');
   }
@@ -234,14 +257,19 @@ const pairKey = (a: Item, b: Item): string =>
   [a.file.relativePath, b.file.relativePath].sort(compareText).join('\n');
 
 /** What the evidence table says about one file and a main picture; null when nothing links them. */
-function judge(main: Item, other: Item, provenPairs: ReadonlySet<string>): Verdict | null {
+function judge(
+  main: Item,
+  other: Item,
+  provenPairs: ReadonlySet<string>,
+  eventSeries: ReadonlySet<string>,
+): Verdict | null {
   const link = linkBetween(main, other);
   const picture = comparePictures(main, other);
   if (picture.kind === 'unchecked') return null;
   const veryClose = picture.kind === 'identical' || picture.kind === 'very-close';
   if (!link && !veryClose) return null;
 
-  const blockedBy = blocksBetween(main, other);
+  const blockedBy = blocksBetween(main, other, eventSeries);
   const verdict = (decision: Verdict['decision'], ...reasons: string[]): Verdict => ({
     decision,
     reasons: [...reasons, ...blockedBy.map((block) => BLOCK_REASONS[block])],
@@ -468,6 +496,7 @@ export function groupByEvidence(
     item.rank = rank;
   });
 
+  const eventSeries = eventSeriesOf(items, options.eventSeriesPrefixes ?? []);
   const proven = provenSchemes(names.schemes, byPath);
   const candidates = candidateFinder(items);
 
@@ -485,11 +514,13 @@ export function groupByEvidence(
     members.set(main, group);
     for (const other of candidates(main)) {
       if (mainOf.has(other) || other.rank < main.rank) continue;
-      let verdict = judge(main, other, proven.pairs);
+      let verdict = judge(main, other, proven.pairs, eventSeries);
       if (!verdict) continue;
       if (verdict.decision === 'join' && !verdict.picture.identicalFile) {
         // Two files that cannot be one shot must not meet in a group through its main picture.
-        const blockedBy = [...new Set(group.flatMap((member) => blocksBetween(member, other)))];
+        const blockedBy = [
+          ...new Set(group.flatMap((member) => blocksBetween(member, other, eventSeries))),
+        ];
         if (blockedBy.length > 0) {
           verdict = {
             ...verdict,
