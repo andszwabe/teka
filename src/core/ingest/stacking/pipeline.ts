@@ -93,6 +93,9 @@ function applyRecord(
     toDimension(readTag(record, 'ImageHeight')) ?? toDimension(readTag(record, 'ExifImageHeight'));
   if (width !== null) file.width = width;
   if (height !== null) file.height = height;
+  // The same tag the decoder's auto-rotate follows; 5–8 are the sideways orientations.
+  const orientation = String(record['IFD0:Orientation'] ?? '');
+  if (/rotate (90|270)|^[5-8]$/i.test(orientation)) file.quarterTurned = true;
 
   const make = toText(readTag(record, 'Make'));
   const model = toText(readTag(record, 'Model'));

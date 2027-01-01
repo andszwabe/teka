@@ -110,6 +110,7 @@ export {
   assignVerdicts,
   aspectAgrees,
   computePdqForFile,
+  reverifyAgainst,
   selectPrimaryFrame,
   verdictFor,
   verifyCard,

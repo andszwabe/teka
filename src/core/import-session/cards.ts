@@ -3,7 +3,15 @@ import type { IngestCard } from '../../shared/types';
 import { IMPORT_CONTEXT_FILE, IMPORT_EDITED_DIR, type ImportContextFile } from '../../shared/import-context';
 import { resolveSessionCachePaths } from '../db/paths';
 import { cardsFromGroups, deriveIncomingGroups } from '../ingest/ingest-engine';
-import { assignCardRoles, cleanBaseName, type CardGroup, type StackContext } from '../ingest/stacking';
+import {
+  assignCardRoles,
+  cleanBaseName,
+  reverifyAgainst,
+  selectPrimaryFrame,
+  type CardGroup,
+  type StackContext,
+  type StackFile,
+} from '../ingest/stacking';
 import { normalizePathNfc } from '../naming/unicode';
 import { createDefaultPlatformAdapter } from '../platform';
 import { readVaultSecondLanguage } from '../profile/vault-profile';
@@ -50,6 +58,12 @@ function reassignAfterSplit(group: CardGroup): void {
   assignCardRoles(group);
 }
 
+/** The frame a joined file is compared with. A split can leave unmatched files beside a matched one. */
+function joinReference(group: CardGroup): StackFile | null {
+  const verified = group.files.filter((file) => file.verdict === 'verified');
+  return selectPrimaryFrame(verified) ?? selectPrimaryFrame(group.files);
+}
+
 /**
  * Applies the session's recorded overrides after derivation, in the order the record stores them:
  * every split first (creation order), then every join. An override naming a card or a file that is
@@ -87,12 +101,21 @@ function applySessionOverrides(groups: CardGroup[], record: SessionRecord): void
     }
   }
 
+  // Each target's own reference frame, fixed before anything joins it, so a file that arrived by
+  // an earlier join can never become what later ones are judged against.
+  const references = new Map<CardGroup, StackFile>();
   for (const join of record.joins) {
     const fromIndex = groups.findIndex((group) => group.cardId === join.fromCardId);
     const intoIndex = groups.findIndex((group) => group.cardId === join.intoCardId);
     if (fromIndex < 0 || intoIndex < 0 || fromIndex === intoIndex) continue;
     const from = groups[fromIndex];
     const into = groups[intoIndex];
+    const reference = references.get(into) ?? joinReference(into);
+    // A card with no picture of its own has nothing to compare with; the files keep their verdicts.
+    if (reference) {
+      references.set(into, reference);
+      reverifyAgainst(reference, from.files);
+    }
     into.files = [...into.files, ...from.files];
     // A join merges two independently-resolved cards; without re-running the ladder the merged
     // card would carry two masters. The incoming files are candidates like any others.

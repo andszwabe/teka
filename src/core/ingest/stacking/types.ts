@@ -37,6 +37,8 @@ export interface StackFile {
   mtimeMs: number;
   width: number | null;
   height: number | null;
+  /** The orientation tag shows the stored frame turned by 90° or 270°; `width`/`height` stay as stored. */
+  quarterTurned?: boolean;
   dataless: boolean;
   device: StackFileDevice | null;
   /** How the file says it was taken and edited; absent when its tags were not read. */
