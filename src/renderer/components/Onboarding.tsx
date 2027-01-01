@@ -15,6 +15,8 @@ import {
   vaultNameProblem,
 } from '../../shared/vault-folder-name';
 import { FolderName } from './FolderName';
+import { AccentPicker } from './AccentPicker';
+import { accentCssVariables } from '../../shared/accent';
 
 export type OnboardingStep = 'greeting' | 'name' | 'birth-date' | 'role' | 'folder';
 
@@ -221,6 +223,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
   const [parentFolder, setParentFolder] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [existingPath, setExistingPath] = useState<string | null>(null);
+  const [accent, setAccent] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const locked = busy || creating;
 
@@ -264,6 +267,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
         name: onboardingNameParts(name),
         birthDate: knownBirthDate,
         role,
+        ...(accent ? { accent } : {}),
       });
       if (!result.ok) {
         setError(result.error);
@@ -486,6 +490,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
             {previewPath}
           </p>
         )}
+        <AccentPicker value={accent} onChange={setAccent} />
         <ErrorLine message={error ?? openError} />
         {existingPath && (
           <button
@@ -505,7 +510,13 @@ export const Onboarding: React.FC<OnboardingProps> = ({
   }
 
   return (
-    <main data-testid="onboarding" data-step={step} className="onboarding">
+    <main
+      data-testid="onboarding"
+      data-step={step}
+      className="onboarding"
+      // This page is white in either theme, so it takes the light shade of the colour.
+      style={accentCssVariables(accent, 'light') as React.CSSProperties}
+    >
       {onBack && (
         <button
           type="button"

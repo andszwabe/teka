@@ -27,6 +27,11 @@ body,
   font-family: var(--font-serif);
 }
 
+/* Large titles (serif, 20px and up) carry the vault's colour. An inline colour, as over photos, wins. */
+.font-editorial:is(.text-\[20px\], .text-\[22px\], .text-\[24px\], .text-\[26px\], .text-\[34px\]) {
+  color: var(--brand-text);
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

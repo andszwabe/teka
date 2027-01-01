@@ -981,6 +981,16 @@ medium risk mostly in release workflows and two-feed selection.
 - **Clean-up:** the owner deletes superseded test builds by hand.
 - **Unchanged:** releases only on the owner's call; testers get only real signed releases.
 
+## D-172 · A personal accent colour, kept with the vault
+
+- **Owner decision (2026-12-31).** An exception to the strictly monochrome interface.
+- **Where it shows:** the TEKA name (the top-bar label), large titles (serif, 20px and up), main buttons and progress
+  bars. Small text, photo surrounds, selection markers and status colours stay as they were.
+- **Choice:** black and white (default), eight presets or any colour, in setup and in Settings → Display.
+- **Readability:** only the chosen colour is stored. Each theme derives a darker or lighter shade with at least 4.5:1
+  contrast against its surfaces and its button text (`src/shared/accent.ts`).
+- **Storage:** `<vault>/.teka/appearance.json` (docs/71). Missing, damaged or unrecognised data gives black and white.
+
 ## Open questions
 
 - Where profile and app preference data live, and exactly what they include.

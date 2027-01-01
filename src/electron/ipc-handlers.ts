@@ -169,6 +169,9 @@ function firstRunIdentityFromIpc(raw: Record<string, unknown>): CompleteFirstRun
     ...(raw.secondLanguage !== undefined
       ? { secondLanguage: typeof raw.secondLanguage === 'string' ? raw.secondLanguage : null }
       : {}),
+    ...(raw.accent !== undefined
+      ? { accent: typeof raw.accent === 'string' ? raw.accent : null }
+      : {}),
     ...(normalizeFirstRunArchiveDefaults(raw) ?? {}),
   };
 }
@@ -1593,6 +1596,19 @@ export function registerIpcHandlers(
         throw new Error('Invalid expectedVaultId');
       }
       return archiveService.saveVaultLanguages(languages, expectedVaultId);
+    },
+  );
+  handleSafe('teka:getVaultAccent', async () => archiveService.getVaultAccent());
+  handleSafe(
+    'teka:saveVaultAccent',
+    async (_e, accent: unknown, expectedVaultId?: unknown) => {
+      if (accent !== null && typeof accent !== 'string') throw new Error('Invalid accent');
+      return archiveService.saveVaultAccent(
+        accent,
+        expectedVaultId === undefined
+          ? undefined
+          : requireNullableString(expectedVaultId, 'expectedVaultId'),
+      );
     },
   );
   handleSafe(

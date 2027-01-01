@@ -11,6 +11,7 @@ globs: "src/renderer/**/*.tsx, src/renderer/**/*.ts, src/renderer/**/*.css"
 - Zero Gradients. Zero Decorative Colors. The UI exists strictly to frame fine-art photography without biasing the viewer's perception of painting colors.
 - Palette: Pure neutral monochrome scale only — calibrated neutral light mode (off-white #F7F7F7 / white #FFFFFF surfaces, subtle 1px hairline borders #E2E2E2, near-black #141414 primary text, neutral gray #5E5E5E secondary text) and optional neutral dark gray mode (#1E1E1E / #262626 surfaces, zero blue tint).
 - Color Exceptions (Functional Only): Only use restrained semantic color for destructive errors, crash-recovery alerts, or the toggleable Gamut Warning overlay in Loupe view. Everything else—selected states, badges, active tabs, buttons—uses monochrome contrast (inverted black/white pills, crisp borders, weight changes).
+- The one personal exception (D-172): the vault's chosen accent colour, on the TEKA name, large titles, main buttons and progress bars only. Default is black and white.
 
 ## 2. Typography
 - Large Headings (Years, Exhibition Titles, Artwork Titles, Modal Headers): Clean, refined Serif font (e.g., Newsreader, Instrument Serif, or Georgia fallback—bundled locally so the app works 100% offline).

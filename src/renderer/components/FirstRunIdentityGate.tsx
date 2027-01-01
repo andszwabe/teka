@@ -1,4 +1,5 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
+import { AccentPicker } from './AccentPicker';
 import { DEFAULT_CREDIT_TEMPLATE } from '../../shared/credit';
 import {
   isKnownMediumPart,
@@ -49,6 +50,8 @@ export interface FirstRunFormValues {
   defaultCreditLine: string;
   representedGalleries: readonly string[];
   galleryDraft?: string;
+  /** Left out when the person did not touch the choice. */
+  accent?: string | null;
 }
 
 export function buildFirstRunSubmitPayload(
@@ -62,6 +65,7 @@ export function buildFirstRunSubmitPayload(
     displayName: DEFAULT_USER_DISPLAY_NAME,
     mainLanguage: values.mainLanguage,
     secondLanguage: values.secondLanguage || null,
+    ...(values.accent !== undefined ? { accent: values.accent } : {}),
   };
 
   const cleanArtist = values.artistName.normalize('NFC').trim();
@@ -127,6 +131,10 @@ interface FirstRunIdentityGateProps {
   initialMainLanguage?: string;
   initialSecondLanguage?: string | null;
   onComplete: (input: CompleteFirstRunIdentityInput) => Promise<void> | void;
+  /** The colour the vault already has. */
+  initialAccent?: string | null;
+  /** Shows a picked colour at once; it is saved with the rest of the form. */
+  onAccentPreview?: (accent: string | null) => void;
 }
 
 export const FirstRunIdentityGate: React.FC<FirstRunIdentityGateProps> = ({
@@ -136,7 +144,17 @@ export const FirstRunIdentityGate: React.FC<FirstRunIdentityGateProps> = ({
   initialMainLanguage,
   initialSecondLanguage,
   onComplete,
+  initialAccent = null,
+  onAccentPreview,
 }) => {
+  const [accent, setAccent] = useState<string | null | undefined>(undefined);
+  const changeAccent = useCallback(
+    (next: string | null) => {
+      setAccent(next);
+      onAccentPreview?.(next);
+    },
+    [onAccentPreview],
+  );
   const [role, setRole] = useState<UserRole>(normalizeProfileRole(initialProfile?.role));
   const [mainLanguage, setMainLanguage] = useState<string>(
     normalizeMainLanguage(initialMainLanguage ?? DEFAULT_MAIN_LANGUAGE),
@@ -260,6 +278,7 @@ export const FirstRunIdentityGate: React.FC<FirstRunIdentityGateProps> = ({
       defaultCreditLine,
       representedGalleries,
       galleryDraft,
+      accent,
     });
     if (!res.ok) {
       setError(res.error);
@@ -567,6 +586,7 @@ export const FirstRunIdentityGate: React.FC<FirstRunIdentityGateProps> = ({
             </span>
           </div>
         </section>
+        <AccentPicker value={accent === undefined ? initialAccent : accent} onChange={changeAccent} />
         {error && <p data-testid="first-run-error" className="text-[11px] m-0" style={{ color: 'var(--alert-error)' }}>{error}</p>}
         <button type="submit" disabled={submitting} data-testid="first-run-submit" className="h-9 px-4 text-[13px] font-medium border-0 rounded-[5px] cursor-pointer mt-1 transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)] disabled:opacity-40 disabled:cursor-default" style={{ backgroundColor: 'var(--accent-bg)', color: 'var(--accent-fg)' }}>
           Continue to Browse

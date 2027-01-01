@@ -6,6 +6,8 @@
   --ink: #14213d;
   --ink-soft: #66718a;
   --alert: #8c2323;
+  /* Always set here: the app's own value may be for the dark theme. */
+  --brand-text: var(--ink);
 
   position: relative;
   color-scheme: light;
@@ -27,6 +29,7 @@
 .onboarding__question {
   margin: 0;
   outline: 0;
+  color: var(--brand-text);
   font-size: clamp(32px, 4.4vw, 46px);
   font-weight: 400;
   line-height: 1.18;
@@ -142,7 +145,11 @@
 
 .onboarding .onboarding__next {
   margin-top: 28px;
-  color: var(--ink);
+  color: var(--brand-text);
+}
+
+.onboarding .accent-swatch:focus-visible {
+  outline: 2px solid var(--ink);
 }
 
 .onboarding .onboarding__switch {
