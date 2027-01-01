@@ -12,7 +12,7 @@ import { assignRoles } from './pairing';
 import { openPdqCache, type PdqCache } from './pdq-cache';
 import { deriveCards as deriveCardsFromNames } from './sequence';
 import { resolveQualityHints } from './tiers';
-import { analyzeTokens } from './tokens';
+import { analyzeTokens, keepDistinguishingTokens } from './tokens';
 import type { CardGroup, StackContext, StackFile } from './types';
 import { assignVerdicts } from './verify';
 
@@ -278,6 +278,7 @@ export function deriveCardGroups(
   for (const file of files) {
     if (file.tokens.length === 0) analyzeTokens(file, context);
   }
+  keepDistinguishingTokens(files, context);
   resolveQualityHints(files);
   return deriveCardsFromNames(files);
 }

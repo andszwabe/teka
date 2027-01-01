@@ -46,6 +46,12 @@ export const REDUCED_COPY_TOKENS: ReadonlySet<string> = new Set([
   'v2',
 ]);
 
+/**
+ * Words that are often part of a work's own name (`Vase small`, `Vase large`). They are ignored for
+ * grouping only while that cannot merge two names which differ in nothing else.
+ */
+const AMBIGUOUS_TOKENS: ReadonlySet<string> = new Set(['small', 'large', 'print', 'final']);
+
 const SIZED_TOKEN_RE = /^\d{2,5}px$/;
 const BARE_NUMBER_RE = /^\d+$/;
 const TOKEN_RE = /[^_\-\s]+/g;
@@ -120,23 +126,58 @@ export function knownMeaningTokens(context: StackContext): Set<string> {
 /**
  * The raw token list keeps every word (the display label is built from it); the analysis list is
  * what grouping sees: tier tokens, reduced-copy markers, then known-meaning words removed in that
- * order. Case is preserved in `tokens` and lowercased in `analysisTokens`.
+ * order. It is never empty for a name with words: a name made only of removable words keeps its
+ * known words, or failing that all of them. Case is preserved in `tokens` and lowercased in
+ * `analysisTokens`.
  */
-export function analyzeTokens(file: StackFile, context: StackContext): void {
+export function analyzeTokens(
+  file: StackFile,
+  context: StackContext,
+  { keepAmbiguous = false }: { keepAmbiguous?: boolean } = {},
+): void {
   const tokens = tokenize(file.stem);
   const known = knownMeaningTokens(context);
-  const analysisTokens: string[] = [];
 
-  for (const token of tokens) {
-    const lower = token.toLowerCase();
-    if (tierHintForToken(token) !== null) continue;
-    if (isReducedCopyToken(token)) continue;
-    if (!isBareNumberToken(token) && known.has(lower)) continue;
-    analysisTokens.push(lower);
-  }
+  const isMarker = (token: string) => tierHintForToken(token) !== null || isReducedCopyToken(token);
+  const isKnown = (token: string) => !isBareNumberToken(token) && known.has(token.toLowerCase());
+  const onlyKnownWords = tokens.every((token) => isMarker(token) || isKnown(token));
+
+  const kept = tokens.filter((token) => {
+    if (isMarker(token)) return keepAmbiguous && AMBIGUOUS_TOKENS.has(token.toLowerCase());
+    return onlyKnownWords || !isKnown(token);
+  });
 
   file.tokens = tokens;
-  file.analysisTokens = analysisTokens;
+  file.analysisTokens = (kept.length > 0 ? kept : tokens).map((token) => token.toLowerCase());
   file.reducedCopy = tokens.some((token) => isReducedCopyToken(token));
   file.qualityHint = firstTierHint(tokens);
+}
+
+/**
+ * Puts `small`, `large`, `print` and `final` back into the keys of names that would otherwise merge
+ * although they differ in those words. A counterpart without any of them (`Vase`, `Web_Vase`) shows
+ * they only describe a copy, so they stay ignored.
+ */
+export function keepDistinguishingTokens(
+  files: ReadonlyArray<StackFile>,
+  context: StackContext,
+): void {
+  const groups = new Map<string, Array<{ file: StackFile; words: string }>>();
+  for (const file of files) {
+    const key = file.analysisTokens.join('_');
+    const words = file.tokens
+      .map((token) => token.toLowerCase())
+      .filter((token) => AMBIGUOUS_TOKENS.has(token))
+      .sort()
+      .join('_');
+    const group = groups.get(key) ?? [];
+    group.push({ file, words });
+    groups.set(key, group);
+  }
+
+  for (const group of groups.values()) {
+    const spellings = new Set(group.map((entry) => entry.words));
+    if (spellings.size < 2 || spellings.has('')) continue;
+    for (const { file } of group) analyzeTokens(file, context, { keepAmbiguous: true });
+  }
 }
