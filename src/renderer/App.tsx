@@ -1087,6 +1087,8 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
     initialState ? (initialState.startup ?? 'app') : 'checking',
   );
   const [summary, setSummary] = useState<ArchiveSummary | null>(initialState?.summary ?? null);
+  /** Counts vaults opened afresh, so a start view is chosen once for each. */
+  const [vaultOpenSeq, setVaultOpenSeq] = useState(0);
   const [stacks, setStacks] = useState<ImageStack[]>(() => initialState?.stacks ?? []);
   const [stacksLoading, setStacksLoading] = useState(false);
   const [stacksError, setStacksError] = useState<string | null>(null);
@@ -1518,6 +1520,14 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
       if (activeModeRef.current === GALLERY_MODE.id) handleModeChange('browse');
     };
   }, [showGallery, venueDrafts, handleModeChange]);
+
+  // A gallerist starts on Gallery, each time a vault of their own is opened.
+  const startedOpenSeqRef = useRef(0);
+  useEffect(() => {
+    if (startedOpenSeqRef.current === vaultOpenSeq || needsFirstRunIdentity) return;
+    startedOpenSeqRef.current = vaultOpenSeq;
+    if (showGallery) handleModeChange(GALLERY_MODE.id);
+  }, [vaultOpenSeq, needsFirstRunIdentity, showGallery, handleModeChange]);
 
   const handleStageChange = useCallback(
     (nextStage: AppStage) => {
@@ -1976,6 +1986,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         activeModeRef.current = 'browse';
         setActiveMode('browse');
         browseLocationRef.current = initial;
+        setVaultOpenSeq((n) => n + 1);
       }
       navLocationRef.current = initial;
       setNavLocation(initial);
@@ -3992,6 +4003,12 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
             activeVaultRawPath={activeVaultRawPath}
             vaultLinked={vaultLinked}
             setMode={handleModeChange}
+            openArtistVault={(vaultId) => {
+              const archive = vaultState.archives?.find((a) => a.vaultId === vaultId);
+              if (archive) void handleOpenArchive(archive.archiveId);
+              else if (vaultId === vaultState.activeVaultId) handleModeChange('browse');
+              else void handleSwitchVault(vaultId);
+            }}
             openArtworkInBrowse={openArtworkFromAnywhere}
             modeState={modeStateById[activeMode] ?? {}}
             setModeState={(updater) =>

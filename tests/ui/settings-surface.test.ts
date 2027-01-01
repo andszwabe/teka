@@ -2306,6 +2306,18 @@ describe('SettingsDrawer surface & defaults', () => {
       },
       rescanArchive,
       switchVault,
+      // A gallerist lands on Gallery when a vault is opened, which reads these.
+      getGalleristInfo: async () => ({
+        ok: true,
+        value: {
+          info: { galleryId: null, position: '', artistVaults: [] },
+          revision: '',
+          vaultChoices: [],
+        },
+      }),
+      listVenueRecords: async () => ({ ok: true, value: { venues: [], problems: [] } }),
+      listPersonRecords: async () => ({ ok: true, value: { people: [], problems: [] } }),
+      listExhibitions: async () => ({ ok: true, value: { exhibitions: [] } }),
       ...options.teka,
     });
     vi.stubGlobal(
@@ -3023,8 +3035,86 @@ describe('SettingsDrawer surface & defaults', () => {
     }
   });
 
+  it('a gallerist opening a vault starts on Gallery, with its four areas and a first step', async () => {
+    const app = await mountApp({ showSettings: true });
+    try {
+      await app.setVaultActive();
+      for (const area of [
+        'gallery-area',
+        'gallery-represented',
+        'gallery-artist-vaults',
+        'gallery-exhibitions',
+        'gallery-first-step',
+        'gallery-create',
+      ]) {
+        expect(app.find(area), area).not.toBeNull();
+      }
+      expect(app.find('gallery-open-archive')).toBeNull();
+    } finally {
+      await app.unmount();
+    }
+  });
+
+  it('a connected represented artist has Open archive, which opens the linked archive', async () => {
+    const openLinkedArchive = vi.fn(async (_id: string) => {
+      throw new Error('Not opened in this test.');
+    });
+    const app = await mountApp(
+      { showSettings: true },
+      {
+        teka: {
+          openLinkedArchive,
+          switchVault: async (id: string) => ({
+            summary: {
+              archiveRootNfc: `/vaults/${id}`,
+              archiveHash: id,
+              totalFiles: 0,
+              totalStacks: 0,
+              unclassifiedCount: 0,
+              cloudOnlyCount: 0,
+              missingJpegCount: 0,
+              years: [],
+              mediums: [],
+              eventKinds: [],
+            },
+            state: {
+              vaults: [{ id, path: `/vaults/${id}`, label: id, artistName: null }],
+              activeVaultId: id,
+              archives: [
+                { archiveId: 'arc-1', name: 'Artist', vaultId: 'linked-1', path: '/artist' },
+              ],
+            },
+          }),
+          getGalleristInfo: async () => ({
+            ok: true,
+            value: {
+              info: {
+                galleryId: null,
+                position: '',
+                artistVaults: [{ personId: 'per_1', vaultId: 'linked-1' }],
+              },
+              revision: '1',
+              vaultChoices: [{ vaultId: 'linked-1', name: 'Artist', kind: 'linked' }],
+            },
+          }),
+        },
+      },
+    );
+    try {
+      await app.setVaultActive();
+      await app.click('gallery-open-archive');
+      expect(openLinkedArchive).toHaveBeenCalledExactlyOnceWith('arc-1');
+    } finally {
+      await app.unmount();
+    }
+  });
+
   it('switching vault in App remounts the settings form and drops changes queued for the old vault', async () => {
-    const app = await mountApp({ stage: 'ingest', showSettings: true });
+    const artist: UserProfile = { displayName: 'Marcel Broodthaers', role: 'artist' };
+    const app = await mountApp(
+      { stage: 'ingest', showSettings: true, userProfile: artist },
+      { teka: { getUserProfile: async () => artist } },
+    );
     try {
       await app.notifyExternalChange();
       const formBefore = app.container.querySelector('[data-testid="settings-modal"]');
@@ -3045,6 +3135,7 @@ describe('SettingsDrawer surface & defaults', () => {
       expect(formAfter === formBefore).toBe(false);
 
       // Opening a vault returns to Browse; the change queued for vault A must not replay there.
+      expect(app.find('gallery-view')).toBeNull();
       expect(app.rescanArchive).not.toHaveBeenCalled();
       await app.notifyExternalChange();
       expect(app.rescanArchive).toHaveBeenCalledTimes(1);
