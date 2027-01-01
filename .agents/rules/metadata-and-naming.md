@@ -38,7 +38,7 @@ Automatically synthesize and mirror into every written file so macOS Spotlight, 
 - XMP-dc:Rights + IPTC:CopyrightNotice: Copyright notice.
 - XMP-dc:Subject + IPTC:Keywords (<= 64 bytes per keyword for IIM):
 - Asset type: type:artwork or type:view (Other uses `XMP-teka:AssetType = other`, never a `type:*` keyword)
-- Other asset type: its own classification (neither an artwork nor an installation view). Nothing is required, it carries no `ArtworkOrObject[]` or shot variants, and folder/name keep it `other` even when the embedded type tag is absent.
+- Other asset type: its own classification (neither an artwork nor an installation view). Nothing is required, it carries no `ArtworkOrObject[]` or shot variants, and folder/name keep it `other` when embedded metadata names no work and no view.
 - Shot variant: shot:crop, shot:wall, shot:detail, shot:angle, shot:verso, shot:install
 - Virtual projects / collections: project:<slug>
 - Routing flags: dest:website, dest:instagram, dest:press
@@ -65,7 +65,7 @@ Automatically synthesize and mirror into every written file so macOS Spotlight, 
 - Branch B (Studio documentation) routes directly into the year's artwork folders (`YYYY/<artwork-base>/`).
 - Default Exhibition Folder (`buildExhibitionFolderName`): `YYYY/YY_<venue-slug>_<show-slug>/` (e.g., `2026/26_example-gallery_tytul-wystawy/`).
   - Holds installation views (`.tif`, `.jpg`) flat inside, plus `texts/` for accompanying long-form texts (`.txt`, `.md`, `.docx` with author metadata header).
-- Other Folder & Filename (`buildOtherFilename`): `<event>/other/` or `<year>/other/`, named `YY_<show-slug>_other_NN_<tier>.<ext>` in an event or `YY_other_NN_<tier>.<ext>` in a year (`…_other_NN`). Artwork folders never hold an Other file, and folder/name keep it Other even without an embedded tag.
+- Other Folder & Filename (`buildOtherFilename`): `<event>/other/` or `<year>/other/`, named `YY_<show-slug>_other_NN_<tier>.<ext>` in an event or `YY_other_NN_<tier>.<ext>` in a year (`…_other_NN`). Artwork folders never hold an Other file, and folder/name keep it Other when embedded metadata names no work and no view.
 - Filename Templates (Default Archival Profile; customizable in Advanced Settings):
   - Type A (Single Artwork, `buildArtworkFilename`): `<artwork-base>_<tier>[_<variant>][_<imageVariant>][_<NN>].<ext>` where `<tier>` is `master` or `web` (technique/medium excluded from filename; e.g., `swiatlo-nad-woda_100x120cm_master_crop.tif` inside `swiatlo-nad-woda_100x120cm_master/`, `swiatlo-nad-woda_100x120cm_web_crop.jpg`, `_web_wall.jpg`, `_web_detail_01.jpg`).
   - Type B (Exhibition View, `buildExhibitionFilename`): `YY_<show-slug>_<view-kind>_NN_<tier>.<ext>` (e.g., `26_tytul-wystawy_install_01_master.tif`, `26_tytul-wystawy_install_01_web.jpg`).

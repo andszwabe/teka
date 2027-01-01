@@ -100,7 +100,9 @@ Full model: `docs/66_OBJECT-MODEL.md`. Rules in depth: `docs/67_PHILOSOPHY-AND-P
 
 1. **Identity is content; the path is a location.** A file's identity is what is in it (`ImageDataHash`, PDQ, and artwork
    id `AOSourceInvNo`), never where it sits or what it is called. Renaming and moving must never change identity. No code
-   may derive what a file is from its name or folder.
+   may derive what a file is from its name or folder. One exception: an `other/` folder (`<year>/other/`, `<event>/other/`)
+   or a TEKA Other filename (`…_other_NN`) marks a file as Other when its embedded metadata names no work and does not
+   mark it as an exhibition view. Embedded works or a view tag always win.
 2. **Names are labels.** A name may change at any time, during import or years later, and everything derived from it
    changes with it. That is a normal operation, not a repair.
 3. **Derive, don't store.** Before adding a metadata field, ask what it can be computed from. Files stay light: they carry
@@ -111,7 +113,7 @@ Full model: `docs/66_OBJECT-MODEL.md`. Rules in depth: `docs/67_PHILOSOPHY-AND-P
 5. **RAW is never written and never renamed.** The archive copies and exports; it does not edit the artist's originals,
    and assumes nothing about sidecars or catalogs other tools keep next to them. One write exception: DNG accepts
    embedded metadata (`.agents/rules/metadata-and-naming.md`); it is still never renamed as a camera original.
-6. **Every file inside an artwork folder is `<artwork-base>_<tier>[_variant][_NN].<ext>`** (`buildArtworkFilename`).
+6. **Every file inside an artwork folder is `<artwork-base>_<tier>[_<variant>][_<imageVariant>][_<NN>].<ext>`** (`buildArtworkFilename`).
    Nothing else belongs there; a file that does not match is a defect to surface, not a name to invent. The archive tiers
    are **`master`** (edited, colour-corrected, highest resolution) and **`web`** (compressed, the file that is sent),
    lowercase, never localised. Camera originals stay in the import session's `raw/` folder (D-94).
@@ -135,8 +137,9 @@ Full model: `docs/66_OBJECT-MODEL.md`. Rules in depth: `docs/67_PHILOSOPHY-AND-P
 
 ## 6. Where the Contract Lives
 
-A later, more specific document overrides an earlier one. Where documents conflict, `docs/DECISIONS.md` (latest decision)
-wins; note the conflict in your summary. Settled decisions are not re-opened unless the maintainer asks.
+When two documents disagree, the newest entry in `docs/DECISIONS.md` wins. Where `docs/DECISIONS.md` is silent, the
+specific rule in `.agents/rules/` beats general docs. Note any conflict in your summary. Settled decisions are not
+re-opened unless the owner asks.
 
 | topic | read |
 | :--- | :--- |

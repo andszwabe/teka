@@ -58,7 +58,7 @@ what `ns.adobe.com`, `ns.digiKam` and friends do. If `teka.app` is ever ours, no
 
 `teka:AssetType = other` is its own classification (neither a work nor an installation view): nothing is required, it
 carries no `ArtworkOrObject` entries or shot variants, and it never lives in an artwork folder. It lives in
-`<event>/other/` or `<year>/other/` as `…_other_NN`; folder and name keep it `other` even without an embedded tag.
+`<event>/other/` or `<year>/other/` as `…_other_NN`; folder and name keep it `other` when the embedded metadata names no work and no view.
 
 Active provenance audit layer (`TEKA_PROVENANCE_PROPERTIES`, D-61; reconstructible hints — the durable cross-vendor source
 link lives in `Iptc4xmpExt:RegistryID` with `urn:teka:source-sha256:v1`, `xmpMM:OriginalDocumentID`,
