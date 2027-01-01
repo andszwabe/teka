@@ -198,10 +198,21 @@ describe('blocks', () => {
     });
   });
 
-  it('lets an identical copy through', () => {
-    expect(second(file('_ABC7028.jpg', hash('a')), file('_ABC7029.jpg', hash('a'))).decision).toBe(
-      'join',
-    );
+  const copies = (
+    left: Partial<StackFile> = {},
+    right: Partial<StackFile> = left,
+  ): EvidenceRow =>
+    second(file('_ABC7028.jpg', hash('a'), left), file('_ABC7029.jpg', hash('a'), right));
+
+  it('does not take equal fingerprint, size and dimensions as an identical file', () => {
+    expect(copies()).toMatchObject({ decision: 'separate', blockedBy: ['camera-number'] });
+    expect(copies({ contentHash: '' }).decision).toBe('separate');
+    expect(copies({ contentHash: 'one' }, { contentHash: 'two' }).decision).toBe('separate');
+  });
+
+  it('lets a copy proven by content hash or capture moment through', () => {
+    expect(copies({ contentHash: 'one' }).decision).toBe('join');
+    expect(copies({ capture: at('2031:09:16 10:00:00') }).decision).toBe('join');
   });
 
   it('keeps two conflicting files from meeting through the main picture', () => {

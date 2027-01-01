@@ -161,9 +161,15 @@ function compareMain(left: Item, right: Item): number {
   );
 }
 
-function sameBytesLikely(a: StackFile, b: StackFile): boolean {
-  // No content hash is carried on a file, so this is the nearest sign of an identical copy.
-  return a.size === b.size && a.width === b.width && a.height === b.height;
+/**
+ * Equal fingerprint, byte size and dimensions are not proof: uncompressed files of near-identical
+ * shots share all three. A content hash or the same capture moment has to agree as well.
+ */
+function isIdenticalCopy(a: StackFile, b: StackFile): boolean {
+  if (a.pdq?.hex !== b.pdq?.hex) return false;
+  if (a.size !== b.size || a.width !== b.width || a.height !== b.height) return false;
+  if (a.contentHash && b.contentHash) return a.contentHash === b.contentHash;
+  return compareCaptureEvidence(a.capture, b.capture).moment === 'same';
 }
 
 function comparePictures(a: Item, b: Item): Picture {
@@ -172,7 +178,7 @@ function comparePictures(a: Item, b: Item): Picture {
   }
   const quality = Math.min(a.file.pdq?.quality ?? 0, b.file.pdq?.quality ?? 0);
   const distance = shapeMatchedDistance(a.file, b.file, a.bits, b.bits);
-  const identicalFile = a.file.pdq?.hex === b.file.pdq?.hex && sameBytesLikely(a.file, b.file);
+  const identicalFile = isIdenticalCopy(a.file, b.file);
   const result = (kind: PictureClass): Picture => ({ kind, distance, quality, identicalFile });
 
   if (identicalFile) return result('identical');

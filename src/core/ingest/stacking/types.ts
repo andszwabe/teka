@@ -34,6 +34,8 @@ export interface StackFile {
   extension: string;
   family: MediaFamily;
   size: number;
+  /** A hash of the file's bytes, when the caller has one; equal hashes mean identical files. */
+  contentHash?: string;
   mtimeMs: number;
   width: number | null;
   height: number | null;
