@@ -67,6 +67,22 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
   const stored = typeof ctx.modeState.tab === 'string' ? ctx.modeState.tab : MASTER_TAB;
   const active = tabs.includes(stored) ? stored : MASTER_TAB;
   const version = data?.versions.find((v) => `v:${v.data.id}` === active);
+  const exportState = version ? pdfExport.stateFor(version.data.id) : null;
+
+  // Like the website export button, Export PDF is disabled while exporting and loses focus.
+  const pdfExportBtnRef = useRef<HTMLButtonElement | null>(null);
+  const shownPdfRef = useRef<{ id?: string; status?: string }>({});
+  const versionId = version?.data.id;
+  const exportStatus = exportState?.status;
+  useEffect(() => {
+    const before = shownPdfRef.current;
+    shownPdfRef.current = { id: versionId, status: exportStatus };
+    // Only an export that finishes on screen, not a tab switched to after it finished.
+    if (before.id !== versionId || before.status !== 'exporting') return;
+    if (exportStatus !== 'success' && exportStatus !== 'error') return;
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (lost && !hasOpenDialog()) pdfExportBtnRef.current?.focus();
+  }, [versionId, exportStatus]);
 
   const unmatchedMasterShots = useMemo(
     () => (data ? unmatchedShotIds(data.master.data.excludedShots, data.knownShotIds) : []),
@@ -164,7 +180,6 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
   const readOnly = data.master.readOnly;
   const showUpgradeNotice = !readOnly && data.master.data.excludedWorks === undefined;
   const empty = data.snapshot.works.length === 0;
-  const exportState = version ? pdfExport.stateFor(version.data.id) : null;
   const assignedLayouts: Partial<Record<PortfolioLayoutRole, string>> = version
     ? { ...data.master.data.settings.layouts, ...version.data.settings.layouts }
     : { ...data.master.data.settings.layouts };
@@ -462,6 +477,7 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
           </button>
           {version && !empty && (
             <button
+              ref={pdfExportBtnRef}
               type="button"
               data-testid="portfolio-export-pdf"
               className="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-[5px] text-[13px] bg-[var(--state-selected)] disabled:opacity-40"
@@ -500,7 +516,10 @@ export const PortfolioShell: React.FC<ModeRenderContext> = (ctx) => {
           state={exportState}
           onShowFile={() => void pdfExport.showFile(version.data.id)}
           onRetry={() => void pdfExport.exportVersion(version.data.id, version.data.name)}
-          onClose={() => pdfExport.dismiss(version.data.id)}
+          onClose={() => {
+            pdfExport.dismiss(version.data.id);
+            pdfExportBtnRef.current?.focus();
+          }}
         />
       )}
 

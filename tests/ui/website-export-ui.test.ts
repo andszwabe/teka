@@ -545,6 +545,87 @@ describe('C2 Export website kit UI', () => {
         expect(focused()).toBe('body');
       },
     );
+
+    describe('PDF export', () => {
+      const PDF_DONE = {
+        ok: true,
+        data: {
+          outputPath: '/synthetic/Example Gallery.pdf',
+          pageCount: 3,
+          warnings: [],
+          missingImages: [],
+        },
+      };
+
+      async function startPdf() {
+        const finish = hold(env.teka.portfolioExportPdf);
+        await mount('v:example-gallery');
+        await press('portfolio-export-pdf');
+        expect(find('portfolio-export-progress')).not.toBeNull();
+        expect(focused()).toBe('body');
+        return finish;
+      }
+
+      it.each([
+        ['succeeds', PDF_DONE, 'portfolio-export-success'],
+        ['fails', FAILED, 'portfolio-export-error'],
+      ])('returns to Export PDF when the export %s', async (_, reply, message) => {
+        const finish = await startPdf();
+        await finish(reply);
+        expect(find(message)).not.toBeNull();
+        expect(focused()).toBe('portfolio-export-pdf');
+      });
+
+      it('returns to Export PDF when Try again is followed by another failure', async () => {
+        const first = await startPdf();
+        await first(FAILED);
+        const second = hold(env.teka.portfolioExportPdf);
+        await press('portfolio-export-retry');
+        expect(focused()).toBe('body');
+        await second(FAILED);
+        expect(find('portfolio-export-error')).not.toBeNull();
+        expect(focused()).toBe('portfolio-export-pdf');
+      });
+
+      it.each([
+        ['success', PDF_DONE],
+        ['an error', FAILED],
+      ])('returns to Export PDF on Close after %s', async (_, reply) => {
+        const finish = await startPdf();
+        await finish(reply);
+        await press('portfolio-export-close');
+        expect(find('portfolio-export-close')).toBeNull();
+        expect(focused()).toBe('portfolio-export-pdf');
+      });
+
+      it('leaves focus on a control the user moved to during the export', async () => {
+        const finish = await startPdf();
+        find('portfolio-tab-example-gallery')!.focus();
+        await finish(PDF_DONE);
+        expect(find('portfolio-export-success')).not.toBeNull();
+        expect(focused()).toBe('portfolio-tab-example-gallery');
+      });
+
+      it('does not move focus behind a dialog opened during the export', async () => {
+        const finish = await startPdf();
+        await press('portfolio-layouts-open');
+        (dom.doc as FocusDoc).activeElement = body();
+        await finish(PDF_DONE);
+        expect(find('portfolio-export-success')).not.toBeNull();
+        expect(focused()).toBe('body');
+      });
+
+      it("does not move focus when another version's export finishes, or on returning to it", async () => {
+        const finish = await startPdf();
+        await click('portfolio-tab-full-portfolio');
+        (dom.doc as FocusDoc).activeElement = body();
+        await finish(PDF_DONE);
+        expect(focused()).toBe('body');
+        await click('portfolio-tab-example-gallery');
+        expect(find('portfolio-export-success')).not.toBeNull();
+        expect(focused()).toBe('body');
+      });
+    });
   });
 
   it('shows why the summary could not be made and does not export', async () => {
