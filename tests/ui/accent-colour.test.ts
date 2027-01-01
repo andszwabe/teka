@@ -23,6 +23,7 @@ describe('only the approved places take the accent colour', () => {
   it('colours main buttons and the progress bar through --accent-*, and no selection marker', () => {
     // Every use is a filled main button or the progress bar. A new one has to be added here on purpose.
     expect(filesUsing(/var\(--accent-(bg|fg)\)/)).toEqual([
+      'components/CopyToVaultModal.tsx',
       'components/CrashRecoveryModal.tsx',
       'components/DetailsPanel.tsx',
       'components/EmptyState.tsx',

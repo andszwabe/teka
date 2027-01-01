@@ -4,6 +4,8 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+import crypto from 'node:crypto';
+import { syntheticPicturePdf } from '../tests/helpers/synthetic-picture-pdf.ts';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const artifactsDir = path.join(rootDir, 'artifacts');
@@ -262,6 +264,84 @@ function createCdpClient(wsUrl) {
   });
 }
 
+/** Opens the PDF list, views the file, zooms and turns a page; reads back what was actually drawn. */
+async function checkPdfViewer(cdp) {
+  const run = async (expression) =>
+    (await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }))
+      .result.value;
+  const until = async (expression) => {
+    const start = Date.now();
+    while (Date.now() - start < 10000) {
+      if (await run(expression)) return true;
+      // PDF.js draws on animation frames, which the virtual display only makes when one is asked for.
+      await cdp.send('Page.captureScreenshot', { format: 'png' });
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return false;
+  };
+  const click = async (selector) => {
+    await until(`Boolean(document.querySelector(${JSON.stringify(selector)}))`);
+    await run(`document.querySelector(${JSON.stringify(selector)})?.click()`);
+  };
+  const press = (label) =>
+    run(`[...document.querySelectorAll('[data-testid="pdf-viewer"] button, [data-testid="document-row"] button')]
+      .find((b) => b.textContent.trim() === ${JSON.stringify(label)})?.click()`);
+  const drawn = (page, width) =>
+    until(`(() => { const c = document.querySelector('[data-testid="pdf-canvas"]');
+      return c?.dataset.renderedPage === '${page}' && c.style.width === '${width}px'; })()`);
+
+  await click('[data-testid="vault-switcher-trigger"]');
+  await click('[data-testid="archive-switcher-documents"]');
+  await until(`Boolean(document.querySelector('[data-testid="document-row"]'))`);
+  await press('View');
+  const first = await drawn(1, 200);
+  await press('Zoom in');
+  const zoomed = await drawn(1, 250);
+  await press('Next page');
+  const second = await drawn(2, 250);
+  // The synthetic page has a grey box, so a canvas that was really drawn holds mid-grey pixels.
+  const inked = await run(`(() => { const c = document.querySelector('[data-testid="pdf-canvas"]');
+    if (!c) return false;
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] === 255 && d[i] > 100 && d[i] < 160) return true;
+    return false; })()`);
+  const remote = await run(
+    `performance.getEntriesByType('resource').map((e) => e.name).filter((n) => /^(https?|wss?):/.test(n))`,
+  );
+  const remoteRefused = await run(`fetch('https://example.com/x.pdf').then(() => false, () => true)`);
+  const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(path.join(artifactsDir, 'visual-pdf.png'), Buffer.from(shot.data, 'base64'));
+  // PDF.js falls back to the window's own thread, leaving this behind, when its worker cannot start.
+  const ownThread = await run(`typeof globalThis.pdfjsWorker === 'undefined'`);
+  // Click the picture on the zoomed second page, then save it: this runs the packed reading worker.
+  const count = `document.querySelector('[data-testid="pdf-selection-count"]')?.textContent`;
+  await until(`Boolean(document.querySelector('[data-testid="pdf-picture"]'))`);
+  await run(`(() => { const box = document.querySelector('[data-testid="pdf-picture"]').getBoundingClientRect();
+    document.querySelector('[data-testid="pdf-picture-overlay"]').dispatchEvent(new MouseEvent('click', {
+      bubbles: true, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 })); })()`);
+  const chosen = await until(`${count} === '1 picture chosen'`);
+  const pickShot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(
+    path.join(artifactsDir, 'visual-pdf-pick.png'),
+    Buffer.from(pickShot.data, 'base64'),
+  );
+  await press('Save to vault');
+  const saved = await until(
+    `Boolean(document.querySelector('[data-testid="pdf-viewer"] [role="status"]')?.textContent.startsWith('1 picture saved'))`,
+  );
+  const ok =
+    first &&
+    zoomed &&
+    second &&
+    inked &&
+    ownThread &&
+    remoteRefused &&
+    remote.length === 0 &&
+    chosen &&
+    saved;
+  return { ok, first, zoomed, second, inked, ownThread, remoteRefused, remote, chosen, saved };
+}
+
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teka-verify-visual-'));
 const fixtureArchive = path.join(tmpDir, 'archive');
 const cacheDir = path.join(tmpDir, 'cache');
@@ -345,8 +425,44 @@ fs.writeFileSync(
 
 await buildFixtureArchive(fixtureArchive);
 
+// One linked artist with one synthetic PDF, to drive the viewer in the built app (file://, real CSP).
+function writeFixtureDocument(root) {
+  const artistVaultId = crypto.randomUUID();
+  // One mid-grey picture on each of two pages.
+  const page = { place: [{ picture: 0, matrix: [120, 0, 0, 80, 40, 60] }] };
+  const bytes = syntheticPicturePdf(
+    [{ width: 120, height: 80, data: Buffer.alloc(120 * 80 * 3, 128) }],
+    [page, page],
+    { openScript: 'app.alert(1)' },
+  );
+  const record = (folder, value) =>
+    writeFixtureFile(
+      path.join(root, '.teka', folder, `${crypto.randomUUID()}.json`),
+      JSON.stringify(value),
+    );
+  writeFixtureFile(path.join(root, '_documents', 'catalogue.pdf'), bytes);
+  record('archives', {
+    name: 'Example Gallery',
+    vault: { vaultId: artistVaultId, path: path.join(tmpDir, 'artist') },
+  });
+  record('documents', {
+    artistVaultId,
+    path: '_documents/catalogue.pdf',
+    originalName: 'catalogue.pdf',
+    title: 'Synthetic catalogue',
+    pageCount: 2,
+    sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+    size: bytes.length,
+  });
+}
+writeFixtureDocument(fixtureArchive);
+
 const cdpPort = 9235;
-const electronBin = path.join(rootDir, 'node_modules', '.bin', 'electron');
+// `--packaged <binary>` runs the same checks against a packed app instead of the built folder.
+const packagedAt = process.argv.indexOf('--packaged');
+const packaged = packagedAt === -1 ? null : path.resolve(process.argv[packagedAt + 1]);
+const electronBin = packaged ?? path.join(rootDir, 'node_modules', '.bin', 'electron');
+const appArgs = packaged ? [] : ['.'];
 const useXvfb = process.platform === 'linux';
 const cmd = useXvfb ? 'xvfb-run' : electronBin;
 const args = useXvfb
@@ -354,14 +470,14 @@ const args = useXvfb
       '-a',
       '--server-args=-screen 0 1440x920x24',
       electronBin,
-      '.',
+      ...appArgs,
       `--remote-debugging-port=${cdpPort}`,
       `--user-data-dir=${userDataDir}`,
       '--no-sandbox',
       '--disable-gpu',
     ]
   : [
-      '.',
+      ...appArgs,
       `--remote-debugging-port=${cdpPort}`,
       `--user-data-dir=${userDataDir}`,
       '--no-sandbox',
@@ -595,9 +711,9 @@ try {
   const yearGroupOk = state.yearHeaders >= 1;
   const folderResolveOk = selectionCheck.detailsFolder.length > 0;
 
-  if (state.cards < 4 || state.decoded < 4 || !profileOk || !vaultOk || !yearGroupOk || !folderResolveOk) {
+  if (state.cards < 4 || state.decoded < 4 || !profileOk || !vaultOk || !yearGroupOk || !folderResolveOk || !pdfCheck.ok) {
     console.error(
-      `verify:visual FAILED: expected >= 4 cards/decoded imgs, wordmark="${EXPECTED_DISPLAY_NAME}", vaultLabel="${EXPECTED_VAULT_LABEL}", yearHeaders>=1, detailsFolder non-empty; got ${JSON.stringify({ ...state, ...selectionCheck })}`,
+      `verify:visual FAILED: expected >= 4 cards/decoded imgs, wordmark="${EXPECTED_DISPLAY_NAME}", vaultLabel="${EXPECTED_VAULT_LABEL}", yearHeaders>=1, detailsFolder non-empty; got ${JSON.stringify({ ...state, ...selectionCheck, pdf: pdfCheck })}`,
     );
     if (outputLines.length > 0) {
       console.error('Electron output:\n' + outputLines.join(''));
@@ -616,6 +732,7 @@ try {
         resolvedDetailsFolder: selectionCheck.detailsFolder,
         screenshot: path.relative(rootDir, shotPath),
         screenshotDark: path.relative(rootDir, darkShotPath),
+        pdf: pdfCheck,
         ...(densityReport ? { density: densityReport } : {}),
       }),
     );

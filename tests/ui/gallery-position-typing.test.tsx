@@ -99,6 +99,7 @@ describe('F-031: the typed position in Gallery survives a refresh', () => {
       })),
       listPersonRecords: vi.fn(async () => ({ ok: true, value: { people: [], problems: [] } })),
       listEvents: vi.fn(async () => []),
+      listExhibitions: vi.fn(async () => ({ ok: true, value: { exhibitions: [] } })),
       saveVenueRecord: vi.fn(async () => ({ ok: true, value: makeVenue() })),
     };
     (globalThis as unknown as { window: { teka: unknown } }).window.teka = api;

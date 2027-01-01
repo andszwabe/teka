@@ -34,6 +34,8 @@ export interface ModeRenderContext {
     input: MetadataSaveCommandInput,
   ) => Promise<MetadataHistoryResult<{ txId: string; updatedFiles: number }>>;
   undoMetadataSave?: () => Promise<MetadataHistoryResult<{ txId: string }> | null>;
+  /** Opens an own vault or a linked artist archive, by the vault's own id. */
+  openArtistVault?: (vaultId: string) => void;
 }
 
 export interface ModeDefinition {
