@@ -305,6 +305,17 @@ import {
   saveShotOrders,
 } from './vault/presentation';
 import {
+  executeCopyToVault as runExecuteCopyToVault,
+  planCopyToVault as runPlanCopyToVault,
+  reconcileVaultTransfers,
+} from './transfer';
+import type {
+  CopyToVaultPlan,
+  CopyToVaultResult,
+  CopyToVaultSelection,
+  CopyVaultOption,
+} from '../shared/transfer';
+import {
   checkVaultFolder,
   findVaultFolders,
   isSamePath,
@@ -3408,6 +3419,13 @@ export class ArchiveService {
 
       // Clean up any aborted PLANNED/STAGING artifacts on startup before scanning
       await this.txEngine.cleanupAbortedStagingTransactions();
+
+      // Heal any completed/rolled-back/aborted vault copy records against ops.sqlite.
+      try {
+        reconcileVaultTransfers(resolvedRaw, this.ops, this.cachePaths.stagingRootDir);
+      } catch (err) {
+        console.warn('[TEKA] Could not reconcile vault copy records on open:', err);
+      }
 
       this.vocabulary.openVault(resolvedRaw, { vaultId });
       this.saveLastArchivePath(resolvedRaw);
@@ -7371,6 +7389,13 @@ export class ArchiveService {
       if (!(err instanceof RollbackConflictError)) throw err;
       conflict = err;
     }
+    if (this.archiveRootRaw && this.ops) {
+      try {
+        reconcileVaultTransfers(this.archiveRootRaw, this.ops, this.cachePaths?.stagingRootDir);
+      } catch (err) {
+        console.warn('[TEKA] Could not reconcile vault copy records after recovery:', err);
+      }
+    }
     await this.rescanAfterWrite();
     if (this.historySessionId && this.journal) {
       try {
@@ -8482,8 +8507,72 @@ export class ArchiveService {
       eventSummaries,
       eventParticipants: this.db.getAllEventParticipants(),
       selfName,
+      curatorSelfOnly: this.getUserProfile().role === 'curator',
     });
     return filter ? filterPeople(all, filter) : all;
+  }
+
+  /**
+   * Lists known non-missing TEKA vaults other than the open vault as copy destinations.
+   */
+  listCopyTargetVaults(): CopyVaultOption[] {
+    const openId = this.openVaultUuid;
+    const openRoot = this.archiveRootRaw;
+    return this.readVaultRegistry()
+      .vaults.filter((vault) => {
+        if (isVaultMissing(vault)) return false;
+        if (openId && vault.id === openId) return false;
+        if (openRoot && isSamePath(vault.path, openRoot)) return false;
+        return true;
+      })
+      .map((vault) => {
+        const profile = readVaultProfile(vault.path, DEFAULT_ARTIST_PROFILE);
+        return {
+          id: vault.id,
+          path: vault.path,
+          label: vault.label,
+          artistName: vault.artistName ?? null,
+          role: profile?.role ?? null,
+        };
+      });
+  }
+
+  /**
+   * Builds a side-effect-free plan to copy selected whole shots or artworks into another TEKA vault.
+   */
+  async planCopyToVault(
+    selection: CopyToVaultSelection,
+    destVaultRoot: string,
+  ): Promise<CopyToVaultPlan> {
+    if (!this.db || !this.archiveRootRaw) {
+      throw new Error(CLOSED_MESSAGE);
+    }
+    return runPlanCopyToVault({
+      sourceVaultRoot: this.archiveRootRaw,
+      destVaultRoot,
+      selection,
+      platform: this.platform,
+      exiftool: this.exiftool,
+      sourceStacks: this.cachedStacks,
+      sourceFiles: this.db.getAllFiles(),
+      sourceFileArtworkLinks: this.db.getAllFileArtworkLinks(),
+    });
+  }
+
+  /**
+   * Executes a previously planned copy into another TEKA vault. Source files are never mutated.
+   */
+  async executeCopyToVault(plan: CopyToVaultPlan): Promise<CopyToVaultResult> {
+    if (!this.db || !this.archiveRootRaw || !this.openVaultUuid) {
+      throw new Error(CLOSED_MESSAGE);
+    }
+    if (plan.sourceVault.id !== this.openVaultUuid) {
+      throw new Error('The open vault changed after the copy preview was prepared. Open the preview again.');
+    }
+    return runExecuteCopyToVault(plan, {
+      platform: this.platform,
+      exiftool: this.exiftool,
+    });
   }
 
   listEventDetail(eventId: string): EventDetail | null {

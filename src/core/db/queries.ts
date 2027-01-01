@@ -1065,6 +1065,8 @@ export function buildPeopleSummaries(params: {
   eventParticipants: readonly EventParticipantRow[];
   /** The archive's own artist (D-142). Always emitted first, marked `isSelf`. */
   selfName?: string | null;
+  /** In curator vaults, ignore `is_self` flags carried over on copied artists' event rows. */
+  curatorSelfOnly?: boolean;
 }): PersonSummary[] {
   const map = new Map<
     string,
@@ -1124,7 +1126,9 @@ export function buildPeopleSummaries(params: {
     const entry = ensurePerson(row.person_name);
     if (!entry) continue;
     entry.roles.add('artist');
-    if (row.is_self === 1) entry.isSelf = true;
+    if (row.is_self === 1 && (!params.curatorSelfOnly || (selfKey && normalizeTitleQuery(row.person_name) === selfKey))) {
+      entry.isSelf = true;
+    }
     entry.eventIds.add(row.event_id);
   }
 

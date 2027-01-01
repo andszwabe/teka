@@ -94,6 +94,8 @@ import {
 import { SelectionDock } from './components/SelectionDock';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { ExportModal } from './components/ExportModal';
+import { CopyToVaultModal } from './components/CopyToVaultModal';
+import type { CopyToVaultSelection } from '../shared/transfer';
 import { GalleryGrid } from './components/GalleryGrid';
 import { clearTextSnippetCache } from './components/ImageStack';
 import { IngestWizard } from './components/IngestWizard';
@@ -1154,6 +1156,10 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   const [pendingImportResumeId, setPendingImportResumeId] = useState<string | null>(null);
   const [selectionDockOpen, setSelectionDockOpen] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
+  const [copyToVaultRequest, setCopyToVaultRequest] = useState<{
+    selection: CopyToVaultSelection;
+    label: string;
+  } | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [focusEventTitle, setFocusEventTitle] = useState(false);
   const [showSettings, setShowSettings] = useState(initialState?.showSettings ?? false);
@@ -1537,6 +1543,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
   const isModalOrGateOpen =
     startup !== 'app' ||
     showExportModal ||
+    copyToVaultRequest !== null ||
     showSettings ||
     showShortcuts ||
     needsFirstRunIdentity ||
@@ -1896,6 +1903,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
         if (options.identityStatus.needsFirstRunIdentity) {
           setShowSettings(false);
           setShowExportModal(false);
+          setCopyToVaultRequest(null);
         }
       } else {
         setVaultIdentityStatus(null);
@@ -3411,6 +3419,15 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           updateSelectedShotKeys([]);
           commitNavigation((prev) => applyFocusShot(prev, shotKey));
         }}
+        onCopyToVault={
+          vaultLinked
+            ? () =>
+                setCopyToVaultRequest({
+                  selection: { shotKeys: checkedStacks.map((s) => s.shotKey) },
+                  label: `${checkedStacks.length} selected ${checkedStacks.length === 1 ? 'shot' : 'shots'}`,
+                })
+            : undefined
+        }
       />
       )}
 
@@ -3570,6 +3587,15 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
                 onToggleSelectStack={handleToggleShotSelection}
                 onOpenLoupe={handleOpenLoupe}
                 onReorderShots={handleReorderArtworkShots}
+                onCopyArtworkToVault={
+                  vaultLinked
+                    ? (artworkInvNo, title) =>
+                        setCopyToVaultRequest({
+                          selection: { artworkInvNos: [artworkInvNo] },
+                          label: title || 'Selected artwork',
+                        })
+                    : undefined
+                }
                 gridColumns={gridColumns}
                 onAdjustGridColumns={handleAdjustGridColumns}
                 showStackIndicators={appSettings?.showStackIndicators ?? false}
@@ -3739,6 +3765,15 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
                   : undefined
               }
               onShowLargePhoto={handleOpenLoupe}
+              onCopyToVault={
+                vaultLinked
+                  ? (shotKeys) =>
+                      setCopyToVaultRequest({
+                        selection: { shotKeys },
+                        label: `${shotKeys.length} ${shotKeys.length === 1 ? 'shot' : 'shots'}`,
+                      })
+                  : undefined
+              }
               summary={summary}
               selectedStacks={inspectorStacks}
               allArtworks={artworks}
@@ -3851,6 +3886,14 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           visibleShotKeys={visibleShotKeys}
           totalArchiveCount={summary.totalStacks}
           onClose={() => setShowExportModal(false)}
+        />
+      )}
+
+      {!needsFirstRunIdentity && vaultLinked && copyToVaultRequest && (
+        <CopyToVaultModal
+          selection={copyToVaultRequest.selection}
+          selectionLabel={copyToVaultRequest.label}
+          onClose={() => setCopyToVaultRequest(null)}
         />
       )}
 

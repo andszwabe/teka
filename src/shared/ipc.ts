@@ -1,3 +1,9 @@
+import type {
+  CopyToVaultPlan,
+  CopyToVaultResult,
+  CopyToVaultSelection,
+  CopyVaultOption,
+} from './transfer';
 import type { UpdateInstallResult, UpdateState } from './updates';
 import type {
   AddVaultInput,
@@ -937,6 +943,12 @@ export interface TekaApi {
   websitePreviewKit(): Promise<WebsiteReply<WebsiteKitSummary>>;
   websiteExportKit(): Promise<WebsiteReply<WebsiteExportKitResult>>;
   websiteShowExportedFolder(): Promise<WebsiteReply<{ shown: boolean }>>;
+  listCopyTargetVaults(): Promise<CopyVaultOption[]>;
+  planCopyToVault(
+    selection: CopyToVaultSelection,
+    destVaultRoot: string,
+  ): Promise<CopyToVaultPlan>;
+  executeCopyToVault(plan: CopyToVaultPlan): Promise<CopyToVaultResult>;
 }
 
 export type ShowInFileManagerResult = { ok: true } | { ok: false; message: string };

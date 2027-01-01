@@ -430,3 +430,85 @@ export function carryRetiredShotCovers(
   });
   markRetiredCoversDone(ops);
 }
+
+/**
+ * Extracts saved cover and order entries for the given files, keyed by `fileId`.
+ * Reads `presentation.json` without modifying the source vault.
+ */
+export function extractPresentationForFiles(
+  vaultRoot: string,
+  files: readonly FileRecord[],
+): Map<string, PhotoPresentation> {
+  const result = new Map<string, PhotoPresentation>();
+  if (files.length === 0) return result;
+  const photos = readPresentation(vaultRoot);
+  if (photos.length === 0) return result;
+  const matched = matchPhotos(photos, files);
+  for (const [photo, file] of matched) {
+    if (photo.order !== undefined || photo.coverChosenAt !== undefined) {
+      result.set(file.fileId, { ...photo });
+    }
+  }
+  return result;
+}
+
+/**
+ * Idempotently merges transferred cover and order entries into a destination vault's
+ * `presentation.json`. Existing destination choices are never overwritten; only missing fields
+ * are filled and unknown entries/keys are preserved.
+ */
+export function mergeTransferredPresentation(
+  vaultRoot: string,
+  incoming: readonly PhotoPresentation[],
+): boolean {
+  const usable = incoming.filter(
+    (entry) =>
+      (entry.order !== undefined || entry.coverChosenAt !== undefined) &&
+      Boolean(entry.documentId || entry.contentHash),
+  );
+  if (usable.length === 0) return false;
+
+  let changed = false;
+  updatePresentation(vaultRoot, (photos) => {
+    for (const item of usable) {
+      const existing = photos.find((candidate) => {
+        if (item.documentId && candidate.documentId) {
+          return candidate.documentId === item.documentId;
+        }
+        if (item.contentHash && candidate.contentHash && (!item.documentId || !candidate.documentId)) {
+          return candidate.contentHash === item.contentHash;
+        }
+        return item.file !== '' && candidate.file === item.file;
+      });
+      if (existing) {
+        if (existing.order === undefined && item.order !== undefined) {
+          existing.order = item.order;
+          changed = true;
+        }
+        if (existing.coverChosenAt === undefined && item.coverChosenAt !== undefined) {
+          existing.coverChosenAt = item.coverChosenAt;
+          changed = true;
+        }
+        if (!existing.documentId && item.documentId) {
+          existing.documentId = item.documentId;
+          changed = true;
+        }
+        if (!existing.contentHash && item.contentHash) {
+          existing.contentHash = item.contentHash;
+          changed = true;
+        }
+      } else {
+        const next: PhotoPresentation = {
+          documentId: item.documentId,
+          contentHash: item.contentHash,
+          file: item.file,
+          ...(item.order !== undefined ? { order: item.order } : {}),
+          ...(item.coverChosenAt !== undefined ? { coverChosenAt: item.coverChosenAt } : {}),
+        };
+        photos.push(next);
+        changed = true;
+      }
+    }
+  });
+  return changed;
+}

@@ -152,6 +152,8 @@ interface DetailsPanelProps extends EventCorrectionActions {
   onBackToEvent?: () => void;
   /** Given where the photo on screen can be shown large, filling the window. */
   onShowLargePhoto?: (shotKey: string) => void;
+  /** Opens the Copy to vault modal for the currently selected shot(s). */
+  onCopyToVault?: (shotKeys: string[]) => void;
 }
 
 function formatBytes(bytes: number): string {
@@ -889,6 +891,7 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
   onRevealFolder,
   onBackToEvent,
   onShowLargePhoto,
+  onCopyToVault,
   onEditEvent,
   onCorrectEvent,
   dateFormat,
@@ -2350,8 +2353,20 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
       {isMulti ? (
         <form onSubmit={(e) => void handleBatchApply(e)} className="p-5 flex flex-col gap-4">
           <div className="pb-1">
-            <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
-              Edit together
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[10px] uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
+                Edit together
+              </div>
+              {onCopyToVault && (
+                <button
+                  type="button"
+                  data-testid="details-copy-to-vault"
+                  onClick={() => onCopyToVault(selectedStacks.map((s) => s.shotKey))}
+                  className="text-[11px] bg-transparent border-0 p-0 rounded-[4px] cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                >
+                  Copy to vault…
+                </button>
+              )}
             </div>
             <h2 className="font-editorial text-[22px] font-normal m-0 mt-1 tabular-nums">
               {selectedStacks.length} shots selected
@@ -2439,20 +2454,32 @@ export const DetailsPanel: React.FC<DetailsPanelProps> = ({
               >
                 {formatAssetRoleLabel(selectedStack.assetRole, 'long')}
               </div>
-              {onShowLargePhoto && (
-                <button
-                  type="button"
-                  data-testid="details-show-large-photo"
-                  onClick={() => onShowLargePhoto(selectedStack.shotKey)}
-                  title="Show this photo filling the window (F or Space)"
-                  className="flex items-center gap-1 shrink-0 text-[11px] bg-transparent border-0 p-0 rounded-[4px] cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
-                >
-                  <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true">
-                    <path d="M1 4.5V1h3.5M7.5 1H11v3.5M11 7.5V11H7.5M4.5 11H1V7.5" />
-                  </svg>
-                  Show large
-                </button>
-              )}
+              <div className="flex items-center gap-3 shrink-0">
+                {onCopyToVault && (
+                  <button
+                    type="button"
+                    data-testid="details-copy-to-vault"
+                    onClick={() => onCopyToVault([selectedStack.shotKey])}
+                    className="text-[11px] bg-transparent border-0 p-0 rounded-[4px] cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                  >
+                    Copy to vault…
+                  </button>
+                )}
+                {onShowLargePhoto && (
+                  <button
+                    type="button"
+                    data-testid="details-show-large-photo"
+                    onClick={() => onShowLargePhoto(selectedStack.shotKey)}
+                    title="Show this photo filling the window (F or Space)"
+                    className="flex items-center gap-1 shrink-0 text-[11px] bg-transparent border-0 p-0 rounded-[4px] cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text-primary)]"
+                  >
+                    <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true">
+                      <path d="M1 4.5V1h3.5M7.5 1H11v3.5M11 7.5V11H7.5M4.5 11H1V7.5" />
+                    </svg>
+                    Show large
+                  </button>
+                )}
+              </div>
             </div>
             <h2 className="font-editorial text-[22px] font-normal leading-snug m-0 break-words">
               {selectedStack.displayTitle}

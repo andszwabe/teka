@@ -21,6 +21,7 @@ import type {
   SaveVaultNameInput,
   TekaApi,
 } from '../shared/ipc';
+import type { CopyToVaultPlan, CopyToVaultSelection } from '../shared/transfer';
 import type { EventCorrection } from '../shared/event-fields';
 import type { VaultLanguages } from '../shared/title-languages';
 import type { TaskProgress } from '../shared/progress';
@@ -419,6 +420,11 @@ const api: TekaApi = {
   websitePreviewKit: () => ipcRenderer.invoke('teka:websitePreviewKit'),
   websiteExportKit: () => ipcRenderer.invoke('teka:websiteExportKit'),
   websiteShowExportedFolder: () => ipcRenderer.invoke('teka:websiteShowExportedFolder'),
+  listCopyTargetVaults: () => ipcRenderer.invoke('teka:listCopyTargetVaults'),
+  planCopyToVault: (selection: CopyToVaultSelection, destVaultRoot: string) =>
+    ipcRenderer.invoke('teka:planCopyToVault', selection, destVaultRoot),
+  executeCopyToVault: (plan: CopyToVaultPlan) =>
+    ipcRenderer.invoke('teka:executeCopyToVault', plan),
 };
 
 contextBridge.exposeInMainWorld('teka', api);

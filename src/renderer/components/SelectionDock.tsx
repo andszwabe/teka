@@ -13,6 +13,7 @@ interface SelectionDockProps {
   onRemove: (shotKey: string) => void;
   onClear: () => void;
   onOpenStack: (shotKey: string) => void;
+  onCopyToVault?: () => void;
 }
 
 /**
@@ -30,6 +31,7 @@ export const SelectionDock: React.FC<SelectionDockProps> = ({
   onRemove,
   onClear,
   onOpenStack,
+  onCopyToVault,
 }) => {
   if (stacks.length === 0) return null;
 
@@ -64,6 +66,20 @@ export const SelectionDock: React.FC<SelectionDockProps> = ({
           {stacks.length} selected
         </span>
         <div className="flex-1" />
+        {onCopyToVault && (
+          <button
+            type="button"
+            data-testid="selection-dock-copy-to-vault"
+            onClick={(e) => {
+              e.stopPropagation();
+              onCopyToVault();
+            }}
+            className="px-2 py-0.5 text-[11px] rounded-[5px] border bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)]"
+            style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' }}
+          >
+            Copy to vault…
+          </button>
+        )}
         <button
           type="button"
           data-testid="selection-dock-toggle"

@@ -20,6 +20,7 @@ import type {
 } from '../../core/portfolio/types';
 import { readArtistInfo } from '../../core/profile/artist-info';
 import { computePdq, formatAssetPdq } from '../../core/provenance/pdq';
+import { filterCuratorCatalogueForOrigins } from '../../core/transfer/origins';
 import { loadShotPresentation } from '../../core/vault/presentation';
 import { toPublicArtistInfo, type PublicArtistInfo } from '../../shared/artist-info';
 import type { FileRecord, ImageStack } from '../../shared/types';
@@ -63,9 +64,14 @@ export async function collectCatalogueInput(
   archiveService: ArchiveService,
   vaultRoot: string,
 ): Promise<CatalogueInput> {
-  const artworks = archiveService.listArtworks();
-  const events = archiveService.listEvents();
-  const stacks = archiveService.listStacks({});
+  const rawArtworks = archiveService.listArtworks();
+  const rawEvents = archiveService.listEvents();
+  const rawStacks = archiveService.listStacks({});
+  const { artworks, events, stacks } = filterCuratorCatalogueForOrigins(
+    vaultRoot,
+    archiveService.getUserProfile().role,
+    { artworks: rawArtworks, events: rawEvents, stacks: rawStacks },
+  );
   const artistProfile = archiveService.getArtistProfile();
   let me: PublicArtistInfo | null = null;
   let bioLanguages: string[] = [];

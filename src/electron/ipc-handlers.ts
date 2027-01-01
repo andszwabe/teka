@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { app, dialog, ipcMain, shell, systemPreferences, type BrowserWindow } from 'electron';
 import type { ArchiveService } from '../core/archive-service';
+import type { CopyToVaultPlan, CopyToVaultSelection } from '../shared/transfer';
 import { IMPORT_EDITED_DIR, IMPORT_RAW_DIR } from '../shared/import-context';
 import { deriveSessionCards } from '../core/import-session/cards';
 import { commitImport, cleanupEditedCopies } from '../core/import-session/commit';
@@ -1750,6 +1751,34 @@ export function registerIpcHandlers(
   handleSafe('teka:listPendingRecoveryTransactions', async () =>
     archiveService.listPendingRecoveryTransactions(),
   );
+
+  handleSafe('teka:listCopyTargetVaults', async () => archiveService.listCopyTargetVaults());
+
+  handleSafe(
+    'teka:planCopyToVault',
+    async (_e, selection: CopyToVaultSelection, destVaultRoot: string) => {
+      if (!selection || typeof selection !== 'object') {
+        throw new Error('Invalid copy selection');
+      }
+      return archiveService.planCopyToVault(
+        selection,
+        requireNonEmptyString(destVaultRoot, 'destVaultRoot'),
+      );
+    },
+  );
+
+  handleSafe('teka:executeCopyToVault', async (_e, plan: CopyToVaultPlan) => {
+    if (
+      !plan ||
+      typeof plan !== 'object' ||
+      !plan.sourceVault ||
+      !plan.destVault ||
+      !Array.isArray(plan.shots)
+    ) {
+      throw new Error('Invalid copy plan');
+    }
+    return archiveService.executeCopyToVault(plan);
+  });
 
   handleSafe(
     'teka:recoverTransaction',

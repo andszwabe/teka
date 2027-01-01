@@ -81,6 +81,7 @@ interface ArtworksViewProps {
   onToggleSelectStack?: (shotKey: string) => void;
   onOpenLoupe: (shotKey: string) => void;
   onReorderShots?: (orderedShotKeys: string[]) => Promise<void>;
+  onCopyArtworkToVault?: (artworkInvNo: string, title: string) => void;
   gridColumns: number;
   onAdjustGridColumns: (delta: number) => void;
   showStackIndicators?: boolean;
@@ -104,6 +105,7 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
   onToggleSelectStack,
   onOpenLoupe,
   onReorderShots,
+  onCopyArtworkToVault,
   gridColumns,
   onAdjustGridColumns,
   showStackIndicators = false,
@@ -453,9 +455,22 @@ export const ArtworksView: React.FC<ArtworksViewProps> = ({
               </p>
             )}
           </div>
-          <div className="text-[12px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
-            {artwork.stackSummary?.totalStacks ?? artwork.stackCount}{' '}
-            {(artwork.stackSummary?.totalStacks ?? artwork.stackCount) === 1 ? 'shot' : 'shots'}
+          <div className="flex items-center gap-3 shrink-0">
+            {onCopyArtworkToVault && orderedArtworkShots.length > 0 && (
+              <button
+                type="button"
+                data-testid="artwork-detail-copy-to-vault"
+                onClick={() => onCopyArtworkToVault(artwork.artworkInvNo, artwork.title)}
+                className="h-7 px-2.5 text-[11px] border rounded-[5px] bg-transparent cursor-pointer transition-colors hover:bg-[var(--state-hover)]"
+                style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-primary)' }}
+              >
+                Copy to vault…
+              </button>
+            )}
+            <div className="text-[12px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+              {artwork.stackSummary?.totalStacks ?? artwork.stackCount}{' '}
+              {(artwork.stackSummary?.totalStacks ?? artwork.stackCount) === 1 ? 'shot' : 'shots'}
+            </div>
           </div>
         </div>
 
