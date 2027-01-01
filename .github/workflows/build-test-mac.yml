@@ -51,6 +51,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Ensure poppler (pdfinfo, pdftotext) for PDF export tests
+        run: |
+          set -euo pipefail
+          if ! command -v pdfinfo >/dev/null 2>&1 || ! command -v pdftotext >/dev/null 2>&1; then
+            brew install poppler
+          fi
+
       - name: Fetch relocatable Perl for macOS (arm64)
         run: |
           set -euo pipefail
