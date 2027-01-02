@@ -39,6 +39,14 @@ distributes the third-party components below, each under its own license. Versio
 | `liquidjs` | 10.31.2 | MIT | https://github.com/harttle/liquidjs/tree/v10.31.2 |
 | PDF.js (`pdfjs-dist`) | 6.5.438 | Apache-2.0 | https://github.com/mozilla/pdf.js/tree/v6.5.438 |
 | `commander` | 5.1.0 | MIT | https://github.com/tj/commander.js/tree/v5.1.0 |
+| Tesseract OCR and its language data (Linux only) | 5.3.4 | Apache-2.0 | https://github.com/tesseract-ocr/ |
+| Leptonica (Linux only) | liblept 5.0.4 | BSD 2-Clause | https://github.com/DanBloomberg/leptonica |
+
+The Linux packages carry Tesseract, Leptonica and the English, Polish, German, Danish and Norwegian language data
+under `resources/ocr/linux-x64/`, with their copyright and licence notices in its `licenses/` folder.
+
+PDF.js's character maps, substitute fonts and picture decoders ship under `resources/pdfjs/`, each folder with the
+licence files that cover it.
 
 License files shipped by the npm packages remain next to their code inside the application package. Electron's own
 `LICENSE` and `LICENSES.chromium.html` are part of the Electron distribution at the source link above.

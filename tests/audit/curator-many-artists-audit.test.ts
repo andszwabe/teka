@@ -1014,8 +1014,8 @@ describe('F-014 — curator vault with many artists audit', () => {
       expect(summary.crossArtistCollisionCode).toBe('NAME_KEY_COLLISION');
       expect(summary.crossArtistWithoutInvNoMerged).toBe(true);
 
-      // Delivery 4 joint work co-author dropped during planIngest
-      expect(summary.jointWorkCreatorsAfterIngest).toEqual(['Mira Valen']);
+      // Delivery 4 joint work keeps its co-author through planIngest (F-046; the audit found it dropped)
+      expect(summary.jointWorkCreatorsAfterIngest).toEqual(['Mira Valen', 'Alex Novak']);
 
       // Event composition misclassifies 1-artist show in curator vault as duo
       expect(summary.singleArtistShowComposition).toBe('duo');
@@ -1029,6 +1029,7 @@ describe('F-014 — curator vault with many artists audit', () => {
       expect(summary.alexNovakMergedArtworkTitles).toEqual([
         'Blue Horizon',
         'Clay Vessel',
+        'Paper Fold II',
         'Red Interval',
         'Study',
       ]);

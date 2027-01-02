@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
 import type { PagePictureList, PickablePicture } from '../../../shared/documents';
-import { pictureCorners, picturesAt, type Matrix } from '../../../shared/pdf-pictures';
+import {
+  pictureCorners,
+  pictureLabel,
+  picturesAt,
+  type Matrix,
+} from '../../../shared/pdf-pictures';
 
 interface PictureOverlayProps {
   list: PagePictureList;
@@ -11,6 +16,8 @@ interface PictureOverlayProps {
   selected: ReadonlySet<number>;
   onToggle: (index: number) => void;
 }
+
+const LIST_WIDTH = 200;
 
 const asPagePicture = (p: PickablePicture) => ({ order: p.order, objectId: null, matrix: p.matrix });
 
@@ -24,14 +31,18 @@ export default function PictureOverlay({
   onToggle,
 }: PictureOverlayProps): React.ReactElement {
   const [under, setUnder] = useState<number[]>([]);
+  /** Where the last click was, so the list opens in view however far the page is scrolled. */
+  const [spot, setSpot] = useState({ left: 0, top: 0 });
 
   const click = (e: React.MouseEvent<SVGSVGElement>): void => {
     // Measured from the overlay itself, so scrolling needs nothing extra.
     const box = e.currentTarget.getBoundingClientRect();
-    const hits = picturesAt(list.pictures.map(asPagePicture), viewport, [
-      e.clientX - box.left,
-      e.clientY - box.top,
-    ]).map((hit) => list.pictures.find((p) => p.order === hit.order)!.index);
+    const at: [number, number] = [e.clientX - box.left, e.clientY - box.top];
+    const hits = picturesAt(list.pictures.map(asPagePicture), viewport, at).map(
+      (hit) => list.pictures.find((p) => p.order === hit.order)!.index,
+    );
+    // Kept clear of the right edge of the page, where it would be cut off.
+    setSpot({ left: Math.max(0, Math.min(at[0], width - LIST_WIDTH)), top: at[1] });
     setUnder(hits.length > 1 ? hits : []);
     if (hits.length > 0) onToggle(hits[0]);
   };
@@ -70,13 +81,14 @@ export default function PictureOverlay({
           role="group"
           aria-label="Pictures at this spot"
           data-testid="pdf-pictures-under"
-          className="absolute left-0 top-0 flex flex-col gap-1 p-2 rounded-[6px] border border-[var(--border-hairline)] bg-[var(--surface-panel)] text-[12px] text-[var(--text-primary)]"
+          style={{ ...spot, width: LIST_WIDTH }}
+          className="absolute flex flex-col gap-1 p-2 rounded-[6px] border border-[var(--border-hairline)] bg-[var(--surface-panel)] text-[12px] text-[var(--text-primary)]"
         >
           <span>Pictures at this spot, top first</span>
           {under.map((index) => (
             <label key={index} className="flex items-center gap-2 cursor-pointer">
               <input type="checkbox" checked={selected.has(index)} onChange={() => onToggle(index)} />
-              Picture {index + 1}
+              {pictureLabel(index)}
             </label>
           ))}
           <button type="button" className="cursor-pointer" onClick={() => setUnder([])}>

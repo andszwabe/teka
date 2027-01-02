@@ -1,4 +1,6 @@
 // Builds and scores the reference dataset, which stays outside the repository:
+//   node scripts/dataset/run.mjs topup [--ref dir]          (asks the museum's open-access service)
+//   node scripts/dataset/run.mjs review [--ref dir] [--seed text]   (contact sheets, view labels)
 //   node scripts/dataset/run.mjs generate [--ref dir] [--out dir] [--seed text]
 //   node scripts/dataset/run.mjs score [--ref dir] [--dataset dir] [--report dir]
 // Not named after either step: an import of `./generate` must find `generate.ts`, never a launcher.
@@ -7,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { runnerImport } from 'vite';
 
 const [step, ...rest] = process.argv.slice(2);
-if (step !== 'generate' && step !== 'score') {
-  console.error('Say what to do: generate or score.');
+if (!['topup', 'review', 'generate', 'score'].includes(step)) {
+  console.error('Say what to do: topup, review, generate or score.');
   process.exit(1);
 }
 const entry = fileURLToPath(new URL(`./${step}.ts`, import.meta.url));

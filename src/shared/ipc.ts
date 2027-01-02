@@ -95,6 +95,13 @@ import type {
   SavePicturesInput,
   SavePicturesResult,
 } from './documents';
+import type {
+  PdfReview,
+  PdfScanProgress,
+  PdfScanResult,
+  SavePdfReviewInput,
+  SavePdfReviewResult,
+} from './pdf-review';
 import type { CorrectEventReply, EventCorrection, EventFields } from './event-fields';
 import type { TaskProgress } from './progress';
 import type {
@@ -897,6 +904,17 @@ export interface TekaApi {
   listPagePictures(documentId: string, page: number): Promise<PagePictureList>;
   /** Saves picked pictures into the own vault as works by the named artist. */
   savePagePictures(input: SavePicturesInput): Promise<SavePicturesResult>;
+  /** What TEKA read in an added PDF, with what was chosen for it before. Writes nothing. */
+  getPdfReview(documentId: string): Promise<PdfReview>;
+  /** Saves what the person confirmed in the review. */
+  savePdfReview(input: SavePdfReviewInput): Promise<SavePdfReviewResult>;
+  /** Reads the words and pictures on the PDF's scanned pages. Nothing in the vault changes. */
+  readPdfScans(
+    documentId: string,
+    onProgress?: (progress: PdfScanProgress) => void,
+  ): Promise<PdfScanResult>;
+  /** Stops that reading; pages already read are kept. */
+  cancelPdfScan(documentId: string): Promise<void>;
   updateVault(
     vaultId: string,
     patch: { label?: string; artistName?: string | null },

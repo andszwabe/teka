@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ExifTool, type WriteTags } from 'exiftool-vendored';
 import {
@@ -27,10 +26,20 @@ import {
   type Label,
   type PictureKind,
   type Point,
+  type Split,
   type VisibleWork,
 } from './labels';
 import { hangRoom, renderView, viewsOf, type Room, type View } from './rooms';
-import { readOriginals, readRealViews, type RealView, type Skipped, type Source } from './sources';
+import { readViewLabels, type ViewLabel } from './review';
+import {
+  assertOutsideRepository,
+  findManifest,
+  readOriginals,
+  readRealViews,
+  type RealView,
+  type Skipped,
+  type Source,
+} from './sources';
 
 /**
  * Builds the synthetic reference delivery: one folder per invented show, with versions, look-alikes,
@@ -43,6 +52,8 @@ export interface GenerateOptions {
   manifest: string;
   views: string;
   viewsManifest: string;
+  /** Per-view grouping and split, as `review.ts` drafts them and a person corrects them. */
+  viewLabels?: string;
   out: string;
   seed?: string;
   worksPerShow?: number;
@@ -54,6 +65,9 @@ export interface Coverage {
   originals_found: number;
   originals_used: number;
   real_views_used: number;
+  /** By the manifest's artwork type; `unrecorded` where it names none. */
+  originals_by_type: Record<string, number>;
+  generated_room_views: number;
   skipped: Skipped[];
 }
 
@@ -557,9 +571,18 @@ async function buildShows(
   return used;
 }
 
-function addRealViews(views: readonly RealView[], delivery: string, labels: Draft[]): void {
+function addRealViews(
+  views: readonly RealView[],
+  drafted: ReadonlyMap<string, ViewLabel>,
+  delivery: string,
+  labels: Draft[],
+): Map<string, Split> {
+  const sides = new Map<string, Split>();
   views.forEach((view, at) => {
-    const showId = `real-${view.showId ?? String(at + 1).padStart(3, '0')}`;
+    const known = drafted.get(view.sha256);
+    const show = known ? known.show_id : view.showId;
+    const showId = `real-${show ?? String(at + 1).padStart(3, '0')}`;
+    if (known) sides.set(showId, known.split);
     const name = `view-${String(at + 1).padStart(3, '0')}${path.extname(view.filePath).toLowerCase()}`;
     fs.mkdirSync(path.join(delivery, showId), { recursive: true });
     fs.copyFileSync(view.filePath, path.join(delivery, showId, name));
@@ -567,7 +590,7 @@ function addRealViews(views: readonly RealView[], delivery: string, labels: Draf
     labels.push({
       path: `${showId}/${name}`,
       show_id: showId,
-      room_id: view.roomId,
+      room_id: known ? known.room_id : view.roomId,
       kind: 'room-view',
       case_kind: 'real-view',
       label_source: 'real-manifest',
@@ -575,18 +598,15 @@ function addRealViews(views: readonly RealView[], delivery: string, labels: Draf
       expected: 'separate',
       version_group: shotId,
       note: '',
-      visible_works: view.works,
+      visible_works: known ? known.visible_works : view.works,
     });
   });
+  return sides;
 }
 
 /** Empties an earlier dataset; any other folder with something in it is left alone. */
 function prepareOutput(out: string): void {
-  const repository = fileURLToPath(new URL('../..', import.meta.url));
-  const inside = path.relative(repository, path.resolve(out));
-  if (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside)) {
-    throw new Error(`The dataset must be written outside the repository, not to ${out}.`);
-  }
+  assertOutsideRepository(out);
   fs.mkdirSync(out, { recursive: true });
   if (fs.readdirSync(out).length > 0 && !fs.existsSync(path.join(out, MARKER))) {
     throw new Error(`${out} holds other files, so nothing was changed. Choose an empty folder.`);
@@ -613,6 +633,16 @@ A real view is used only when its manifest entry has: a file name or SHA-256, "l
 ${SYNTHETIC_LIMITS}
 `;
 
+function countByType(sources: readonly Source[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const { entry } of sources) {
+    const value = entry.artwork_type ?? entry.type;
+    const type = typeof value === 'string' && value.trim() ? value.trim() : 'unrecorded';
+    counts[type] = (counts[type] ?? 0) + 1;
+  }
+  return counts;
+}
+
 export async function generateDataset(
   options: GenerateOptions,
 ): Promise<{ labels: Label[]; coverage: Coverage }> {
@@ -623,6 +653,13 @@ export async function generateDataset(
   }
   const views = readRealViews(options.views, options.viewsManifest);
   const skipped = [...originals.skipped, ...views.skipped];
+  // Checked before anything is cleared: a view added since the labels were drafted needs one first.
+  const drafted = new Map(
+    (options.viewLabels ? readViewLabels(options.viewLabels) : []).map((l) => [l.sha256, l]),
+  );
+  if (drafted.size > 0 && views.views.some((view) => !drafted.has(view.sha256))) {
+    throw new Error('A view has no label yet. Run the labels step again. Nothing was changed.');
+  }
   prepareOutput(out);
   const delivery = path.join(out, 'delivery');
 
@@ -634,7 +671,7 @@ export async function generateDataset(
   } finally {
     await exiftool.end();
   }
-  addRealViews(views.views, delivery, writer.labels);
+  const draftedSides = addRealViews(views.views, drafted, delivery, writer.labels);
 
   // Synthetic and real shows are split apart, so each side of the split has synthetic shows.
   const showsFrom = (source: Label['label_source']): string[] => [
@@ -644,6 +681,8 @@ export async function generateDataset(
     ...splitShows(showsFrom('synthetic'), seed),
     ...splitShows(showsFrom('real-manifest'), seed),
   ]);
+  // The labels file keeps views of one show or work together, so its sides win.
+  for (const [showId, side] of draftedSides) split.set(showId, side);
   const groupSize = new Map<string, number>();
   for (const { version_group: group } of writer.labels) {
     groupSize.set(group, (groupSize.get(group) ?? 0) + 1);
@@ -658,6 +697,10 @@ export async function generateDataset(
     originals_found: originals.sources.length + originals.skipped.length,
     originals_used: used,
     real_views_used: views.views.length,
+    originals_by_type: countByType(originals.sources),
+    generated_room_views: labels.filter(
+      (l) => l.kind === 'room-view' && l.label_source === 'synthetic',
+    ).length,
     skipped,
   };
   const json = { seed, limits: SYNTHETIC_LIMITS, coverage, labels };
@@ -669,7 +712,10 @@ export async function generateDataset(
       .map(({ sha256, entry }) => `${JSON.stringify({ sha256, entry })}\n`)
       .join(''),
   );
-  fs.writeFileSync(path.join(out, 'README.md'), README);
+  const counts = Object.entries(coverage.originals_by_type)
+    .map(([type, count]) => `- ${type}: ${count}`)
+    .join('\n');
+  fs.writeFileSync(path.join(out, 'README.md'), `${README}\n## Originals by type\n\n${counts}\n`);
   return { labels, coverage };
 }
 
@@ -681,12 +727,10 @@ export async function main(argv: string[]): Promise<void> {
   const ref = values.ref ?? path.join(os.homedir(), 'teka-ref');
   const { labels, coverage } = await generateDataset({
     originals: path.join(ref, 'originals'),
-    // The manifest may sit beside the folder or inside it.
-    manifest: [path.join(ref, 'manifest.jsonl'), path.join(ref, 'originals', 'manifest.jsonl')].find(
-      (file) => fs.existsSync(file),
-    ) ?? path.join(ref, 'manifest.jsonl'),
+    manifest: findManifest(ref),
     views: path.join(ref, 'views'),
     viewsManifest: path.join(ref, 'views-manifest.jsonl'),
+    viewLabels: path.join(ref, 'views-labels.json'),
     out: values.out ?? path.join(ref, 'generated'),
     seed: values.seed,
   });
@@ -694,6 +738,12 @@ export async function main(argv: string[]): Promise<void> {
     `${labels.length} pictures written. Originals used: ${coverage.originals_used} of ` +
       `${coverage.originals_found}. Real views: ${coverage.real_views_used}. ` +
       `Left out: ${coverage.skipped.length} (also listed in labels.json).`,
+  );
+  console.log(
+    `Generated room pictures: ${coverage.generated_room_views}. Originals by type: ` +
+      `${Object.entries(coverage.originals_by_type)
+        .map(([type, count]) => `${type} ${count}`)
+        .join(', ')}.`,
   );
   for (const { file, reason } of coverage.skipped) console.log(`  ${file}: ${reason}`);
 }

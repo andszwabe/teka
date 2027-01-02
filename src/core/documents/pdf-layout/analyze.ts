@@ -1,0 +1,54 @@
+/** The whole reading of one PDF: pages, layout, caption pairs and suggestions. It writes nothing. */
+import type { PdfLayoutReport, ScannedPageReading, Suggestion } from '../../../shared/pdf-layout';
+import { MAX_PICKING_PDF_BYTES } from '../pictures';
+import { pairCaptions } from './captions';
+import { exhibitionSuggestions, workSuggestions } from './fields';
+import { buildLayout } from './layout';
+import { readDocumentPages } from './read';
+import { applyScanReadings, needsScanReading } from './scans';
+
+export interface PdfLayoutJob {
+  kind: 'layout';
+  data: Uint8Array;
+  assetsDir?: string;
+  /** What was read from the pictures of scanned pages. */
+  scans?: ScannedPageReading[];
+}
+
+export interface PdfLayoutResult {
+  kind: 'layout';
+  report: PdfLayoutReport;
+}
+
+export async function analyzePdf(
+  data: Uint8Array,
+  assetsDir?: string,
+  scans: readonly ScannedPageReading[] = [],
+): Promise<PdfLayoutReport> {
+  if (data.byteLength > MAX_PICKING_PDF_BYTES) {
+    throw new Error('This PDF is too large to read. Nothing was changed.');
+  }
+  const reading = await readDocumentPages(data, assetsDir);
+  const scanPages = reading.pages.filter(needsScanReading).map((p) => p.page);
+  const merged = applyScanReadings(reading.pages, scans);
+  const pages = buildLayout(merged.pages).map((page) => {
+    const otherPictures = merged.setAside.get(page.page);
+    return otherPictures ? { ...page, otherPictures } : page;
+  });
+  const { pairs, placement } = pairCaptions(pages);
+  const read = new Set(scans.map((s) => s.page).filter((page) => scanPages.includes(page)));
+  const marked = (fields: Suggestion[]): Suggestion[] =>
+    fields.map((field) => (read.has(field.page) ? { ...field, method: 'ocr' } : field));
+  return {
+    pageCount: reading.pageCount,
+    pagesRead: reading.pages.length,
+    metadata: reading.metadata,
+    bookmarks: reading.bookmarks,
+    pages,
+    captionPlacement: placement,
+    pairs,
+    works: workSuggestions(pages).map((w) => ({ ...w, fields: marked(w.fields) })),
+    exhibition: marked(exhibitionSuggestions(pages, reading.metadata)),
+    scanPages,
+  };
+}

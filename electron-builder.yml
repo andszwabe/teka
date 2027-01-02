@@ -52,6 +52,13 @@ extraResources:
     to: licenses/libheif-LGPL-3.0-GPL-3.0.txt
   - from: node_modules/pdfjs-dist/LICENSE
     to: licenses/pdfjs-Apache-2.0.txt
+  # Read by the PDF worker from disk; each folder carries its own licence files.
+  - from: node_modules/pdfjs-dist/cmaps
+    to: pdfjs/cmaps
+  - from: node_modules/pdfjs-dist/standard_fonts
+    to: pdfjs/standard_fonts
+  - from: node_modules/pdfjs-dist/wasm
+    to: pdfjs/wasm
 mac:
   icon: packaging/icon.png
   category: public.app-category.photography
@@ -87,6 +94,12 @@ dmg:
       type: link
       path: /Applications
 linux:
+  # TEKA's own Tesseract, for reading scanned pages. Built for Linux x64, so no other target has it.
+  extraResources:
+    - from: resources/ocr
+      to: ocr
+      filter:
+        - "**/*"
   icon: packaging/icon.png
   category: Graphics
   maintainer: TEKA Project
