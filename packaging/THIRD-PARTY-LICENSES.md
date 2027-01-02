@@ -40,6 +40,9 @@ distributes the third-party components below, each under its own license. Versio
 | PDF.js (`pdfjs-dist`) | 6.5.438 | Apache-2.0 | https://github.com/mozilla/pdf.js/tree/v6.5.438 |
 | `commander` | 5.1.0 | MIT | https://github.com/tj/commander.js/tree/v5.1.0 |
 
+PDF.js's character maps, substitute fonts and picture decoders ship under `resources/pdfjs/`, each folder with the
+licence files that cover it.
+
 License files shipped by the npm packages remain next to their code inside the application package. Electron's own
 `LICENSE` and `LICENSES.chromium.html` are part of the Electron distribution at the source link above.
 
