@@ -40,6 +40,6 @@ const runInWorker = <Result>(job: PdfPictureJob | PdfLayoutJob): Promise<Result>
 export const runPdfPicturesInWorker: PdfPictureRunner = (job) =>
   runInWorker<PdfPictureResult>(job);
 
-/** The layout reading. No screen asks for it yet. */
+/** The layout reading, for the PDF review. */
 export const runPdfLayoutInWorker = (data: Uint8Array): Promise<PdfLayoutResult> =>
   runInWorker<PdfLayoutResult>({ kind: 'layout', data });

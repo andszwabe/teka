@@ -349,20 +349,40 @@ import type {
 import {
   MAX_PICKING_PDF_BYTES,
   runPdfPictureJob,
+  type DecodedPicture,
   type PdfPictureRunner,
 } from './documents/pictures';
 import {
+  pixelHashesOf,
   readPickedPictures,
   writePickedPicture,
   type PickedPictureRecord,
 } from './documents/pictures-store';
+import { analyzePdf } from './documents/pdf-layout/analyze';
+import {
+  buildReview,
+  dimensionValues,
+  provenanceOf,
+  readStoredReview,
+  writeStoredReview,
+  type StoredReview,
+} from './documents/pdf-review';
+import type { PdfLayoutReport } from '../shared/pdf-layout';
+import type {
+  PdfReview,
+  PdfReviewDecision,
+  PdfReviewValues,
+  SavePdfReviewInput,
+  SavePdfReviewResult,
+} from '../shared/pdf-review';
 
 const MAX_VIEWED_PDF_BYTES = 500 * 1024 * 1024;
-import type {
-  ExhibitionAttachment,
-  ExhibitionChoices,
-  ExhibitionDetails,
-  ExhibitionList,
+import {
+  emptyExhibitionDetails,
+  type ExhibitionAttachment,
+  type ExhibitionChoices,
+  type ExhibitionDetails,
+  type ExhibitionList,
 } from '../shared/exhibitions';
 import * as exhibitionStore from './exhibitions/store';
 import * as venueStore from './entities/venue-store';
@@ -617,6 +637,88 @@ function directoryHasFileRecursive(dir: string): boolean {
     if (entry.isDirectory() && directoryHasFileRecursive(path.join(dir, entry.name))) return true;
   }
   return false;
+}
+
+const pictureHash = (picture: DecodedPicture): string =>
+  crypto
+    .createHash('sha256')
+    .update(`${picture.width}x${picture.height}x${picture.channels}:`)
+    .update(picture.data)
+    .digest('hex');
+
+/** A picture read from a PDF with the work it is to become. */
+interface PickedPictureImport {
+  hash: string;
+  picture: DecodedPicture;
+  artwork: ArtworkObjectEntry;
+}
+
+/** A work as the import takes it. Without a title the import names it as any untitled work. */
+function pictureArtwork(
+  values: Partial<PdfReviewValues> & { artists: string[]; invNo?: string },
+): ArtworkObjectEntry {
+  return {
+    invNo: values.invNo ?? '',
+    title: values.title?.trim() ?? '',
+    creator: values.artists[0],
+    creators: values.artists,
+    year: values.year?.trim() || null,
+    medium: values.medium?.trim() || null,
+    ...dimensionValues(values.dimensions ?? ''),
+    copyright: null,
+  };
+}
+
+/** Refuses a review before anything is written, with the reason in plain words. */
+function checkDecisions(input: SavePdfReviewInput): PdfReviewDecision[] {
+  const refuse = (why: string): never => {
+    throw new Error(`${why} Nothing was saved.`);
+  };
+  const decisions = input.decisions.map((d) => ({
+    ...d,
+    values: {
+      artists: [...new Set(d.values.artists.map((a) => a.trim()).filter(Boolean))],
+      title: d.values.title.trim(),
+      year: d.values.year.trim(),
+      medium: d.values.medium.trim(),
+      dimensions: d.values.dimensions.trim(),
+    },
+  }));
+  if (decisions.length === 0 && !input.exhibition) refuse('Choose what to save first.');
+  if (new Set(decisions.map((d) => d.id)).size !== decisions.length) {
+    refuse('TEKA could not read your choices.');
+  }
+  const chosen = new Set<string>();
+  for (const { action, pictures, values } of decisions) {
+    if (action !== 'save') continue;
+    if (pictures.length === 0) refuse('Choose a picture for every work you accept.');
+    if (values.artists.length === 0) refuse('Name the artist of every work you accept.');
+    if (values.year && !/^\d{4}$/.test(values.year)) {
+      refuse('Write each year as four digits, for example 1968, or leave it out.');
+    }
+    if (values.dimensions && !dimensionValues(values.dimensions).dimensionsRaw) {
+      refuse('Write measurements with their unit, for example 40 × 50 cm, or leave them out.');
+    }
+    for (const { page, index } of pictures) {
+      if (chosen.has(`${page}:${index}`)) refuse('One picture is chosen for two works.');
+      chosen.add(`${page}:${index}`);
+    }
+  }
+  if (chosen.size > 100) refuse('Accept at most 100 pictures at a time.');
+  const show = input.exhibition;
+  if (show) {
+    if (!show.title.trim()) refuse('Give the exhibition a title, or do not record it.');
+    for (const date of [show.startDate, show.endDate]) {
+      const time = Date.parse(`${date}T00:00:00Z`);
+      if (date && (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== date)) {
+        refuse('Write the exhibition dates as year, month and day, for example 2019-05-03.');
+      }
+    }
+    if (show.startDate && show.endDate && show.endDate < show.startDate) {
+      refuse('The closing date is before the opening date.');
+    }
+  }
+  return decisions;
 }
 
 const DEFAULT_ARTIST_PROFILE: ArtistProfile = {
@@ -1416,29 +1518,58 @@ export class ArchiveService {
     if (read.kind !== 'decode') throw new Error('TEKA could not read these pictures.');
 
     const result: SavePicturesResult = { saved: 0, alreadySaved: 0, unsupported: read.unsupported };
-    // A work counts as still here while the index holds a file of it.
-    const present = new Set(this.listArtworks().map((a) => a.artworkInvNo));
-    const known = readPickedPictures(home).filter((r) => present.has(r.artworkInvNo));
-    const fresh = new Map<string, (typeof read.pictures)[number]>();
+    const known = this.presentPickedPictures(home);
+    const fresh = new Map<string, DecodedPicture>();
     for (const picture of read.pictures) {
-      const hash = crypto
-        .createHash('sha256')
-        .update(`${picture.width}x${picture.height}x${picture.channels}:`)
-        .update(picture.data)
-        .digest('hex');
-      if (fresh.has(hash) || known.some((r) => r.pixelSha256 === hash && r.artistName === artist)) {
+      const hash = pictureHash(picture);
+      if (
+        fresh.has(hash) ||
+        known.some(
+          (r) => r.artistName.split('; ').includes(artist) && pixelHashesOf(r).includes(hash),
+        )
+      ) {
         result.alreadySaved += 1;
       } else fresh.set(hash, picture);
     }
     if (fresh.size === 0) return result;
 
+    await this.importPickedPictures(
+      home,
+      input.documentId,
+      documentSha256,
+      [...fresh].map(([hash, picture]) => ({
+        hash,
+        picture,
+        artwork: pictureArtwork({ artists: [artist] }),
+      })),
+    );
+    result.saved = fresh.size;
+    return result;
+  }
+
+  /** Records of picked pictures whose work the index still holds a file of. */
+  private presentPickedPictures(home: string): PickedPictureRecord[] {
+    const present = new Set(this.listArtworks().map((a) => a.artworkInvNo));
+    return readPickedPictures(home).filter((r) => present.has(r.artworkInvNo));
+  }
+
+  /**
+   * The ordinary studio import of pictures read from a PDF, each recorded as not the owner's own work.
+   * Gives back the work number of each picture, in order.
+   */
+  private async importPickedPictures(
+    home: string,
+    documentId: string,
+    documentSha256: string,
+    pictures: PickedPictureImport[],
+  ): Promise<string[]> {
     const staging = path.join(this.platform.getCacheBaseDir(), `pdf-pick-${crypto.randomUUID()}`);
     await fs.promises.mkdir(staging, { recursive: true });
     try {
-      const byName = new Map<string, [string, (typeof read.pictures)[number]]>();
-      for (const [hash, picture] of fresh) {
-        const name = `picture-${String(byName.size + 1).padStart(3, '0')}`;
-        byName.set(name, [hash, picture]);
+      const byName = new Map<string, number>();
+      for (const [i, { picture }] of pictures.entries()) {
+        const name = `picture-${String(i + 1).padStart(3, '0')}`;
+        byName.set(name, i);
         const { width, height, channels } = picture;
         const image = sharp(picture.data, {
           raw: { width, height, channels },
@@ -1456,19 +1587,7 @@ export class ArchiveService {
         items: cards.map((card) => ({
           cardId: card.cardId,
           classification: 'artwork',
-          artwork: {
-            invNo: '',
-            title: '',
-            creator: artist,
-            creators: [artist],
-            year: null,
-            medium: null,
-            heightCm: null,
-            widthCm: null,
-            depthCm: null,
-            dimensionsRaw: null,
-            copyright: null,
-          },
+          artwork: pictures[byName.get(card.baseName)!].artwork,
           photographer: '',
           credit: '',
           copyright: '',
@@ -1476,26 +1595,34 @@ export class ArchiveService {
       });
       const plan = this.getPendingIngestPlan(handle.planId)!;
       if (handle.summary.failedCards?.length || !handle.summary.validation.valid) {
-        throw new Error('TEKA could not prepare these pictures for your vault. Nothing was saved.');
+        const taken = handle.summary.failedCards?.find((f) => f.code === 'NAME_KEY_COLLISION');
+        const title = taken && pictures[byName.get(taken.baseName) ?? -1]?.artwork.title;
+        throw new Error(
+          title
+            ? `TEKA could not save “${title}”: another work with this title and year is already in your vault or in this list. Change the title or leave this one out. Nothing was saved.`
+            : 'TEKA could not prepare these pictures for your vault. Nothing was saved.',
+        );
       }
       // Recorded before the files are written, so they are never taken for the owner's own work.
       const records: Array<[cardId: string, record: PickedPictureRecord]> = [];
+      const invNos: string[] = pictures.map(() => '');
       for (const card of cards) {
         const op = plan.operations.find((o) => o.cardId === card.cardId && o.metadata);
         const invNo = op?.metadata?.artworks[0]?.invNo;
-        const entry = byName.get(card.baseName);
-        const pick = entry?.[1];
-        if (!invNo || !entry || !pick) continue;
+        const at = byName.get(card.baseName);
+        if (!invNo || at === undefined) continue;
+        const { hash, picture, artwork } = pictures[at];
+        invNos[at] = invNo;
         const record: PickedPictureRecord = {
           schemaVersion: 1,
-          artistName: artist,
-          documentId: input.documentId,
+          artistName: (artwork.creators ?? []).join('; '),
+          documentId,
           documentSha256,
-          page: pick.page,
-          pixelSha256: entry[0],
+          page: picture.page,
+          pixelSha256: hash,
           artworkInvNo: invNo,
-          width: pick.width,
-          height: pick.height,
+          width: picture.width,
+          height: picture.height,
           addedAt: new Date().toISOString(),
           // Embedding details leaves this unchanged, so it still names the saved master.
           imageDataHashes: [
@@ -1520,11 +1647,252 @@ export class ArchiveService {
           'TEKA could not save all the pictures. Look in your vault, then try the missing ones again.',
         );
       }
-      result.saved = fresh.size;
-      return result;
+      return invNos;
     } finally {
       await fs.promises.rm(staging, { recursive: true, force: true });
     }
+  }
+
+  /** How a PDF's layout is read. The app replaces it with one that runs in a worker thread. */
+  pdfLayoutRunner: (data: Uint8Array) => Promise<PdfLayoutReport> = (data) => analyzePdf(data);
+
+  /** The last reading, so saving does not read the same file again. */
+  private pdfLayoutRead: { sha256: string; report: PdfLayoutReport } | null = null;
+
+  private async readPdfLayout(data: Uint8Array, sha256: string): Promise<PdfLayoutReport> {
+    if (this.pdfLayoutRead?.sha256 !== sha256) {
+      this.pdfLayoutRead = { sha256, report: await this.pdfLayoutRunner(data) };
+    }
+    return this.pdfLayoutRead.report;
+  }
+
+  /** What TEKA read in an added PDF, with what was chosen for it before. Writes nothing. */
+  async getPdfReview(documentId: string): Promise<PdfReview> {
+    this.assertNotReadOnly();
+    const home = this.archiveRootRaw;
+    if (!home) throw new Error(CLOSED_MESSAGE);
+    const data = await this.readPdfForPicking(documentId);
+    const sha256 = crypto.createHash('sha256').update(data).digest('hex');
+    const report = await this.readPdfLayout(data, sha256);
+    const archives = this.listLinkedArchives();
+    const addedFor = readDocumentRecords(home).find((r) => r.documentId === documentId);
+    const artworks = this.listArtworks();
+    const stored = readStoredReview(home, sha256);
+    const names = [
+      ...archives.map((a) => a.name),
+      ...artworks.flatMap((a) => a.creators ?? []),
+      this.getArtistProfile().artistName,
+    ];
+    return buildReview(documentId, sha256, report, {
+      role: this.getUserProfile().role,
+      documentArtist: archives.find((a) => a.vaultId === addedFor?.artistVaultId)?.name ?? '',
+      knownArtists: [...new Set(names.map((n) => n.trim()).filter(Boolean))].sort((a, b) =>
+        a.localeCompare(b),
+      ),
+      stored,
+      presentWorks: new Set(artworks.map((a) => a.artworkInvNo)),
+      exhibitionSaved: exhibitionStore
+        .readExhibitions(home)
+        .exhibitions.some((e) => e.record.eventId === stored.exhibition?.eventId),
+    });
+  }
+
+  /** Saves what the person confirmed in a review. The PDF is only read. */
+  async savePdfReview(input: SavePdfReviewInput): Promise<SavePdfReviewResult> {
+    this.assertNotReadOnly();
+    const run = this.documentImports.then(() => this.savePdfReviewNow(input));
+    this.documentImports = run.catch(() => undefined);
+    return run;
+  }
+
+  private async savePdfReviewNow(input: SavePdfReviewInput): Promise<SavePdfReviewResult> {
+    const home = this.archiveRootRaw;
+    if (!home) throw new Error(CLOSED_MESSAGE);
+    const decisions = checkDecisions(input);
+    await this.assertVaultWritable();
+    const data = await this.readPdfForPicking(input.documentId);
+    const documentSha256 = crypto.createHash('sha256').update(data).digest('hex');
+    if (documentSha256 !== input.documentSha256) {
+      throw new Error(
+        'This PDF has changed since you reviewed it, so nothing was saved. Close it, open it again and check the suggestions.',
+      );
+    }
+    const stored = readStoredReview(home, documentSha256);
+    const report = await this.readPdfLayout(data, documentSha256);
+    const result: SavePdfReviewResult = {
+      saved: 0,
+      alreadySaved: 0,
+      ignored: 0,
+      unsupported: 0,
+      exhibition: null,
+    };
+
+    const saving = decisions.filter((d) => d.action === 'save');
+    const decoded = new Map<string, DecodedPicture>();
+    const picks = saving.flatMap((d) => d.pictures);
+    if (picks.length > 0) {
+      const read = await this.pdfPictureRunner({ kind: 'decode', data, picks });
+      if (read.kind !== 'decode') throw new Error('TEKA could not read these pictures.');
+      result.unsupported = read.unsupported;
+      for (const picture of read.pictures) decoded.set(`${picture.page}:${picture.index}`, picture);
+    }
+
+    const known = this.presentPickedPictures(home);
+    const artworks = this.listArtworks();
+    const pictures: PickedPictureImport[] = [];
+    /** The work of this list that first took a picture, so the same pixels are saved once. */
+    const taken = new Map<string, string>();
+    const works: { decision: PdfReviewDecision; invNo: string }[] = [];
+    for (const decision of saving) {
+      const found = decision.pictures.flatMap((p) => decoded.get(`${p.page}:${p.index}`) ?? []);
+      if (found.length === 0) continue;
+      let existing = '';
+      let twin = '';
+      const fresh: { hash: string; picture: DecodedPicture }[] = [];
+      const own: string[] = [];
+      for (const picture of found) {
+        const hash = pictureHash(picture);
+        const record = known.find((r) => pixelHashesOf(r).includes(hash));
+        if (record) existing = record.artworkInvNo;
+        else if (taken.has(hash)) twin = taken.get(hash)!;
+        else if (!own.includes(hash)) {
+          fresh.push({ hash, picture });
+          own.push(hash);
+        }
+      }
+      if (fresh.length === 0) {
+        result.alreadySaved += 1;
+        works.push({ decision, invNo: existing || twin });
+        continue;
+      }
+      // A work number of its own: the import must never match a title to one of the owner's works.
+      const held = artworks.find((a) => a.artworkInvNo === existing);
+      const artwork = pictureArtwork({
+        ...decision.values,
+        ...(held ? { title: held.title, year: held.year ?? '' } : {}),
+        invNo: existing || generateArtworkInvNo(decision.values.year || null),
+      });
+      for (const hash of own) taken.set(hash, artwork.invNo);
+      works.push({ decision, invNo: artwork.invNo });
+      pictures.push(...fresh.map((f) => ({ ...f, artwork })));
+      result.saved += 1;
+    }
+    if (pictures.length > 0) {
+      await this.importPickedPictures(home, input.documentId, documentSha256, pictures);
+    }
+
+    const suggested = new Map(report.works.map((w) => [w.captionId, w.fields]));
+    const captions = new Map(report.pages.flatMap((p) => p.blocks.map((b) => [b.id, b] as const)));
+    const chosen = (decision: PdfReviewDecision) => ({
+      page:
+        captions.get(decision.id)?.page ??
+        decision.pictures[0]?.page ??
+        stored.items[decision.id]?.page ??
+        1,
+      caption: captions.get(decision.id)?.text ?? '',
+      values: decision.values,
+      pictures: decision.pictures,
+      provenance: provenanceOf(suggested.get(decision.id) ?? [], decision.values),
+    });
+    for (const decision of decisions) {
+      if (decision.action === 'ignore') {
+        stored.items[decision.id] = { ...chosen(decision), status: 'ignored' };
+        result.ignored += 1;
+      } else if (
+        decision.action === 'undecided' &&
+        stored.items[decision.id]?.status === 'ignored'
+      ) {
+        delete stored.items[decision.id];
+      }
+    }
+    for (const { decision, invNo } of works) {
+      stored.items[decision.id] = { ...chosen(decision), status: 'saved', artworkInvNo: invNo };
+    }
+    writeStoredReview(home, stored);
+
+    if (input.exhibition) {
+      try {
+        result.exhibition = await this.recordPdfExhibition(home, input, report, stored);
+      } catch (err) {
+        if (works.length === 0) throw err;
+        console.warn('[TEKA] The exhibition of a PDF was not recorded:', err);
+        throw new Error(
+          'TEKA saved your choices and the accepted works, but could not record the exhibition. Open the PDF again and confirm the exhibition once more.',
+          { cause: err },
+        );
+      }
+    }
+    return result;
+  }
+
+  /** The exhibition the PDF is about, with the works saved from it. Never a second record. */
+  private async recordPdfExhibition(
+    home: string,
+    input: SavePdfReviewInput,
+    report: PdfLayoutReport,
+    stored: StoredReview,
+  ): Promise<'created' | 'updated' | 'unchanged' | 'exists'> {
+    // The exhibition store writes to the open vault, so it must still be the one the works went to.
+    if (this.archiveRootRaw !== home || this.readOnly) {
+      throw new Error('The open vault changed, so the exhibition was not recorded.');
+    }
+    const values = input.exhibition!;
+    const title = values.title.trim();
+    const saved = Object.values(stored.items).filter((i) => i.status === 'saved');
+    const artworks = this.listArtworks();
+    const attachments: ExhibitionAttachment[] = [
+      ...new Set(saved.map((i) => i.artworkInvNo)),
+    ].flatMap((invNo) => {
+      const work = artworks.find((a) => a.artworkInvNo === invNo);
+      return work
+        ? [{ kind: 'work' as const, artworkInvNo: work.artworkInvNo, title: work.title }]
+        : [];
+    });
+    const { exhibitions } = exhibitionStore.readExhibitions(home);
+    const own = exhibitions.find((e) => e.record.eventId === stored.exhibition?.eventId);
+    if (own) {
+      const held = new Set(
+        own.record.attachments.flatMap((a) => (a.kind === 'work' ? [a.artworkInvNo] : [])),
+      );
+      const added = attachments.filter((a) => a.kind === 'work' && !held.has(a.artworkInvNo));
+      if (added.length === 0) return 'unchanged';
+      // The store writes its own schema version over the one carried along.
+      const { eventId, ...details } = own.record;
+      await this.saveExhibition(
+        eventId,
+        { ...details, attachments: [...details.attachments, ...added] },
+        own.revision,
+      );
+      return 'updated';
+    }
+    const same = exhibitions.some(
+      (e) =>
+        e.record.title.toLocaleLowerCase() === title.toLocaleLowerCase() &&
+        e.record.startDate === values.startDate,
+    );
+    if (same) return 'exists';
+    const page = report.exhibition.find((f) => f.field === 'exhibition')?.page ?? 1;
+    const archives = this.listLinkedArchives();
+    const last = values.endDate || values.startDate;
+    const created = await this.createExhibition({
+      ...emptyExhibitionDetails(),
+      ...values,
+      title,
+      status: last && last < new Date().toISOString().slice(0, 10) ? 'past' : 'planned',
+      artists: [...new Set(saved.flatMap((i) => i.values.artists))].map((name) => {
+        const linked = archives.find((a) => a.name === name);
+        return linked ? { name, archiveId: linked.archiveId } : { name };
+      }),
+      attachments: [
+        ...attachments,
+        pdfPageAttachment(home, await this.documentPath(input.documentId), page),
+      ],
+    });
+    writeStoredReview(home, {
+      ...stored,
+      exhibition: { eventId: created.record.eventId, values: { ...values, title } },
+    });
+    return 'created';
   }
 
   /** Shows a linked archive read-only; `switchVault` goes back to an own vault. */
@@ -9411,6 +9779,7 @@ export const WRITING_METHODS = [
   'saveGalleristInfo',
   'addDocuments',
   'savePagePictures',
+  'savePdfReview',
 ] as const satisfies ReadonlyArray<keyof ArchiveService>;
 
 for (const name of WRITING_METHODS) {

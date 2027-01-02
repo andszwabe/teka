@@ -19,6 +19,8 @@ export interface PickedPictureRecord {
   page: number;
   /** Hash of the picture's samples as read from the PDF: a repeat pick finds the work by it. */
   pixelSha256: string;
+  /** Every picture saved under this work number, when a work has more than one. */
+  pixelSha256s?: string[];
   artworkInvNo: string;
   width: number;
   height: number;
@@ -58,17 +60,27 @@ export function readPickedPictures(vaultRoot: string): PickedPictureRecord[] {
 const hashesOf = (record: PickedPictureRecord): string[] =>
   Array.isArray(record.imageDataHashes) ? record.imageDataHashes : [];
 
+export const pixelHashesOf = (record: PickedPictureRecord): string[] => [
+  record.pixelSha256,
+  ...(Array.isArray(record.pixelSha256s) ? record.pixelSha256s : []),
+];
+
 /** Writes a record, keeping the content keys already recorded under the same work number. */
 export function writePickedPicture(vaultRoot: string, record: PickedPictureRecord): void {
   const dir = recordsDir(vaultRoot);
   ensureDirInVault(vaultRoot, dir);
   // A number can be given out again once no file carries it; the earlier picture stays picked.
-  const earlier = readPickedPictures(vaultRoot)
-    .filter((r) => r.artworkInvNo === record.artworkInvNo)
-    .flatMap(hashesOf);
+  const earlier = readPickedPictures(vaultRoot).filter(
+    (r) => r.artworkInvNo === record.artworkInvNo,
+  );
+  const pixels = [...new Set([...earlier, record].flatMap(pixelHashesOf))];
   writeJsonAtomic(
     path.join(dir, `${record.artworkInvNo.replace(/[^\w-]/g, '-')}.json`),
-    { ...record, imageDataHashes: [...new Set([...earlier, ...hashesOf(record)])] },
+    {
+      ...record,
+      ...(pixels.length > 1 ? { pixelSha256s: pixels } : {}),
+      imageDataHashes: [...new Set([...earlier, record].flatMap(hashesOf))],
+    },
     { createDir: false },
   );
 }

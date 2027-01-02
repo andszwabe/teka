@@ -8,6 +8,7 @@ import type {
 } from '../shared/transfer';
 import type { ExhibitionDetails, ExhibitionReply } from '../shared/exhibitions';
 import type { SavePicturesInput } from '../shared/documents';
+import type { SavePdfReviewInput } from '../shared/pdf-review';
 import type { PersonDetails, VenueDetails } from '../shared/entities';
 import { IMPORT_EDITED_DIR, IMPORT_RAW_DIR } from '../shared/import-context';
 import { deriveSessionCards } from '../core/import-session/cards';
@@ -135,6 +136,40 @@ function requireNonEmptyString(val: unknown, label: string): string {
     throw new Error(`Invalid IPC argument: ${label} must be a non-empty string`);
   }
   return val;
+}
+
+/** Only text and numbers of the expected shape cross from the window to the review. */
+function cleanPdfReviewInput(input: SavePdfReviewInput): SavePdfReviewInput {
+  const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+  const show = input?.exhibition;
+  return {
+    documentId: requireNonEmptyString(input?.documentId, 'documentId'),
+    documentSha256: requireNonEmptyString(input.documentSha256, 'documentSha256'),
+    decisions: (Array.isArray(input.decisions) ? input.decisions : []).map((d) => ({
+      id: requireNonEmptyString(d?.id, 'id'),
+      action: d.action === 'save' || d.action === 'ignore' ? d.action : 'undecided',
+      pictures: (Array.isArray(d.pictures) ? d.pictures : []).map((p) => ({
+        page: Number(p.page),
+        index: Number(p.index),
+      })),
+      values: {
+        artists: (Array.isArray(d.values?.artists) ? d.values.artists : []).map(text),
+        title: text(d.values?.title),
+        year: text(d.values?.year),
+        medium: text(d.values?.medium),
+        dimensions: text(d.values?.dimensions),
+      },
+    })),
+    exhibition: show
+      ? {
+          title: text(show.title),
+          startDate: text(show.startDate),
+          endDate: text(show.endDate),
+          venue: text(show.venue),
+          city: text(show.city),
+        }
+      : null,
+  };
 }
 
 const VALID_NAVIGATION_STAGES = new Set<NavigationStage>(['browse', 'ingest']);
@@ -685,6 +720,12 @@ export function registerIpcHandlers(
         index: Number(p.index),
       })),
     }),
+  );
+  handleSafe('teka:getPdfReview', async (_e, documentId: string) =>
+    archiveService.getPdfReview(requireNonEmptyString(documentId, 'documentId')),
+  );
+  handleSafe('teka:savePdfReview', async (_e, input: SavePdfReviewInput) =>
+    archiveService.savePdfReview(cleanPdfReviewInput(input)),
   );
   handleSafe('teka:openDocument', async (_e, documentId: string) => {
     const filePath = await archiveService.documentPath(

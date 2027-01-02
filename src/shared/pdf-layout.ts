@@ -25,6 +25,9 @@ export interface PagePictureBox {
   /** The part that can be seen: cut to the clipping and to the page. */
   box: Box;
   cropped: boolean;
+  /** The picture's own size in pixels, not its size on the page. Absent when the file does not say. */
+  pixelWidth?: number;
+  pixelHeight?: number;
 }
 
 /** One page as read, before any interpretation. */
