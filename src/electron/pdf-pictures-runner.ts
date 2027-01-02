@@ -51,4 +51,6 @@ export const runPdfPicturesInWorker: PdfPictureRunner = (job, signal) =>
 export const runPdfLayoutInWorker = (
   data: Uint8Array,
   scans?: PdfLayoutJob['scans'],
-): Promise<PdfLayoutResult> => runInWorker<PdfLayoutResult>({ kind: 'layout', data, scans });
+  pictureReadings?: PdfLayoutJob['pictureReadings'],
+): Promise<PdfLayoutResult> =>
+  runInWorker<PdfLayoutResult>({ kind: 'layout', data, scans, pictureReadings });

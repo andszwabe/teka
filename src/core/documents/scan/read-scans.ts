@@ -1,15 +1,47 @@
 /**
  * Reads scanned pages one at a time: the page picture, the cut-outs on it and the words around them.
- * Each finished page is handed over at once, so stopping keeps what was read. No Electron.
+ * Each finished page is handed over at once, so stopping keeps what was read. Also reads the words in
+ * one picture a person chose. No Electron.
  */
-import type { ScannedPageReading } from '../../../shared/pdf-layout';
+import type { ScanLine, ScannedPageReading } from '../../../shared/pdf-layout';
 import { REGION_INDEX } from '../../../shared/pdf-pictures';
 import type { PdfScanResult } from '../../../shared/pdf-review';
-import { OCR_UNAVAILABLE, readPageText, type OcrBox } from '../ocr/ocr';
-import type { ScanJobResult } from '../pictures';
+import { OCR_UNAVAILABLE, readPageText, type OcrBox, type OcrLine } from '../ocr/ocr';
+import type { RegionJobResult, ScanJobResult } from '../pictures';
 
 /** Readings less sure than this are mostly noise from pictures and stains. */
 const LEAST_SURE = 0.4;
+
+/** The lines worth keeping, moved from picture pixels to points of the page. */
+const onPageOf = (
+  lines: readonly OcrLine[],
+  scale: number,
+  [left, top]: readonly [number, number] = [0, 0],
+): ScanLine[] =>
+  lines
+    .filter((line) => line.confidence >= LEAST_SURE && /[\p{L}\p{N}]/u.test(line.text))
+    .map(({ text, box: [x0, y0, x1, y1], confidence }) => ({
+      text,
+      box: [left + x0 / scale, top + y0 / scale, left + x1 / scale, top + y1 / scale] as const,
+      confidence,
+    }));
+
+export interface ReadPictureOptions {
+  bundleDir: string;
+  render: (signal: AbortSignal) => Promise<RegionJobResult>;
+  signal: AbortSignal;
+  timeLimitMs?: number;
+}
+
+/** The words in one chosen picture. Lettering inside it is read, because the person asked. */
+export async function readPictureLines(options: ReadPictureOptions): Promise<ScanLine[]> {
+  const { bundleDir, render, signal, timeLimitMs } = options;
+  signal.throwIfAborted();
+  const { png, scale, origin } = await render(signal);
+  const lines = await readPageText(png, { bundleDir, signal, timeLimitMs });
+  signal.throwIfAborted();
+  return onPageOf(lines, scale, origin);
+}
 
 export interface ReadScansOptions {
   pages: readonly number[];
@@ -49,17 +81,7 @@ export async function readScannedPages(options: ReadScansOptions): Promise<PdfSc
         ignore: regions.map(({ box }) => box.map((v) => v * scan.scale) as OcrBox),
       });
       signal.throwIfAborted();
-      onPage({
-        page,
-        regions,
-        lines: lines
-          .filter((line) => line.confidence >= LEAST_SURE && /[\p{L}\p{N}]/u.test(line.text))
-          .map(({ text, box: [x0, y0, x1, y1], confidence }) => ({
-            text,
-            box: [x0 / scan.scale, y0 / scan.scale, x1 / scan.scale, y1 / scan.scale] as const,
-            confidence,
-          })),
-      });
+      onPage({ page, regions, lines: onPageOf(lines, scan.scale) });
       result.read += 1;
     } catch (err) {
       if (signal.aborted) return { ...result, cancelled: true };

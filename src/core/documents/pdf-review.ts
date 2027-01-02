@@ -250,6 +250,10 @@ function itemOf(
   };
 }
 
+/** A picture narrower or lower than this, in points, is too small to hold words. */
+const holdsWords = ({ box: [x0, y0, x1, y1] }: { box: readonly number[] }): boolean =>
+  x1 - x0 >= 36 && y1 - y0 >= 18;
+
 export function buildReview(
   documentId: string,
   documentSha256: string,
@@ -297,6 +301,8 @@ export function buildReview(
   }
   items.sort((a, b) => a.page - b.page);
 
+  const waiting = (report.scanPages ?? []).filter((page) => !context.scan?.read.includes(page));
+
   const fields = report.exhibition.map((field) => checked(field, null));
   const read = (name: string): string => fields.find((f) => f.field === name)?.value ?? '';
   const values = context.stored.exhibition?.values ?? {
@@ -327,7 +333,7 @@ export function buildReview(
       .sort((a, b) => a - b),
     scan: {
       available: context.scan?.available ?? false,
-      waiting: (report.scanPages ?? []).filter((page) => !context.scan?.read.includes(page)),
+      waiting,
       read: (report.scanPages ?? []).filter((page) => context.scan?.read.includes(page)),
       regions: report.pages.flatMap((p) =>
         picturesOf(
@@ -335,6 +341,16 @@ export function buildReview(
           p.pictures.filter((q) => q.region).map(({ index }) => ({ page: p.page, index })),
         ),
       ),
+      // A page waiting to be read whole needs no reading picture by picture.
+      pictures: report.pages
+        .filter((p) => !waiting.includes(p.page))
+        .flatMap((p) =>
+          picturesOf(
+            report,
+            p.pictures.filter(holdsWords).map(({ index }) => ({ page: p.page, index })),
+          ),
+        ),
+      words: report.pictureWords ?? [],
     },
     items,
     exhibition: {

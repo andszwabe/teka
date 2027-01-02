@@ -233,6 +233,20 @@ function markLists(blocks: TextBlock[], page: PageReading): void {
   if (numbered.length >= 3) for (const block of numbered) block.role = 'list-entry';
 }
 
+/**
+ * The words read from one chosen picture, laid out on their own, so that the blocks of the page's own
+ * text keep their names and words.
+ */
+export function layoutPictureText(page: PageReading, index: number, runs: TextRun[]): TextBlock[] {
+  const blocks = buildBlocks(page.page, buildLines(runs));
+  const body = bodySize(blocks);
+  return blocks.map((block, i) => ({
+    ...block,
+    id: `p${page.page}r${index}b${i + 1}`,
+    role: roleOf(block, body, page),
+  }));
+}
+
 export function buildLayout(readings: PageReading[]): PageLayout[] {
   const pages = readings.map((page) => ({
     page,

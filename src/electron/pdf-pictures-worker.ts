@@ -5,7 +5,10 @@ import { runPdfPictureJob, type PdfPictureJob } from '../core/documents/pictures
 
 async function run(job: PdfPictureJob | PdfLayoutJob) {
   return job.kind === 'layout'
-    ? { kind: job.kind, report: await analyzePdf(job.data, job.assetsDir, job.scans) }
+    ? {
+        kind: job.kind,
+        report: await analyzePdf(job.data, job.assetsDir, job.scans, job.pictureReadings),
+      }
     : runPdfPictureJob(job);
 }
 

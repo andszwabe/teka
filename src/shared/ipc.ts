@@ -96,6 +96,7 @@ import type {
   SavePicturesResult,
 } from './documents';
 import type {
+  PdfPictureRead,
   PdfReview,
   PdfScanProgress,
   PdfScanResult,
@@ -914,6 +915,8 @@ export interface TekaApi {
     onProgress?: (progress: PdfScanProgress) => void,
   ): Promise<PdfScanResult>;
   /** Stops that reading; pages already read are kept. */
+  /** Reads the words in one chosen picture of a page. `cancelPdfScan` stops it. */
+  readPdfPicture(documentId: string, page: number, index: number): Promise<PdfPictureRead>;
   cancelPdfScan(documentId: string): Promise<void>;
   updateVault(
     vaultId: string,

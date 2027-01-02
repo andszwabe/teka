@@ -55,6 +55,14 @@ export interface ScannedPageReading {
   regions: ScanRegion[];
 }
 
+/** Words read from one picture a person chose, in points from the top left of the page. */
+export interface PictureReading {
+  page: number;
+  /** Which of the page's pictures was read. */
+  index: number;
+  lines: ScanLine[];
+}
+
 /** One page as read, before any interpretation. */
 export interface PageReading {
   page: number;
@@ -166,4 +174,6 @@ export interface PdfLayoutReport {
   exhibition: Suggestion[];
   /** Pages that are pictures, or hold broken text, which only reading their picture can help with. */
   scanPages?: number[];
+  /** What each chosen picture holds beyond the words the page already has. */
+  pictureWords?: { page: number; index: number; text: string }[];
 }

@@ -368,10 +368,16 @@ import {
   type StoredReview,
 } from './documents/pdf-review';
 import { readJson, writeJsonAtomic } from './import-session/atomic-json';
-import { ocrLanguages, OCR_UNAVAILABLE } from './documents/ocr/ocr';
-import { readScannedPages } from './documents/scan/read-scans';
-import type { PdfLayoutReport, ScannedPageReading } from '../shared/pdf-layout';
+import {
+  ocrLanguages,
+  OCR_TIMED_OUT,
+  OCR_TIME_LIMIT_MS,
+  OCR_UNAVAILABLE,
+} from './documents/ocr/ocr';
+import { readPictureLines, readScannedPages } from './documents/scan/read-scans';
+import type { PdfLayoutReport, PictureReading, ScannedPageReading } from '../shared/pdf-layout';
 import type {
+  PdfPictureRead,
   PdfReview,
   PdfReviewDecision,
   PdfReviewValues,
@@ -1659,19 +1665,25 @@ export class ArchiveService {
   }
 
   /** How a PDF's layout is read. The app replaces it with one that runs in a worker thread. */
-  pdfLayoutRunner: (data: Uint8Array, scans?: ScannedPageReading[]) => Promise<PdfLayoutReport> = (
-    data,
-    scans,
-  ) => analyzePdf(data, undefined, scans);
+  pdfLayoutRunner: (
+    data: Uint8Array,
+    scans?: ScannedPageReading[],
+    pictureReadings?: PictureReading[],
+  ) => Promise<PdfLayoutReport> = (data, scans, pictureReadings) =>
+    analyzePdf(data, undefined, scans, pictureReadings);
 
   /** The last reading, so saving does not read the same file again. */
   private pdfLayoutRead: { key: string; report: PdfLayoutReport } | null = null;
 
   private async readPdfLayout(data: Uint8Array, sha256: string): Promise<PdfLayoutReport> {
-    const scans = this.readPdfScanCache(sha256);
-    const key = `${sha256}:${scans.map((s) => s.page).join(',')}`;
+    const { pages, pictures } = this.readPdfScanCache(sha256);
+    const key = [
+      sha256,
+      pages.map((s) => s.page).join(','),
+      pictures.map((p) => `${p.page}.${p.index}`).join(','),
+    ].join(':');
     if (this.pdfLayoutRead?.key !== key) {
-      this.pdfLayoutRead = { key, report: await this.pdfLayoutRunner(data, scans) };
+      this.pdfLayoutRead = { key, report: await this.pdfLayoutRunner(data, pages, pictures) };
     }
     return this.pdfLayoutRead.report;
   }
@@ -1679,8 +1691,21 @@ export class ArchiveService {
   /** Where TEKA's own OCR sits. The app sets it; null means scanned pages cannot be read. */
   ocrBundleDir: string | null = null;
 
-  /** The scanned pages being read now: one PDF at a time. */
+  /** How long reading the words in one chosen picture may take. */
+  ocrTimeLimitMs = OCR_TIME_LIMIT_MS;
+
+  /** What is being read now, scanned pages or one picture: one thing at a time. */
   private pdfScan: { documentId: string; stop: AbortController } | null = null;
+
+  private startPdfReading(documentId: string): AbortController {
+    if (this.pdfScan) {
+      throw new Error(
+        'TEKA is already reading a PDF. Stop that first, or wait for it to finish. Nothing was changed.',
+      );
+    }
+    this.pdfScan = { documentId, stop: new AbortController() };
+    return this.pdfScan.stop;
+  }
 
   private async canReadScans(): Promise<boolean> {
     return this.ocrBundleDir !== null && (await ocrLanguages(this.ocrBundleDir)).length > 0;
@@ -1691,15 +1716,33 @@ export class ArchiveService {
     return path.join(this.platform.getCacheBaseDir(), 'pdf-scan', `${sha256}.json`);
   }
 
-  private readPdfScanCache(sha256: string): ScannedPageReading[] {
+  private readPdfScanCache(sha256: string): {
+    pages: ScannedPageReading[];
+    pictures: PictureReading[];
+  } {
     try {
-      const found = readJson<{ schemaVersion: number; pages: ScannedPageReading[] }>(
-        this.pdfScanCachePath(sha256),
-      );
-      return found?.schemaVersion === 1 && Array.isArray(found.pages) ? found.pages : [];
+      const found = readJson<{
+        schemaVersion: number;
+        pages: ScannedPageReading[];
+        pictures?: PictureReading[];
+      }>(this.pdfScanCachePath(sha256));
+      if (found?.schemaVersion === 1 && Array.isArray(found.pages)) {
+        return {
+          pages: found.pages,
+          pictures: Array.isArray(found.pictures) ? found.pictures : [],
+        };
+      }
     } catch {
-      return [];
+      // Unreadable: read again.
     }
+    return { pages: [], pictures: [] };
+  }
+
+  private writePdfScanCache(
+    sha256: string,
+    cache: { pages: ScannedPageReading[]; pictures: PictureReading[] },
+  ): void {
+    writeJsonAtomic(this.pdfScanCachePath(sha256), { schemaVersion: 1, ...cache });
   }
 
   /**
@@ -1711,13 +1754,7 @@ export class ArchiveService {
     onProgress?: (progress: PdfScanProgress) => void,
   ): Promise<PdfScanResult> {
     this.assertNotReadOnly();
-    if (this.pdfScan) {
-      throw new Error(
-        'TEKA is already reading scanned pages. Stop that first, or wait for it to finish. Nothing was changed.',
-      );
-    }
-    const scan = { documentId, stop: new AbortController() };
-    this.pdfScan = scan;
+    const stop = this.startPdfReading(documentId);
     try {
       const bundleDir = this.ocrBundleDir;
       if (!bundleDir || !(await this.canReadScans())) throw new Error(OCR_UNAVAILABLE);
@@ -1726,17 +1763,17 @@ export class ArchiveService {
       const report = await this.readPdfLayout(data, sha256);
       const known = this.readPdfScanCache(sha256);
       return await readScannedPages({
-        pages: (report.scanPages ?? []).filter((page) => !known.some((k) => k.page === page)),
+        pages: (report.scanPages ?? []).filter((page) => !known.pages.some((k) => k.page === page)),
         bundleDir,
-        signal: scan.stop.signal,
+        signal: stop.signal,
         render: async (page, signal) => {
           const drawn = await this.pdfPictureRunner({ kind: 'scan', data, page }, signal);
           if (drawn.kind !== 'scan') throw new Error('TEKA could not read this page.');
           return drawn;
         },
         onPage: (reading) => {
-          known.push(reading);
-          writeJsonAtomic(this.pdfScanCachePath(sha256), { schemaVersion: 1, pages: known });
+          known.pages.push(reading);
+          this.writePdfScanCache(sha256, known);
         },
         onProgress: (done, total) => onProgress?.({ documentId, done, total }),
       });
@@ -1745,7 +1782,68 @@ export class ArchiveService {
     }
   }
 
-  /** Stops the reading of this PDF's scanned pages. Pages already read are kept. */
+  /**
+   * Reads the words in one picture of a page, only when asked. The words the page already holds stay
+   * as they are, the PDF is only read and nothing in the vault changes: captions found are offered in
+   * the review to be confirmed.
+   */
+  async readPdfPicture(documentId: string, page: number, index: number): Promise<PdfPictureRead> {
+    this.assertNotReadOnly();
+    const stop = this.startPdfReading(documentId);
+    try {
+      const bundleDir = this.ocrBundleDir;
+      if (!bundleDir || !(await this.canReadScans())) throw new Error(OCR_UNAVAILABLE);
+      const data = await this.readPdfForPicking(documentId);
+      const sha256 = crypto.createHash('sha256').update(data).digest('hex');
+      const report = await this.readPdfLayout(data, sha256);
+      const picture = report.pages
+        .find((p) => p.page === page)
+        ?.pictures.find((p) => p.index === index);
+      if (!picture) {
+        throw new Error('That picture is not on this page of the PDF. Nothing was changed.');
+      }
+      const known = this.readPdfScanCache(sha256);
+      if (!known.pictures.some((p) => p.page === page && p.index === index)) {
+        const lines = await readPictureLines({
+          bundleDir,
+          signal: stop.signal,
+          timeLimitMs: this.ocrTimeLimitMs,
+          render: async (signal) => {
+            const drawn = await this.pdfPictureRunner(
+              { kind: 'region', data, page, box: picture.box },
+              signal,
+            );
+            if (drawn.kind !== 'region') throw new Error('TEKA could not read this picture.');
+            return drawn;
+          },
+        });
+        known.pictures.push({ page, index, lines });
+        this.writePdfScanCache(sha256, known);
+      }
+      const after = await this.readPdfLayout(data, sha256);
+      return {
+        words: after.pictureWords?.find((w) => w.page === page && w.index === index)?.text ?? '',
+        works: after.works.filter((w) => w.captionId.startsWith(`p${page}r${index}b`)).length,
+        cancelled: false,
+      };
+    } catch (err) {
+      if (stop.signal.aborted) return { words: '', works: 0, cancelled: true };
+      const { message } = err as Error;
+      if (message !== OCR_UNAVAILABLE && message !== OCR_TIMED_OUT) throw err;
+      const what =
+        message === OCR_TIMED_OUT
+          ? 'Reading this picture took too long, so TEKA stopped.'
+          : 'TEKA cannot read the words in pictures here, so it did not read this one.';
+      throw new Error(
+        `${what} Nothing was changed. You can still pick pictures and type the details yourself.`,
+        { cause: err },
+      );
+    } finally {
+      this.pdfScan = null;
+    }
+  }
+
+  /** Stops the reading of this PDF's pages or picture. Pages already read are kept. */
   cancelPdfScan(documentId: string): void {
     if (this.pdfScan?.documentId === documentId) this.pdfScan.stop.abort();
   }
@@ -1764,7 +1862,7 @@ export class ArchiveService {
     const stored = readStoredReview(home, sha256);
     const scan = {
       available: await this.canReadScans(),
-      read: this.readPdfScanCache(sha256).map((p) => p.page),
+      read: this.readPdfScanCache(sha256).pages.map((p) => p.page),
     };
     const names = [
       ...archives.map((a) => a.name),

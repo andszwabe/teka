@@ -172,6 +172,43 @@ export function usePdfReview({
     setScanning(null);
   };
 
+  const [readingPicture, setReadingPicture] = useState(false);
+  const [lookedAt, setLookedAt] = useState<{ page: number; index: number } | null>(null);
+  const readPicture = async (index: number): Promise<void> => {
+    if (!review || reading.current) return;
+    reading.current = true;
+    setNotice(null);
+    setLookedAt(null);
+    setReadingPicture(true);
+    try {
+      const result = await window.teka.readPdfPicture(documentId, page, index);
+      if (!result.cancelled) {
+        const found = await window.teka.getPdfReview(documentId);
+        setReview(found);
+        setDraft((now) => (now ? draftAfterScan(now, review, found) : reviewDraft(found)));
+      }
+      setNotice(
+        result.cancelled
+          ? 'Reading stopped. Nothing was changed.'
+          : result.works
+            ? 'Reading finished. Please check every word before you accept.'
+            : result.words
+              ? `TEKA found no caption in the words of this picture. They are listed above while page ${page} is shown, so you can add the work by hand.`
+              : 'TEKA found no further words in this picture.',
+      );
+    } catch (err) {
+      console.warn('[TEKA] Could not read the words in a picture:', err);
+      setNotice(
+        explain(
+          err,
+          'TEKA could not read the words in this picture. Nothing was changed. Type the details by hand.',
+        ),
+      );
+    }
+    reading.current = false;
+    setReadingPicture(false);
+  };
+
   // Cut-outs are clicked and marked like the page's own pictures, and lie on top of them.
   const cutOuts: PickablePicture[] = drawn
     ? (review?.scan?.regions ?? [])
@@ -249,6 +286,10 @@ export function usePdfReview({
         scanning={scanning}
         onReadScans={() => void readScans()}
         onStopReading={() => void window.teka.cancelPdfScan(documentId)}
+        page={page}
+        readingPicture={readingPicture}
+        onReadPicture={(index) => void readPicture(index)}
+        onLookAtPicture={(index) => setLookedAt(index === null ? null : { page, index })}
       />
     );
   } else if (open) {
@@ -271,7 +312,11 @@ export function usePdfReview({
     togglePicture,
     list,
     highlight: {
-      pictures: open ? onThisPage(source?.id ?? null) : new Set(),
+      pictures: !open
+        ? new Set()
+        : lookedAt?.page === page
+          ? new Set([lookedAt.index])
+          : onThisPage(source?.id ?? null),
       boxes: open && source?.page === page ? source.boxes : [],
     },
   };

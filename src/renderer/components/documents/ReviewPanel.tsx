@@ -54,6 +54,13 @@ interface ReviewPanelProps {
   scanning: PdfScanProgress | null;
   onReadScans: () => void;
   onStopReading: () => void;
+  /** The page being shown, whose pictures can be read one at a time. */
+  page: number;
+  /** Set while the words in one picture are being read. */
+  readingPicture: boolean;
+  onReadPicture: (index: number) => void;
+  /** Marks a picture on the page while its button is pointed at; null to stop. */
+  onLookAtPicture: (index: number | null) => void;
 }
 
 const source = (field: PdfReviewField): string =>
@@ -71,6 +78,7 @@ function ScannedPages({
   scanning,
   onReadScans,
   onStopReading,
+  readingPicture,
 }: ReviewPanelProps): React.ReactElement | null {
   const pages = review.scannedPages.join(', ');
   const waiting = review.scan?.available ? review.scan.waiting : [];
@@ -100,7 +108,7 @@ function ScannedPages({
           Some pages are pictures, or their text is garbled, so their words are not read yet (
           {waiting.join(', ')}). TEKA can read them on this computer. This can take a while.
         </p>
-        <button type="button" className={BUTTON} onClick={onReadScans}>
+        <button type="button" className={BUTTON} disabled={readingPicture} onClick={onReadScans}>
           Read scanned pages
         </button>
       </div>
@@ -111,6 +119,69 @@ function ScannedPages({
       TEKA cannot read the words on some pages ({pages}). Add those works by hand.
     </p>
   ) : null;
+}
+
+/** Reading the words in one picture of the page being shown, only when asked. */
+function PictureWords({
+  review,
+  page,
+  scanning,
+  readingPicture,
+  onReadPicture,
+  onStopReading,
+  onLookAtPicture,
+}: ReviewPanelProps): React.ReactElement | null {
+  const here = (review.scan?.pictures ?? []).filter((p) => p.page === page);
+  if (readingPicture) {
+    return (
+      <div className="flex flex-col gap-1" data-testid="pdf-review-reading-picture">
+        <span role="status">Reading the words in the picture…</span>
+        <progress className="w-full" aria-label="Reading the picture" />
+        <button type="button" className={BUTTON} onClick={onStopReading}>
+          Stop reading
+        </button>
+      </div>
+    );
+  }
+  if (here.length === 0 || (!review.scan?.available && !review.scan?.words?.length)) return null;
+  return (
+    <div className="flex flex-col gap-1" data-testid="pdf-review-picture-words">
+      {review.scan?.available && (
+        <p className={`m-0 ${HINT}`}>
+          TEKA does not read inside pictures by itself. If a picture on page {page} holds a caption,
+          TEKA can read it.
+        </p>
+      )}
+      {here.map(({ index }) => {
+        const label = pictureLabel(index).toLowerCase();
+        const read = review.scan?.words?.find((w) => w.page === page && w.index === index);
+        if (read) {
+          return (
+            <p key={index} className="m-0 whitespace-pre-line">
+              {read.text
+                ? `Words read in ${label}, please check:\n${read.text}`
+                : `TEKA found no further words in ${label}.`}
+            </p>
+          );
+        }
+        return review.scan?.available ? (
+          <button
+            key={index}
+            type="button"
+            className={BUTTON}
+            disabled={scanning !== null}
+            onClick={() => onReadPicture(index)}
+            onFocus={() => onLookAtPicture(index)}
+            onBlur={() => onLookAtPicture(null)}
+            onMouseEnter={() => onLookAtPicture(index)}
+            onMouseLeave={() => onLookAtPicture(null)}
+          >
+            Read words in {label}
+          </button>
+        ) : null;
+      })}
+    </div>
+  );
 }
 
 export default function ReviewPanel(props: ReviewPanelProps): React.ReactElement {
@@ -137,6 +208,7 @@ export default function ReviewPanel(props: ReviewPanelProps): React.ReactElement
           </p>
         )}
         <ScannedPages {...props} />
+        <PictureWords {...props} />
         {items.length === 0 && (
           <p className="m-0">TEKA found no captions in this PDF. Add works by hand.</p>
         )}

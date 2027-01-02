@@ -47,6 +47,15 @@ export interface PdfScanResult {
   cancelled: boolean;
 }
 
+/** What reading the words in one chosen picture gave. */
+export interface PdfPictureRead {
+  /** Words the page did not already hold; empty when there are none. */
+  words: string;
+  /** Captions found among them, now offered as works. */
+  works: number;
+  cancelled: boolean;
+}
+
 export interface PdfReviewScan {
   /** Whether this copy of TEKA can read the words on scanned pages. */
   available: boolean;
@@ -55,6 +64,10 @@ export interface PdfReviewScan {
   read: number[];
   /** Every picture cut out of the pages read. */
   regions: PdfReviewPicture[];
+  /** Pictures whose words can be asked for, on pages that are not waiting to be read whole. */
+  pictures?: PdfReviewPicture[];
+  /** Pictures already read, with the words found in each. */
+  words?: { page: number; index: number; text: string }[];
 }
 
 export interface PdfReviewField extends Suggestion {

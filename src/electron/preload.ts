@@ -346,6 +346,8 @@ const api: TekaApi = {
       .invoke('teka:readPdfScans', documentId)
       .finally(() => ipcRenderer.removeListener('teka:pdfScanProgress', listener));
   },
+  readPdfPicture: (documentId: string, page: number, index: number) =>
+    ipcRenderer.invoke('teka:readPdfPicture', documentId, page, index),
   cancelPdfScan: (documentId: string) => ipcRenderer.invoke('teka:cancelPdfScan', documentId),
   updateVault: (vaultId: string, patch: { label?: string; artistName?: string | null }) =>
     ipcRenderer.invoke('teka:updateVault', vaultId, patch),

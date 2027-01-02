@@ -19,7 +19,8 @@ describe('the bundled OCR', () => {
   });
 
   // Tesseract binaries are kept out of git (privacy hook); a dev/build machine adds them locally.
-  it.skipIf(!bundle)('has the program, its libraries, five languages and the licences', () => {
+  const present = bundle !== null && fs.existsSync(path.join(bundle, 'tesseract'));
+  it.skipIf(!present)('has the program, its libraries, five languages and the licences', () => {
     if (!bundle) throw new Error('OCR bundle missing');
     expect(fs.statSync(path.join(bundle, 'tesseract')).mode & 0o111).not.toBe(0);
     for (const file of [

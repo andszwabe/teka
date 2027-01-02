@@ -28,14 +28,14 @@ export function needsScanReading(page: PageReading): boolean {
   return letters < STAMP || !usable(page);
 }
 
-const overlaps = (a: Box, b: Box): boolean =>
+export const overlaps = (a: Box, b: Box): boolean =>
   a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
 /**
  * The height of a read line depends on which letters it happens to hold, so lines of ordinary height
  * are all given the page's usual one.
  */
-function runsOf(lines: readonly ScanLine[]): TextRun[] {
+export function runsOf(lines: readonly ScanLine[]): TextRun[] {
   const heights = lines.map(({ box }) => box[3] - box[1]).sort((a, b) => a - b);
   const usual = heights[Math.floor(heights.length / 2)] ?? 0;
   return lines.map(({ text, box: [x0, y0, x1, y1] }) => {

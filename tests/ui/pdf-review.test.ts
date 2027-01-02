@@ -385,6 +385,71 @@ describe('the review beside a PDF page (F-046)', () => {
     });
   });
 
+  const withPicture = (words: { page: number; index: number; text: string }[]): PdfReview => ({
+    ...REVIEW,
+    scan: {
+      available: true,
+      waiting: [],
+      read: [],
+      regions: [],
+      pictures: ITEM.pictures,
+      words,
+    },
+  });
+
+  it('reads the words in a picture only on request, and can be stopped (F-047)', async () => {
+    let finish: (result: object) => void = () => {};
+    teka.getPdfReview.mockResolvedValue(withPicture([]));
+    teka.readPdfPicture = vi.fn(() => new Promise((resolve) => (finish = resolve)));
+    teka.cancelPdfScan = vi.fn(async () => {});
+    await open();
+    await press('Review suggestions');
+    expect(teka.readPdfPicture).not.toHaveBeenCalled();
+
+    await press('Read words in picture 1');
+    expect(teka.readPdfPicture).toHaveBeenCalledWith('example', 1, 0);
+    expect(find('pdf-review-reading-picture')).not.toBeNull();
+    await press('Stop reading');
+    expect(teka.cancelPdfScan).toHaveBeenCalledWith('example');
+    await act(async () => finish({ words: '', works: 0, cancelled: true }));
+    await settle();
+    expect(text()).toContain('Reading stopped. Nothing was changed.');
+    expect(button('Read words in picture 1')).toBeDefined();
+    expect(teka.savePdfReview).not.toHaveBeenCalled();
+  });
+
+  it('shows what was read in a picture, and says why when it cannot (F-047)', async () => {
+    teka.getPdfReview.mockResolvedValueOnce(withPicture([]));
+    teka.getPdfReview.mockResolvedValueOnce(
+      withPicture([{ page: 1, index: 0, text: 'Please do not touch' }]),
+    );
+    teka.readPdfPicture = vi.fn(async () => ({
+      words: 'Please do not touch',
+      works: 0,
+      cancelled: false,
+    }));
+    await open();
+    await press('Review suggestions');
+    await press('Read words in picture 1');
+    expect(text()).toContain('Please do not touch');
+    expect(text()).toContain('found no caption');
+    expect(button('Read words in picture 1')).toBeUndefined();
+    expect(teka.savePdfReview).not.toHaveBeenCalled();
+  });
+
+  it('keeps the review usable when reading a picture fails (F-047)', async () => {
+    teka.getPdfReview.mockResolvedValueOnce(withPicture([]));
+    teka.readPdfPicture = vi.fn(async () => {
+      throw new Error('Reading this picture took too long, so TEKA stopped. Nothing was changed.');
+    });
+    await open();
+    await press('Review suggestions');
+    await press('Read words in picture 1');
+    expect(text()).toContain('took too long');
+    expect(button('Read words in picture 1')).toBeDefined();
+    expect(button('Add a work by hand')).toBeDefined();
+  });
+
   it('gives the manual picker back with its choice after the review is hidden', async () => {
     await open();
     await clickPage(10, 290);

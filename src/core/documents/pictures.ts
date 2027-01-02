@@ -50,6 +50,8 @@ export type PdfPictureJob = (
   | { kind: 'list'; data: Uint8Array; page: number }
   | { kind: 'decode'; data: Uint8Array; picks: PicturePick[] }
   | { kind: 'scan'; data: Uint8Array; page: number }
+  /** One area of a page, in points from its top left, drawn from the pictures there. */
+  | { kind: 'region'; data: Uint8Array; page: number; box: Box }
 ) & {
   /** The folder of PDF.js's own font, character map and decoder files on this computer. */
   assetsDir?: string;
@@ -68,10 +70,21 @@ export interface ScanJobResult {
   regions: { region: Box; width: number; height: number }[];
 }
 
+/** One area of a page, ready to be read. */
+export interface RegionJobResult {
+  kind: 'region';
+  png: Uint8Array;
+  /** Pixels of the PNG for each point of the page. */
+  scale: number;
+  /** Where the PNG's top left corner stands on the page, in points. */
+  origin: readonly [number, number];
+}
+
 export type PdfPictureResult =
   | ({ kind: 'list' } & PagePictureList)
   | { kind: 'decode'; pictures: DecodedPicture[]; unsupported: number }
-  | ScanJobResult;
+  | ScanJobResult
+  | RegionJobResult;
 
 export type PdfPictureRunner = (
   job: PdfPictureJob,
@@ -310,6 +323,55 @@ async function scanJob(pdfjs: PdfJs, page: Page): Promise<ScanJobResult> {
   return { kind: 'scan', png, scale, pageWidth: width, pageHeight: height, regions };
 }
 
+/** White around a cut area, in pixels, so that letters at its edge are still read. */
+const REGION_MARGIN = 24;
+
+/**
+ * What the page's pictures show inside one area, as fine as their own pixels and never coarser than a
+ * scan. Only that area is drawn, and the file's own lettering is left out.
+ */
+async function regionJob(page: Page, box: Box): Promise<RegionJobResult> {
+  const { width, height, images } = await scanImages(page);
+  const [x0, y0, x1, y1] = intersectBoxes(box, [0, 0, width, height]);
+  const [across, down] = [x1 - x0, y1 - y0];
+  const here = images.filter(({ box: [a, b, c, d] }) => a < x1 && c > x0 && b < y1 && d > y0);
+  if (across < 1 || down < 1 || here.length === 0) throw new Error(NO_PICTURE);
+  const finest = Math.max(...here.map((i) => i.width / Math.max(1, i.box[2] - i.box[0])));
+  // Each picture is resized whole before it is cut, so the largest of them sets the limit too.
+  const largest = Math.max(
+    across * down,
+    ...here.map(({ box: [a, b, c, d] }) => (c - a) * (d - b)),
+  );
+  const scale = Math.min(
+    Math.max(SCAN_SCALE, finest),
+    MAX_SCAN_EDGE / Math.max(across, down),
+    Math.sqrt(MAX_PICTURE_PIXELS / largest),
+  );
+  const sheet = await composePage(
+    { width: across, height: down },
+    here.map((image) => {
+      const [a, b, c, d] = image.box;
+      return { ...image, box: [a - x0, b - y0, c - x0, d - y0] as const };
+    }),
+    scale,
+  );
+  const png = await sharp(sheet.data, {
+    raw: { width: sheet.width, height: sheet.height, channels: sheet.channels },
+    limitInputPixels: false,
+  })
+    .extend({
+      top: REGION_MARGIN,
+      bottom: REGION_MARGIN,
+      left: REGION_MARGIN,
+      right: REGION_MARGIN,
+      background: '#ffffff',
+    })
+    .png()
+    .toBuffer();
+  const margin = REGION_MARGIN / scale;
+  return { kind: 'region', png, scale, origin: [x0 - margin, y0 - margin] };
+}
+
 export async function runPdfPictureJob(job: PdfPictureJob): Promise<PdfPictureResult> {
   if (job.data.byteLength > MAX_PICKING_PDF_BYTES) {
     throw new Error('This PDF is too large to pick pictures from. Nothing was changed.');
@@ -342,6 +404,7 @@ export async function runPdfPictureJob(job: PdfPictureJob): Promise<PdfPictureRe
       };
     }
     if (job.kind === 'scan') return await scanJob(pdfjs, await readPage(pdfjs, doc, job.page));
+    if (job.kind === 'region') return await regionJob(await readPage(pdfjs, doc, job.page), job.box);
     const pictures: DecodedPicture[] = [];
     let unsupported = 0;
     let total = 0;

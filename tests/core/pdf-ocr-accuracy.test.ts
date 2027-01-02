@@ -3,12 +3,15 @@
  * reads right, and how long a page takes. Linux x64 only, where the program is bundled. The numbers
  * are printed; run `npm test -- tests/core/pdf-ocr-accuracy.test.ts` to see them.
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ocrBundleDir, ocrLanguages, readPageText } from '../../src/core/documents/ocr/ocr';
 import { scanPng, type ScanPage, type ScanText } from '../helpers/synthetic-scan';
 
 const bundleDir = ocrBundleDir(path.resolve(__dirname, '../../resources'));
+// The binaries are kept out of git, so a checkout may lack them.
+const hasBundle = bundleDir !== null && fs.existsSync(path.join(bundleDir, 'tesseract'));
 
 const block = (x: number, y: number, texts: string[], size = 11): ScanText[] =>
   texts.map((text, i) => ({ x, y: y + i * size * 1.4, text, size }));
@@ -90,7 +93,7 @@ async function measure(quality: 'clean' | 'poor') {
   return { words: loose.right / loose.total, slowest: Math.max(...times) };
 }
 
-describe.skipIf(!bundleDir)('the bundled OCR on generated scanned pages', () => {
+describe.skipIf(!hasBundle)('the bundled OCR on generated scanned pages', () => {
   it('carries all five languages', async () => {
     expect(await ocrLanguages(bundleDir!)).toEqual(['eng', 'pol', 'deu', 'dan', 'nor']);
   });

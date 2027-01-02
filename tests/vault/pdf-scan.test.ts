@@ -26,6 +26,8 @@ import {
 import { scanSamples, type ScanPage, type ScanText } from '../helpers/synthetic-scan';
 
 const bundle = ocrBundleDir(path.resolve(__dirname, '../../resources'));
+// The binaries are kept out of git, so a checkout may lack them.
+const hasBundle = bundle !== null && fs.existsSync(path.join(bundle, 'tesseract'));
 
 const block = (x: number, y: number, texts: string[]): ScanText[] =>
   texts.map((text, i) => ({ x, y: y + i * 15, text }));
@@ -170,7 +172,7 @@ describe('scanned pages in the PDF review (F-047)', () => {
     await expect(service.readPdfScans(documentId)).rejects.toThrow(OCR_UNAVAILABLE);
   }, 30_000);
 
-  describe.skipIf(!bundle)('with the bundled Tesseract', () => {
+  describe.skipIf(!hasBundle)('with the bundled Tesseract', () => {
     const itemBy = (review: PdfReview, name: string) =>
       review.items.find((i) => i.values.artists.includes(name))!;
 

@@ -63,8 +63,8 @@ if (process.platform === 'linux') {
 setAppVersion(app.getVersion());
 const archiveService = new ArchiveService();
 archiveService.pdfPictureRunner = runPdfPicturesInWorker;
-archiveService.pdfLayoutRunner = async (data, scans) =>
-  (await runPdfLayoutInWorker(data, scans)).report;
+archiveService.pdfLayoutRunner = async (data, scans, pictureReadings) =>
+  (await runPdfLayoutInWorker(data, scans, pictureReadings)).report;
 // TEKA's own Tesseract: packed beside the app, or in the repository during development.
 archiveService.ocrBundleDir = ocrBundleDir(
   app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), 'resources'),

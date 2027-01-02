@@ -744,6 +744,13 @@ export function registerIpcHandlers(
       },
     ),
   );
+  handleSafe('teka:readPdfPicture', async (_e, documentId: string, page: number, index: number) =>
+    archiveService.readPdfPicture(
+      requireNonEmptyString(documentId, 'documentId'),
+      Number(page),
+      Number(index),
+    ),
+  );
   handleSafe('teka:cancelPdfScan', async (_e, documentId: string) =>
     archiveService.cancelPdfScan(requireNonEmptyString(documentId, 'documentId')),
   );
