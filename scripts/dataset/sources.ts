@@ -1,7 +1,24 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import type { VisibleWork } from './labels';
+
+/** Pictures, manifests and reports never go into the repository. */
+export function assertOutsideRepository(target: string): void {
+  const repository = fileURLToPath(new URL('../..', import.meta.url));
+  const inside = path.relative(repository, path.resolve(target));
+  if (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside)) {
+    throw new Error(`The dataset must be written outside the repository, not to ${target}.`);
+  }
+}
+
+/** The originals' manifest may sit beside the folder or inside it. */
+export function findManifest(ref: string): string {
+  const beside = path.join(ref, 'manifest.jsonl');
+  const inside = path.join(ref, 'originals', 'manifest.jsonl');
+  return !fs.existsSync(beside) && fs.existsSync(inside) ? inside : beside;
+}
 
 /**
  * Reads the local originals and the optional real installation views. Field names in the manifests
@@ -31,7 +48,7 @@ const FREE_LICENCE = /\b(cc0|public[ -]domain)\b/i;
 const VIEW_LICENCE = /^(cc0|public domain|pdm|cc[ -]by([ -]sa)?)([ -]\d(\.\d)?)?$/i;
 const LATEST_DEATH_YEAR = 1956;
 
-function readEntries(manifest: string): Record<string, unknown>[] {
+export function readEntries(manifest: string): Record<string, unknown>[] {
   if (!fs.existsSync(manifest)) return [];
   return fs
     .readFileSync(manifest, 'utf8')
@@ -40,7 +57,7 @@ function readEntries(manifest: string): Record<string, unknown>[] {
     .map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
-function pictures(directory: string): string[] {
+export function pictures(directory: string): string[] {
   if (!fs.existsSync(directory)) return [];
   return fs
     .readdirSync(directory, { recursive: true, encoding: 'utf8' })
@@ -48,7 +65,7 @@ function pictures(directory: string): string[] {
     .sort();
 }
 
-const hashOf = (file: string): string =>
+export const hashOf =(file: string): string =>
   createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
 /** The entry recording this file: by checksum, else by any value naming the file. */
@@ -112,32 +129,44 @@ function viewProblem(entry: Record<string, unknown>): string | null {
   return visitors === false ? null : 'Not recorded as free of recognisable visitors';
 }
 
+/** A view as found, whether or not it may be used. */
+export interface ListedView extends Omit<RealView, 'entry'> {
+  file: string;
+  entry: Record<string, unknown> | null;
+  /** Why it may not be used, or null. */
+  problem: string | null;
+}
+
+export function listViews(directory: string, manifest: string): ListedView[] {
+  const entries = readEntries(manifest);
+  const id = (value: unknown): string | null =>
+    typeof value === 'string' && /^[\w-]+$/.test(value) ? value : null;
+  return pictures(directory).map((name) => {
+    const filePath = path.join(directory, name);
+    const sha256 = hashOf(filePath);
+    const entry = entryFor(entries, path.basename(name), sha256);
+    return {
+      file: name,
+      filePath,
+      sha256,
+      entry,
+      problem: entry ? viewProblem(entry) : 'Not in the manifest',
+      showId: id(entry?.show_id),
+      roomId: id(entry?.room_id),
+      works: Array.isArray(entry?.works) ? (entry.works as VisibleWork[]) : [],
+    };
+  });
+}
+
 export function readRealViews(
   directory: string,
   manifest: string,
 ): { views: RealView[]; skipped: Skipped[] } {
-  const entries = readEntries(manifest);
   const views: RealView[] = [];
   const skipped: Skipped[] = [];
-  const id = (value: unknown): string | null =>
-    typeof value === 'string' && /^[\w-]+$/.test(value) ? value : null;
-  for (const name of pictures(directory)) {
-    const filePath = path.join(directory, name);
-    const sha256 = hashOf(filePath);
-    const entry = entryFor(entries, path.basename(name), sha256);
-    const problem = entry ? viewProblem(entry) : 'Not in the manifest';
-    if (!entry || problem) {
-      skipped.push({ file: name, reason: problem ?? 'Not in the manifest' });
-      continue;
-    }
-    views.push({
-      filePath,
-      sha256,
-      entry,
-      showId: id(entry.show_id),
-      roomId: id(entry.room_id),
-      works: Array.isArray(entry.works) ? (entry.works as VisibleWork[]) : [],
-    });
+  for (const { file, problem, entry, ...view } of listViews(directory, manifest)) {
+    if (!entry || problem) skipped.push({ file, reason: problem ?? 'Not in the manifest' });
+    else views.push({ ...view, entry });
   }
   return { views, skipped };
 }
