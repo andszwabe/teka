@@ -1,3 +1,4 @@
+import { resolvePortfolioAccent } from '../../shared/accent';
 import { computeForegroundColor, CONTRAST_MIN_RATIO } from '../../shared/portfolio-first-slide';
 import { resolveThemeChoice, type PortfolioFont } from '../../shared/portfolio-themes';
 import { buildSlideId } from './ids';
@@ -119,6 +120,8 @@ export interface ComposeDeckInput {
   layouts?: ReadonlyMap<LayoutId, LayoutManifest> | Readonly<Record<LayoutId, LayoutManifest>>;
   /** This computer's added fonts; a choice naming any other added font falls back. */
   addedFonts?: readonly PortfolioFont[];
+  /** The vault's accent colour, for portfolios that follow it; absent is black and white. */
+  tekaAccent?: string | null;
 }
 
 const YEAR_RE = /\b(\d{4})\b/;
@@ -1758,6 +1761,10 @@ export function composeDeck(input: ComposeDeckInput): Deck {
   const format = versionSettings.pageFormat.value;
   const pairPhotos = versionSettings.pairPhotos.value;
   const maxPhotosPerWork = versionSettings.maxPhotosPerWork.value;
+  const titleAccent = resolvePortfolioAccent(
+    versionSettings.accent.value,
+    input.tekaAccent ?? null,
+  );
 
   // M1: reserve all slide IDs belonging to pins that list photos so automatic slides never reuse them.
   const reservedPhotoPinIds = new Set<SlideId>();
@@ -1936,7 +1943,10 @@ export function composeDeck(input: ComposeDeckInput): Deck {
       pageIndex: 0,
       text,
       images,
-      theme: buildTheme(introSettings.background.value, format),
+      theme: {
+        ...buildTheme(introSettings.background.value, format),
+        ...(titleAccent ? { titleAccent } : {}),
+      },
     });
     if (snapshot.artist.profileUnreadable) {
       ctx.warnings.push({

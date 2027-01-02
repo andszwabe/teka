@@ -27,6 +27,8 @@ export interface ModeRenderContext {
   openArtworkInBrowse: (invNo: string) => void;
   modeState: Record<string, unknown>;
   setModeState: (updater: (prev: Record<string, unknown>) => Record<string, unknown>) => void;
+  /** TEKA's accent colour, so previews that follow it are drawn again when it changes. */
+  vaultAccent?: string | null;
   /** Changes whenever saved data or the vault contents change; views read again when it does. */
   dataRevision?: string;
   /** The app's own metadata save and Undo, so every view stays current. */

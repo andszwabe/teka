@@ -1079,6 +1079,7 @@ export interface RunFitCheckParams {
   customLayouts?: readonly LoadedLayout[];
   builtInDir?: string;
   addedFonts?: readonly RenderFont[];
+  tekaAccent?: string | null;
   mode: RenderMode;
   fontMode: FontMode;
   initialFitHints?: readonly FitCheckHint[];
@@ -1121,6 +1122,7 @@ export async function runFitCheck(params: RunFitCheckParams): Promise<FitCheckRe
       master: params.master,
       version: params.version,
       addedFonts: params.addedFonts,
+      tekaAccent: params.tekaAccent,
       ...(fitHints.length > 0 ? { fitHints } : {}),
       ...(layoutManifests ? { layouts: layoutManifests } : {}),
     });

@@ -4,6 +4,7 @@ import { resolveThemeChoice } from '../../../shared/portfolio-themes';
 import type { PortfolioController } from '../shell/usePortfolio';
 import { ThemePicker } from '../ThemePicker';
 import { themeSample } from '../ThemePreview';
+import { TitleColourField } from '../TitleColourField';
 import { withThemeChoice } from '../version/model';
 
 /** Only settings the engine accepts on Master. Slide layout and variant belong to slides. */
@@ -114,6 +115,18 @@ export const DefaultsSection: React.FC<{ portfolio: PortfolioController }> = ({ 
             master: data.master.data,
             order: portfolio.order,
           })}
+        />
+      </div>
+      {/* No Reset here: a Master with nothing stored means no colour, which the field shows. */}
+      <div className="flex items-start gap-3 text-[13px] min-h-[28px]">
+        <span className="w-44 shrink-0 py-0.5" style={{ color: 'var(--text-secondary)' }}>
+          Title colour
+        </span>
+        <TitleColourField
+          idPrefix="portfolio-accent"
+          disabled={readOnly}
+          value={settings.accent ?? 'none'}
+          onChange={(accent) => set('accent', accent)}
         />
       </div>
       {SELECTS.map((item) =>

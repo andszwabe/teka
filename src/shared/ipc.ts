@@ -173,6 +173,8 @@ export interface PortfolioSettings extends PortfolioShotSettings {
   maxPhotosPerWork: number;
   background: string;
   theme: string;
+  /** First slide's title colour: `teka` (follow TEKA), `none` or `#rrggbb`. */
+  accent: string;
   titleFont?: string;
   bodyFont?: string;
 }

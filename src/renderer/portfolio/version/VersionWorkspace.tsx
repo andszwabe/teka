@@ -20,6 +20,8 @@ import { VersionWorks, withWorkMoved } from './VersionWorks';
 interface Props {
   portfolio: PortfolioController;
   record: PortfolioLoadedRecord<PortfolioVersion>;
+  /** TEKA's accent colour; the preview is drawn again when it changes. */
+  vaultAccent?: string | null;
   /** Opens another tab, or Master when no id is given. */
   openVersion: (versionId?: string) => void;
   openArtwork: (workId: string) => void;
@@ -37,6 +39,7 @@ const muted = { color: 'var(--text-muted)' };
 export const VersionWorkspace: React.FC<Props> = ({
   portfolio,
   record,
+  vaultAccent,
   openVersion,
   openArtwork,
   nameDrafts,
@@ -56,7 +59,7 @@ export const VersionWorkspace: React.FC<Props> = ({
   const pendingLevelFocusRef = useRef<string | null>(null);
 
   // A new stamp for every save or reload, so the preview follows what is on disk.
-  const stamp = `${data.master.revision} ${record.revision} ${portfolio.loadCount}`;
+  const stamp = `${data.master.revision} ${record.revision} ${portfolio.loadCount} ${vaultAccent ?? ''}`;
   const preview = usePreview(version.id, stamp);
 
   const slides = preview.result?.deck.slides ?? [];

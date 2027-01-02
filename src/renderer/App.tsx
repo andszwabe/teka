@@ -4135,6 +4135,7 @@ export const App: React.FC<AppProps> = ({ initialState, initialTheme = THEME_DEF
           <activeModeDef.component
             key={summary?.archiveHash}
             dataRevision={`${rehydrateSeq}:${summary?.indexedAt ?? 0}`}
+            vaultAccent={accent}
             saveMetadata={handleSaveMetadataCommand}
             undoMetadataSave={handleUndoMetadataSave}
             summary={summary}

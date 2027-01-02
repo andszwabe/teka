@@ -50,6 +50,7 @@ export type TopLevelSettingKey =
   | 'theme'
   | 'titleFont'
   | 'bodyFont'
+  | 'accent'
   | 'layout'
   | 'variant'
   | 'showTitle'
@@ -69,6 +70,7 @@ export type MasterSettingKey =
   | 'theme'
   | 'titleFont'
   | 'bodyFont'
+  | 'accent'
   | 'showTitle'
   | 'showDescription'
   | 'showCaption'
@@ -103,6 +105,7 @@ export interface SettingValueMap {
   theme: string;
   titleFont: string;
   bodyFont: string;
+  accent: string;
   layout: 'auto' | LayoutId;
   variant: 'auto' | string;
   showTitle: boolean;
@@ -134,6 +137,7 @@ export const ALLOWED_SETTING_LEVELS: Readonly<Record<SettingKey, readonly Settin
     theme: PORTFOLIO_LEVELS,
     titleFont: PORTFOLIO_LEVELS,
     bodyFont: PORTFOLIO_LEVELS,
+    accent: PORTFOLIO_LEVELS,
     layout: SLIDE_ONLY_LEVELS,
     variant: SLIDE_ONLY_LEVELS,
     showTitle: ALL_LEVELS,
@@ -180,6 +184,7 @@ export interface ResolvedPortfolioSettings {
   theme: ResolvedValue<string>;
   titleFont: ResolvedValue<string | undefined>;
   bodyFont: ResolvedValue<string | undefined>;
+  accent: ResolvedValue<string>;
   showTitle: ResolvedValue<boolean>;
   showDescription: ResolvedValue<boolean>;
   showCaption: ResolvedValue<boolean>;
@@ -258,6 +263,10 @@ export function resolveSettings(input: SettingsHierarchyInput): ResolvedSlideSet
     ]),
     titleFont: fontSetting('titleFont'),
     bodyFont: fontSetting('bodyFont'),
+    accent: resolveFromLevels(DEFAULT_SETTINGS.accent, [
+      ['master', readOwn<string>(master, 'accent')],
+      ['version', readOwn<string>(version, 'accent')],
+    ]),
     pageFormat: resolveFromLevels(DEFAULT_SETTINGS.pageFormat, [
       ['master', readOwn<PageFormat>(master, 'pageFormat')],
       ['version', readOwn<PageFormat>(version, 'pageFormat')],
@@ -338,6 +347,7 @@ function toPortfolioSettings(resolved: ResolvedSlideSettings): ResolvedPortfolio
     theme: resolved.theme,
     titleFont: resolved.titleFont,
     bodyFont: resolved.bodyFont,
+    accent: resolved.accent,
     showTitle: resolved.showTitle,
     showDescription: resolved.showDescription,
     showCaption: resolved.showCaption,
@@ -413,6 +423,7 @@ export function unwrapResolvedSettings(
     maxPhotosPerWork: resolved.maxPhotosPerWork.value,
     background: resolved.background.value,
     theme: resolved.theme.value,
+    accent: resolved.accent.value,
     ...(resolved.titleFont.value !== undefined ? { titleFont: resolved.titleFont.value } : {}),
     ...(resolved.bodyFont.value !== undefined ? { bodyFont: resolved.bodyFont.value } : {}),
     layout: resolved.layout.value,

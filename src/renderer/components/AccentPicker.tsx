@@ -5,6 +5,11 @@ export interface AccentPickerProps {
   /** `null` is the default black-and-white look. */
   value: string | null;
   onChange: (accent: string | null) => void;
+  /** For a second picker, such as Portfolio's: its own heading, note and test ids. */
+  label?: string;
+  note?: string;
+  idPrefix?: string;
+  disabled?: boolean;
 }
 
 export const ACCENT_NOTE =
@@ -27,7 +32,14 @@ function swatchStyle(background: string, selected: boolean): React.CSSProperties
 }
 
 /** Black and white, eight colours, or any colour of the person's own. */
-export const AccentPicker: React.FC<AccentPickerProps> = ({ value, onChange }) => {
+export const AccentPicker: React.FC<AccentPickerProps> = ({
+  value,
+  onChange,
+  label: heading = 'Accent colour',
+  note = ACCENT_NOTE,
+  idPrefix = 'accent',
+  disabled,
+}) => {
   const customRef = useRef<HTMLInputElement | null>(null);
   const custom = value !== null && !ACCENT_PRESETS.some((preset) => preset.value === value);
 
@@ -49,9 +61,10 @@ export const AccentPicker: React.FC<AccentPickerProps> = ({ value, onChange }) =
       key={id}
       type="button"
       className="accent-swatch"
-      data-testid={`accent-${id}`}
+      data-testid={`${idPrefix}-${id}`}
       aria-label={label}
       title={label}
+      disabled={disabled}
       aria-pressed={value === accent}
       onClick={() => onChange(accent)}
       style={swatchStyle(background, value === accent)}
@@ -59,9 +72,9 @@ export const AccentPicker: React.FC<AccentPickerProps> = ({ value, onChange }) =
   );
 
   return (
-    <div data-testid="accent-picker" className="flex flex-col gap-2 text-[12px]">
-      <span>Accent colour</span>
-      <div role="group" aria-label="Accent colour" className="flex flex-wrap items-center gap-2.5">
+    <div data-testid={`${idPrefix}-picker`} className="flex flex-col gap-2 text-[12px]">
+      <span>{heading}</span>
+      <div role="group" aria-label={heading} className="flex flex-wrap items-center gap-2.5">
         {swatch('default', 'Black and white', null, DEFAULT_SWATCH)}
         {ACCENT_PRESETS.map((preset) =>
           swatch(
@@ -77,7 +90,8 @@ export const AccentPicker: React.FC<AccentPickerProps> = ({ value, onChange }) =
             key={value ?? 'default'}
             ref={customRef}
             type="color"
-            data-testid="accent-custom"
+            data-testid={`${idPrefix}-custom`}
+            disabled={disabled}
             aria-label="Your own colour"
             defaultValue={value ?? '#808080'}
             style={{
@@ -95,7 +109,7 @@ export const AccentPicker: React.FC<AccentPickerProps> = ({ value, onChange }) =
         </label>
       </div>
       <span className="text-[11px]" style={{ opacity: 0.75 }}>
-        {ACCENT_NOTE}
+        {note}
       </span>
     </div>
   );

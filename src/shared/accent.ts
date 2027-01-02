@@ -19,6 +19,9 @@ export const ACCENT_PRESETS: ReadonlyArray<{ name: string; value: string }> = [
 /** WCAG AA for ordinary text, so the small label of a button is readable too. */
 export const ACCENT_MIN_CONTRAST = 4.5;
 
+/** WCAG AA for large text: portfolio slide titles, including the photo-only name caption. */
+export const TITLE_MIN_CONTRAST = 3;
+
 /** The surface in `tokens.css` that leaves a colour the least contrast: hovered rows. */
 export const ACCENT_WORST_SURFACE: Readonly<Record<Theme, string>> = {
   light: '#ececec',
@@ -65,18 +68,47 @@ export interface AccentShade {
   onColor: string;
 }
 
+/** Mixes `accent` towards black (0) or white (255) just as far as `against` needs. */
+function readableShade(
+  accent: string,
+  against: string,
+  to: 0 | 255,
+  minContrast: number = ACCENT_MIN_CONTRAST,
+): string {
+  const from = toRgb(accent);
+  let color = accent;
+  for (let step = 1; step <= 100; step += 1) {
+    if (contrastRatio(color, against) >= minContrast) break;
+    const [r, g, b] = from.map((channel) => channel + ((to - channel) * step) / 100);
+    color = toHex([r, g, b]);
+  }
+  return color;
+}
+
+/** The accent as text on a page of any colour (`#rrggbb`). */
+export function accentOnBackground(
+  accent: string,
+  background: string,
+  minContrast: number = ACCENT_MIN_CONTRAST,
+): string {
+  const to = contrastRatio(background, '#ffffff') > contrastRatio(background, '#000000') ? 255 : 0;
+  return readableShade(accent, background, to, minContrast);
+}
+
+/** A portfolio's `accent` setting: follow TEKA's colour, no colour, or its own `#rrggbb`. */
+export const PORTFOLIO_ACCENT_TEKA = 'teka';
+export const PORTFOLIO_ACCENT_NONE = 'none';
+
+/** The colour a portfolio uses, or null for none. `tekaAccent` is the vault's saved colour. */
+export function resolvePortfolioAccent(setting: string, tekaAccent: string | null): string | null {
+  return normalizeAccent(setting === PORTFOLIO_ACCENT_TEKA ? tekaAccent : setting);
+}
+
 /**
  * The colour, darkened (light theme) or lightened (dark theme) just as far as it takes to be readable.
  */
 export function accentShade(accent: string, theme: Theme): AccentShade {
-  const from = toRgb(accent);
-  const to = theme === 'dark' ? 255 : 0;
-  let color = accent;
-  for (let step = 1; step <= 100; step += 1) {
-    if (contrastRatio(color, ACCENT_WORST_SURFACE[theme]) >= ACCENT_MIN_CONTRAST) break;
-    const [r, g, b] = from.map((channel) => channel + ((to - channel) * step) / 100);
-    color = toHex([r, g, b]);
-  }
+  const color = readableShade(accent, ACCENT_WORST_SURFACE[theme], theme === 'dark' ? 255 : 0);
   const [white, black] = ON_ACCENT;
   const onColor = contrastRatio(color, white) >= contrastRatio(color, black) ? white : black;
   return { color, onColor };
