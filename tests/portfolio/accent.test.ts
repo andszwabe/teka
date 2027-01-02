@@ -128,8 +128,8 @@ describe('the drawn title', () => {
     (background) => {
       for (const colour of [TEKA, OWN, '#b7860b', '#ffff00', '#000080']) {
         expect(
-          contrastRatio(accentOnBackground(colour, background), background),
-        ).toBeGreaterThanOrEqual(4.5);
+          contrastRatio(accentOnBackground(colour, background, 3), background),
+        ).toBeGreaterThanOrEqual(3);
       }
     },
   );
@@ -137,16 +137,18 @@ describe('the drawn title', () => {
   it('colours titles of the first slide and nothing else', () => {
     const { html } = renderDeck(compose(newMaster()));
     expect(html.match(/<section[^>]*data-title-accent/g)).toHaveLength(1);
-    expect(html).toContain(`--slide-title-accent:${accentOnBackground(TEKA, '#ffffff')}`);
+    expect(html).toContain(`--slide-title-accent:${accentOnBackground(TEKA, '#ffffff', 3)}`);
     expect(html).toContain(
-      '.teka-deck .teka-slide[data-title-accent] :is(h1, h2, h3) {\n  color: var(--slide-title-accent);\n}',
+      '.teka-deck .teka-slide[data-title-accent] :is(h1, h2, h3),\n' +
+        '.teka-deck .teka-slide[data-title-accent] .teka-opener--photo-only .teka-opener__caption-line {\n' +
+        '  color: var(--slide-title-accent);\n}',
     );
   });
 
   it('is lightened on a dark page', () => {
     const master = setMasterSetting(newMaster(), 'background', '#111111');
     const { html } = renderDeck(compose(master));
-    const shade = accentOnBackground(TEKA, '#111111');
+    const shade = accentOnBackground(TEKA, '#111111', 3);
     expect(shade).not.toBe(TEKA);
     expect(html).toContain(`--slide-title-accent:${shade}`);
   });

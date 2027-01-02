@@ -19,6 +19,9 @@ export const ACCENT_PRESETS: ReadonlyArray<{ name: string; value: string }> = [
 /** WCAG AA for ordinary text, so the small label of a button is readable too. */
 export const ACCENT_MIN_CONTRAST = 4.5;
 
+/** WCAG AA for large text: portfolio slide titles, including the photo-only name caption. */
+export const TITLE_MIN_CONTRAST = 3;
+
 /** The surface in `tokens.css` that leaves a colour the least contrast: hovered rows. */
 export const ACCENT_WORST_SURFACE: Readonly<Record<Theme, string>> = {
   light: '#ececec',
@@ -66,11 +69,16 @@ export interface AccentShade {
 }
 
 /** Mixes `accent` towards black (0) or white (255) just as far as `against` needs. */
-function readableShade(accent: string, against: string, to: 0 | 255): string {
+function readableShade(
+  accent: string,
+  against: string,
+  to: 0 | 255,
+  minContrast: number = ACCENT_MIN_CONTRAST,
+): string {
   const from = toRgb(accent);
   let color = accent;
   for (let step = 1; step <= 100; step += 1) {
-    if (contrastRatio(color, against) >= ACCENT_MIN_CONTRAST) break;
+    if (contrastRatio(color, against) >= minContrast) break;
     const [r, g, b] = from.map((channel) => channel + ((to - channel) * step) / 100);
     color = toHex([r, g, b]);
   }
@@ -78,9 +86,13 @@ function readableShade(accent: string, against: string, to: 0 | 255): string {
 }
 
 /** The accent as text on a page of any colour (`#rrggbb`). */
-export function accentOnBackground(accent: string, background: string): string {
+export function accentOnBackground(
+  accent: string,
+  background: string,
+  minContrast: number = ACCENT_MIN_CONTRAST,
+): string {
   const to = contrastRatio(background, '#ffffff') > contrastRatio(background, '#000000') ? 255 : 0;
-  return readableShade(accent, background, to);
+  return readableShade(accent, background, to, minContrast);
 }
 
 /** A portfolio's `accent` setting: follow TEKA's colour, no colour, or its own `#rrggbb`. */

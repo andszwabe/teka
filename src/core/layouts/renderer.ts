@@ -1,4 +1,4 @@
-import { accentOnBackground, normalizeAccent } from '../../shared/accent';
+import { accentOnBackground, normalizeAccent, TITLE_MIN_CONTRAST } from '../../shared/accent';
 import {
   FALLBACK_FONT_ID,
   findPortfolioFont,
@@ -312,7 +312,9 @@ export function renderSlide(slide: DeckSlide, options: RenderSlideOptions = {}):
   const chosenAccent = normalizeAccent(slide.theme.titleAccent);
   const styleVars = [
     buildSlideStyleVars(slide, background, foreground, mutedForeground, bodySizePx),
-    ...(chosenAccent ? [`--slide-title-accent:${accentOnBackground(chosenAccent, background)}`] : []),
+    ...(chosenAccent
+      ? [`--slide-title-accent:${accentOnBackground(chosenAccent, background, TITLE_MIN_CONTRAST)}`]
+      : []),
   ].join(';');
   const sectionHtml = [
     `<section class="teka-slide teka-layout-${escapeHtmlText(usedLayout.id)}"`,
@@ -448,7 +450,9 @@ export function renderDeck(deck: Deck, options: RenderDeckOptions = {}): Rendere
 
   // Only when a slide asks, so portfolios without a title colour render exactly as before.
   const accentCss = deck.slides.some((slide) => normalizeAccent(slide.theme.titleAccent))
-    ? '.teka-deck .teka-slide[data-title-accent] :is(h1, h2, h3) {\n  color: var(--slide-title-accent);\n}'
+    ? '.teka-deck .teka-slide[data-title-accent] :is(h1, h2, h3),\n' +
+      '.teka-deck .teka-slide[data-title-accent] .teka-opener--photo-only .teka-opener__caption-line {\n' +
+      '  color: var(--slide-title-accent);\n}'
     : '';
 
   const combinedCss = [fontCss, baseCss, ...layoutCssBlocks, buildTitleCss(titleFont, bodyFont), accentCss, synthesisCss].filter(Boolean).join('\n\n');
