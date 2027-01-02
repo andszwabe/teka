@@ -4,7 +4,7 @@ import { app, BrowserWindow, dialog } from 'electron';
 import { ArchiveService } from '../core/archive-service';
 import { setAppVersion } from '../core/app-version';
 import { registerIpcHandlers } from './ipc-handlers';
-import { runPdfPicturesInWorker } from './pdf-pictures-runner';
+import { runPdfLayoutInWorker, runPdfPicturesInWorker } from './pdf-pictures-runner';
 import {
   registerPortfolioProtocolHandler,
   registerThumbProtocolHandler,
@@ -62,6 +62,7 @@ if (process.platform === 'linux') {
 setAppVersion(app.getVersion());
 const archiveService = new ArchiveService();
 archiveService.pdfPictureRunner = runPdfPicturesInWorker;
+archiveService.pdfLayoutRunner = async (data) => (await runPdfLayoutInWorker(data)).report;
 const portfolioImageRegistry = new PortfolioImageRegistry();
 const portfolioService = new PortfolioService(archiveService, {
   imageRegistry: portfolioImageRegistry,

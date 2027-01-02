@@ -6,6 +6,8 @@ import { useModalEscape } from '../../lib/modal-escape';
 import type { PagePictureList, SavePicturesResult } from '../../../shared/documents';
 import type { Matrix } from '../../../shared/pdf-pictures';
 import PictureOverlay from './PictureOverlay';
+import SourceHighlight from './SourceHighlight';
+import { usePdfReview } from './use-pdf-review';
 
 /**
  * The only place PDF.js is used. It gets the file's bytes, never an address, and draws pages onto a
@@ -31,12 +33,22 @@ interface PdfViewerProps {
 
 interface DrawnPage {
   page: number;
+  zoom: number;
   viewport: Matrix;
   width: number;
   height: number;
 }
 
 const pictures = (n: number): string => (n === 1 ? '1 picture' : `${n} pictures`);
+
+const plainMessage = (err: unknown): string =>
+  (err as Error).message.replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, '');
+
+/** TEKA's own explanations start this way; anything else is not written for people. */
+const explained = (err: unknown, fallback: string): string => {
+  const message = plainMessage(err);
+  return /^(TEKA|This PDF) |Nothing was (saved|changed)\./.test(message) ? message : fallback;
+};
 
 function savedSummary({ saved, alreadySaved, unsupported }: SavePicturesResult): string {
   const parts = [`${pictures(saved)} saved to your vault.`];
@@ -83,7 +95,9 @@ export default function PdfViewer({
       (err: unknown) => {
         if (closed) return;
         console.warn('[TEKA] Could not find the pictures on a PDF page:', err);
-        setNotice('TEKA could not find the pictures on this page, so they cannot be picked.');
+        setNotice(
+          explained(err, 'TEKA could not find the pictures on this page, so they cannot be picked.'),
+        );
       },
     );
     return () => {
@@ -117,9 +131,7 @@ export default function PdfViewer({
       setNotice(savedSummary(result));
       if (result.saved > 0) onPicturesSaved();
     } catch (err) {
-      setNotice(
-        (err as Error).message.replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, ''),
-      );
+      setNotice(plainMessage(err));
     }
     setSaving(false);
   };
@@ -128,6 +140,15 @@ export default function PdfViewer({
   const onPageSelected = new Set(
     onPage?.pictures.map((p) => p.index).filter((i) => selected.has(`${page}:${i}`)),
   );
+  const review = usePdfReview({
+    documentId,
+    page,
+    goTo: (to) => setPage(Math.min(Math.max(1, to), Math.max(1, pages))),
+    onPage,
+    onSaved: onPicturesSaved,
+    explain: explained,
+  });
+  const showOverlay = review.open ? review.picking !== null : true;
 
   useEffect(() => {
     let closed = false;
@@ -145,7 +166,10 @@ export default function PdfViewer({
         setProblem(
           (err as Error).name === 'PasswordException'
             ? 'This PDF asks for a password, so TEKA cannot show it. Open it in your default app to type the password.'
-            : 'TEKA could not show this PDF. The file was not changed. Try opening it in your default app.',
+            : explained(
+                err,
+                'TEKA could not show this PDF. The file was not changed. Try opening it in your default app.',
+              ),
         );
       }
     })();
@@ -178,8 +202,10 @@ export default function PdfViewer({
         await render.promise;
         if (closed) return;
         canvas.dataset.renderedPage = String(page);
+        setProblem(null);
         setDrawn({
           page,
+          zoom,
           viewport: viewport.transform as unknown as Matrix,
           width: Math.floor(viewport.width),
           height: Math.floor(viewport.height),
@@ -262,6 +288,17 @@ export default function PdfViewer({
         >
           Zoom in
         </button>
+        {canPick && (
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={!pdf}
+            aria-pressed={review.open}
+            onClick={review.toggleOpen}
+          >
+            {review.open ? 'Hide suggestions' : 'Review suggestions'}
+          </button>
+        )}
         <button type="button" className={BUTTON} onClick={onOpenExternally}>
           Open in default app
         </button>
@@ -274,7 +311,7 @@ export default function PdfViewer({
           {problem}
         </p>
       )}
-      {canPick && (
+      {canPick && pdf && !review.open && (
         <div
           className="flex flex-wrap items-center gap-2 px-3 py-2 border-b text-[12px] text-[var(--text-primary)]"
           style={{ borderColor: 'var(--border-hairline)' }}
@@ -324,21 +361,36 @@ export default function PdfViewer({
           )}
         </div>
       )}
-      <div className="flex-1 overflow-auto p-4">
-        <div className="relative w-fit mx-auto">
-          <canvas ref={canvasRef} className="block bg-white" data-testid="pdf-canvas" />
-          {onPage && drawn?.page === page && (
-            <PictureOverlay
-              key={page}
-              list={onPage}
-              viewport={drawn.viewport}
-              width={drawn.width}
-              height={drawn.height}
-              selected={onPageSelected}
-              onToggle={toggle}
-            />
-          )}
+      <div className="flex-1 flex min-h-0">
+        <div className="flex-1 overflow-auto p-4">
+          <div className="relative w-fit mx-auto">
+            <canvas ref={canvasRef} className="block bg-white" data-testid="pdf-canvas" />
+            {/* Click targets from another zoom would sit over the wrong pictures. */}
+            {onPage && drawn?.page === page && drawn.zoom === zoom && (
+              <>
+                {showOverlay && (
+                  <PictureOverlay
+                    key={`${page}:${review.open}`}
+                    list={onPage}
+                    viewport={drawn.viewport}
+                    width={drawn.width}
+                    height={drawn.height}
+                    selected={review.picking ?? onPageSelected}
+                    onToggle={review.open ? review.togglePicture : toggle}
+                  />
+                )}
+                <SourceHighlight
+                  list={onPage}
+                  drawn={drawn}
+                  zoom={zoom}
+                  pictures={review.highlight.pictures}
+                  boxes={review.highlight.boxes}
+                />
+              </>
+            )}
+          </div>
         </div>
+        {review.panel}
       </div>
     </div>
   );

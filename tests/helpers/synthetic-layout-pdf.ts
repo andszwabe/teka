@@ -22,6 +22,8 @@ export interface FixturePicture {
   height: number;
   /** Only this window of the picture shows. */
   clip?: { x: number; y: number; width: number; height: number };
+  /** Grey samples of the picture's own, row by row; a flat 4 × 4 square when absent. */
+  samples?: { width: number; height: number; data: Buffer };
 }
 
 export interface FixturePage {
@@ -89,19 +91,27 @@ export function syntheticLayoutPdf(pages: FixturePage[], options: FixtureOptions
   if (pages.some((p) => p.japanese)) {
     fonts.push(`/japanese ${type0('Fixture-Mincho', 'UniJIS-UCS2-H', 'Japan1', '')} 0 R`);
   }
-  const image = add(
-    stream(
-      '/Type /XObject /Subtype /Image /Width 4 /Height 4 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode',
-      zlib.deflateSync(Buffer.alloc(16, 128)),
-    ),
-  );
+  const addImage = (width: number, height: number, data: Buffer): number =>
+    add(
+      stream(
+        `/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode`,
+        zlib.deflateSync(data),
+      ),
+    );
+  const image = addImage(4, 4, Buffer.alloc(16, 128));
 
   const kids = pages.map((page) => {
-    const pictures = (page.pictures ?? []).map((p) => {
+    const own: string[] = [];
+    const pictures = (page.pictures ?? []).map((p, i) => {
       const clip = p.clip
         ? `${p.clip.x} ${PAGE_HEIGHT - p.clip.y - p.clip.height} ${p.clip.width} ${p.clip.height} re W n `
         : '';
-      return `q ${clip}${p.width} 0 0 ${p.height} ${p.x} ${PAGE_HEIGHT - p.y - p.height} cm /Im Do Q`;
+      let name = 'Im';
+      if (p.samples) {
+        name = `Im${i}`;
+        own.push(`/${name} ${addImage(p.samples.width, p.samples.height, p.samples.data)} 0 R`);
+      }
+      return `q ${clip}${p.width} 0 0 ${p.height} ${p.x} ${PAGE_HEIGHT - p.y - p.height} cm /${name} Do Q`;
     });
     const texts = [
       ...(page.texts ?? []).map((t) => ({ ...t, name: t.font ?? 'regular' })),
@@ -112,7 +122,7 @@ export function syntheticLayoutPdf(pages: FixturePage[], options: FixtureOptions
     );
     const content = add(stream('', Buffer.from([...pictures, ...texts].join('\n'), 'latin1')));
     return add(
-      `<< /Type /Page /Parent ${tree} 0 R /MediaBox [0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}] /Contents ${content} 0 R /Resources << /Font << ${fonts.join(' ')} >> /XObject << /Im ${image} 0 R >> >> >>`,
+      `<< /Type /Page /Parent ${tree} 0 R /MediaBox [0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}] /Contents ${content} 0 R /Resources << /Font << ${fonts.join(' ')} >> /XObject << /Im ${image} 0 R ${own.join(' ')} >> >> >>`,
     );
   });
 

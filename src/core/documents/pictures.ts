@@ -108,7 +108,10 @@ async function readPage(pdfjs: PdfJs, doc: Awaited<ReturnType<PdfJs['getDocument
 
 type Page = Awaited<ReturnType<typeof readPage>>;
 
-function sizeOf({ operators }: Page, picture: PagePicture): { width: number; height: number } {
+export function sizeOf(
+  { operators }: Pick<Page, 'operators'>,
+  picture: PagePicture,
+): { width: number; height: number } {
   const args = operators.argsArray[picture.order] as unknown[];
   const source = (picture.objectId === null ? args[0] : { width: args[1], height: args[2] }) as
     | Partial<ImageObject>

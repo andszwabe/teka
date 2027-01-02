@@ -24,6 +24,7 @@ import { resolveCopyrightTemplate, resolveCredit } from '../../shared/credit';
 import { deriveEventComposition } from '../../shared/event-participants';
 import { canonicalNameKey } from '../../shared/name-key';
 import { personListOrNull } from '../../shared/person-names';
+import { resolveCreators } from '../../shared/creators';
 import { normalizeRequiredFields } from '../../shared/required-fields';
 import { isDefaultUserDisplayName, resolveCreditArtistName } from '../../shared/profile';
 import { findArtworkByTitleAndYear, type TitleCandidate } from '../../shared/title-matcher';
@@ -1259,7 +1260,10 @@ export async function planIngest(
           : provided?.creator;
       const secondTitle = provided?.titleSecondary?.trim();
       const secondTitleLang = provided?.titleSecondaryLang;
+      // Several artists are kept when the list agrees with the single name; `creator` is its mirror.
+      const team = resolveCreators(provided);
       const artwork: ArtworkObjectEntry = {
+        ...(team.length > 1 && team[0] === providedCreator ? { creators: team } : {}),
         invNo: provided?.invNo?.trim() || '',
         title: providedTitle || untitledWord,
         // Blank with its language removes the second title the file was delivered with.

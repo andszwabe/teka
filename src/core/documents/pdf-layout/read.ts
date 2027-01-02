@@ -2,7 +2,7 @@
  * Reads what is on each page of a PDF: text runs with their place and size, pictures with the part
  * of them that shows, page labels, bookmarks and metadata. Interpretation happens elsewhere.
  */
-import { loadPdfJs, openPdf, type PdfJs } from '../pictures';
+import { loadPdfJs, openPdf, sizeOf, type PdfJs } from '../pictures';
 import {
   findPagePictures,
   intersectBoxes,
@@ -78,7 +78,14 @@ async function readPage(pdfjs: PdfJs, page: Page, label: string | null): Promise
     const cut = picture.clip ? transformBox(viewport, picture.clip) : sheet;
     const box = intersectBoxes(intersectBoxes(whole, cut), sheet);
     const area = ([x0, y0, x1, y1]: Box): number => (x1 - x0) * (y1 - y0);
-    return { index, box, cropped: area(box) < area(whole) * 0.99 };
+    const size = sizeOf({ operators }, picture);
+    return {
+      index,
+      box,
+      cropped: area(box) < area(whole) * 0.99,
+      pixelWidth: size.width,
+      pixelHeight: size.height,
+    };
   });
   const content = await page.getTextContent();
   const runs: TextRun[] = [];
