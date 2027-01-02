@@ -31,12 +31,22 @@ interface PdfViewerProps {
 
 interface DrawnPage {
   page: number;
+  zoom: number;
   viewport: Matrix;
   width: number;
   height: number;
 }
 
 const pictures = (n: number): string => (n === 1 ? '1 picture' : `${n} pictures`);
+
+const plainMessage = (err: unknown): string =>
+  (err as Error).message.replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, '');
+
+/** TEKA's own explanations start this way; anything else is not written for people. */
+const explained = (err: unknown, fallback: string): string => {
+  const message = plainMessage(err);
+  return /^(TEKA|This PDF) /.test(message) ? message : fallback;
+};
 
 function savedSummary({ saved, alreadySaved, unsupported }: SavePicturesResult): string {
   const parts = [`${pictures(saved)} saved to your vault.`];
@@ -83,7 +93,9 @@ export default function PdfViewer({
       (err: unknown) => {
         if (closed) return;
         console.warn('[TEKA] Could not find the pictures on a PDF page:', err);
-        setNotice('TEKA could not find the pictures on this page, so they cannot be picked.');
+        setNotice(
+          explained(err, 'TEKA could not find the pictures on this page, so they cannot be picked.'),
+        );
       },
     );
     return () => {
@@ -117,9 +129,7 @@ export default function PdfViewer({
       setNotice(savedSummary(result));
       if (result.saved > 0) onPicturesSaved();
     } catch (err) {
-      setNotice(
-        (err as Error).message.replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, ''),
-      );
+      setNotice(plainMessage(err));
     }
     setSaving(false);
   };
@@ -145,7 +155,10 @@ export default function PdfViewer({
         setProblem(
           (err as Error).name === 'PasswordException'
             ? 'This PDF asks for a password, so TEKA cannot show it. Open it in your default app to type the password.'
-            : 'TEKA could not show this PDF. The file was not changed. Try opening it in your default app.',
+            : explained(
+                err,
+                'TEKA could not show this PDF. The file was not changed. Try opening it in your default app.',
+              ),
         );
       }
     })();
@@ -178,8 +191,10 @@ export default function PdfViewer({
         await render.promise;
         if (closed) return;
         canvas.dataset.renderedPage = String(page);
+        setProblem(null);
         setDrawn({
           page,
+          zoom,
           viewport: viewport.transform as unknown as Matrix,
           width: Math.floor(viewport.width),
           height: Math.floor(viewport.height),
@@ -274,7 +289,7 @@ export default function PdfViewer({
           {problem}
         </p>
       )}
-      {canPick && (
+      {canPick && pdf && (
         <div
           className="flex flex-wrap items-center gap-2 px-3 py-2 border-b text-[12px] text-[var(--text-primary)]"
           style={{ borderColor: 'var(--border-hairline)' }}
@@ -327,7 +342,8 @@ export default function PdfViewer({
       <div className="flex-1 overflow-auto p-4">
         <div className="relative w-fit mx-auto">
           <canvas ref={canvasRef} className="block bg-white" data-testid="pdf-canvas" />
-          {onPage && drawn?.page === page && (
+          {/* Click targets from another zoom would sit over the wrong pictures. */}
+          {onPage && drawn?.page === page && drawn.zoom === zoom && (
             <PictureOverlay
               key={page}
               list={onPage}

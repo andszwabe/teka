@@ -141,6 +141,12 @@ describe('picking pictures from a PDF (F-022)', () => {
     expect(service.listArtworks()).toHaveLength(2);
   });
 
+  it('makes one work of the same picture picked twice in one save', async () => {
+    const pick = { page: 1, index: 0 };
+    expect(await save([pick, pick])).toEqual({ saved: 1, alreadySaved: 1, unsupported: 0 });
+    expect(service.listArtworks()).toHaveLength(1);
+  });
+
   it('stands a picture from a turned page the way the page shows it', async () => {
     await save([{ page: 2, index: 0 }]);
     const master = media().find((f) => f.endsWith('.png'))!;
