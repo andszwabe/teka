@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
-import type { PagePictureList } from '../../../shared/documents';
+import React, { useEffect, useRef, useState } from 'react';
+import type { PagePictureList, PickablePicture } from '../../../shared/documents';
 import type { Box } from '../../../shared/pdf-layout';
-import type { PdfReview, PdfReviewItem } from '../../../shared/pdf-review';
+import { boxMatrix, type Matrix } from '../../../shared/pdf-pictures';
+import type { PdfReview, PdfReviewItem, PdfScanProgress } from '../../../shared/pdf-review';
 import ReviewPanel from './ReviewPanel';
 import {
   byHandItem,
   draftAfterSave,
+  draftAfterScan,
   itemDraft,
   resultSummary,
   reviewDraft,
@@ -27,6 +29,8 @@ interface ReviewOptions {
   goTo: (page: number) => void;
   /** The pictures of the page being shown, once found. */
   onPage: PagePictureList | null;
+  /** How the page is drawn: PDF.js's transform and the zoom. */
+  drawn: { viewport: Matrix; zoom: number } | null;
   onSaved: () => void;
   explain: (err: unknown, fallback: string) => string;
 }
@@ -38,6 +42,8 @@ export interface PdfReviewControl {
   /** Set while clicks on the page give pictures to a work: what that work has on this page. */
   picking: ReadonlySet<number> | null;
   togglePicture: (index: number) => void;
+  /** The page's pictures together with what was cut out of it when it was read. */
+  list: PagePictureList | null;
   /** Pictures and words of the work being looked at, on this page. */
   highlight: { pictures: ReadonlySet<number>; boxes: Box[] };
 }
@@ -47,6 +53,7 @@ export function usePdfReview({
   page,
   goTo,
   onPage,
+  drawn,
   onSaved,
   explain,
 }: ReviewOptions): PdfReviewControl {
@@ -128,16 +135,80 @@ export function usePdfReview({
     setSaving(false);
   };
 
+  const [scanning, setScanning] = useState<PdfScanProgress | null>(null);
+  const reading = useRef(false);
+  // Closing the PDF stops the reading.
+  useEffect(
+    () => () => {
+      if (reading.current) void window.teka.cancelPdfScan(documentId);
+    },
+    [documentId],
+  );
+
+  const readScans = async (): Promise<void> => {
+    if (!review || reading.current) return;
+    reading.current = true;
+    setNotice(null);
+    setScanning({ documentId, done: 0, total: review.scan?.waiting.length ?? 0 });
+    try {
+      const result = await window.teka.readPdfScans(documentId, setScanning);
+      const found = await window.teka.getPdfReview(documentId);
+      setReview(found);
+      setDraft((now) => (now ? draftAfterScan(now, review, found) : reviewDraft(found)));
+      const parts = [
+        result.cancelled ? 'Reading stopped. Pages already read are shown.' : '',
+        result.failed
+          ? `TEKA could not read ${result.failed === 1 ? '1 page' : `${result.failed} pages`}. Add those works by hand.`
+          : '',
+      ].filter(Boolean);
+      setNotice(parts.join(' ') || 'Reading finished. Please check every word before you accept.');
+    } catch (err) {
+      console.warn('[TEKA] Could not read scanned pages:', err);
+      setNotice(
+        explain(err, 'TEKA could not read the scanned pages. Nothing was changed. Add works by hand.'),
+      );
+    }
+    reading.current = false;
+    setScanning(null);
+  };
+
+  // Cut-outs are clicked and marked like the page's own pictures, and lie on top of them.
+  const cutOuts: PickablePicture[] = drawn
+    ? (review?.scan?.regions ?? [])
+        .filter((r) => r.page === page)
+        .map((r) => {
+          const [x0, y0, x1, y1] = r.box.map((v) => v * drawn.zoom);
+          return {
+            index: r.index,
+            order: 1_000_000 + r.index,
+            matrix: boxMatrix(drawn.viewport, [x0, y0, x1, y1]),
+            width: r.width,
+            height: r.height,
+          };
+        })
+    : [];
+  const list = onPage && open ? { ...onPage, pictures: [...onPage.pictures, ...cutOuts] } : onPage;
+
   const togglePicture = (index: number): void => {
-    const found = onPage?.pictures.find((p) => p.index === index);
+    const found = list?.pictures.find((p) => p.index === index);
     if (!picking || !draft || !found) return;
     const now = draft.items[picking].pictures;
     const rest = now.filter((p) => !(p.page === page && p.index === index));
+    const region = review?.scan?.regions.find((r) => r.page === page && r.index === index)?.region;
     change(picking, {
       pictures:
         rest.length < now.length
           ? rest
-          : [...now, { page, index, width: found.width, height: found.height }],
+          : [
+              ...now,
+              {
+                page,
+                index,
+                width: found.width,
+                height: found.height,
+                ...(region ? { region } : {}),
+              },
+            ],
     });
   };
 
@@ -175,6 +246,9 @@ export function usePdfReview({
         }}
         onAddByHand={addByHand}
         onConfirm={() => void confirm()}
+        scanning={scanning}
+        onReadScans={() => void readScans()}
+        onStopReading={() => void window.teka.cancelPdfScan(documentId)}
       />
     );
   } else if (open) {
@@ -195,6 +269,7 @@ export function usePdfReview({
     panel,
     picking: open && picking ? onThisPage(picking) : null,
     togglePicture,
+    list,
     highlight: {
       pictures: open ? onThisPage(source?.id ?? null) : new Set(),
       boxes: open && source?.page === page ? source.boxes : [],

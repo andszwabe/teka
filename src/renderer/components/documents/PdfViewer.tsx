@@ -145,6 +145,7 @@ export default function PdfViewer({
     page,
     goTo: (to) => setPage(Math.min(Math.max(1, to), Math.max(1, pages))),
     onPage,
+    drawn: drawn?.page === page ? drawn : null,
     onSaved: onPicturesSaved,
     explain: explained,
   });
@@ -371,7 +372,7 @@ export default function PdfViewer({
                 {showOverlay && (
                   <PictureOverlay
                     key={`${page}:${review.open}`}
-                    list={onPage}
+                    list={review.list ?? onPage}
                     viewport={drawn.viewport}
                     width={drawn.width}
                     height={drawn.height}
@@ -380,7 +381,7 @@ export default function PdfViewer({
                   />
                 )}
                 <SourceHighlight
-                  list={onPage}
+                  list={review.list ?? onPage}
                   drawn={drawn}
                   zoom={zoom}
                   pictures={review.highlight.pictures}

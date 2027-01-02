@@ -5,6 +5,7 @@ import { ArchiveService } from '../core/archive-service';
 import { setAppVersion } from '../core/app-version';
 import { registerIpcHandlers } from './ipc-handlers';
 import { runPdfLayoutInWorker, runPdfPicturesInWorker } from './pdf-pictures-runner';
+import { ocrBundleDir } from '../core/documents/ocr/ocr';
 import {
   registerPortfolioProtocolHandler,
   registerThumbProtocolHandler,
@@ -62,7 +63,12 @@ if (process.platform === 'linux') {
 setAppVersion(app.getVersion());
 const archiveService = new ArchiveService();
 archiveService.pdfPictureRunner = runPdfPicturesInWorker;
-archiveService.pdfLayoutRunner = async (data) => (await runPdfLayoutInWorker(data)).report;
+archiveService.pdfLayoutRunner = async (data, scans) =>
+  (await runPdfLayoutInWorker(data, scans)).report;
+// TEKA's own Tesseract: packed beside the app, or in the repository during development.
+archiveService.ocrBundleDir = ocrBundleDir(
+  app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), 'resources'),
+);
 const portfolioImageRegistry = new PortfolioImageRegistry();
 const portfolioService = new PortfolioService(archiveService, {
   imageRegistry: portfolioImageRegistry,

@@ -367,11 +367,16 @@ import {
   writeStoredReview,
   type StoredReview,
 } from './documents/pdf-review';
-import type { PdfLayoutReport } from '../shared/pdf-layout';
+import { readJson, writeJsonAtomic } from './import-session/atomic-json';
+import { ocrLanguages, OCR_UNAVAILABLE } from './documents/ocr/ocr';
+import { readScannedPages } from './documents/scan/read-scans';
+import type { PdfLayoutReport, ScannedPageReading } from '../shared/pdf-layout';
 import type {
   PdfReview,
   PdfReviewDecision,
   PdfReviewValues,
+  PdfScanProgress,
+  PdfScanResult,
   SavePdfReviewInput,
   SavePdfReviewResult,
 } from '../shared/pdf-review';
@@ -1654,16 +1659,95 @@ export class ArchiveService {
   }
 
   /** How a PDF's layout is read. The app replaces it with one that runs in a worker thread. */
-  pdfLayoutRunner: (data: Uint8Array) => Promise<PdfLayoutReport> = (data) => analyzePdf(data);
+  pdfLayoutRunner: (data: Uint8Array, scans?: ScannedPageReading[]) => Promise<PdfLayoutReport> = (
+    data,
+    scans,
+  ) => analyzePdf(data, undefined, scans);
 
   /** The last reading, so saving does not read the same file again. */
-  private pdfLayoutRead: { sha256: string; report: PdfLayoutReport } | null = null;
+  private pdfLayoutRead: { key: string; report: PdfLayoutReport } | null = null;
 
   private async readPdfLayout(data: Uint8Array, sha256: string): Promise<PdfLayoutReport> {
-    if (this.pdfLayoutRead?.sha256 !== sha256) {
-      this.pdfLayoutRead = { sha256, report: await this.pdfLayoutRunner(data) };
+    const scans = this.readPdfScanCache(sha256);
+    const key = `${sha256}:${scans.map((s) => s.page).join(',')}`;
+    if (this.pdfLayoutRead?.key !== key) {
+      this.pdfLayoutRead = { key, report: await this.pdfLayoutRunner(data, scans) };
     }
     return this.pdfLayoutRead.report;
+  }
+
+  /** Where TEKA's own OCR sits. The app sets it; null means scanned pages cannot be read. */
+  ocrBundleDir: string | null = null;
+
+  /** The scanned pages being read now: one PDF at a time. */
+  private pdfScan: { documentId: string; stop: AbortController } | null = null;
+
+  private async canReadScans(): Promise<boolean> {
+    return this.ocrBundleDir !== null && (await ocrLanguages(this.ocrBundleDir)).length > 0;
+  }
+
+  /** A cache on this computer, never in the vault: what is lost or unreadable is simply read again. */
+  private pdfScanCachePath(sha256: string): string {
+    return path.join(this.platform.getCacheBaseDir(), 'pdf-scan', `${sha256}.json`);
+  }
+
+  private readPdfScanCache(sha256: string): ScannedPageReading[] {
+    try {
+      const found = readJson<{ schemaVersion: number; pages: ScannedPageReading[] }>(
+        this.pdfScanCachePath(sha256),
+      );
+      return found?.schemaVersion === 1 && Array.isArray(found.pages) ? found.pages : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Reads the words and pictures on the scanned pages of an added PDF, for the review. The PDF is
+   * only read and nothing in the vault changes. Pages already read are not read again.
+   */
+  async readPdfScans(
+    documentId: string,
+    onProgress?: (progress: PdfScanProgress) => void,
+  ): Promise<PdfScanResult> {
+    this.assertNotReadOnly();
+    if (this.pdfScan) {
+      throw new Error(
+        'TEKA is already reading scanned pages. Stop that first, or wait for it to finish. Nothing was changed.',
+      );
+    }
+    const scan = { documentId, stop: new AbortController() };
+    this.pdfScan = scan;
+    try {
+      const bundleDir = this.ocrBundleDir;
+      if (!bundleDir || !(await this.canReadScans())) throw new Error(OCR_UNAVAILABLE);
+      const data = await this.readPdfForPicking(documentId);
+      const sha256 = crypto.createHash('sha256').update(data).digest('hex');
+      const report = await this.readPdfLayout(data, sha256);
+      const known = this.readPdfScanCache(sha256);
+      return await readScannedPages({
+        pages: (report.scanPages ?? []).filter((page) => !known.some((k) => k.page === page)),
+        bundleDir,
+        signal: scan.stop.signal,
+        render: async (page, signal) => {
+          const drawn = await this.pdfPictureRunner({ kind: 'scan', data, page }, signal);
+          if (drawn.kind !== 'scan') throw new Error('TEKA could not read this page.');
+          return drawn;
+        },
+        onPage: (reading) => {
+          known.push(reading);
+          writeJsonAtomic(this.pdfScanCachePath(sha256), { schemaVersion: 1, pages: known });
+        },
+        onProgress: (done, total) => onProgress?.({ documentId, done, total }),
+      });
+    } finally {
+      this.pdfScan = null;
+    }
+  }
+
+  /** Stops the reading of this PDF's scanned pages. Pages already read are kept. */
+  cancelPdfScan(documentId: string): void {
+    if (this.pdfScan?.documentId === documentId) this.pdfScan.stop.abort();
   }
 
   /** What TEKA read in an added PDF, with what was chosen for it before. Writes nothing. */
@@ -1678,6 +1762,10 @@ export class ArchiveService {
     const addedFor = readDocumentRecords(home).find((r) => r.documentId === documentId);
     const artworks = this.listArtworks();
     const stored = readStoredReview(home, sha256);
+    const scan = {
+      available: await this.canReadScans(),
+      read: this.readPdfScanCache(sha256).map((p) => p.page),
+    };
     const names = [
       ...archives.map((a) => a.name),
       ...artworks.flatMap((a) => a.creators ?? []),
@@ -1690,6 +1778,7 @@ export class ArchiveService {
         a.localeCompare(b),
       ),
       stored,
+      scan,
       presentWorks: new Set(artworks.map((a) => a.artworkInvNo)),
       exhibitionSaved: exhibitionStore
         .readExhibitions(home)
@@ -1791,7 +1880,7 @@ export class ArchiveService {
         1,
       caption: captions.get(decision.id)?.text ?? '',
       values: decision.values,
-      pictures: decision.pictures,
+      pictures: decision.pictures.map((p) => (p.region ? { ...p, method: 'cv' as const } : p)),
       provenance: provenanceOf(suggested.get(decision.id) ?? [], decision.values),
     });
     for (const decision of decisions) {
@@ -9714,6 +9803,7 @@ export class ArchiveService {
   }
 
   async close(): Promise<void> {
+    this.pdfScan?.stop.abort();
     this.incomingPreviewCache.clear();
     await this.closeArchive();
     if (this.ownsExiftool) {

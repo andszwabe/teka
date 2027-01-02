@@ -94,6 +94,12 @@ dmg:
       type: link
       path: /Applications
 linux:
+  # TEKA's own Tesseract, for reading scanned pages. Built for Linux x64, so no other target has it.
+  extraResources:
+    - from: resources/ocr
+      to: ocr
+      filter:
+        - "**/*"
   icon: packaging/icon.png
   category: Graphics
   maintainer: TEKA Project

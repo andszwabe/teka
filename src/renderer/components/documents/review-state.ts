@@ -2,7 +2,7 @@
  * What the person has typed and chosen in a PDF review. It lives only in the window: nothing is
  * written until it is confirmed.
  */
-import type { SuggestedField } from '../../../shared/pdf-layout';
+import type { Box, SuggestedField } from '../../../shared/pdf-layout';
 import type {
   PdfReview,
   PdfReviewExhibition,
@@ -19,6 +19,8 @@ export interface DraftPicture {
   index: number;
   width: number;
   height: number;
+  /** Set for a cut-out of a scanned page. */
+  region?: Box;
 }
 
 export interface ItemDraft {
@@ -50,11 +52,12 @@ export function itemDraft(item: PdfReviewItem): ItemDraft {
   const used = (value: string): boolean => status === 'new' || value !== '';
   return {
     action: startingAction(item),
-    pictures: item.pictures.map(({ page, index, width, height }) => ({
+    pictures: item.pictures.map(({ page, index, width, height, region }) => ({
       page,
       index,
       width,
       height,
+      ...(region ? { region } : {}),
     })),
     use: {
       artist: used(values.artists.join('')),
@@ -105,6 +108,31 @@ export function draftAfterSave(
   };
 }
 
+/**
+ * The form after scanned pages were read: new works appear, and what was typed or chosen stays for
+ * every work whose caption is still the same.
+ */
+export function draftAfterScan(
+  before: ReviewDraft,
+  old: PdfReview,
+  review: PdfReview,
+): ReviewDraft {
+  const fresh = reviewDraft(review);
+  const captions = new Map(old.items.map((item) => [item.id, item.caption]));
+  const same = new Set([
+    ...review.items.filter((item) => captions.get(item.id) === item.caption).map((item) => item.id),
+    ...before.added.map((item) => item.id),
+  ]);
+  const kept = Object.entries(before.items).filter(([id]) => same.has(id));
+  const typed = Object.values(before.exhibition).some(Boolean);
+  return {
+    items: { ...fresh.items, ...Object.fromEntries(kept) },
+    added: before.added,
+    record: typed ? before.record : fresh.record,
+    exhibition: typed ? before.exhibition : fresh.exhibition,
+  };
+}
+
 export const byHandItem =(id: string, page: number, artist: string): PdfReviewItem => ({
   id,
   page,
@@ -136,7 +164,11 @@ export function reviewInput(review: PdfReview, draft: ReviewDraft): SavePdfRevie
       {
         id: item.id,
         action: chosen.action,
-        pictures: chosen.pictures.map(({ page, index }) => ({ page, index })),
+        pictures: chosen.pictures.map(({ page, index, region }) => ({
+          page,
+          index,
+          ...(region ? { region } : {}),
+        })),
         values: {
           artists: chosen.use.artist
             ? chosen.artists

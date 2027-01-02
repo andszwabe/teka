@@ -264,6 +264,87 @@ describe('the review beside a PDF page (F-046)', () => {
     expect(teka.savePdfReview).not.toHaveBeenCalled();
   });
 
+  const waiting: PdfReview = {
+    ...REVIEW,
+    items: [],
+    scannedPages: [1],
+    scan: { available: true, waiting: [1], read: [], regions: [] },
+  };
+
+  it('reads scanned pages on request, shows how far it is and can be stopped (F-047)', async () => {
+    let finish: (result: object) => void = () => {};
+    teka.getPdfReview.mockResolvedValueOnce(waiting);
+    teka.readPdfScans = vi.fn(
+      (_id: string, onProgress: (p: object) => void) =>
+        new Promise((resolve) => {
+          onProgress({ documentId: 'example', done: 0, total: 1 });
+          finish = resolve;
+        }),
+    );
+    teka.cancelPdfScan = vi.fn(async () => {});
+    await open();
+    await press('Review suggestions');
+    expect(teka.readPdfScans).not.toHaveBeenCalled();
+
+    await press('Read scanned pages');
+    expect(text()).toContain('Reading scanned page 1 of 1…');
+    await press('Stop reading');
+    expect(teka.cancelPdfScan).toHaveBeenCalledWith('example');
+    await act(async () => finish({ read: 0, failed: 0, cancelled: true }));
+    await settle();
+    expect(text()).toContain('Reading stopped.');
+    expect(find('pdf-review-scanning')).toBeNull();
+    expect(teka.savePdfReview).not.toHaveBeenCalled();
+  });
+
+  it('says why reading failed and leaves the review usable (F-047)', async () => {
+    teka.getPdfReview.mockResolvedValueOnce(waiting);
+    teka.readPdfScans = vi.fn(async () => {
+      throw new Error('Reading text from scanned pages is not available. Nothing was changed.');
+    });
+    await open();
+    await press('Review suggestions');
+    await press('Read scanned pages');
+    expect(text()).toContain('is not available. Nothing was changed.');
+    expect(button('Add a work by hand')).toBeDefined();
+  });
+
+  it('offers a cut-out of a scanned page to click, and sends its area (F-047)', async () => {
+    const region = [0.5, 0.5, 0.9, 0.9] as const;
+    teka.getPdfReview.mockResolvedValueOnce({
+      ...REVIEW,
+      items: [{ ...ITEM, match: null, pictures: [] }],
+      scan: {
+        available: true,
+        waiting: [],
+        read: [1],
+        regions: [
+          {
+            page: 1,
+            index: 1000,
+            width: 800,
+            height: 800,
+            cropped: false,
+            box: [150, 150, 270, 270],
+            region,
+          },
+        ],
+      },
+    });
+    await open();
+    await press('Review suggestions');
+    await press('Choose pictures on the page');
+    await clickPage(200, 200);
+    expect(find('pdf-review-picture')!.textContent).toContain('cut-out 1');
+    await press('Accept');
+    await press('Confirm: save 1 work');
+    expect(teka.savePdfReview.mock.calls[0][0].decisions[0].pictures).toContainEqual({
+      page: 1,
+      index: 1000,
+      region,
+    });
+  });
+
   it('gives the manual picker back with its choice after the review is hidden', async () => {
     await open();
     await clickPage(10, 290);

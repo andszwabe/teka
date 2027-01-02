@@ -22,6 +22,39 @@ export interface PdfReviewPicture {
   cropped: boolean;
   /** Where it shows, in points from the top left of the page. */
   box: Box;
+  /** Set for a cut-out of a scanned page: the area as parts of the page, from 0 to 1. */
+  region?: Box;
+}
+
+/** A picture as chosen for a work. */
+export interface PdfPickedPicture {
+  page: number;
+  index: number;
+  region?: Box;
+}
+
+export interface PdfScanProgress {
+  documentId: string;
+  /** Pages finished. */
+  done: number;
+  total: number;
+}
+
+export interface PdfScanResult {
+  read: number;
+  /** Pages that could not be read or took too long. */
+  failed: number;
+  cancelled: boolean;
+}
+
+export interface PdfReviewScan {
+  /** Whether this copy of TEKA can read the words on scanned pages. */
+  available: boolean;
+  /** Scanned pages that have not been read yet and can be. */
+  waiting: number[];
+  read: number[];
+  /** Every picture cut out of the pages read. */
+  regions: PdfReviewPicture[];
 }
 
 export interface PdfReviewField extends Suggestion {
@@ -76,8 +109,9 @@ export interface PdfReview {
   knownArtists: string[];
   pageCount: number;
   pagesRead: number;
-  /** Pages that are pictures of text. TEKA does not read those. */
+  /** Pages that are pictures of text and whose words have not been read. */
   scannedPages: number[];
+  scan?: PdfReviewScan;
   items: PdfReviewItem[];
   exhibition: {
     fields: PdfReviewField[];
@@ -93,7 +127,7 @@ export interface PdfReviewDecision {
   id: string;
   /** `undecided` forgets an earlier "ignore" and writes nothing else. */
   action: 'save' | 'ignore' | 'undecided';
-  pictures: { page: number; index: number }[];
+  pictures: PdfPickedPicture[];
   values: PdfReviewValues;
 }
 

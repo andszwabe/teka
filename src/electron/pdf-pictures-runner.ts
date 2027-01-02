@@ -15,16 +15,23 @@ const assetsDir = (): string =>
     ? path.join(process.resourcesPath, 'pdfjs')
     : path.dirname(require.resolve('pdfjs-dist/package.json'));
 
-/** One worker a job, stopped when it takes too long. */
-const runInWorker = <Result>(job: PdfPictureJob | PdfLayoutJob): Promise<Result> =>
+/** One worker a job, stopped when it takes too long or is no longer wanted. */
+const runInWorker = <Result>(
+  job: PdfPictureJob | PdfLayoutJob,
+  signal?: AbortSignal,
+): Promise<Result> =>
   new Promise<Result>((resolve, reject) => {
     const worker = createWorker({ workerData: { ...job, assetsDir: assetsDir() } });
     const finish = (settle: () => void): void => {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', stop);
       settle();
       void worker.terminate();
     };
-    const timer = setTimeout(() => finish(() => reject(new Error(UNREADABLE))), TIME_LIMIT_MS);
+    const stop = (): void => finish(() => reject(new Error(UNREADABLE)));
+    const timer = setTimeout(stop, TIME_LIMIT_MS);
+    signal?.addEventListener('abort', stop);
+    if (signal?.aborted) stop();
     worker.once('message', (reply: { result?: Result; problem?: string }) =>
       finish(() =>
         reply.result ? resolve(reply.result) : reject(new Error(reply.problem ?? UNREADABLE)),
@@ -37,9 +44,11 @@ const runInWorker = <Result>(job: PdfPictureJob | PdfLayoutJob): Promise<Result>
     worker.once('exit', () => finish(() => reject(new Error(UNREADABLE))));
   });
 
-export const runPdfPicturesInWorker: PdfPictureRunner = (job) =>
-  runInWorker<PdfPictureResult>(job);
+export const runPdfPicturesInWorker: PdfPictureRunner = (job, signal) =>
+  runInWorker<PdfPictureResult>(job, signal);
 
 /** The layout reading, for the PDF review. */
-export const runPdfLayoutInWorker = (data: Uint8Array): Promise<PdfLayoutResult> =>
-  runInWorker<PdfLayoutResult>({ kind: 'layout', data });
+export const runPdfLayoutInWorker = (
+  data: Uint8Array,
+  scans?: PdfLayoutJob['scans'],
+): Promise<PdfLayoutResult> => runInWorker<PdfLayoutResult>({ kind: 'layout', data, scans });

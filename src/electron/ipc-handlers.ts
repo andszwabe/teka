@@ -138,6 +138,14 @@ function requireNonEmptyString(val: unknown, label: string): string {
   return val;
 }
 
+/** A cut-out of a page: left, top, right, bottom as parts of it, or nothing. */
+function cleanRegion(value: unknown): [number, number, number, number] | null {
+  if (!Array.isArray(value) || value.length !== 4) return null;
+  const [x0, y0, x1, y1] = value.map(Number);
+  const inside = [x0, y0, x1, y1].every((v) => v >= 0 && v <= 1);
+  return inside && x1 > x0 && y1 > y0 ? [x0, y0, x1, y1] : null;
+}
+
 /** Only text and numbers of the expected shape cross from the window to the review. */
 function cleanPdfReviewInput(input: SavePdfReviewInput): SavePdfReviewInput {
   const text = (value: unknown): string => (typeof value === 'string' ? value : '');
@@ -148,10 +156,10 @@ function cleanPdfReviewInput(input: SavePdfReviewInput): SavePdfReviewInput {
     decisions: (Array.isArray(input.decisions) ? input.decisions : []).map((d) => ({
       id: requireNonEmptyString(d?.id, 'id'),
       action: d.action === 'save' || d.action === 'ignore' ? d.action : 'undecided',
-      pictures: (Array.isArray(d.pictures) ? d.pictures : []).map((p) => ({
-        page: Number(p.page),
-        index: Number(p.index),
-      })),
+      pictures: (Array.isArray(d.pictures) ? d.pictures : []).map((p) => {
+        const region = cleanRegion(p.region);
+        return { page: Number(p.page), index: Number(p.index), ...(region ? { region } : {}) };
+      }),
       values: {
         artists: (Array.isArray(d.values?.artists) ? d.values.artists : []).map(text),
         title: text(d.values?.title),
@@ -726,6 +734,18 @@ export function registerIpcHandlers(
   );
   handleSafe('teka:savePdfReview', async (_e, input: SavePdfReviewInput) =>
     archiveService.savePdfReview(cleanPdfReviewInput(input)),
+  );
+  handleSafe('teka:readPdfScans', async (_e, documentId: string) =>
+    archiveService.readPdfScans(
+      requireNonEmptyString(documentId, 'documentId'),
+      (progress) => {
+        const win = getMainWindow();
+        if (win && !win.isDestroyed()) win.webContents.send('teka:pdfScanProgress', progress);
+      },
+    ),
+  );
+  handleSafe('teka:cancelPdfScan', async (_e, documentId: string) =>
+    archiveService.cancelPdfScan(requireNonEmptyString(documentId, 'documentId')),
   );
   handleSafe('teka:openDocument', async (_e, documentId: string) => {
     const filePath = await archiveService.documentPath(

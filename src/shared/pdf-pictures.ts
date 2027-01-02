@@ -42,6 +42,32 @@ export interface PictureOps {
 /** An upright box `[x0, y0, x1, y1]`. */
 export type Box = readonly [number, number, number, number];
 
+/**
+ * Pictures cut out of a scanned page are numbered from here, above any picture the file itself holds.
+ */
+export const REGION_INDEX = 1000;
+
+export const pictureLabel = (index: number): string =>
+  index >= REGION_INDEX ? `Cut-out ${index - REGION_INDEX + 1}` : `Picture ${index + 1}`;
+
+/**
+ * The transform that draws the unit square onto a box given in points from the top left of the page
+ * as shown, so that a cut-out can be clicked and marked like any picture. `viewport` is PDF.js's
+ * transform at scale 1.
+ */
+export function boxMatrix([a, b, c, d, e, f]: Matrix, [x0, y0, x1, y1]: Box): Matrix {
+  const determinant = a * d - b * c;
+  const back: Matrix = [
+    d / determinant,
+    -b / determinant,
+    -c / determinant,
+    a / determinant,
+    (c * f - d * e) / determinant,
+    (b * e - a * f) / determinant,
+  ];
+  return multiply(back, [x1 - x0, 0, 0, y1 - y0, x0, y0]);
+}
+
 export interface PagePicture {
   /** Place in the page's painting order; also tells two drawings of one picture apart. */
   order: number;

@@ -28,6 +28,31 @@ export interface PagePictureBox {
   /** The picture's own size in pixels, not its size on the page. Absent when the file does not say. */
   pixelWidth?: number;
   pixelHeight?: number;
+  /** Set when this is cut out of a scanned page: the area as parts of the page, from 0 to 1. */
+  region?: Box;
+}
+
+/** One line read from the picture of a page: a guess, in points from the top left of the page. */
+export interface ScanLine {
+  text: string;
+  box: Box;
+  /** From 0 to 1. */
+  confidence: number;
+}
+
+/** A picture found on a scanned page by comparing it with the paper. */
+export interface ScanRegion {
+  index: number;
+  region: Box;
+  box: Box;
+  width: number;
+  height: number;
+}
+
+export interface ScannedPageReading {
+  page: number;
+  lines: ScanLine[];
+  regions: ScanRegion[];
 }
 
 /** One page as read, before any interpretation. */
@@ -91,6 +116,8 @@ export interface PageLayout {
   /** Running headers, footers and page numbers, left out of `blocks`. */
   furniture: TextBlock[];
   pictures: PagePictureBox[];
+  /** The file's own pictures of a scanned page, where cut-outs stand in for them above. */
+  otherPictures?: PagePictureBox[];
 }
 
 export type PairMethod = 'figure-number' | 'direction' | 'position' | 'facing-page';
@@ -113,7 +140,8 @@ export interface Suggestion {
   sourceText: string;
   page: number;
   box: Box;
-  method: 'text';
+  /** The file's own text, or text read from the picture of a scanned page. */
+  method: 'text' | 'ocr';
   alternatives: string[];
 }
 
@@ -132,4 +160,6 @@ export interface PdfLayoutReport {
   pairs: CaptionPair[];
   works: CaptionSuggestions[];
   exhibition: Suggestion[];
+  /** Pages that are pictures with no usable text, which only reading the picture can help with. */
+  scanPages?: number[];
 }

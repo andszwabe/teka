@@ -5,6 +5,7 @@
 import path from 'node:path';
 import type { PdfLayoutReport, Suggestion, TextBlock } from '../../shared/pdf-layout';
 import {
+  type PdfPickedPicture,
   type PdfReview,
   type PdfReviewExhibition,
   type PdfReviewField,
@@ -25,6 +26,8 @@ export interface FieldProvenance {
   sourceText: string;
   page: number;
   box: readonly number[];
+  /** The file's text, or text read from a scanned page. */
+  method: 'text' | 'ocr';
   decision: 'accepted' | 'edited' | 'ignored';
 }
 
@@ -33,7 +36,8 @@ export interface StoredReviewItem {
   caption: string;
   status: 'saved' | 'ignored';
   values: PdfReviewValues;
-  pictures: { page: number; index: number }[];
+  /** `cv` marks a picture TEKA cut out of a scanned page. */
+  pictures: (PdfPickedPicture & { method?: 'cv' })[];
   artworkInvNo?: string;
   provenance: FieldProvenance[];
 }
@@ -156,6 +160,8 @@ export interface ReviewContext {
   /** Work numbers that still have a file in the vault. */
   presentWorks: ReadonlySet<string>;
   exhibitionSaved: boolean;
+  /** Which scanned pages have been read, and whether TEKA can read more. */
+  scan?: { available: boolean; read: readonly number[] };
 }
 
 /**
@@ -167,12 +173,13 @@ export const suggestsExhibition = (role: UserRole): boolean => role !== 'artist'
 
 function picturesOf(
   report: PdfLayoutReport,
-  picks: readonly { page: number; index: number }[],
+  picks: readonly PdfPickedPicture[],
 ): PdfReviewPicture[] {
   return picks.flatMap(({ page, index }) => {
-    const found = report.pages
-      .find((p) => p.page === page)
-      ?.pictures.find((p) => p.index === index);
+    const on = report.pages.find((p) => p.page === page);
+    const found = [...(on?.pictures ?? []), ...(on?.otherPictures ?? [])].find(
+      (p) => p.index === index,
+    );
     return found
       ? [
           {
@@ -182,6 +189,7 @@ function picturesOf(
             height: found.pixelHeight ?? 0,
             cropped: found.cropped,
             box: found.box,
+            ...(found.region ? { region: found.region } : {}),
           },
         ]
       : [];
@@ -195,7 +203,11 @@ const checked = (suggestion: Suggestion, block: TextBlock | null): PdfReviewFiel
       !block.lines.some((line) => line.text === suggestion.sourceText));
   return {
     ...suggestion,
-    confidence: elsewhere || suggestion.alternatives.length > 0 ? 'check' : 'read',
+    // Text read from a picture is a guess, however clean the page looks.
+    confidence:
+      suggestion.method === 'ocr' || elsewhere || suggestion.alternatives.length > 0
+        ? 'check'
+        : 'read',
   };
 };
 
@@ -300,7 +312,25 @@ export function buildReview(
     knownArtists: context.knownArtists,
     pageCount: report.pageCount,
     pagesRead: report.pagesRead,
-    scannedPages: report.pages.filter((p) => p.type === 'scanned').map((p) => p.page),
+    scannedPages: [
+      ...new Set([
+        ...report.pages.filter((p) => p.type === 'scanned').map((p) => p.page),
+        ...(report.scanPages ?? []),
+      ]),
+    ]
+      .filter((page) => !context.scan?.read.includes(page))
+      .sort((a, b) => a - b),
+    scan: {
+      available: context.scan?.available ?? false,
+      waiting: (report.scanPages ?? []).filter((page) => !context.scan?.read.includes(page)),
+      read: (report.scanPages ?? []).filter((page) => context.scan?.read.includes(page)),
+      regions: report.pages.flatMap((p) =>
+        picturesOf(
+          report,
+          p.pictures.filter((q) => q.region).map(({ index }) => ({ page: p.page, index })),
+        ),
+      ),
+    },
     items,
     exhibition: {
       fields,
@@ -323,7 +353,7 @@ export function provenanceOf(
     medium: [values.medium],
     dimensions: [values.dimensions],
   };
-  return fields.map(({ field, value, sourceText, page, box }) => {
+  return fields.map(({ field, value, sourceText, page, box, method }) => {
     const now = (confirmed[field] ?? []).filter(Boolean);
     return {
       field,
@@ -331,6 +361,7 @@ export function provenanceOf(
       sourceText,
       page,
       box,
+      method,
       decision: now.length === 0 ? 'ignored' : now.includes(value) ? 'accepted' : 'edited',
     };
   });

@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
 import type { PagePictureList, PickablePicture } from '../../../shared/documents';
-import { pictureCorners, picturesAt, type Matrix } from '../../../shared/pdf-pictures';
+import {
+  pictureCorners,
+  pictureLabel,
+  picturesAt,
+  type Matrix,
+} from '../../../shared/pdf-pictures';
 
 interface PictureOverlayProps {
   list: PagePictureList;
@@ -83,7 +88,7 @@ export default function PictureOverlay({
           {under.map((index) => (
             <label key={index} className="flex items-center gap-2 cursor-pointer">
               <input type="checkbox" checked={selected.has(index)} onChange={() => onToggle(index)} />
-              Picture {index + 1}
+              {pictureLabel(index)}
             </label>
           ))}
           <button type="button" className="cursor-pointer" onClick={() => setUnder([])}>

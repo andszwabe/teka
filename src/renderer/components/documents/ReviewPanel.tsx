@@ -5,7 +5,9 @@ import {
   type PdfReview,
   type PdfReviewField,
   type PdfReviewItem,
+  type PdfScanProgress,
 } from '../../../shared/pdf-review';
+import { pictureLabel } from '../../../shared/pdf-pictures';
 import {
   allItems,
   confirmLabel,
@@ -47,10 +49,68 @@ interface ReviewPanelProps {
   onPick: (item: PdfReviewItem | null) => void;
   onAddByHand: () => void;
   onConfirm: () => void;
+  /** Set while scanned pages are being read. */
+  scanning: PdfScanProgress | null;
+  onReadScans: () => void;
+  onStopReading: () => void;
 }
 
 const source = (field: PdfReviewField): string =>
-  `${field.confidence === 'check' ? 'Please check' : 'Read from the PDF'} · page ${field.page}: “${field.sourceText}”`;
+  `${
+    field.method === 'ocr'
+      ? 'Read from the scanned page, please check'
+      : field.confidence === 'check'
+        ? 'Please check'
+        : 'Read from the PDF'
+  } · page ${field.page}: “${field.sourceText}”`;
+
+/** What TEKA can do with pages that are pictures of text, and how far it has got. */
+function ScannedPages({
+  review,
+  scanning,
+  onReadScans,
+  onStopReading,
+}: ReviewPanelProps): React.ReactElement | null {
+  const pages = review.scannedPages.join(', ');
+  const waiting = review.scan?.available ? review.scan.waiting : [];
+  if (scanning) {
+    const at = Math.min(scanning.done + 1, scanning.total);
+    return (
+      <div className="flex flex-col gap-1" data-testid="pdf-review-scanning">
+        <span role="status">
+          Reading scanned page {at} of {scanning.total}…
+        </span>
+        <progress
+          className="w-full"
+          aria-label="Scanned pages read"
+          value={scanning.done}
+          max={Math.max(1, scanning.total)}
+        />
+        <button type="button" className={BUTTON} onClick={onStopReading}>
+          Stop reading
+        </button>
+      </div>
+    );
+  }
+  if (waiting.length > 0) {
+    return (
+      <div className="flex flex-col gap-1">
+        <p className={`m-0 ${HINT}`}>
+          Some pages are pictures, so their words are not read yet ({waiting.join(', ')}). TEKA can
+          read them on this computer. This can take a while.
+        </p>
+        <button type="button" className={BUTTON} onClick={onReadScans}>
+          Read scanned pages
+        </button>
+      </div>
+    );
+  }
+  return review.scannedPages.length > 0 ? (
+    <p className={`m-0 ${HINT}`}>
+      TEKA cannot read the text of scanned pages ({pages}). Add those works by hand.
+    </p>
+  ) : null;
+}
 
 export default function ReviewPanel(props: ReviewPanelProps): React.ReactElement {
   const { review, draft, saving, notice, onDraft } = props;
@@ -75,12 +135,7 @@ export default function ReviewPanel(props: ReviewPanelProps): React.ReactElement
             TEKA read the first {review.pagesRead} of {review.pageCount} pages.
           </p>
         )}
-        {review.scannedPages.length > 0 && (
-          <p className={`m-0 ${HINT}`}>
-            TEKA cannot read the text of scanned pages ({review.scannedPages.join(', ')}). Add those
-            works by hand.
-          </p>
-        )}
+        <ScannedPages {...props} />
         {items.length === 0 && (
           <p className="m-0">TEKA found no captions in this PDF. Add works by hand.</p>
         )}
@@ -258,7 +313,8 @@ function Work({
           <ul className="m-0 p-0 list-none flex flex-col gap-1">
             {chosen.pictures.map((p) => (
               <li key={`${p.page}:${p.index}`} data-testid="pdf-review-picture">
-                Page {p.page}, picture {p.index + 1} ({p.width} × {p.height} pixels)
+                Page {p.page}, {pictureLabel(p.index).toLowerCase()} ({p.width} × {p.height} pixels)
+                {p.region && <span className={HINT}> · Cut out of the scanned page.</span>}
                 {p.width > 0 && isLowResolution(p.width, p.height) && (
                   <strong data-testid="pdf-review-low-resolution"> · Low resolution</strong>
                 )}
