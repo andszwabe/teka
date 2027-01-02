@@ -200,7 +200,8 @@ const checked = (suggestion: Suggestion, block: TextBlock | null): PdfReviewFiel
   const elsewhere =
     block !== null &&
     (suggestion.page !== block.page ||
-      !block.lines.some((line) => line.text === suggestion.sourceText));
+      // Whole lines of this block; a wrapped title quotes more than one.
+      !`\n${block.text}\n`.includes(`\n${suggestion.sourceText}\n`));
   return {
     ...suggestion,
     // Text read from a picture is a guess, however clean the page looks.
@@ -304,6 +305,10 @@ export function buildReview(
     venue: read('venue'),
     city: '',
   };
+  // A title the person confirmed before is no longer a guess.
+  const uncertain =
+    !context.stored.exhibition &&
+    fields.some((f) => f.field === 'exhibition' && f.confidence === 'check');
   return {
     documentId,
     documentSha256,
@@ -335,7 +340,8 @@ export function buildReview(
     exhibition: {
       fields,
       values,
-      suggested: suggestsExhibition(context.role) && values.title !== '',
+      suggested: suggestsExhibition(context.role) && values.title !== '' && !uncertain,
+      uncertain,
       saved: context.exhibitionSaved,
     },
   };

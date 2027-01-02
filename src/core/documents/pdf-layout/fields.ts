@@ -11,6 +11,7 @@ import type {
   TextBlock,
   TextLine,
 } from '../../../shared/pdf-layout';
+import { union } from './layout';
 import {
   DATE_RANGE,
   DIMENSIONS,
@@ -55,6 +56,39 @@ interface Piece {
   line: TextLine;
 }
 
+const italicWords = (line: TextLine): string => unquoted(line.italic.replace(YEAR, ' '));
+
+/** Nothing upright follows the italics on this line, and no year closes them. */
+const runsOn = ({ text, italic }: TextLine): boolean => {
+  const at = text.lastIndexOf(italic);
+  return (
+    at >= 0 &&
+    /^[”"“»’']*$/.test(text.slice(at + italic.length)) &&
+    !/(?:1[5-9]|20)\d\d\)?$/.test(italic)
+  );
+};
+
+/**
+ * The first italic words, with the lines they wrap onto. A caption set wholly in italics says nothing
+ * about where its title ends, so only its first line is taken.
+ */
+function italicTitle(lines: TextLine[]): TextLine[] {
+  const start = lines.findIndex((line) => italicWords(line));
+  if (start < 0) return [];
+  const title = [lines[start]];
+  if (lines.every((line) => line.italic === line.text)) return title;
+  for (const next of lines.slice(start + 1)) {
+    const wraps =
+      runsOn(title[title.length - 1]) &&
+      italicWords(next) &&
+      next.text.startsWith(next.italic) &&
+      !DIMENSIONS.test(next.text);
+    if (!wraps) break;
+    title.push(next);
+  }
+  return title;
+}
+
 export function captionFields(block: TextBlock, sectionArtist: TextBlock | null): Suggestion[] {
   const fields: Suggestion[] = [];
   const years: { value: string; line: TextLine }[] = [];
@@ -88,23 +122,41 @@ export function captionFields(block: TextBlock, sectionArtist: TextBlock | null)
     );
   }
 
-  const italic = block.lines.find((l) => unquoted(l.italic.replace(YEAR, ' ')));
+  const italic = italicTitle(block.lines);
   const quoted = block.lines
     .map((line) => ({ line, found: /[“"„«]([^”"“»]{2,120})[”"“»]/.exec(line.text) }))
     .find((q) => q.found);
   const artistPiece = pieces.find(
     (p, i) => i === 0 && looksLikeName(p.text) && !p.line.italic.includes(p.text),
   );
-  const others = pieces.filter((p) => p !== artistPiece).map((p) => unquoted(p.text));
-  const titled = italic
-    ? { value: unquoted(italic.italic.replace(YEAR, ' ')), line: italic }
+  // The parts of a wrapped title are not other readings of it.
+  const others = pieces
+    .filter(
+      (p) =>
+        p !== artistPiece &&
+        !(italic.length > 1 && italic.includes(p.line) && p.line.italic.includes(p.text)),
+    )
+    .map((p) => unquoted(p.text));
+  const wrapped = italic
+    .map((line) => line.italic)
+    .join('\n')
+    // A word broken at its own hyphen is put back together.
+    .replace(/(\p{L}-)\n/gu, '$1')
+    .replace(/\n/g, ' ');
+  const titled = italic.length
+    ? { value: unquoted(wrapped.replace(YEAR, ' ')), line: italic[0] }
     : quoted
       ? { value: trim(quoted.found![1]), line: quoted.line }
       : others[0]
         ? { value: others[0], line: pieces.find((p) => unquoted(p.text) === others[0])!.line }
         : null;
   if (titled?.value) {
-    fields.push(suggest('title', titled.value, block, titled.line, others.slice(0, 3)));
+    const title = suggest('title', titled.value, block, titled.line, others.slice(0, 3));
+    if (italic.length > 1) {
+      title.sourceText = italic.map((line) => line.text).join('\n');
+      title.box = italic.map((line) => line.box).reduce(union);
+    }
+    fields.push(title);
   }
 
   if (artistPiece && artistPiece.text !== titled?.value) {
@@ -146,14 +198,14 @@ export function exhibitionSuggestions(
   const headings = (pages[0]?.blocks ?? [])
     .filter((b) => b.role === 'heading')
     .sort((a, b) => b.size - a.size);
-  const title = headings.find(
-    (b) => !VENUE.test(b.text) && !DATE_RANGE.test(b.text) && !SECTION_HEADING.test(b.text),
-  );
+  const couldBeTitle = (b: TextBlock): boolean =>
+    !VENUE.test(b.text) && !DATE_RANGE.test(b.text) && !SECTION_HEADING.test(b.text);
+  const title = headings.find(couldBeTitle);
   if (title) {
     const text = title.lines.map((l) => l.text).join(' ');
     fields.push(
       suggest('exhibition', text, title, title.lines[0], [
-        ...headings.filter((h) => h !== title).map((h) => h.lines[0].text),
+        ...headings.filter((h) => h !== title && couldBeTitle(h)).map((h) => h.lines[0].text),
         metadata.title ?? '',
       ]),
     );

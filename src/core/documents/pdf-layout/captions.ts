@@ -16,6 +16,9 @@ import { DIRECTIONS, OTHER_PAGE, SEVERAL } from './words';
 /** Further than this from its picture, in points, a caption on the same page is not trusted. */
 const FAR = 90;
 
+/** How far the only caption of a page may stand from its only picture. */
+const FAR_ALONE = 240;
+
 interface Picture extends PagePictureBox {
   page: number;
 }
@@ -158,6 +161,17 @@ export function pairCaptions(pages: PageLayout[]): {
       taken.add(picture);
       existing.pictures.push({ page: picture.page, index: picture.index });
     }
+  }
+
+  // One caption and one picture on a page, further apart than usual: paired, but to be checked.
+  for (const page of pages) {
+    const own = captions.filter((c) => c.page === page.page);
+    const here = pictures.filter((p) => p.page === page.page);
+    if (own.length !== 1 || here.length !== 1) continue;
+    const [caption] = own;
+    const [picture] = here;
+    if (done.has(caption.id) || taken.has(picture) || OTHER_PAGE.test(caption.text)) continue;
+    if (gapBetween(caption.box, picture.box) <= FAR_ALONE) pair(caption, [picture], 'only-on-page');
   }
 
   // 5. Captions on a page without pictures speak for the page beside it.

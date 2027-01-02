@@ -118,6 +118,8 @@ export interface PdfReview {
     values: PdfReviewExhibition;
     /** Whether the form starts with "record this exhibition" ticked. */
     suggested: boolean;
+    /** The title is a guess, so it is never ticked for the person. */
+    uncertain?: boolean;
     /** Already recorded from this PDF and still in the vault. */
     saved: boolean;
   };

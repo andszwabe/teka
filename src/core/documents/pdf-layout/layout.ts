@@ -23,7 +23,7 @@ import {
   YEAR,
 } from './words';
 
-const union = (a: Box, b: Box): Box => [
+export const union = (a: Box, b: Box): Box => [
   Math.min(a[0], b[0]),
   Math.min(a[1], b[1]),
   Math.max(a[2], b[2]),
@@ -183,6 +183,22 @@ function bodySize(blocks: TextBlock[]): number {
   return [...letters].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 10;
 }
 
+/** A measurement set apart by punctuation or a line end, as captions write it. */
+const SET_APART = new RegExp(
+  `(?:^|[,;:.(]\\s*)(?:[hw]\\.\\s*)?(?:${DIMENSIONS.source})(?=\\s*(?:$|[,;.()]))`,
+  'imu',
+);
+
+/**
+ * A caption may run past the usual few lines when it gives both the measurements and the medium. Two
+ * or more long sentences make it writing about a work, not its caption.
+ */
+function longCaption(text: string, lines: number): boolean {
+  if (lines > 14 || text.length >= 900 || !MEDIUM.test(text) || !SET_APART.test(text)) return false;
+  const sentences = text.replace(/\s+/g, ' ').split(/(?<=\p{Ll}{2}[.!?]) (?=\p{Lu})/u);
+  return sentences.filter((sentence) => sentence.split(' ').length >= 14).length < 2;
+}
+
 function roleOf(block: TextBlock, body: number, page: PageReading): BlockRole {
   const { text, lines, size } = block;
   if (CREDIT.test(text)) return 'credit';
@@ -193,6 +209,7 @@ function roleOf(block: TextBlock, body: number, page: PageReading): BlockRole {
   const short = lines.length <= 6 && text.length < 320;
   if (size >= body * 1.25 && short && !DIMENSIONS.test(text)) return 'heading';
   if (short && (DIMENSIONS.test(text) || facts >= 2)) return 'caption';
+  if (!short && longCaption(text, lines.length)) return 'caption';
   if (short && FIGURE_PREFIX.test(text) && (facts > 0 || near)) return 'caption';
   if (short && near && (CAPTION_YEAR.test(text) || (year && lines.some((l) => l.italic)))) {
     return 'caption';

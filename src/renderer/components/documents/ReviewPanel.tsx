@@ -31,6 +31,7 @@ const MATCHES: Record<PairMethod, string> = {
   direction: 'Picture matched by the words of the caption',
   position: 'Picture matched by where the caption stands',
   'facing-page': 'Picture on the facing page: please check',
+  'only-on-page': 'The only picture on the page, though far from the caption: please check',
 };
 
 interface ReviewPanelProps {
@@ -205,14 +206,23 @@ export default function ReviewPanel(props: ReviewPanelProps): React.ReactElement
             {notice}
           </p>
         )}
+        {review.exhibition.uncertain && !draft.record && exhibition.title && (
+          <p className={`m-0 ${HINT}`} data-testid="pdf-review-exhibition-unsure">
+            TEKA is not sure of the exhibition “{exhibition.title}”, so it is not ticked and will not
+            be recorded. Tick “Record this exhibition” to record it.
+          </p>
+        )}
         <button
           type="button"
-          className={BUTTON}
+          // A named exhibition can be long: the button grows instead of cutting it off.
+          className={`${BUTTON.replace('h-7', 'min-h-7')} py-1`}
           data-testid="pdf-review-confirm"
           disabled={saving || (input.decisions.length === 0 && !input.exhibition)}
           onClick={props.onConfirm}
         >
-          {saving ? 'Saving…' : confirmLabel(input, review.exhibition.saved)}
+          {saving
+            ? 'Saving…'
+            : confirmLabel(input, review.exhibition.saved, review.exhibition.uncertain)}
         </button>
       </div>
     </aside>

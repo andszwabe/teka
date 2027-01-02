@@ -264,6 +264,46 @@ describe('the review beside a PDF page (F-046)', () => {
     expect(teka.savePdfReview).not.toHaveBeenCalled();
   });
 
+  const withExhibition = (uncertain: boolean): PdfReview => ({
+    ...REVIEW,
+    role: 'curator',
+    exhibition: { ...REVIEW.exhibition, suggested: !uncertain, uncertain },
+  });
+  const tickBox = () =>
+    find('pdf-review-exhibition')!.querySelector('input') as unknown as {
+      checked: boolean;
+      click: () => void;
+    };
+
+  it('ticks a certain exhibition for the person (F-048)', async () => {
+    teka.getPdfReview.mockResolvedValueOnce(withExhibition(false));
+    await open();
+    await press('Review suggestions');
+    expect(tickBox().checked).toBe(true);
+    expect(find('pdf-review-exhibition-unsure')).toBeNull();
+    expect(button('Confirm: record the exhibition')).toBeDefined();
+  });
+
+  it('leaves a doubtful exhibition unticked, names it, and lets it be ticked (F-048)', async () => {
+    teka.getPdfReview.mockResolvedValueOnce(withExhibition(true));
+    await open();
+    await press('Review suggestions');
+    expect(tickBox().checked).toBe(false);
+    expect(find('pdf-review-exhibition-unsure')!.textContent).toContain('“Quiet Gardens”');
+    expect(button('Nothing chosen yet')).toBeDefined();
+    // The fake page does not flip a box on click, so it is flipped here as a browser would.
+    await act(async () => {
+      tickBox().checked = true;
+      tickBox().click();
+    });
+    await settle();
+    expect(find('pdf-review-exhibition-unsure')).toBeNull();
+    await press('Confirm: record the exhibition “Quiet Gardens”');
+    expect(teka.savePdfReview.mock.calls[0][0].exhibition).toMatchObject({
+      title: 'Quiet Gardens',
+    });
+  });
+
   const waiting: PdfReview = {
     ...REVIEW,
     items: [],

@@ -198,6 +198,7 @@ const count = (n: number, one: string): string => (n === 1 ? `1 ${one}` : `${n} 
 export function confirmLabel(
   { decisions, exhibition }: SavePdfReviewInput,
   recorded = false,
+  uncertain = false,
 ): string {
   const works = decisions.filter((d) => d.action === 'save').length;
   const ignored = decisions.filter((d) => d.action === 'ignore').length;
@@ -205,7 +206,11 @@ export function confirmLabel(
   if (works) parts.push(`save ${count(works, 'work')}`);
   if (ignored) parts.push(`ignore ${count(ignored, 'suggestion')}`);
   if (decisions.length - works - ignored > 0) parts.push('bring back ignored ones');
-  if (exhibition) parts.push(recorded ? 'update the exhibition' : 'record the exhibition');
+  if (exhibition) {
+    // A guessed title is named, so nobody records it without seeing it.
+    const name = uncertain && exhibition.title ? ` “${exhibition.title}”` : '';
+    parts.push(`${recorded ? 'update' : 'record'} the exhibition${name}`);
+  }
   return parts.length ? `Confirm: ${parts.join(', ')}` : 'Nothing chosen yet';
 }
 

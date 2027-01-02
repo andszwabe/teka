@@ -122,7 +122,9 @@ export interface PageLayout {
   unusableRuns?: TextRun[];
 }
 
-export type PairMethod = 'figure-number' | 'direction' | 'position' | 'facing-page';
+/** `only-on-page` is a weaker match: a lone caption and picture that stand far apart. */
+export type PairMethod =
+  'figure-number' | 'direction' | 'position' | 'facing-page' | 'only-on-page';
 
 export interface CaptionPair {
   captionId: string;
