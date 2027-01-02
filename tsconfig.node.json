@@ -24,6 +24,7 @@
     "src/core/**/*",
     "src/shared/**/*",
     "scripts/dataset/**/*.ts",
+    "scripts/lab/**/*.ts",
     "tests/**/*"
   ]
 }
