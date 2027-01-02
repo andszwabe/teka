@@ -34,7 +34,13 @@ export interface PictureOps {
   paintImageMaskXObjectGroup: number;
   paintImageMaskXObjectRepeat: number;
   paintSolidColorImageMask: number;
+  clip?: number;
+  eoClip?: number;
+  constructPath?: number;
 }
+
+/** An upright box `[x0, y0, x1, y1]`. */
+export type Box = readonly [number, number, number, number];
 
 export interface PagePicture {
   /** Place in the page's painting order; also tells two drawings of one picture apart. */
@@ -43,6 +49,8 @@ export interface PagePicture {
   objectId: string | null;
   /** Maps the unit square onto the page, in PDF user space. */
   matrix: Matrix;
+  /** The box the picture is cut down to, in PDF user space. Absent when nothing cuts it. */
+  clip?: Box;
 }
 
 export interface PagePictures {
@@ -72,6 +80,34 @@ function applyMatrix([a, b, c, d, e, f]: Matrix, [x, y]: Point): Point {
   return [a * x + c * y + e, b * x + d * y + f];
 }
 
+/** The upright box around a box's corners after a transform. */
+export function transformBox(matrix: Matrix, [x0, y0, x1, y1]: Box): Box {
+  const corners = [
+    applyMatrix(matrix, [x0, y0]),
+    applyMatrix(matrix, [x1, y0]),
+    applyMatrix(matrix, [x1, y1]),
+    applyMatrix(matrix, [x0, y1]),
+  ];
+  const xs = corners.map(([x]) => x);
+  const ys = corners.map(([, y]) => y);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+/** Where two boxes overlap. Boxes that do not meet give one with no width or no height. */
+export function intersectBoxes(a: Box, b: Box): Box {
+  const x0 = Math.max(a[0], b[0]);
+  const y0 = Math.max(a[1], b[1]);
+  return [x0, y0, Math.max(x0, Math.min(a[2], b[2])), Math.max(y0, Math.min(a[3], b[3]))];
+}
+
+function asBox(value: unknown): Box | null {
+  if (value === null || typeof value !== 'object') return null;
+  const n = Array.from(value as ArrayLike<unknown>);
+  return n.length === 4 && n.every((v) => typeof v === 'number' && Number.isFinite(v))
+    ? (n as unknown as Box)
+    : null;
+}
+
 function asMatrix(value: unknown): Matrix | null {
   if (value === null || typeof value !== 'object') return null;
   const numbers = Array.from(value as ArrayLike<unknown>);
@@ -89,31 +125,52 @@ export function findPagePictures(operators: PageOperators, ops: PictureOps): Pag
   const pictures: PagePicture[] = [];
   let unsupported = 0;
   let current: Matrix = IDENTITY;
-  const saved: Matrix[] = [];
+  // Clipping is followed as a box: the bounds of the clipping path, not its exact outline.
+  let clip: Box | undefined;
+  let clipNext = false;
+  const saved: { matrix: Matrix; clip: Box | undefined }[] = [];
+  const save = (): void => {
+    saved.push({ matrix: current, clip });
+  };
   const restore = (): void => {
-    current = saved.pop() ?? IDENTITY;
+    const state = saved.pop();
+    current = state?.matrix ?? IDENTITY;
+    clip = state?.clip;
+  };
+  const cut = (box: Box): void => {
+    const placed = transformBox(current, box);
+    clip = clip ? intersectBoxes(clip, placed) : placed;
   };
 
   for (let i = 0; i < operators.fnArray.length; i += 1) {
     const fn = operators.fnArray[i];
     const args = (operators.argsArray[i] ?? []) as unknown[];
-    if (fn === ops.save) saved.push(current);
+    if (fn === ops.save) save();
     else if (fn === ops.restore || fn === ops.paintFormXObjectEnd || fn === ops.endAnnotation) {
       restore();
     } else if (fn === ops.transform) {
       const next = asMatrix(args);
       if (next) current = multiply(current, next);
     } else if (fn === ops.paintFormXObjectBegin) {
-      saved.push(current);
+      save();
       const next = asMatrix(args[0]);
       if (next) current = multiply(current, next);
+      const bounds = asBox(args[1]);
+      if (bounds) cut(bounds);
+    } else if (fn === ops.clip || fn === ops.eoClip) {
+      clipNext = true;
+    } else if (fn === ops.constructPath) {
+      // The arguments end with the path's bounds.
+      const bounds = clipNext ? asBox(args[2]) : null;
+      clipNext = false;
+      if (bounds) cut(bounds);
     } else if (fn === ops.beginAnnotation) {
       // Stamps and form fields are not pictures on the page; keep their transforms from leaking.
-      saved.push(current);
+      save();
     } else if (fn === ops.paintImageXObject || fn === ops.paintInlineImageXObject) {
       if (hasArea(current)) {
         const objectId = fn === ops.paintImageXObject && typeof args[0] === 'string' ? args[0] : null;
-        pictures.push({ order: i, objectId, matrix: current });
+        pictures.push({ order: i, objectId, matrix: current, ...(clip ? { clip } : {}) });
       } else unsupported += 1;
     } else if (fn === ops.paintImageXObjectRepeat || fn === ops.paintImageMaskXObjectRepeat) {
       // Arguments end with a flat list of x, y positions: one drawing for each pair.

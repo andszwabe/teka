@@ -30,9 +30,13 @@ export interface DecodedPicture extends PicturePick {
   data: Uint8Array;
 }
 
-export type PdfPictureJob =
+export type PdfPictureJob = (
   | { kind: 'list'; data: Uint8Array; page: number }
-  | { kind: 'decode'; data: Uint8Array; picks: PicturePick[] };
+  | { kind: 'decode'; data: Uint8Array; picks: PicturePick[] }
+) & {
+  /** The folder of PDF.js's own font, character map and decoder files on this computer. */
+  assetsDir?: string;
+};
 
 export type PdfPictureResult =
   | ({ kind: 'list' } & PagePictureList)
@@ -47,15 +51,43 @@ interface ImageObject {
   data?: Uint8Array | Uint8ClampedArray | null;
 }
 
-type PdfJs = typeof import('pdfjs-dist/legacy/build/pdf.mjs');
+export type PdfJs = typeof import('pdfjs-dist/legacy/build/pdf.mjs');
 
-async function loadPdfJs(): Promise<PdfJs> {
+export async function loadPdfJs(): Promise<PdfJs> {
   // PDF.js names these when it loads. Nothing here draws, so empty stand-ins are enough.
   const globals = globalThis as Record<string, unknown>;
   for (const name of ['DOMMatrix', 'ImageData', 'Path2D']) globals[name] ??= class {};
   // Handing PDF.js its worker code keeps it from looking for a separate file, which a bundle lacks.
   globals.pdfjsWorker ??= await import('pdfjs-dist/legacy/build/pdf.worker.mjs');
   return import('pdfjs-dist/legacy/build/pdf.mjs');
+}
+
+/**
+ * How every background read opens a PDF: nothing is fetched from a network, nothing is drawn and no
+ * code in the file runs. The font, character map and decoder files are read from this computer.
+ */
+export function openPdf(pdfjs: PdfJs, data: Uint8Array, assetsDir?: string) {
+  const local = assetsDir
+    ? {
+        cMapUrl: `${assetsDir}/cmaps/`,
+        cMapPacked: true,
+        standardFontDataUrl: `${assetsDir}/standard_fonts/`,
+        wasmUrl: `${assetsDir}/wasm/`,
+      }
+    : {};
+  return pdfjs.getDocument({
+    // A copy: PDF.js takes the buffer it is given.
+    data: new Uint8Array(data),
+    enableXfa: false,
+    useWasm: false,
+    useWorkerFetch: false,
+    useSystemFonts: false,
+    disableFontFace: true,
+    isOffscreenCanvasSupported: false,
+    isImageDecoderSupported: false,
+    verbosity: 0,
+    ...local,
+  });
 }
 
 async function readPage(pdfjs: PdfJs, doc: Awaited<ReturnType<PdfJs['getDocument']>['promise']>, number: number) {
@@ -160,17 +192,7 @@ export async function runPdfPictureJob(job: PdfPictureJob): Promise<PdfPictureRe
     throw new Error('This PDF is too large to pick pictures from. Nothing was changed.');
   }
   const pdfjs = await loadPdfJs();
-  const task = pdfjs.getDocument({
-    // A copy: PDF.js takes the buffer it is given.
-    data: new Uint8Array(job.data),
-    enableXfa: false,
-    useWasm: false,
-    useSystemFonts: false,
-    disableFontFace: true,
-    isOffscreenCanvasSupported: false,
-    isImageDecoderSupported: false,
-    verbosity: 0,
-  });
+  const task = openPdf(pdfjs, job.data, job.assetsDir);
   try {
     let doc: Awaited<typeof task.promise>;
     try {
