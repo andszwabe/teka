@@ -33,7 +33,12 @@ export async function analyzePdf(
   const merged = applyScanReadings(reading.pages, scans);
   const pages = buildLayout(merged.pages).map((page) => {
     const otherPictures = merged.setAside.get(page.page);
-    return otherPictures ? { ...page, otherPictures } : page;
+    const unusableRuns = merged.unusableRuns.get(page.page);
+    return {
+      ...page,
+      ...(otherPictures ? { otherPictures } : {}),
+      ...(unusableRuns ? { unusableRuns } : {}),
+    };
   });
   const { pairs, placement } = pairCaptions(pages);
   const read = new Set(scans.map((s) => s.page).filter((page) => scanPages.includes(page)));

@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ArchiveService } from '../../src/core/archive-service';
 import { ocrBundleDir, OCR_UNAVAILABLE } from '../../src/core/documents/ocr/ocr';
 import { analyzePdf } from '../../src/core/documents/pdf-layout/analyze';
+import { runPdfPictureJob } from '../../src/core/documents/pictures';
 import { createDefaultPlatformAdapter } from '../../src/core/platform';
 import type { PlatformAdapter } from '../../src/core/platform/types';
 import type { ScannedPageReading } from '../../src/shared/pdf-layout';
@@ -59,6 +60,25 @@ async function scannedPdf(): Promise<Buffer> {
   return syntheticLayoutPdf(pages);
 }
 
+/** A born-digital page with two ordinary pictures whose captions read back as private characters. */
+function brokenTextPdf(): Buffer {
+  const caption = (x: number, texts: string[]): FixtureText[] =>
+    block(x, 350, texts).map((t) => ({ ...t, garbled: true }));
+  return syntheticLayoutPdf([
+    {
+      pictures: [
+        { x: 60, y: 90, width: 210, height: 240 },
+        { x: 330, y: 90, width: 200, height: 240 },
+      ],
+      texts: [
+        ...caption(60, ['Marcel Broodthaers', 'Blue Field, 1968', 'Oil on canvas', '40 x 50 cm']),
+        ...caption(330, ['Paul Klee', 'Garden Wall, 1921', 'Ink on paper', '300 x 210 mm']),
+        { x: 60, y: 700, text: 'Example Gallery' },
+      ],
+    },
+  ]);
+}
+
 const sha = (file: string): string =>
   crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
@@ -67,6 +87,7 @@ describe('scanned pages in the PDF review (F-047)', () => {
   let curator: string;
   let service: ArchiveService;
   let documentId: string;
+  let archiveId: string;
   const services: ArchiveService[] = [];
 
   function newService(machine: string): ArchiveService {
@@ -111,8 +132,9 @@ describe('scanned pages in the PDF review (F-047)', () => {
     const state = await service.linkArtistVault({ path: artist, name: 'Example Archive' });
     const file = path.join(tmp, 'Scan.pdf');
     fs.writeFileSync(file, await scannedPdf());
-    await service.addDocuments(state.archives![0].archiveId, [file]);
-    documentId = (await service.listDocuments(state.archives![0].archiveId))[0].documentId;
+    archiveId = state.archives![0].archiveId;
+    await service.addDocuments(archiveId, [file]);
+    documentId = (await service.listDocuments(archiveId))[0].documentId;
   });
 
   afterEach(async () => {
@@ -224,6 +246,35 @@ describe('scanned pages in the PDF review (F-047)', () => {
       const again = await service.getPdfReview(documentId);
       expect(again.items.find((i) => i.id === klee.id)?.status).toBe('saved');
     }, 300_000);
+
+    it('reads a page whose text is broken from how it looks', async () => {
+      service.ocrBundleDir = bundle;
+      const file = path.join(tmp, 'Broken.pdf');
+      fs.writeFileSync(file, brokenTextPdf());
+      await service.addDocuments(archiveId, [file]);
+      const added = (await service.listDocuments(archiveId)).find(
+        (d) => d.documentId !== documentId,
+      )!;
+
+      const before = await service.getPdfReview(added.documentId);
+      expect(before.scan).toMatchObject({ waiting: [1], read: [] });
+      expect(before.items).toEqual([]);
+
+      expect(await service.readPdfScans(added.documentId)).toMatchObject({ read: 1, failed: 0 });
+      const review = await service.getPdfReview(added.documentId);
+      const blue = itemBy(review, 'Marcel Broodthaers');
+      expect(blue.values).toMatchObject({ title: 'Blue Field', year: '1968' });
+      expect(blue.values.medium.toLowerCase()).toBe('oil on canvas');
+      expect(blue.values.dimensions).toMatch(/40\s*[x×]\s*50\s*cm/);
+      const klee = itemBy(review, 'Paul Klee');
+      expect(klee.values).toMatchObject({ title: 'Garden Wall', year: '1921' });
+      for (const item of [blue, klee]) {
+        expect(item.fields.every((f) => f.method === 'ocr' && f.confidence === 'check')).toBe(true);
+        // The file's own pictures stay: nothing is cut out of a page that is not a scan.
+        expect(item.pictures).toHaveLength(1);
+        expect(item.pictures[0].region).toBeUndefined();
+      }
+    }, 300_000);
   });
 });
 
@@ -251,6 +302,42 @@ describe('what reading a scan may change (F-047)', () => {
     const report = await analyzePdf(pdf, undefined, [reading]);
     expect(report.scanPages).toEqual([1]);
     expect(words(report)).toBe('Read From The Picture');
+  });
+
+  it('reads a broken page with no full-page picture, and leaves its good words alone', async () => {
+    const pdf = brokenTextPdf();
+    const unread = await analyzePdf(pdf);
+    expect(unread.scanPages).toEqual([1]);
+
+    const report = await analyzePdf(pdf, undefined, [reading]);
+    expect(words(report)).toContain('Read From The Picture');
+    expect(words(report)).toContain('Example Gallery');
+    expect(words(report)).not.toMatch(/\p{Co}/u);
+    // The broken text is kept as the file holds it.
+    const kept = report.pages[0].unusableRuns!;
+    expect(kept).toHaveLength(8);
+    expect(kept.every((run) => /^\p{Co}+$/u.test(run.text.replace(/\s/g, '')))).toBe(true);
+    expect(report.pages[0].pictures).toEqual(unread.pages[0].pictures);
+  });
+
+  it('draws the lettering of such a page, and only that', async () => {
+    const drawn = await runPdfPictureJob({ kind: 'scan', data: brokenTextPdf(), page: 1 });
+    if (drawn.kind !== 'scan') throw new Error('no page');
+    expect(drawn.regions).toEqual([]);
+    const darkest = async (top: number, height: number): Promise<number> => {
+      const part = await sharp(drawn.png)
+        .extract({
+          left: 0,
+          top: Math.round(top * drawn.scale),
+          width: Math.round(PAGE_WIDTH * drawn.scale),
+          height: Math.round(height * drawn.scale),
+        })
+        .toBuffer();
+      return (await sharp(part).stats()).channels[0].min;
+    };
+    expect(await darkest(335, 70)).toBeLessThan(50);
+    // The pictures are left out, so nothing in them can be read as the page's words.
+    expect(await darkest(90, 240)).toBe(255);
   });
 
   it('keeps a page number of the file beside what was read', async () => {

@@ -5,6 +5,7 @@
 import sharp from 'sharp';
 import {
   findPagePictures,
+  intersectBoxes,
   multiply,
   transformBox,
   type Box,
@@ -13,6 +14,8 @@ import {
   type PictureOps,
 } from '../../shared/pdf-pictures';
 import type { PagePictureList } from '../../shared/documents';
+import { fillsPage } from './pdf-layout/scans';
+import { letteringSvg } from './scan/lettering';
 import { composePage, cutRegion, type PageRaster, type PlacedImage } from './scan/raster';
 import { findPictureRegions } from './scan/regions';
 
@@ -260,11 +263,43 @@ const asPng = (page: PageRaster): Promise<Buffer> =>
     .png()
     .toBuffer();
 
-async function scanJob(page: Page): Promise<ScanJobResult> {
-  const { width, height, images, native } = await scanImages(page);
-  if (images.length === 0) throw new Error('TEKA could not read the picture of this page.');
+const NO_PICTURE = 'TEKA could not read the picture of this page.';
+
+/** The page as it is to be read: what it shows, with its own visible lettering laid over it. */
+async function scanJob(pdfjs: PdfJs, page: Page): Promise<ScanJobResult> {
+  const view = page.page.getViewport({ scale: 1 });
+  const viewport = view.transform as unknown as Matrix;
+  const { width, height } = view;
   const scale = Math.min(SCAN_SCALE, MAX_SCAN_EDGE / Math.max(width, height));
-  const png = await asPng(await composePage({ width, height }, images, scale));
+  const lettering = letteringSvg(
+    page.operators,
+    pdfjs.OPS as unknown as Record<string, number>,
+    page.page.commonObjs,
+    { width, height, viewport, scale },
+  );
+  const sheet: Box = [0, 0, width, height];
+  const boxes = page.pictures.map((picture) =>
+    intersectBoxes(transformBox(multiply(viewport, picture.matrix), [0, 0, 1, 1]), sheet),
+  );
+  // Not a scan, so only its broken text needs reading: its pictures can already be picked as they are.
+  if (!fillsPage(boxes, width, height)) {
+    if (!lettering) throw new Error(NO_PICTURE);
+    const png = await sharp(Buffer.from(lettering), { unlimited: true, limitInputPixels: false })
+      .flatten({ background: '#ffffff' })
+      .greyscale()
+      .png()
+      .toBuffer();
+    return { kind: 'scan', png, scale, pageWidth: width, pageHeight: height, regions: [] };
+  }
+  const { images, native } = await scanImages(page);
+  if (images.length === 0) throw new Error(NO_PICTURE);
+  let png = await asPng(await composePage({ width, height }, images, scale));
+  if (lettering) {
+    png = await sharp(png)
+      .composite([{ input: Buffer.from(lettering), top: 0, left: 0 }])
+      .png()
+      .toBuffer();
+  }
   const regions = (await findPictureRegions(png))
     .filter(({ box: [x0, y0, x1, y1] }) => (x1 - x0) * (y1 - y0) < WHOLE_PAGE)
     .map(({ box }) => ({
@@ -306,7 +341,7 @@ export async function runPdfPictureJob(job: PdfPictureJob): Promise<PdfPictureRe
         unsupported: page.unsupported,
       };
     }
-    if (job.kind === 'scan') return await scanJob(await readPage(pdfjs, doc, job.page));
+    if (job.kind === 'scan') return await scanJob(pdfjs, await readPage(pdfjs, doc, job.page));
     const pictures: DecodedPicture[] = [];
     let unsupported = 0;
     let total = 0;

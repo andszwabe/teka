@@ -118,6 +118,8 @@ export interface PageLayout {
   pictures: PagePictureBox[];
   /** The file's own pictures of a scanned page, where cut-outs stand in for them above. */
   otherPictures?: PagePictureBox[];
+  /** The file's own text where it was broken and the page was read from its picture instead. */
+  unusableRuns?: TextRun[];
 }
 
 export type PairMethod = 'figure-number' | 'direction' | 'position' | 'facing-page';
@@ -160,6 +162,6 @@ export interface PdfLayoutReport {
   pairs: CaptionPair[];
   works: CaptionSuggestions[];
   exhibition: Suggestion[];
-  /** Pages that are pictures with no usable text, which only reading the picture can help with. */
+  /** Pages that are pictures, or hold broken text, which only reading their picture can help with. */
   scanPages?: number[];
 }

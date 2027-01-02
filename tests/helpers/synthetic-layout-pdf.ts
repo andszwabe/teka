@@ -2,6 +2,8 @@
  * Builds small PDFs with text and pictures at known places, so what TEKA reads can be compared with
  * what was put there. Positions are given from the top left corner of the page, in points.
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import zlib from 'node:zlib';
 
 export type FixtureFont = 'regular' | 'bold' | 'italic';
@@ -13,6 +15,8 @@ export interface FixtureText {
   text: string;
   size?: number;
   font?: FixtureFont;
+  /** Looks right on the page but reads back as private-use characters, as with a broken font map. */
+  garbled?: boolean;
 }
 
 export interface FixturePicture {
@@ -51,6 +55,23 @@ const FONTS: Record<FixtureFont, string> = {
 const hex = (value: number): string => value.toString(16).padStart(4, '0').toUpperCase();
 const codes = (text: string): string => [...text].map((c) => hex(c.charCodeAt(0))).join('');
 const utf16 = (text: string): string => `<FEFF${codes(text)}>`;
+const byteCodes = (text: string): string =>
+  [...text].map((c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+
+const BROKEN_TO_UNICODE = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap
+/CMapName /Broken-UCS def /CMapType 2 def
+1 begincodespacerange <00> <FF> endcodespacerange
+1 beginbfrange <20> <7E> <E020> endbfrange
+endcmap CMapName currentdict /CMap defineresource pop end end`;
+
+/** A free font shipped with PDF.js, put inside the fixture so that it has real letter shapes. */
+const letterShapes = (): Buffer =>
+  fs.readFileSync(
+    path.join(
+      path.dirname(require.resolve('pdfjs-dist/package.json')),
+      'standard_fonts/LiberationSans-Regular.ttf',
+    ),
+  );
 
 /** Character codes are the Unicode values themselves, so any letter reads back as written. */
 const TO_UNICODE = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap
@@ -91,7 +112,21 @@ export function syntheticLayoutPdf(pages: FixturePage[], options: FixtureOptions
   if (pages.some((p) => p.japanese)) {
     fonts.push(`/japanese ${type0('Fixture-Mincho', 'UniJIS-UCS2-H', 'Japan1', '')} 0 R`);
   }
-  const addImage = (width: number, height: number, data: Buffer): number =>
+  if (pages.some((p) => p.texts?.some((t) => t.garbled))) {
+    const file = letterShapes();
+    const program = add(
+      stream(`/Length1 ${file.length} /Filter /FlateDecode`, zlib.deflateSync(file)),
+    );
+    const map = add(stream('', Buffer.from(BROKEN_TO_UNICODE, 'latin1')));
+    const descriptor = add(
+      `<< /Type /FontDescriptor /FontName /Helvetica /Flags 32 /FontBBox [-544 -303 1302 980] /ItalicAngle 0 /Ascent 905 /Descent -212 /CapHeight 729 /StemV 80 /FontFile2 ${program} 0 R >>`,
+    );
+    const font = add(
+      `<< /Type /Font /Subtype /TrueType /BaseFont /Helvetica /Encoding /WinAnsiEncoding /FontDescriptor ${descriptor} 0 R /ToUnicode ${map} 0 R >>`,
+    );
+    fonts.push(`/garbled ${font} 0 R`);
+  }
+  const addImage =(width: number, height: number, data: Buffer): number =>
     add(
       stream(
         `/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode`,
@@ -114,11 +149,16 @@ export function syntheticLayoutPdf(pages: FixturePage[], options: FixtureOptions
       return `q ${clip}${p.width} 0 0 ${p.height} ${p.x} ${PAGE_HEIGHT - p.y - p.height} cm /${name} Do Q`;
     });
     const texts = [
-      ...(page.texts ?? []).map((t) => ({ ...t, name: t.font ?? 'regular' })),
+      ...(page.texts ?? []).map((t) => ({
+        ...t,
+        name: t.garbled ? 'garbled' : (t.font ?? 'regular'),
+      })),
       ...(page.japanese ? [{ ...page.japanese, size: 12, name: 'japanese' }] : []),
     ].map(
       (t) =>
-        `BT /${t.name} ${t.size ?? 10} Tf ${t.x} ${PAGE_HEIGHT - t.y} Td <${codes(t.text)}> Tj ET`,
+        `BT /${t.name} ${t.size ?? 10} Tf ${t.x} ${PAGE_HEIGHT - t.y} Td <${
+          t.name === 'garbled' ? byteCodes(t.text) : codes(t.text)
+        }> Tj ET`,
     );
     const content = add(stream('', Buffer.from([...pictures, ...texts].join('\n'), 'latin1')));
     return add(

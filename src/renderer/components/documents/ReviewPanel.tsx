@@ -58,7 +58,7 @@ interface ReviewPanelProps {
 const source = (field: PdfReviewField): string =>
   `${
     field.method === 'ocr'
-      ? 'Read from the scanned page, please check'
+      ? 'Read from how the page looks, please check'
       : field.confidence === 'check'
         ? 'Please check'
         : 'Read from the PDF'
@@ -96,8 +96,8 @@ function ScannedPages({
     return (
       <div className="flex flex-col gap-1">
         <p className={`m-0 ${HINT}`}>
-          Some pages are pictures, so their words are not read yet ({waiting.join(', ')}). TEKA can
-          read them on this computer. This can take a while.
+          Some pages are pictures, or their text is garbled, so their words are not read yet (
+          {waiting.join(', ')}). TEKA can read them on this computer. This can take a while.
         </p>
         <button type="button" className={BUTTON} onClick={onReadScans}>
           Read scanned pages
@@ -107,7 +107,7 @@ function ScannedPages({
   }
   return review.scannedPages.length > 0 ? (
     <p className={`m-0 ${HINT}`}>
-      TEKA cannot read the text of scanned pages ({pages}). Add those works by hand.
+      TEKA cannot read the words on some pages ({pages}). Add those works by hand.
     </p>
   ) : null;
 }

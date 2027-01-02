@@ -33,18 +33,36 @@ const LAYOUTS: Box[][] = [
 ];
 
 /** Word-sized dark bars in rows: stands in for lettering without needing a font. */
-function lettering(top: number): string {
+function lettering(top: number, rows = 4, pitch = 60): string {
   let bars = '';
-  for (let row = 0; row < 4; row += 1) {
+  for (let row = 0; row < rows; row += 1) {
     for (let x = 300, i = 0; x < 2000; i += 1) {
       const width = 60 + ((i * 37 + row * 53) % 140);
       for (let stroke = 0; stroke < width; stroke += 22) {
-        bars += `<rect x="${x + stroke}" y="${top + row * 60}" width="7" height="32" fill="#222"/>`;
+        bars += `<rect x="${x + stroke}" y="${top + row * pitch}" width="7" height="32" fill="#222"/>`;
       }
       x += width + 30;
     }
   }
   return bars;
+}
+
+/** What a scanner does to a poor page: half size, soft, and saved small. */
+const roughen = (image: Buffer): Promise<Buffer> =>
+  sharp(image).resize({ width: 1240 }).blur(1.2).jpeg({ quality: 35 }).toBuffer();
+
+/** Paper grain: every pixel moved up or down by up to `strength`, the same way on every run. */
+async function grained(image: Uint8Array, strength: number): Promise<Buffer> {
+  const { data, info } = await sharp(image).raw().toBuffer({ resolveWithObject: true });
+  let seed = 1;
+  for (let at = 0; at < data.length; at += info.channels) {
+    seed = (seed * 48271) % 2147483647;
+    const shift = (seed % (2 * strength + 1)) - strength;
+    for (let c = 0; c < info.channels; c += 1) {
+      data[at + c] = Math.min(255, Math.max(0, data[at + c] + shift));
+    }
+  }
+  return sharp(data, { raw: info }).jpeg({ quality: 60 }).toBuffer();
 }
 
 async function page(boxes: Box[], tone: number, poor: boolean): Promise<Uint8Array> {
@@ -64,12 +82,7 @@ async function page(boxes: Box[], tone: number, poor: boolean): Promise<Uint8Arr
       `<rect width="100%" height="100%" fill="${paper}"/>${shapes}${lettering(3150)}</svg>`,
   );
   if (!poor) return sharp(svg).png().toBuffer();
-  const tilted = await sharp(svg).rotate(0.8, { background: paper }).png().toBuffer();
-  return sharp(tilted)
-    .resize({ width: 1240 })
-    .blur(1.2)
-    .jpeg({ quality: 35 })
-    .toBuffer();
+  return roughen(await sharp(svg).rotate(0.8, { background: paper }).png().toBuffer());
 }
 
 function overlap(a: Box, b: Box): number {
@@ -84,12 +97,13 @@ function overlap(a: Box, b: Box): number {
 }
 
 /** A page is split correctly when it gives one region per picture, each on its picture. */
-async function splitShare(poor: boolean, minimum: number): Promise<number> {
+async function splitShare(poor: boolean, minimum: number, grain = 0): Promise<number> {
   let right = 0;
   let total = 0;
   for (const boxes of LAYOUTS) {
     for (const tone of [40, 110, 170]) {
-      const regions = await findPictureRegions(await page(boxes, tone, poor));
+      const scanned = await page(boxes, tone, poor);
+      const regions = await findPictureRegions(grain ? await grained(scanned, grain) : scanned);
       const matched = boxes.every(([x0, y0, x1, y1]) =>
         regions.some(
           ({ box }) =>
@@ -106,7 +120,8 @@ async function splitShare(poor: boolean, minimum: number): Promise<number> {
       }
     }
   }
-  console.info(`${poor ? 'poor' : 'clean'} scans: ${right}/${total} pages split correctly`);
+  const kind = `${poor ? 'poor' : 'clean'}${grain ? `, grain ${grain}` : ''}`;
+  console.info(`${kind} scans: ${right}/${total} pages split correctly`);
   return right / total;
 }
 
@@ -115,11 +130,49 @@ describe('findPictureRegions', () => {
     expect(await splitShare(false, 0.9)).toBeGreaterThanOrEqual(0.9);
   }, 60_000);
 
-  // Below the clean-page target: a picture as pale as tinted paper loses that part of its box.
-  // The floor is the measured result, so a change for the worse is noticed.
-  it('splits most poor scans: tinted, tilted, blurred, half size', async () => {
-    expect(await splitShare(true, 0.85)).toBeGreaterThanOrEqual(0.75);
+  // The one page missed holds a picture that shades through the paper's own tone.
+  it('splits poor scans: tinted, tilted, blurred, half size', async () => {
+    expect(await splitShare(true, 0.85)).toBeGreaterThanOrEqual(0.9);
   }, 60_000);
+
+  it.each([3, 7])('keeps splitting poor scans on grainy paper (%i)', async (grain) => {
+    expect(await splitShare(true, 0.85, grain)).toBeGreaterThanOrEqual(0.9);
+  }, 60_000);
+
+  it.each([
+    [48, 0],
+    [60, 3],
+  ])('takes no block of lettering for a picture (line step %i, grain %i)', async (pitch, grain) => {
+    const svg = Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}">` +
+        `<rect width="100%" height="100%" fill="#e4e0d4"/>${lettering(300, 55, pitch)}</svg>`,
+    );
+    const rough = await roughen(await sharp(svg).png().toBuffer());
+    expect(await findPictureRegions(grain ? await grained(rough, grain) : rough)).toEqual([]);
+  });
+
+  it('does not grow a picture into its caption or into light that falls unevenly', async () => {
+    const svg = Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}">` +
+        '<radialGradient id="light"><stop offset="0" stop-color="#eeeade"/>' +
+        '<stop offset="1" stop-color="#dcd8cc"/></radialGradient>' +
+        '<rect width="100%" height="100%" fill="url(#light)"/>' +
+        `<rect x="500" y="500" width="1400" height="1600" fill="#556"/>${lettering(2160)}</svg>`,
+    );
+    const found = await findPictureRegions(await roughen(await sharp(svg).png().toBuffer()));
+    expect(found).toHaveLength(1);
+    const box: Box = [500 / WIDTH, 500 / HEIGHT, 1900 / WIDTH, 2100 / HEIGHT];
+    expect(overlap(found[0].box, box)).toBeGreaterThanOrEqual(0.95);
+  });
+
+  it('suggests nothing for a faint stain', async () => {
+    const svg = Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}">` +
+        '<rect width="100%" height="100%" fill="#e4e0d4"/>' +
+        '<ellipse cx="1200" cy="1500" rx="600" ry="450" fill="#dad5c8"/></svg>',
+    );
+    expect(await findPictureRegions(await sharp(svg).png().toBuffer())).toEqual([]);
+  });
 
   it.each([-5, -3, 3, 5, 90, 180])('finds four pictures on a page turned %i degrees', async (turn) => {
     const straight = await page(LAYOUTS[3], 60, false);

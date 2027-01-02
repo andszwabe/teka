@@ -12,7 +12,7 @@ import {
   parseTsv,
   readPageText,
 } from '../../src/core/documents/ocr/ocr';
-import { hasUsableText } from '../../src/core/documents/ocr/usable-text';
+import { hasBrokenText, hasUsableText } from '../../src/core/documents/ocr/usable-text';
 
 const made: string[] = [];
 afterEach(() => {
@@ -121,5 +121,14 @@ describe('hasUsableText', () => {
     expect(hasUsableText(['   '])).toBe(false);
     expect(hasUsableText(['\uE001\uE002\uE003 ab'])).toBe(false);
     expect(hasUsableText(['%$#@!^&*()'])).toBe(false);
+  });
+
+  it('does not take dot leaders or ornaments for broken text', () => {
+    const contents = ['Blue Field ........................ 12', 'Garden Wall ................ 14'];
+    expect(hasUsableText(contents)).toBe(true);
+    expect(hasBrokenText(contents)).toBe(false);
+    expect(hasBrokenText(['— — — — — — — — — —'])).toBe(false);
+    expect(hasBrokenText(['\uE001\uE002\uE003'])).toBe(false);
+    expect(hasBrokenText(['\uE001\uE002\uE003\uE004\uE005\uE006\uE007\uE008'])).toBe(true);
   });
 });
